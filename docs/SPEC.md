@@ -1,0 +1,105 @@
+# CypherLibrary Protocol Spec (v0.1)
+
+This document describes what the v0.1 code actually does. Where the
+design intends more than the code implements, it says so.
+
+## 1. Works and chunks
+
+- A **work** is a file: a book, paper, or document in any format
+  (PDF, EPUB, TXT, MD first). v0.1 treats files as opaque bytes.
+- **Work ID**: `cl1-<sha256(file bytes), hex>`. Content-addressed:
+  identical files share an ID everywhere, which gives deduplication
+  for free and lets any reader verify any copy.
+- A work is split into **chunks** of 256 KiB by default (configurable).
+  A chunk's ID is the SHA-256 of its bytes. Identical chunks inside a
+  work are stored once.
+- A **manifest** records the work ID, total size, chunk size, the
+  ordered chunk IDs, and a **Merkle root** over the chunk IDs
+  (pairwise SHA-256; an odd node at a level is promoted unchanged;
+  the empty work's root is the SHA-256 of the empty string).
+- **Assembly** verifies every chunk hash, the total size, and the
+  work ID. Any mismatch raises an integrity error; a tampered or
+  incomplete copy is refused, never silently served.
+
+## 2. Identities
+
+- Reading and searching need no identity.
+- Publishing a catalog record or collection uses a locally generated
+  **Ed25519 keypair**. The public key is the curator's identity; the
+  pseudonym is `curator-<first 12 hex of sha256(public key)>`.
+- There are no accounts and no recovery. Lose the key, lose the
+  pseudonym.
+
+## 3. Catalog records
+
+A catalog record is a signed JSON object describing one work:
+
+| Field | Meaning |
+| ----- | ------- |
+| `work_id` | content ID of the work described |
+| `title`, `author`, `year`, `language`, `edition` | bibliographic metadata (`author` describes the work; it is not an account) |
+| `isbn`, `doi` | standard identifiers when present |
+| `license` | rights statement as claimed by the curator (e.g. public domain, a named open license, all rights reserved) |
+| `provenance` | where this copy came from, as claimed by the curator |
+| `tags` | free-form subject tags |
+| `format`, `size`, `merkle_root`, `chunk_count` | file facts, checked against the manifest on sync |
+| `edition_of` | work ID of another edition of the same work (edition linking) |
+| `curator`, `created_at`, `signature` | signer public key, timestamp, Ed25519 signature over the canonical JSON of all other fields |
+
+- **Record ID**: `cl1rec-<sha256(canonical unsigned record)>`.
+- Anyone may publish a record for any work. Multiple records per work
+  are normal (different curators, corrected metadata). Readers decide
+  whose records to trust; the protocol only guarantees a record was
+  signed by the key it claims and has not been altered since.
+- Metadata claims (license, provenance, authorship) are claims, not
+  proofs. The hash proves the *bytes*; judgement about the *record*
+  belongs to curators and readers.
+
+## 4. Collections
+
+A collection is a signed, ordered list of work IDs with a name and
+description: a reading list, a syllabus, a preservation pledge.
+**Collection ID**: `cl1col-<sha256(canonical unsigned collection)>`.
+Readers choose which collections to follow; no collection is canonical.
+Editing a collection after signing invalidates its signature; publish
+a new one instead.
+
+## 5. Nodes, pinning, and sync
+
+- A **node** is a volunteer's shelf. It stores catalog records,
+  collections, manifests, and chunks, in memory or on disk
+  (`records.json`, `collections.json`, `manifests.json`, `pinned.json`,
+  `chunks/<chunk-id>`).
+- **Pinning policy**: catalog records and collections are always
+  replicated (they are small). Chunks are fetched and kept only for
+  works the node's policy accepts (`accept_work` predicate; default:
+  accept all). This is the sovereignty rule: no central delete switch,
+  and no forced hosting either.
+- **Sync is pull-based gossip.** A node asks a peer for its catalog,
+  verifies every record and collection signature, checks each manifest
+  against the record's Merkle root and chunk count, fetches missing
+  chunks for accepted works, and verifies every chunk hash. Anything
+  that fails verification is refused and counted as rejected.
+- Sync runs in-process between node objects and over HTTP between
+  machines:
+  - `GET /info` — node name, protocol version, statistics.
+  - `GET /catalog` — records, collections, manifests as JSON.
+  - `GET /chunk/<chunk-id>` — one chunk, base64-encoded.
+- v0.1 has no peer discovery: you sync from peer URLs you know.
+  Discovery is a roadmap item, deliberately not improvised here.
+
+## 6. Search
+
+Search runs locally over the node's replicated catalog. Query tokens
+must all match; title matches weigh most, then author, then tags, then
+other metadata. Matching is case- and accent-insensitive. There is no
+search server, so there is no one who can remove a work from
+everyone's results — and, honestly, you only find what your node has
+seen. Full-text search inside works is a roadmap item.
+
+## 7. What the protocol does not do (v0.1)
+
+No peer discovery, no NAT traversal, no anonymity transport, no
+encryption of works, no storage proofs or replication incentives, no
+parsing of document internals, no graphical reader. See
+[ROADMAP.md](../ROADMAP.md) and [THREAT_MODEL.md](THREAT_MODEL.md).
