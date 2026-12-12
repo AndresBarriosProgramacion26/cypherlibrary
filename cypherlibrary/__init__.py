@@ -36,6 +36,7 @@ from .metadata import (
 )
 from .node import Node, serve_in_thread
 from .pdf_text import PdfPage, PdfText, PdfTextError, extract_pdf_text
+from .pledges import Pledge, is_valid_pledge_target
 from .policy import PinPolicy
 from .portmap import Gateway, PortMapError, PortMapping, discover_gateway, map_port, unmap_port
 from .peers import (
@@ -111,6 +112,7 @@ __all__ = [
     "PdfText",
     "PdfTextError",
     "PinPolicy",
+    "Pledge",
     "BlocklistError",
     "SignedBlocklist",
     "TrustList",
@@ -145,6 +147,7 @@ __all__ = [
     "is_valid_collection_id",
     "is_valid_series_id",
     "is_valid_peer_address",
+    "is_valid_pledge_target",
     "is_valid_work_id",
     "make_reader_server",
     "merkle_root",

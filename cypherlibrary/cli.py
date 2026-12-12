@@ -18,6 +18,7 @@ need it.
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import sys
 from pathlib import Path
@@ -91,6 +92,21 @@ def _printable(text: str) -> str:
     strip control characters so a hostile file cannot repaint the
     operator's screen with escape sequences."""
     return "".join(char if char.isprintable() else "?" for char in text)
+
+
+def _date_of(timestamp: int) -> str:
+    return datetime.datetime.fromtimestamp(
+        timestamp, datetime.timezone.utc).date().isoformat()
+
+
+def _until_timestamp(text: str) -> int:
+    """A pledge expiry date (YYYY-MM-DD) as the end of that day UTC,
+    so 'until 2027-01-01' keeps the pledge through that date."""
+    day = datetime.date.fromisoformat(text)
+    moment = datetime.datetime(
+        day.year, day.month, day.day, 23, 59, 59,
+        tzinfo=datetime.timezone.utc)
+    return int(moment.timestamp())
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -397,6 +413,43 @@ def main(argv: list[str] | None = None) -> int:
     health.add_argument(
         "--all", action="store_true",
         help="list every known work, not only orphans and at-risk ones")
+
+    pledge = sub.add_parser(
+        "pledge",
+        help="preservation pledges: commit this shelf to keep a "
+        "collection's works. While a pledge is active, sync pins "
+        "its works even when the policy or an earlier unpin would "
+        "refuse them, and unpin refuses them until the pledge is "
+        "removed or expires. Local and unsigned: it binds this "
+        "shelf, and proves nothing to anyone else",
+    )
+    pledge_sub = pledge.add_subparsers(dest="pledge_command", required=True)
+    pledge_add = pledge_sub.add_parser(
+        "add",
+        help="pledge to keep a collection (follow ID "
+        "cl1ser-...@<curator-key> tracks its current version; a "
+        "version ID cl1col-... keeps that version only). The "
+        "collection need not be on this shelf yet; the next sync "
+        "does the fetching",
+    )
+    pledge_add.add_argument("target")
+    pledge_add.add_argument(
+        "--until", default=None, metavar="YYYY-MM-DD",
+        help="pledge expiry date (default: no expiry; an expired "
+        "pledge stops binding but stays listed)")
+    pledge_add.add_argument(
+        "--note", default="",
+        help="short note to your future self (why this collection)")
+    pledge_sub.add_parser(
+        "list",
+        help="list pledges and whether this shelf is keeping each: "
+        "keeping / incomplete (works missing) / unknown (collection "
+        "not seen yet) / forked / expired")
+    pledge_remove = pledge_sub.add_parser(
+        "remove",
+        help="end a pledge (works already pinned stay pinned; the "
+        "policy governs future syncs and unpin prunes)")
+    pledge_remove.add_argument("target")
 
     sync = sub.add_parser(
         "sync",
@@ -1132,7 +1185,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "unpin":
-        report = node.unpin(args.work_id)
+        try:
+            report = node.unpin(args.work_id)
+        except ValueError as error:
+            print(str(error), file=sys.stderr)
+            return 1
         print(f"Unpinned {args.work_id}: freed {report['bytes_freed']} "
               f"bytes in {report['chunks_removed']} chunk(s). The "
               f"catalog record stays; later syncs will not re-pin it "
@@ -1160,6 +1217,78 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{key}: {value}")
         return 0
 
+    if args.command == "pledge":
+        if args.pledge_command == "add":
+            until = None
+            if args.until is not None:
+                try:
+                    until = _until_timestamp(args.until)
+                except ValueError:
+                    print("--until must be a date like 2027-01-01",
+                          file=sys.stderr)
+                    return 1
+            try:
+                result = node.pledge_collection(
+                    args.target, until=until, note=args.note)
+            except ValueError as error:
+                print(str(error), file=sys.stderr)
+                return 1
+            pledge = result["pledge"]
+            verb = "Renewed pledge" if result["renewed"] else "Pledged"
+            expiry = (f"until {_date_of(pledge.until)}"
+                      if pledge.until else "with no expiry")
+            print(f"{verb}: this shelf will keep the works of "
+                  f"{pledge.target} {expiry}.")
+            print("Sync pins them even when the policy or an earlier "
+                  "unpin would refuse them, and unpin refuses them "
+                  "while the pledge is active. Nothing was fetched "
+                  "yet — run sync from a shelf that holds the "
+                  "collection. 'pledge list' shows whether the "
+                  "pledge is being kept.")
+            return 0
+        if args.pledge_command == "remove":
+            if node.remove_pledge(args.target):
+                print(f"Pledge removed for {args.target.strip().lower()}. "
+                      "Works already pinned stay pinned; the policy "
+                      "governs future syncs and unpin prunes.")
+            else:
+                print(f"No pledge for {args.target}; nothing changed.")
+            return 0
+        rows = node.pledge_status()
+        if not rows:
+            print("No preservation pledges on this shelf. "
+                  "'pledge add <follow-id>' commits it to keep a "
+                  "collection's works.")
+            return 0
+        for row in rows:
+            name = _printable(row["collection_name"]) or "(collection not seen yet)"
+            expiry = (f"until {_date_of(row['until'])}"
+                      if row["until"] else "no expiry")
+            print(f"{row['state']}: {name} — pledged "
+                  f"{_date_of(row['pledged_at'])}, {expiry}"
+                  f"{'; ' + _printable(row['note']) if row['note'] else ''}")
+            print(f"  {row['target']}")
+            if row["state"] in ("keeping", "incomplete", "expired"):
+                print(f"  {row['held']}/{row['works']} work(s) held here"
+                      f"{', ' + str(row['pending']) + ' pending' if row['pending'] else ''}"
+                      f"{', ' + str(row['missing']) + ' missing' if row['missing'] else ''}"
+                      f"; fewest known copies of any listed work: "
+                      f"{row['min_known_copies']}")
+            if row["state"] == "incomplete":
+                print("  sync from a shelf that holds the missing "
+                      "works to keep this pledge")
+            elif row["state"] == "unknown":
+                print("  this shelf has not seen that collection yet; "
+                      "sync from a shelf that has it")
+            elif row["state"] == "forked":
+                print("  the series' newest version is forked, so the "
+                      "pledge selects nothing until the curator "
+                      "publishes a new series")
+            elif row["state"] == "expired":
+                print("  expired: it no longer binds this shelf; "
+                      "pledge again to renew")
+        return 0
+
     if args.command == "health":
         if args.min_copies < 1:
             print("--min-copies must be at least 1", file=sys.stderr)
@@ -1176,7 +1305,8 @@ def main(argv: list[str] | None = None) -> int:
                   f" ({where}; served by "
                   f"{len(row['served_holders'])} source(s), claimed by "
                   f"{len(row['claimed_holders'])} more)")
-            print(f"  {row['work_id']}")
+            print(f"  {row['work_id']}"
+                  f"{'  (pledged here)' if row['pledged_here'] else ''}")
             if row["status"] == "orphan" and not row["declined_here"]:
                 print("  adopt it: sync from a shelf that holds it, or "
                       "ask one to pin it — no known copy survives if "
@@ -1188,6 +1318,13 @@ def main(argv: list[str] | None = None) -> int:
         at_risk = sum(1 for row in rows if row["status"] == "at-risk")
         print(f"Health: {len(rows)} known work(s), {orphans} orphan(s), "
               f"{at_risk} at risk (below {args.min_copies} known copies).")
+        for pledge_row in node.pledge_status():
+            if pledge_row["state"] == "keeping":
+                continue
+            print(f"Pledge {pledge_row['state']}: "
+                  f"{_printable(pledge_row['collection_name']) or pledge_row['target']}"
+                  f" ({pledge_row['held']}/{pledge_row['works']} held) "
+                  "— see 'pledge list'.")
         print("Counts are sources this shelf has seen serving verified "
               "chunks in the last 30 days, plus itself — not proven "
               "independent nodes, and shelves never met are invisible. "

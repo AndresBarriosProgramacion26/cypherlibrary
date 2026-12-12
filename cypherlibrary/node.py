@@ -49,6 +49,7 @@ from .health import prune_holdings, record_observation, sanitize_holdings
 from .identity import Identity
 from .keystatements import KIND_REVOKE, KeyStatement, supersedes
 from .peers import PeerAnnouncement, PeerDirectory, is_public_address
+from .pledges import MAX_PLEDGES, Pledge
 from .policy import PinPolicy
 from .ratelimit import CATALOG as RATE_CATALOG
 from .ratelimit import CHUNK as RATE_CHUNK
@@ -160,6 +161,14 @@ class Node:
     bounds what a chunk-withholding peer can make this node store
     for works that may never complete or prove genuine.
 
+    The node also keeps the operator's preservation pledges
+    (pledges.py), persisted as ``pledges.json``: an active pledge to
+    a collection binds this shelf to pin its works on sync — over
+    the pinning policy and an earlier ``unpin`` — and refuses
+    ``unpin`` of a pledged work until the pledge is removed or
+    expires. Pledges are local and unsigned; they prove nothing to
+    anyone else.
+
     The node also keeps the curator key statements it has learned
     (signed revocations/rotations, see keystatements.py), persisted
     as ``key_statements.json``: a revoked curator's material is
@@ -204,6 +213,8 @@ class Node:
         # during sync: work ID -> source label -> served/claimed
         # timestamps (see health.py for why they stay separate).
         self.holdings: dict = {}
+        # Preservation pledges by target (follow ID or version ID).
+        self.pledges: dict[str, Pledge] = {}
         if self.path:
             self.path.mkdir(parents=True, exist_ok=True)
             self._load()
@@ -362,6 +373,31 @@ class Node:
             self.declined = {
                 work_id for work_id in declined if is_valid_work_id(work_id)
             }
+        # Pledges fail closed like the policy: a corrupt file must
+        # stop the node, never silently drop a commitment the
+        # operator made to keep a collection alive.
+        pledges_file = self.path / "pledges.json"
+        if pledges_file.exists():
+            try:
+                raw_pledges = json.loads(
+                    pledges_file.read_text(encoding="utf-8"))
+                if not isinstance(raw_pledges, list):
+                    raise ValueError("pledges must be a JSON list")
+                if len(raw_pledges) > MAX_PLEDGES:
+                    raise ValueError("too many pledges")
+                for data in raw_pledges:
+                    pledge = Pledge.from_dict(data)
+                    if pledge.target in self.pledges:
+                        raise ValueError(
+                            f"duplicate pledge target {pledge.target}")
+                    self.pledges[pledge.target] = pledge
+            except (OSError, ValueError, TypeError) as error:
+                raise ValueError(
+                    f"refusing to start with unreadable preservation "
+                    f"pledges in {pledges_file}: {error}. Fix or delete "
+                    f"the file; deleting it means no pledge binds this "
+                    f"shelf."
+                ) from error
 
     def _save(self) -> None:
         if not self.path:
@@ -416,6 +452,18 @@ class Node:
             )
         else:
             statements_file.unlink(missing_ok=True)
+        pledges_file = self.path / "pledges.json"
+        if self.pledges:
+            pledges_file.write_text(
+                json.dumps(
+                    [p.to_dict() for p in sorted(
+                        self.pledges.values(), key=lambda p: p.target)],
+                    ensure_ascii=False, indent=1,
+                ),
+                encoding="utf-8",
+            )
+        else:
+            pledges_file.unlink(missing_ok=True)
         (self.path / "peers.json").write_text(
             json.dumps([p.to_dict() for p in self.peers.values()], ensure_ascii=False, indent=1),
             encoding="utf-8",
@@ -710,34 +758,178 @@ class Node:
         self.pin_policy = policy
         self._save()
 
-    def _selected_collection_works(self) -> set[str]:
-        """Work IDs the pinning policy's collection filter selects:
-        exact version IDs as named, plus the *current* version of
-        each named series, named as ``series@curator`` so a copied
-        series string under another key selects nothing (an update
-        that drops a work stops
-        pinning it; one that adds a work starts; a forked series
-        selects nothing until the curator resolves it)."""
-        if self.pin_policy is None or not self.pin_policy.collections:
+    def _collection_works_for(self, targets) -> set[str]:
+        """Work IDs a set of collection targets selects: exact
+        version IDs as named, plus the *current* version of each
+        series named as ``series@curator`` so a copied series string
+        under another key selects nothing (an update that drops a
+        work stops selecting it; one that adds a work starts; a
+        forked series selects nothing until the curator resolves
+        it). Shared by the pinning policy and preservation pledges,
+        which must agree on what a follow ID means."""
+        if not targets:
             return set()
-        selected = self.pin_policy.collections
         works: set[str] = set()
         for collection in self.collections.values():
-            if collection.collection_id in selected:
+            if collection.collection_id in targets:
                 works.update(collection.work_ids)
         for collection in self.current_collections():
-            if collection.follow_id and collection.follow_id in selected:
+            if collection.follow_id and collection.follow_id in targets:
                 works.update(collection.work_ids)
         return works
+
+    def _selected_collection_works(self) -> set[str]:
+        """Work IDs the pinning policy's collection filter selects."""
+        if self.pin_policy is None:
+            return set()
+        return self._collection_works_for(self.pin_policy.collections)
+
+    # -- preservation pledges -------------------------------------------
+    def _active_pledge_targets(self, now: int | None = None) -> set[str]:
+        when = int(time.time()) if now is None else now
+        return {p.target for p in self.pledges.values() if p.is_active(when)}
+
+    def _pledged_works(self, now: int | None = None) -> set[str]:
+        """Works an active pledge currently binds this shelf to keep."""
+        return self._collection_works_for(self._active_pledge_targets(now))
+
+    def pledge_collection(
+        self, target: str, *, until: int | None = None, note: str = "",
+        now: int | None = None,
+    ) -> dict:
+        """Pledge this shelf to preserve a collection's works.
+
+        ``target`` is a follow ID (tracks the series' current
+        version) or an exact version ID. The collection need not be
+        known yet — pledging a follow ID someone handed you, then
+        syncing, is the point — but until it arrives the pledge
+        selects nothing and ``pledge_status`` says so. Pledging a
+        target already pledged renews it (new expiry/note, original
+        ``pledged_at`` kept). While active, the pledge overrides
+        the pinning policy and an earlier ``unpin`` on sync, and
+        ``unpin`` refuses its works; it does not override the
+        blocklist, key revocation, or the disk budget. This fetches
+        nothing by itself: the next sync does the keeping.
+        """
+        when = int(time.time()) if now is None else now
+        # Validate (and normalise) before touching state; a renewal
+        # must still name a sane expiry from today, not from the
+        # original pledge date.
+        candidate = Pledge(target=target, pledged_at=when,
+                           until=until, note=note)
+        existing = self.pledges.get(candidate.target)
+        if existing is None and len(self.pledges) >= MAX_PLEDGES:
+            raise ValueError(f"too many pledges (cap {MAX_PLEDGES})")
+        pledge = Pledge(
+            target=candidate.target,
+            pledged_at=existing.pledged_at if existing else when,
+            until=until, note=note,
+        )
+        self.pledges[pledge.target] = pledge
+        self._save()
+        return {"pledge": pledge, "renewed": existing is not None}
+
+    def remove_pledge(self, target: str) -> bool:
+        """End a pledge. Works already pinned stay pinned — the
+        policy governs future syncs, and ``unpin`` prunes — so
+        removing a pledge never deletes a shelf by surprise.
+        Returns True if a pledge was removed."""
+        key = target.strip().lower() if isinstance(target, str) else ""
+        if key not in self.pledges:
+            return False
+        del self.pledges[key]
+        self._save()
+        return True
+
+    def pledge_status(self, now: int | None = None) -> list[dict]:
+        """Whether this shelf is keeping each pledge, plainly.
+
+        ``state`` is ``expired`` (no longer binding), ``unknown``
+        (the collection has not reached this shelf), ``forked``
+        (the series' newest version is forked, so it selects
+        nothing), ``keeping`` (every listed work held here), or
+        ``incomplete`` (some listed works missing or only pending —
+        sync from a shelf that holds them). ``min_known_copies`` is
+        the fewest known sources (this shelf plus fresh served
+        sightings) among the listed works, the number that says how
+        close the weakest work is to vanishing."""
+        when = int(time.time()) if now is None else now
+        if prune_holdings(self.holdings, when):
+            self._save()
+        forked = {
+            f"{leaders[0].series}@{leaders[0].curator}"
+            for leaders in self.collection_forks()
+        }
+        rows = []
+        for pledge in sorted(self.pledges.values(),
+                             key=lambda p: (p.pledged_at, p.target)):
+            collection = None
+            if pledge.is_follow:
+                collection = next(
+                    (c for c in self.current_collections()
+                     if c.follow_id == pledge.target), None)
+            else:
+                collection = self.collections.get(pledge.target)
+            works = list(collection.work_ids) if collection else []
+            held = [w for w in works if self.has_work(w)]
+            pending = [w for w in works
+                       if w not in held and w in self.pending]
+            missing = [w for w in works
+                       if w not in held and w not in self.pending]
+            known = [
+                (1 if self.has_work(w) else 0) + sum(
+                    1 for entry in self.holdings.get(w, {}).values()
+                    if entry.get("served_at") is not None)
+                for w in works
+            ]
+            if not pledge.is_active(when):
+                state = "expired"
+            elif pledge.target in forked:
+                state = "forked"
+            elif collection is None:
+                state = "unknown"
+            elif missing or pending:
+                state = "incomplete"
+            else:
+                state = "keeping"
+            rows.append({
+                "target": pledge.target,
+                "note": pledge.note,
+                "pledged_at": pledge.pledged_at,
+                "until": pledge.until,
+                "active": pledge.is_active(when),
+                "state": state,
+                "collection_name": collection.name if collection else "",
+                "collection_version": (
+                    collection.version if collection else None),
+                "works": len(works),
+                "held": len(held),
+                "pending": len(pending),
+                "missing": len(missing),
+                "missing_work_ids": missing,
+                "min_known_copies": min(known) if known else None,
+            })
+        return rows
 
     def _accepts(
         self, record: CatalogRecord,
         selected_works: set[str] | None = None,
+        pledged_works: set[str] | None = None,
     ) -> bool:
-        """May sync pin the work this record describes? The callback,
-        the standing policy, and the declined list must all allow it.
-        A record from a curator the policy does not name cannot pass
-        a curator filter by asserting the right tags."""
+        """May sync pin the work this record describes? An active
+        preservation pledge for a collection listing it says yes
+        outright — the operator's explicit commitment beats the
+        standing policy, the callback, and an earlier ``unpin``.
+        Otherwise the callback, the policy, and the declined list
+        must all allow it. A record from a curator the policy does
+        not name cannot pass a curator filter by asserting the
+        right tags. (Blocklist and key-statement refusal happen
+        before this is asked, so a pledge never resurrects refused
+        material.)"""
+        if pledged_works is None:
+            pledged_works = self._pledged_works()
+        if record.work_id in pledged_works:
+            return True
         if record.work_id in self.declined:
             return False
         if not self.accept_work(record):
@@ -761,7 +953,17 @@ class Node:
         keeps a copy. The work is added to the declined list so the
         next sync does not quietly re-pin it; ``allow_work`` lifts
         that. Returns what was freed.
+
+        Refuses a work an active preservation pledge binds this
+        shelf to keep: ending the pledge (``remove_pledge``) is the
+        explicit act, so a pledged work cannot be pruned by a stray
+        unpin and then silently re-fetched — or worse, not.
         """
+        if work_id in self._pledged_works():
+            raise ValueError(
+                f"{work_id} is covered by an active preservation "
+                f"pledge on this shelf; remove the pledge first "
+                f"('pledge list' shows it), then unpin")
         was_pinned = work_id in self.pinned
         self.pinned.discard(work_id)
         manifest = self.manifests.pop(work_id, None)
@@ -1128,6 +1330,8 @@ class Node:
             "chunk_bytes": sum(len(c) for c in self.chunks.values()),
             "known_peers": len(self.known_peers()),
             "works_declined": len(self.declined),
+            "pledges": len(self.pledges),
+            "pledges_active": len(self._active_pledge_targets()),
             "blocked_curators": len(self.trust_list.blocked),
             "revoked_curators": sum(
                 1 for s in self.key_statements.values()
@@ -1182,6 +1386,7 @@ class Node:
         work_ids = {record.work_id for record in self.records.values()}
         work_ids |= set(self.manifests) | set(self.pending)
         work_ids |= set(self.holdings)
+        pledged = self._pledged_works(now=when)
         report = []
         for work_id in work_ids:
             holders = self.holdings.get(work_id, {})
@@ -1201,6 +1406,7 @@ class Node:
                 "held_here": held_here,
                 "pinned_here": work_id in self.pinned,
                 "declined_here": work_id in self.declined,
+                "pledged_here": work_id in pledged,
                 "pending_here": work_id in self.pending,
                 "served_holders": served,
                 "claimed_holders": claimed,
@@ -1318,6 +1524,7 @@ class Node:
         # Collections from this sync are in; resolve the policy's
         # collection filter once, not once per record.
         selected_works = self._selected_collection_works()
+        pledged_works = self._pledged_works()
         for record in list(records)[:MAX_RECORDS_PER_SYNC]:
             if self.trust_list.is_blocked(record.curator):
                 # Refused before verification and never wanted: a
@@ -1336,7 +1543,7 @@ class Node:
                 continue
             if self.add_record(record):
                 report["records"] += 1
-            if self._accepts(record, selected_works):
+            if self._accepts(record, selected_works, pledged_works):
                 wanted.setdefault(record.work_id, []).append(record)
         stored_bytes = sum(len(c) for c in self.chunks.values())
         poisoned_works: set[str] = set()
