@@ -8,12 +8,21 @@ A library no one can burn — as long as someone keeps a copy.
 from .catalog import CatalogRecord, Collection, record_for_work
 from .identity import Identity, pseudonym_for, verify_signature
 from .node import Node, serve_in_thread
+from .peers import (
+    PeerAnnouncement,
+    PeerDirectory,
+    announce,
+    is_public_address,
+    is_valid_peer_address,
+    publish_directory,
+)
 from .search import search_records
 from .work import (
     DEFAULT_CHUNK_SIZE,
     IntegrityError,
     Manifest,
     assemble_work,
+    is_valid_work_id,
     merkle_root,
     split_work,
     work_id_for,
@@ -29,9 +38,16 @@ __all__ = [
     "IntegrityError",
     "Manifest",
     "Node",
+    "PeerAnnouncement",
+    "PeerDirectory",
+    "announce",
     "assemble_work",
+    "is_public_address",
+    "is_valid_peer_address",
+    "is_valid_work_id",
     "merkle_root",
     "pseudonym_for",
+    "publish_directory",
     "record_for_work",
     "search_records",
     "serve_in_thread",

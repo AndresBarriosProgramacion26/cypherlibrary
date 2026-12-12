@@ -22,6 +22,38 @@ from dataclasses import dataclass, field
 
 DEFAULT_CHUNK_SIZE = 256 * 1024  # 256 KiB
 
+# Ingest limits. A manifest arrives from an untrusted peer, so every
+# number in it is a claim, not a fact: without bounds a hostile peer
+# can make a node try to fetch millions of chunks or store a work of
+# unbounded size. These caps are generous for books and documents and
+# exist to refuse nonsense before any fetching or storing happens.
+MAX_WORK_SIZE = 4 * 1024**3  # 4 GiB per work
+MAX_CHUNK_SIZE = 16 * 1024**2  # 16 MiB per chunk
+MAX_CHUNK_COUNT = 1_000_000
+
+_HEX = set("0123456789abcdef")
+
+
+def is_hex(value: object, length: int) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) == length
+        and all(c in _HEX for c in value)
+    )
+
+
+def is_valid_work_id(value: object) -> bool:
+    """True for ``cl1-<64 lowercase hex chars>`` and nothing else."""
+    return (
+        isinstance(value, str)
+        and value.startswith("cl1-")
+        and is_hex(value[4:], 64)
+    )
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
 
 class IntegrityError(Exception):
     """Raised when bytes do not match the hashes that name them."""
@@ -82,14 +114,55 @@ class Manifest:
             "merkle_root": self.merkle_root,
         }
 
+    def validate(self) -> bool:
+        """Structural sanity of an untrusted manifest.
+
+        Checks types, bounds, and internal consistency (the chunk list
+        must be exactly as long as ``size`` and ``chunk_size`` imply).
+        It does not prove the chunks assemble into ``work_id``; only
+        :func:`assemble_work` proves that, and ingest must run it
+        before pinning or replacing a manifest already held.
+        """
+        if not is_valid_work_id(self.work_id):
+            return False
+        if not _is_int(self.size) or not 0 <= self.size <= MAX_WORK_SIZE:
+            return False
+        if not _is_int(self.chunk_size) or not 1 <= self.chunk_size <= MAX_CHUNK_SIZE:
+            return False
+        if not isinstance(self.chunk_ids, list) or len(self.chunk_ids) > MAX_CHUNK_COUNT:
+            return False
+        if not all(is_hex(cid, 64) for cid in self.chunk_ids):
+            return False
+        expected = 0 if self.size == 0 else -(-self.size // self.chunk_size)
+        return len(self.chunk_ids) == expected
+
+    def expected_chunk_length(self, index: int) -> int:
+        """Byte length chunk ``index`` must have in this manifest."""
+        if index < len(self.chunk_ids) - 1:
+            return self.chunk_size
+        return self.size - self.chunk_size * (len(self.chunk_ids) - 1)
+
     @classmethod
     def from_dict(cls, data: dict) -> "Manifest":
-        manifest = cls(
-            work_id=data["work_id"],
-            size=int(data["size"]),
-            chunk_size=int(data["chunk_size"]),
-            chunk_ids=list(data["chunk_ids"]),
-        )
+        """Parse an untrusted manifest dict.
+
+        Any malformed input raises IntegrityError (never KeyError,
+        TypeError, or ValueError), so a sync loop can refuse one bad
+        manifest without the whole sync crashing.
+        """
+        if not isinstance(data, dict):
+            raise IntegrityError("manifest is not an object")
+        try:
+            manifest = cls(
+                work_id=data["work_id"],
+                size=data["size"],
+                chunk_size=data["chunk_size"],
+                chunk_ids=data["chunk_ids"],
+            )
+        except KeyError as error:
+            raise IntegrityError(f"manifest missing field {error}") from error
+        if not manifest.validate():
+            raise IntegrityError("manifest failed structural validation")
         claimed = data.get("merkle_root")
         if claimed is not None and claimed != manifest.merkle_root:
             raise IntegrityError("manifest Merkle root does not match its chunks")

@@ -23,11 +23,14 @@ from pathlib import Path
 
 from .identity import Identity
 from .node import Node
+from .peers import announce, is_valid_peer_address
 from .work import IntegrityError
 
 
-def _load_or_create_identity(data_dir: Path) -> Identity:
-    key_file = data_dir / "curator.key"
+def _load_or_create_identity(
+    data_dir: Path, filename: str = "curator.key", label: str = "curator"
+) -> Identity:
+    key_file = data_dir / filename
     if key_file.exists():
         return Identity.from_private_hex(key_file.read_text(encoding="utf-8").strip())
     identity = Identity.generate()
@@ -37,7 +40,7 @@ def _load_or_create_identity(data_dir: Path) -> Identity:
         key_file.chmod(0o600)
     except OSError:
         pass
-    print(f"Created curator identity {identity.pseudonym} (key in {key_file})")
+    print(f"Created {label} identity {identity.pseudonym} (key in {key_file})")
     return identity
 
 
@@ -73,6 +76,23 @@ def main(argv: list[str] | None = None) -> int:
 
     sync = sub.add_parser("sync", help="pull catalog and pinned works from a peer node URL")
     sync.add_argument("url")
+
+    sub.add_parser("peers", help="list peer announcements this node has learned")
+
+    sync_known = sub.add_parser(
+        "sync-known", help="sync from every known peer announcement"
+    )
+    sync_known.add_argument(
+        "--allow-private",
+        action="store_true",
+        help="also dial loopback/private addresses (LAN volunteers)",
+    )
+
+    announce_cmd = sub.add_parser(
+        "announce",
+        help="sign and store this node's own peer announcement so peers can find it",
+    )
+    announce_cmd.add_argument("address", help="public base URL of this node, e.g. http://host:8788")
 
     serve = sub.add_parser("serve", help="serve this node over HTTP for peers")
     serve.add_argument("--host", default="127.0.0.1")
@@ -149,6 +169,36 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "sync":
         report = node.sync_from_url(args.url)
         print(f"Sync from {args.url}: {report}")
+        return 0
+
+    if args.command == "peers":
+        peers = node.known_peers()
+        if not peers:
+            print("No known peers yet. Sync from a peer or read a directory to learn some.")
+            return 0
+        for peer in peers:
+            print(f"{peer.name} ({peer.pseudonym}) -> {', '.join(peer.addresses)}")
+        return 0
+
+    if args.command == "sync-known":
+        report = node.sync_from_known_peers(allow_private=args.allow_private)
+        print(f"Sync from known peers: {report}")
+        return 0
+
+    if args.command == "announce":
+        if not is_valid_peer_address(args.address):
+            print(f"Not a valid peer address: {args.address}", file=sys.stderr)
+            return 1
+        # A separate node key, never the curator key: announcing links
+        # a key to a reachable address, and that must not also link it
+        # to everything the curator has published.
+        identity = _load_or_create_identity(data_dir, "node.key", "node")
+        announcement = announce(identity, node.name, [args.address])
+        if not node.add_peer_announcement(announcement):
+            print("Announcement refused (already announced more recently?).", file=sys.stderr)
+            return 1
+        print(f"Announced {node.name} ({announcement.pseudonym}) at {args.address}")
+        print("Peers that sync with you will learn this announcement and pass it on.")
         return 0
 
     if args.command == "serve":

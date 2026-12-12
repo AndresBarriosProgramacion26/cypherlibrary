@@ -79,5 +79,5 @@ def verify_signature(public_key_hex: str, message: bytes, signature: bytes) -> b
     try:
         VerifyKey(bytes.fromhex(public_key_hex)).verify(message, signature)
         return True
-    except (BadSignatureError, ValueError):
+    except (BadSignatureError, ValueError, TypeError):
         return False

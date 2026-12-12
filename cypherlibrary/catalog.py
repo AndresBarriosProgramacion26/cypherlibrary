@@ -24,9 +24,33 @@ import time
 from dataclasses import asdict, dataclass, field
 
 from .identity import Identity, pseudonym_for, verify_signature
-from .work import Manifest
+from .work import MAX_CHUNK_COUNT, MAX_WORK_SIZE, Manifest, is_hex, is_valid_work_id
 
 KNOWN_FORMATS = {"pdf", "epub", "txt", "md"}
+
+# Ingest limits for untrusted records and collections. A signature
+# proves who signed a record, not that its fields are sane: without
+# bounds, one signed record with a 5 MB title (or a collection with
+# 200,000 entries) is replicated and stored by every node that syncs,
+# and wrong-typed fields (a numeric title, tags as one string) crash
+# search on every node that accepted them. Validation therefore runs
+# before signature checking, and verify() includes it.
+MAX_TEXT_FIELD = 2_000  # title, author, edition, license, provenance
+MAX_SHORT_FIELD = 200  # language, isbn, doi, format
+MAX_TAGS = 64
+MAX_TAG_LENGTH = 200
+MAX_COLLECTION_NAME = 500
+MAX_COLLECTION_DESCRIPTION = 5_000
+MAX_COLLECTION_WORKS = 10_000
+MAX_CREATED_AT = 4_102_444_800  # 2100-01-01 UTC
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _text(value: object, limit: int) -> bool:
+    return isinstance(value, str) and len(value) <= limit
 
 
 def _canonical(payload: dict) -> bytes:
@@ -82,13 +106,53 @@ class CatalogRecord:
         self.signature = identity.sign(_canonical(self.unsigned_payload())).hex()
         return self
 
+
+    def validate(self) -> bool:
+        """Structural sanity of an untrusted record (types and bounds).
+
+        A record that fails is refused even if its signature is valid:
+        the signer may be hostile or buggy, and every accepting node
+        would otherwise store, replicate, and search over the damage.
+        """
+        if not is_valid_work_id(self.work_id):
+            return False
+        if not _text(self.title, MAX_TEXT_FIELD) or not self.title.strip():
+            return False
+        for value in (self.author, self.edition, self.license, self.provenance):
+            if not _text(value, MAX_TEXT_FIELD):
+                return False
+        for value in (self.language, self.isbn, self.doi, self.format):
+            if not _text(value, MAX_SHORT_FIELD):
+                return False
+        if self.year is not None and not (_is_int(self.year) and -5000 <= self.year <= 2200):
+            return False
+        if not isinstance(self.tags, list) or len(self.tags) > MAX_TAGS:
+            return False
+        if not all(_text(tag, MAX_TAG_LENGTH) for tag in self.tags):
+            return False
+        if not _is_int(self.size) or not 0 <= self.size <= MAX_WORK_SIZE:
+            return False
+        if not _is_int(self.chunk_count) or not 0 <= self.chunk_count <= MAX_CHUNK_COUNT:
+            return False
+        if (self.size == 0) != (self.chunk_count == 0):
+            return False
+        if self.chunk_count and not is_hex(self.merkle_root, 64):
+            return False
+        if not self.chunk_count and self.merkle_root not in ("",):
+            # An empty work still has a Merkle root (hash of empty);
+            # accept either that or an unset field, nothing else.
+            if not is_hex(self.merkle_root, 64):
+                return False
+        if self.edition_of and not is_valid_work_id(self.edition_of):
+            return False
+        if not is_hex(self.curator, 64) or not is_hex(self.signature, 128):
+            return False
+        return _is_int(self.created_at) and 0 <= self.created_at <= MAX_CREATED_AT
+
     def verify(self) -> bool:
-        if not self.curator or not self.signature:
+        if not self.validate():
             return False
-        try:
-            signature = bytes.fromhex(self.signature)
-        except ValueError:
-            return False
+        signature = bytes.fromhex(self.signature)
         return verify_signature(self.curator, _canonical(self.unsigned_payload()), signature)
 
     def to_dict(self) -> dict:
@@ -172,13 +236,25 @@ class Collection:
         self.signature = identity.sign(_canonical(self.unsigned_payload())).hex()
         return self
 
+
+    def validate(self) -> bool:
+        """Structural sanity of an untrusted collection (see record)."""
+        if not _text(self.name, MAX_COLLECTION_NAME) or not self.name.strip():
+            return False
+        if not _text(self.description, MAX_COLLECTION_DESCRIPTION):
+            return False
+        if not isinstance(self.work_ids, list) or len(self.work_ids) > MAX_COLLECTION_WORKS:
+            return False
+        if not all(is_valid_work_id(work_id) for work_id in self.work_ids):
+            return False
+        if not is_hex(self.curator, 64) or not is_hex(self.signature, 128):
+            return False
+        return _is_int(self.created_at) and 0 <= self.created_at <= MAX_CREATED_AT
+
     def verify(self) -> bool:
-        if not self.curator or not self.signature:
+        if not self.validate():
             return False
-        try:
-            signature = bytes.fromhex(self.signature)
-        except ValueError:
-            return False
+        signature = bytes.fromhex(self.signature)
         return verify_signature(self.curator, _canonical(self.unsigned_payload()), signature)
 
     def to_dict(self) -> dict:
