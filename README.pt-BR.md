@@ -68,7 +68,12 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m cypherlibrary.cli --data ./prateleira search "um título"
 .venv/bin/python -m cypherlibrary.cli --data ./prateleira get cl1-<hash> --out livro.pdf
 
-# 4. Sirva sua prateleira para outros nós, ou sincronize de um par
+# 4. Leia sua prateleira no navegador (só local, funciona offline)
+.venv/bin/python -m cypherlibrary.cli --data ./prateleira read
+#    depois abra http://127.0.0.1:8789 — navegue, busque, abra TXT/MD
+#    no lugar, baixe PDF/EPUB verificados para seu leitor local
+
+# 5. Sirva sua prateleira para outros nós, ou sincronize de um par
 .venv/bin/python scripts/run_node.py --data ./prateleira --port 8788
 .venv/bin/python -m cypherlibrary.cli --data ./outra sync http://<host-do-par>:8788
 ```
@@ -83,14 +88,15 @@ adulterado é rejeitado.
 
 | A v0.1 tem | A v0.1 NÃO tem |
 | ---------- | --------------- |
-| Obras endereçadas por conteúdo, blocos com manifesto e raiz de Merkle, rejeição de adulteração | Leitor gráfico ou interface web |
+| Obras endereçadas por conteúdo, blocos com manifesto e raiz de Merkle, rejeição de adulteração | Um aplicativo leitor polido e instalável — o leitor web local abaixo é a primeira fatia |
 | Registros de catálogo assinados (metadados completos, direitos, proveniência) e coleções de curadores assinadas | Leitura interna de PDF/EPUB — arquivos são bytes opacos mais metadados |
 | Nós voluntários com política de fixação, persistência em disco, sincronização entre nós e via HTTP | Travessia de NAT ou transporte anônimo |
 | Busca local no catálogo replicado (título/autor/etiquetas/metadados, sem diferenciar acentos) | Busca no texto completo das obras |
 | Ligação entre edições, deduplicação por hash, CLI completa | Incentivos de replicação, provas de armazenamento ou rede pública |
 | Endurecimento contra pares hostis: validação estrutural, montagem verificada antes de fixar, limites de tamanho, orçamento de disco opcional ([revisão adversarial](docs/ADVERSARIAL_REVIEW.md), em inglês) | Listas de confiança de curadores ou filtro de spam além dos limites de ingestão |
-| Descoberta de pares sem registro central: anúncios de pares assinados e com validade, propagados entre prateleiras, diretórios de pares assinados escolhidos pelo leitor, CLI `announce`/`peers`/`sync-known` | Um leitor, uma rede pública ou voluntários ainda — a descoberta está provada entre nós de teste, não é uma rede viva |
-| 60 testes passando e demonstração de ponta a ponta | Qualquer servidor central, conta ou botão de apagar |
+| Descoberta de pares sem registro central: anúncios de pares assinados e com validade, propagados entre prateleiras, diretórios de pares assinados escolhidos pelo leitor, CLI `announce`/`peers`/`sync-known` | Uma rede pública ou voluntários ainda — a descoberta está provada entre nós de teste, não é uma rede viva |
+| Um leitor local (primeira fatia da v0.2): navegar/buscar na sua prateleira pelo navegador, páginas de coleções e curadores, TXT/MD no lugar, download verificado de PDF/EPUB, só loopback por padrão com proteção contra DNS rebinding, metadados não confiáveis do catálogo escapados | Progresso de leitura, marcadores, renderização de PDF/EPUB no lugar, ou buscar uma obra só-no-catálogo ao clicar — sincronizar continua sendo ação explícita do operador |
+| 70 testes passando e demonstração de ponta a ponta | Qualquer servidor central, conta ou botão de apagar |
 
 **Estado:** v0.1, a semente. O ciclo central — adicionar, catalogar,
 replicar, sobreviver à origem, verificar — funciona e está testado.

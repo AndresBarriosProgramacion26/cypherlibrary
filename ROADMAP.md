@@ -34,9 +34,14 @@ that a work they care about has enough copies. Those are the product.
   CLI so known peers actually get used. Still missing: NAT
   traversal, directory import/export in the CLI, and real volunteers
   announcing — proven between test nodes, not a living network.
-- [ ] A reader: browse/search the local catalog, follow curators and
+- [~] A reader: browse/search the local catalog, follow curators and
   collections, open TXT/MD in place, hand PDF/EPUB to local readers,
-  offline shelf of pinned works.
+  offline shelf of pinned works. First slice done (2026-12-12): local
+  web reader (`read` CLI, loopback by default, DNS-rebinding guard,
+  untrusted metadata escaped) with shelf/search/work/collection/
+  curator pages, TXT/MD in place, verified downloads, and honest
+  catalog-only state. Still missing: reading progress/bookmarks,
+  in-place PDF/EPUB, an installable app a non-technical person uses.
 - [ ] Resumable, chunk-level fetching from multiple peers at once;
   fetch only missing chunks.
 - [ ] Catalog import/export (bulk records from existing public-domain
