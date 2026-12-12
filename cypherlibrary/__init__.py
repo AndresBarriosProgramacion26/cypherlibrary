@@ -16,6 +16,7 @@ from .peers import (
     is_valid_peer_address,
     publish_directory,
 )
+from .reader import Reader, make_reader_server, serve_reader, serve_reader_in_thread
 from .search import search_records
 from .work import (
     DEFAULT_CHUNK_SIZE,
@@ -40,17 +41,21 @@ __all__ = [
     "Node",
     "PeerAnnouncement",
     "PeerDirectory",
+    "Reader",
     "announce",
     "assemble_work",
     "is_public_address",
     "is_valid_peer_address",
     "is_valid_work_id",
+    "make_reader_server",
     "merkle_root",
     "pseudonym_for",
     "publish_directory",
     "record_for_work",
     "search_records",
     "serve_in_thread",
+    "serve_reader",
+    "serve_reader_in_thread",
     "split_work",
     "verify_signature",
     "work_id_for",

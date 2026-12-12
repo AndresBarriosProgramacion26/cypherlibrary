@@ -24,6 +24,7 @@ from pathlib import Path
 from .identity import Identity
 from .node import Node
 from .peers import announce, is_valid_peer_address
+from .reader import serve_reader
 from .work import IntegrityError
 
 
@@ -93,6 +94,14 @@ def main(argv: list[str] | None = None) -> int:
         help="sign and store this node's own peer announcement so peers can find it",
     )
     announce_cmd.add_argument("address", help="public base URL of this node, e.g. http://host:8788")
+
+    read = sub.add_parser(
+        "read",
+        help="open the local reader (browse/search/read this shelf in a browser)",
+    )
+    read.add_argument("--host", default="127.0.0.1",
+                      help="bind address (loopback by default; beyond loopback publishes held works)")
+    read.add_argument("--port", type=int, default=8789)
 
     serve = sub.add_parser("serve", help="serve this node over HTTP for peers")
     serve.add_argument("--host", default="127.0.0.1")
@@ -199,6 +208,10 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(f"Announced {node.name} ({announcement.pseudonym}) at {args.address}")
         print("Peers that sync with you will learn this announcement and pass it on.")
+        return 0
+
+    if args.command == "read":
+        serve_reader(node, host=args.host, port=args.port)
         return 0
 
     if args.command == "serve":
