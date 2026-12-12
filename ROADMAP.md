@@ -1,12 +1,16 @@
 # CypherLibrary Roadmap
 
-Percentages are honest estimates of distance to a *living network*
-(v1.0 below), not of lines of code. The core protocol is the easy
-part; volunteers, discovery, and a reader people love are the hard
-part, and they are most of the remaining distance.
+Percentages measure distance to **v1.0 as complete software**
+(redefined 2026-12-12): everything a volunteer needs to run a
+shelf and a reader needs to read, built and tested. A *living
+network* — many independent volunteers, an independent security
+review, a starter commons preserved by enough shelves — is the
+post-1.0 goal below; software alone cannot produce it, so it no
+longer sets the percentage. Current estimate: **~28%** (seed,
+adversarial ingest hardening, first discovery slice, first reader
+slice).
 
-## v0.1 — The seed (done; ~18% of the way to v1.0 with the first
-v0.2 discovery slice below)
+## v0.1 — The seed (done; ~20% of the way to software v1.0)
 
 - [x] Manifesto, protocol spec, and threat model with honest limits.
 - [x] Python reference library: content-addressed works (`cl1-<sha256>`),
@@ -21,11 +25,11 @@ v0.2 discovery slice below)
 - [x] 49 pytest tests, all passing (32 original + 17 adversarial ingest tests).
 - [x] Adversarial self-review of ingest (2026-12-11): manifest poisoning, type confusion, unbounded fields, sync crashes, and disk exhaustion reproduced and fixed; see `docs/ADVERSARIAL_REVIEW.md`.
 
-Why only ~15%: the seed proves the mechanism, but nobody can yet
+Why only ~20%: the seed proves the mechanism, but nobody can yet
 *find* peers without being handed a URL, read comfortably, or trust
 that a work they care about has enough copies. Those are the product.
 
-## v0.2 — Find each other, read comfortably (~35%)
+## v0.2 — Find each other, read comfortably (~47%)
 
 - [x] Peer discovery without a central registry (first slice,
   2026-12-11): signed, expiring peer announcements gossiped between
@@ -50,7 +54,7 @@ that a work they care about has enough copies. Those are the product.
 - [ ] Node operator guide: pinning policies by subject/language/
   collection, disk budgets, pruning unpinned chunks.
 
-## v0.3 — Harden and widen (~60%)
+## v0.3 — Harden and widen (~80%)
 
 - [ ] Anonymity transport option for nodes and readers; encrypted
   peer links by default.
@@ -64,14 +68,35 @@ that a work they care about has enough copies. Those are the product.
 - [ ] Signed collection updates (versioned collections with history),
   curator key rotation.
 
-## v1.0 — A living library (100%)
+## v1.0 — Complete software (100%)
+
+Everything below is buildable and testable without waiting for
+adoption. When all of it is done, the software is complete —
+whether the world uses it is the next goal, not this one.
+
+- [ ] All of v0.2 and v0.3 above.
+- [ ] A reader a non-technical person can install and use to find,
+  read, and preserve works (installable app, reading progress,
+  bookmarks, in-place PDF/EPUB).
+- [ ] Documented, tested behaviour for the bad days: hostile peers,
+  poisoned catalogs, mass node loss, key compromise.
+- [ ] Starter-commons tooling: import and curate a public-domain /
+  open-license starter collection with provenance, ready for
+  shelves to pin (the collection existing is software; enough
+  shelves preserving it is adoption).
+- [ ] A security-review package: protocol spec, threat model, and
+  adversarial tests packaged so an independent reviewer can audit
+  without reverse-engineering intent. (The independent review
+  itself is post-1.0: only someone else can do it.)
+
+## Post-1.0 — A living library
+
+The original v1.0 definition, kept as the goal after the software
+is complete. No date is promised for this: it depends on people,
+not code.
 
 - [ ] Many independent volunteer nodes across jurisdictions, syncing
   without any of them being load-bearing.
-- [ ] A reader a non-technical person can install and use to find,
-  read, and preserve works.
 - [ ] Independent security review of the protocol and reference code.
-- [ ] Documented, tested behaviour for the bad days: hostile peers,
-  poisoned catalogs, mass node loss, key compromise.
-- [ ] A starter commons: public-domain and openly licensed collections
-  preserved by enough shelves that losing any ten changes nothing.
+- [ ] A starter commons preserved by enough shelves that losing any
+  ten changes nothing.

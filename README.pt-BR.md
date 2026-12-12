@@ -98,8 +98,11 @@ adulterado é rejeitado.
 | Um leitor local (primeira fatia da v0.2): navegar/buscar na sua prateleira pelo navegador, páginas de coleções e curadores, TXT/MD no lugar, download verificado de PDF/EPUB, só loopback por padrão com proteção contra DNS rebinding, metadados não confiáveis do catálogo escapados | Progresso de leitura, marcadores, renderização de PDF/EPUB no lugar, ou buscar uma obra só-no-catálogo ao clicar — sincronizar continua sendo ação explícita do operador |
 | 70 testes passando e demonstração de ponta a ponta | Qualquer servidor central, conta ou botão de apagar |
 
-**Estado:** v0.1, a semente. O ciclo central — adicionar, catalogar,
+**Estado:** ~28% rumo à v1.0, definida como software completo
+(semente, endurecimento adversarial, primeiras fatias de descoberta
+e do leitor prontas). O ciclo central — adicionar, catalogar,
 replicar, sobreviver à origem, verificar — funciona e está testado.
+Uma rede viva de muitos voluntários é a meta pós-1.0.
 Veja o [roteiro](ROADMAP.md) (em inglês) e o
 [modelo de ameaças](docs/THREAT_MODEL.md) (em inglês).
 

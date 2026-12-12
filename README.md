@@ -115,10 +115,11 @@ The work outlived its origin node, and a forgery was refused.
 | A local reader (first v0.2 slice): browse/search your shelf in a browser, collections and curator pages, TXT/MD in place, verified PDF/EPUB download, loopback-only by default with a DNS-rebinding guard, untrusted catalog metadata escaped | Reading progress, bookmarks, in-place PDF/EPUB rendering, or fetching a catalog-only work on click — syncing stays an explicit operator action |
 | 70 passing tests and an end-to-end demo | Any central server, account, or delete switch |
 
-**Status:** v0.1, the seed. The core loop — add, catalogue, replicate,
-survive the origin, verify — works and is tested. Everything that
-makes it a living network (discovery, a reader people enjoy, many
-volunteers) is ahead; see the [roadmap](ROADMAP.md).
+**Status:** ~28% toward v1.0, defined as complete software (seed,
+adversarial ingest hardening, first discovery and reader slices
+done). The core loop — add, catalogue, replicate, survive the
+origin, verify — works and is tested. A living network of many
+volunteers is the post-1.0 goal; see the [roadmap](ROADMAP.md).
 
 ## Run a volunteer node
 
