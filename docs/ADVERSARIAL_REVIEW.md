@@ -53,20 +53,59 @@ audit — that remains a v1.0 roadmap item.
 
 - **Catalog spam volume.** Caps bound each record, but a peer can
   still offer up to 100,000 records per sync and mint unlimited
-  curator keys. Real resistance needs local curator trust lists and
-  record filtering (roadmap v0.3), not protocol bans.
-- **Chunk withholding / replication health.** Nothing yet counts how
-  many independent nodes hold a work, so an under-replicated work
-  can vanish unnoticed. Roadmap: replication health (v0.3).
-- **Curator key revocation and rotation.** A stolen curator key
-  publishes as that curator forever; there is no revocation or
-  successor-key statement yet. Roadmap v0.3.
+  curator keys. First slice done (2026-12-12, `tests/test_trust.py`):
+  a local curator blocklist (`trust block <key>`, persisted
+  fail-closed in `trust.json`) refuses a known spammer's records
+  and collections at sync and bundle import, purges the ones held,
+  and drops pending partials nobody else vouches for. Still
+  missing: any defence against a flood from fresh
+  keys beyond ingest caps and pinning policy — blocking is per-key
+  and local, by design, not a protocol ban.
+- **Chunk withholding / replication health.** Fetching is now
+  resumable and multi-peer (2026-12-12, `tests/test_fetch.py`): one
+  peer withholding a chunk no longer blocks a work other peers can
+  complete, and partial progress is kept under pending caps.
+  Replication health first slice done (2026-12-12,
+  `tests/test_health.py`): sync records served sightings (seen
+  serving verified chunks — counted) apart from claimed sightings
+  (offered a manifest — never counted, and a fresh claim cannot
+  refresh a stale served sighting, so a withholding shelf cannot
+  keep its "copy" alive by listing the manifest); sightings expire
+  after 30 days, attach only to record-known works, and are capped.
+  `health` surfaces orphans/at-risk works. Remaining limit: counts
+  are sources seen by address/name, not proven independent nodes —
+  Sybil addresses inflate them, partial sources count as sources,
+  and unmet shelves are invisible. Preservation pledges remain
+  roadmap v0.3.
+- **Curator key revocation and rotation.** Done 2026-12-12
+  (`tests/test_keystatements.py`): reproduced first (junk signed
+  with a leaked key synced and pinned with no signed way to kill
+  the key), then signed key statements — `key revoke`/`key rotate`
+  — gossiped on sync and in bundles, applied before the records
+  travelling with them, persisted fail-closed. Revocation is
+  terminal, purges and refuses everything the key signed;
+  rotation keeps material dated up to the statement and
+  refuses/purges later-dated material; future-dated and stale
+  statements are refused; signing with a dead key is refused.
+  Remaining limits: whoever holds the key can sign a statement
+  (thief included; first to arrive wins), record dates are
+  signer-asserted so backdated junk survives a rotation, shelves
+  that never meet the statement never learn it, and there is no
+  pre-committed successor/recovery key yet.
 - **Rights-metadata abuse.** Signatures prove who claimed a license
   or provenance, not that the claim is true. The defence remains
   plural records and followed curators, stated in the threat model.
 - **Sync and serving abuse.** `/catalog` and `/chunk/` are public by
-  design (a shelf anyone may copy), with no rate limiting; an
-  observer can see what a node holds and fetches over plain HTTP.
-  Anonymity transport and encrypted peer links are roadmap items.
+  design (a shelf anyone may copy). Serving rate limits added
+  2026-12-12: per-client and global token buckets (catalog small,
+  chunks generous), a handler-thread cap, `429`/`503` with
+  `Retry-After`, and a sync client that waits out pacing with
+  bounded retries — reproduced first (300 catalog requests in a
+  burst, all served). Remaining: limits bound rate, not a day's
+  total; a flood can spend the global budget and starve honest
+  peers; loopback is exempt by default (a same-machine reverse
+  proxy needs `--rate-limit-loopback`); an observer can still see
+  what a node holds and fetches over plain HTTP. Anonymity
+  transport and encrypted peer links are roadmap items.
 - **Catalog growth.** Records are never pruned or superseded in
   storage; a long-lived node accumulates every record it has seen.
