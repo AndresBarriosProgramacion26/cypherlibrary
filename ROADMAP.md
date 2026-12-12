@@ -6,7 +6,7 @@ shelf and a reader needs to read, built and tested. A *living
 network* — many independent volunteers, an independent security
 review, a starter commons preserved by enough shelves — is the
 post-1.0 goal below; software alone cannot produce it, so it no
-longer sets the percentage. Current estimate: **~54%** (seed,
+longer sets the percentage. Current estimate: **~56%** (seed,
 adversarial ingest hardening, discovery with peer directory files,
 reader with local progress/bookmarks, resumable multi-peer fetching,
 catalog bundles, operator policy, EPUB/PDF metadata prefill, bulk
@@ -14,7 +14,7 @@ folder import, fetch lists, in-place EPUB/PDF text reading,
 reachability diagnosis, UPnP port mapping, replication health,
 curator blocklist with shared signed lists, serving rate limits, full-text search, faceted
 catalog search, curator key revocation/rotation, signed
-collection updates and preservation pledges).
+collection updates, preservation pledges, SOCKS5 proxy sync and a persistent full-text index).
 
 ## v0.1 — The seed (done; ~20% of the way to software v1.0)
 
@@ -186,8 +186,28 @@ that a work they care about has enough copies. Those are the product.
 
 ## v0.3 — Harden and widen (~80%)
 
-- [ ] Anonymity transport option for nodes and readers; encrypted
-  peer links by default.
+- [~] Anonymity transport option for nodes and readers; encrypted
+  peer links by default. First slice done (2026-12-12): outgoing
+  sync through a SOCKS5 proxy (`sync --proxy socks5://host:port`,
+  `sync-known --proxy ...`, library `proxy=` on the sync calls) —
+  the interface an anonymity network's local client offers.
+  Hostnames travel to the proxy as names and are resolved there,
+  never locally, so `.onion` shelf addresses are reachable and peer
+  names stay out of local DNS; catalog, chunks, peer gossip and
+  redirects all stay inside the proxy; environment proxy variables
+  are explicitly disabled so they cannot reroute the traffic; and
+  a dead, refusing, or authentication-demanding proxy fails closed
+  — nothing falls back to dialing the peer directly. Only the
+  no-authentication method is offered (credentials in the proxy
+  address are refused), and the port must be stated. Serving side:
+  a shelf served on loopback behind an anonymity network's
+  forwarding can be announced by its `.onion` address today (see
+  OPERATOR.md); nothing built-in manages that forwarding. Still
+  missing: encrypted peer links by default, proxy support in
+  `fetch-list`/`check-address`, and any anonymity guarantee beyond
+  what the proxy network itself provides — plain HTTP through a
+  proxy is readable at its exit unless the address is `.onion` or
+  HTTPS.
 - [~] Full-text search over locally held works; richer catalog search
   (facets, year ranges, language filters). First slice done
   (2026-12-12): `search --full-text` and the reader's "inside held
@@ -198,10 +218,9 @@ that a work they care about has enough copies. Those are the product.
   Catalog-only works are never fetched to search them; a work whose
   bytes do not parse as their claimed format or fail verification is
   skipped and counted; snippets are single printable lines, escaped
-  in the reader. Honest limit: no persistent index yet — each search
-  re-extracts under caps (500 works, 64 MiB per work, 20M extracted
-  characters) and says when it stopped early; scanned PDFs have no
-  text to find. Faceted catalog search done (2026-12-12):
+  in the reader. The scan is bounded (500 works, 64 MiB per work,
+  20M characters) and says when it stopped early; scanned PDFs have
+  no text to find. Faceted catalog search done (2026-12-12):
   `search --language/--format/--tag/--author/--year-from/--year-to/
   --curator/--held-only` and the reader's filter fields narrow the
   ranked results (any value within a facet, every facet across;
@@ -211,8 +230,19 @@ that a work they care about has enough copies. Those are the product.
   matches no year range, and malformed filters are reported as
   errors instead of looking like an empty library. Honest limit:
   facet fields are curator-asserted claims — only the curator key
-  is proven by the signature — and there is still no persistent
-  index.
+  is proven by the signature. Persistent full-text index done
+  (2026-12-12): extracted segments are cached in
+  `fulltext_index.json` beside the node's state (2,000 works / 20M
+  characters, oldest evicted, 64 MiB file cap on load) so repeat
+  searches do not re-parse every EPUB/PDF. It is derived data only —
+  never signed, synced, gossiped, or bundled; deleting it loses only
+  speed; a corrupt or hostile file loads empty or drops bad entries
+  one by one; an entry is used only for a work still held whose
+  bytes still verify (a tampered chunk is skipped and its entry
+  dropped), and unpinning or losing a work drops its extracted text
+  with the bytes, so the index never becomes a shadow copy. Honest
+  limit: it is a bounded extracted-text cache, not an inverted
+  index, and the per-search scan caps still apply.
 - [~] Replication health: how many independent nodes hold each work,
   "adopt an orphan" prompts for works with few copies, preservation
   pledges per collection. First slice done (2026-12-12): sync records
