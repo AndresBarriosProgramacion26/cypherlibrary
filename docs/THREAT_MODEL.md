@@ -57,6 +57,15 @@ says plainly which is which.
   resolves to a private address is not detected, and announcing
   publishes where a shelf lives — use the separate node key, and do
   not announce if being findable is itself the risk.
+- **Reader exposure.** The local reader serves full held works, not
+  just the catalog. It binds loopback by default and refuses
+  non-loopback `Host` headers there (DNS-rebinding guard), escapes
+  untrusted catalog metadata, and downloads are attachments with
+  `nosniff`, so a hostile record or a disguised-HTML work does not
+  execute in the reader's origin. But binding it beyond loopback
+  (`read --host 0.0.0.0`) publishes the shelf to the network with no
+  authentication — that is the operator's explicit choice, and
+  `serve` is the peer-facing surface.
 - **Key loss and key theft.** Lose a curator key and the pseudonym is
   unrecoverable. Steal it and the thief publishes as that curator.
   Guard `curator.key` like a diary key.

@@ -130,9 +130,25 @@ search server, so there is no one who can remove a work from
 everyone's results — and, honestly, you only find what your node has
 seen. Full-text search inside works is a roadmap item.
 
-## 8. What the protocol does not do yet
+## 8. The local reader
+
+The reader (`cypherlibrary/reader.py`, CLI `read`) is a local web
+front end over one node's own catalog and chunks: browse, search,
+work/collection/curator pages, TXT/MD opened in place, other formats
+downloaded as verified bytes for a local reader app. It never fetches
+from peers — a catalog-only work says so, and syncing remains the
+operator's explicit action. Catalog metadata is untrusted input:
+fields are HTML-escaped, downloads are attachments with `nosniff`
+and a sandbox policy, and pages carry a no-script
+Content-Security-Policy. The reader binds loopback by default and,
+when so bound, refuses non-loopback `Host` headers so a public
+hostname rebound to 127.0.0.1 cannot read the shelf through the
+operator's browser. Binding beyond loopback publishes every held
+work to whoever can reach the port; serving peers is `serve`.
+
+## 9. What the protocol does not do yet
 
 No NAT traversal, no anonymity transport, no
 encryption of works, no storage proofs or replication incentives, no
-parsing of document internals, no graphical reader. See
+parsing of document internals, no installable reader app yet. See
 [ROADMAP.md](../ROADMAP.md) and [THREAT_MODEL.md](THREAT_MODEL.md).
