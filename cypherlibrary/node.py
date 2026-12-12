@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 import json
 import math
+import ssl
 import threading
 import time
 import urllib.error
@@ -41,6 +42,7 @@ from .fulltext import (
     MAX_WORKS_SCANNED,
     READABLE_FORMATS,
     FullTextHit,
+    FullTextIndex,
     FullTextReport,
     extract_segments,
     match_segments,
@@ -55,6 +57,8 @@ from .ratelimit import CATALOG as RATE_CATALOG
 from .ratelimit import CHUNK as RATE_CHUNK
 from .ratelimit import RateLimiter
 from .search import SearchFilters, search_records
+from .socks import ProxyConfig, make_proxy_opener, parse_proxy
+from .tls import client_context, server_context
 from .trust import TrustList, normalize_curator_key
 from .work import (
     DEFAULT_CHUNK_SIZE,
@@ -215,6 +219,10 @@ class Node:
         self.holdings: dict = {}
         # Preservation pledges by target (follow ID or version ID).
         self.pledges: dict[str, Pledge] = {}
+        # Extracted-text cache for full-text search: derived, local,
+        # never synced or bundled (see fulltext.py). Loaded with the
+        # node and pruned to held works at the end of _load.
+        self.fulltext_index = FullTextIndex(self.path)
         if self.path:
             self.path.mkdir(parents=True, exist_ok=True)
             self._load()
@@ -399,6 +407,13 @@ class Node:
                     f"shelf."
                 ) from error
 
+        # Extracted text must not outlive the copy it came from: an
+        # index entry for a work this shelf no longer holds (unpinned
+        # while offline, chunks lost) is dropped and the drop saved.
+        self.fulltext_index.retain(
+            {wid for wid in self.manifests if self.has_work(wid)})
+        self.fulltext_index.save_if_dirty()
+
     def _save(self) -> None:
         if not self.path:
             return
@@ -472,6 +487,7 @@ class Node:
             json.dumps(self.holdings, ensure_ascii=False, indent=1),
             encoding="utf-8",
         )
+        self.fulltext_index.save_if_dirty()
         chunk_dir = self.path / "chunks"
         chunk_dir.mkdir(exist_ok=True)
         for cid, data in self.chunks.items():
@@ -966,6 +982,9 @@ class Node:
                 f"('pledge list' shows it), then unpin")
         was_pinned = work_id in self.pinned
         self.pinned.discard(work_id)
+        # The extracted text goes with the bytes: unpinning must not
+        # leave a searchable shadow copy behind.
+        self.fulltext_index.discard(work_id)
         manifest = self.manifests.pop(work_id, None)
         pending = self.pending.pop(work_id, None)
         self.declined.add(work_id)
@@ -1206,7 +1225,9 @@ class Node:
         return sorted(self.peers.values(), key=lambda peer: peer.created_at)
 
     def sync_from_known_peers(
-        self, allow_private: bool = False, timeout: float = 10.0
+        self, allow_private: bool = False, timeout: float = 10.0,
+        proxy: str | ProxyConfig | None = None,
+        tls_ca: str | Path | None = None,
     ) -> dict:
         """Sync from every known peer, one address each. This is the
         explicit operator action discovery feeds: learning an
@@ -1215,7 +1236,15 @@ class Node:
         skipped unless ``allow_private`` — a hostile announcement must
         not turn this node into a probe of its own local network; LAN
         volunteers opt in knowingly. A dead or hostile peer is counted
-        and skipped, never aborts the rest."""
+        and skipped, never aborts the rest. With ``proxy`` every
+        dial goes through that SOCKS5 proxy or not at all (see
+        socks.py); the private-address skip still applies, because a
+        hostile announcement must not probe the proxy's network
+        either."""
+        if proxy is not None:
+            proxy = parse_proxy(proxy)  # refuse a bad proxy before any dial
+        if tls_ca is not None:
+            client_context(tls_ca)  # refuse a bad CA file before any dial
         report = {"peers_tried": 0, "peers_synced": 0, "peers_failed": 0,
                   "peers_skipped_private": 0, "records": 0, "works": 0}
         for peer in self.known_peers():
@@ -1228,7 +1257,8 @@ class Node:
                 continue
             report["peers_tried"] += 1
             try:
-                result = self.sync_from_url(address, timeout=timeout)
+                result = self.sync_from_url(
+                    address, timeout=timeout, proxy=proxy, tls_ca=tls_ca)
             except Exception:
                 report["peers_failed"] += 1
                 continue
@@ -1280,8 +1310,10 @@ class Node:
 
     def search_full_text(self, query: str, limit: int = 50) -> FullTextReport:
         """Search inside held TXT/MD/EPUB/PDF works (never catalog-only
-        ones — nothing is fetched to search). Bounded scan; see
-        ``fulltext`` for the caps and the no-index-yet limit."""
+        ones — nothing is fetched to search). Bounded scan; extracted
+        segments are cached in the local full-text index, but the held
+        bytes are re-verified before a cached entry is trusted, so a
+        tampered chunk is skipped exactly as without the cache."""
         report = FullTextReport()
         held = []
         for work_id, manifest in self.manifests.items():
@@ -1292,6 +1324,8 @@ class Node:
                 held.append((records[0].title.lower(), work_id, manifest,
                              records[0], fmt))
         held.sort()
+        self.fulltext_index.retain(
+            {wid for wid in self.manifests if self.has_work(wid)})
         total_chars = 0
         for _, work_id, manifest, record, fmt in held:
             if report.scanned >= MAX_WORKS_SCANNED or \
@@ -1302,10 +1336,19 @@ class Node:
                 report.skipped += 1
                 continue
             try:
-                segments = extract_segments(fmt, self.get_work(work_id))
-            except (ValueError, IntegrityError, KeyError):
+                data = self.get_work(work_id)  # verifies every hash
+            except (IntegrityError, KeyError):
+                self.fulltext_index.discard(work_id)
                 report.skipped += 1
                 continue
+            segments = self.fulltext_index.get(work_id, fmt)
+            if segments is None:
+                try:
+                    segments = extract_segments(fmt, data)
+                except ValueError:
+                    report.skipped += 1
+                    continue
+                self.fulltext_index.put(work_id, fmt, segments)
             report.scanned += 1
             total_chars += sum(len(text) for _, text in segments)
             matched = match_segments(segments, query)
@@ -1316,6 +1359,7 @@ class Node:
                     occurrences=occurrences))
         report.hits.sort(key=lambda h: (-h.occurrences, h.record.title.lower()))
         report.hits = report.hits[:limit]
+        self.fulltext_index.save_if_dirty()
         return report
 
     def stats(self) -> dict:
@@ -1339,6 +1383,7 @@ class Node:
             "rotated_curators": sum(
                 1 for s in self.key_statements.values()
                 if s.kind != KIND_REVOKE),
+            "fulltext_indexed_works": len(self.fulltext_index),
             "holding_observations": sum(
                 len(holders) for holders in self.holdings.values()),
             "pin_policy": (
@@ -1763,6 +1808,7 @@ class Node:
         port: int = 0,
         rate_limiter: RateLimiter | bool | None = None,
         max_concurrent_requests: int = DEFAULT_MAX_CONCURRENT_REQUESTS,
+        tls_context: ssl.SSLContext | None = None,
     ) -> ThreadingHTTPServer:
         """HTTP server for this shelf.
 
@@ -1773,6 +1819,9 @@ class Node:
         shelf otherwise lets anyone spend the volunteer's bandwidth
         and CPU at full speed). ``max_concurrent_requests`` caps
         simultaneous handler threads; excess requests get 503.
+        ``tls_context`` (see tls.py) wraps the listening socket so
+        peers sync over HTTPS; without it the shelf serves plain
+        HTTP, readable to anyone on the path.
         """
         if max_concurrent_requests < 1:
             raise ValueError("max_concurrent_requests must be at least 1")
@@ -1849,7 +1898,11 @@ class Node:
                 else:
                     self._json({"error": "not found"}, status=404)
 
-        return ThreadingHTTPServer((host, port), Handler)
+        server = ThreadingHTTPServer((host, port), Handler)
+        if tls_context is not None:
+            server.socket = tls_context.wrap_socket(
+                server.socket, server_side=True)
+        return server
 
     def serve(
         self,
@@ -1857,13 +1910,23 @@ class Node:
         port: int = 8788,
         rate_limiter: RateLimiter | bool | None = None,
         max_concurrent_requests: int = DEFAULT_MAX_CONCURRENT_REQUESTS,
+        tls_cert: str | Path | None = None,
+        tls_key: str | Path | None = None,
     ) -> None:
+        # Build the context before binding: asking for TLS with
+        # unusable certificate material must fail, never serve plain.
+        context = (
+            server_context(tls_cert, tls_key)
+            if tls_cert is not None or tls_key is not None else None
+        )
         server = self.make_server(
             host, port,
             rate_limiter=rate_limiter,
             max_concurrent_requests=max_concurrent_requests,
+            tls_context=context,
         )
-        print(f"{self.name} serving on http://{host}:{server.server_address[1]} (Ctrl+C to stop)", flush=True)
+        scheme = "https" if context is not None else "http"
+        print(f"{self.name} serving on {scheme}://{host}:{server.server_address[1]} (Ctrl+C to stop)", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
@@ -1871,13 +1934,22 @@ class Node:
         finally:
             server.server_close()
 
-    def sync_from_url(self, base_url: str, timeout: float = 10.0) -> dict:
+    def sync_from_url(
+        self, base_url: str, timeout: float = 10.0,
+        proxy: str | ProxyConfig | None = None,
+        tls_ca: str | Path | None = None,
+    ) -> dict:
         """Pull from one peer node over HTTP, verifying everything.
         Raises if the peer's catalog cannot be fetched at all; works
         it cannot complete stay pending for a later peer."""
-        return self.sync_from_urls([base_url], timeout=timeout)
+        return self.sync_from_urls(
+            [base_url], timeout=timeout, proxy=proxy, tls_ca=tls_ca)
 
-    def sync_from_urls(self, base_urls: list[str], timeout: float = 10.0) -> dict:
+    def sync_from_urls(
+        self, base_urls: list[str], timeout: float = 10.0,
+        proxy: str | ProxyConfig | None = None,
+        tls_ca: str | Path | None = None,
+    ) -> dict:
         """Pull from several peers over HTTP in one round, fetching
         each chunk from whichever peer has it.
 
@@ -1887,7 +1959,32 @@ class Node:
         whose catalog cannot be fetched is counted in
         ``peers_failed`` while the others still serve. Raises only
         when no peer's catalog could be fetched.
+
+        With ``proxy`` (``socks5://host:port``) every request —
+        catalog, chunks, peer gossip, and any redirect — travels
+        through that SOCKS5 proxy, hostnames are resolved by the
+        proxy (so ``.onion`` shelves work and nothing leaks to local
+        DNS), and a proxy failure raises instead of falling back to
+        a direct connection.
+
+        An ``https://`` peer address is verified against the system
+        trust store, or — with ``tls_ca`` — only against that pinned
+        anchor (a shelf's self-signed certificate; see tls.py).
+        Verification is never skipped, and a bad CA file refuses
+        before any peer is dialed.
         """
+        # Parse first: a malformed proxy or CA file must refuse
+        # before any peer is dialed, never after some requests
+        # already went direct or unverified.
+        context = client_context(tls_ca) if tls_ca is not None else None
+        if proxy is not None:
+            open_url = make_proxy_opener(proxy, tls_context=context).open
+        elif context is not None:
+            open_url = urllib.request.build_opener(
+                urllib.request.HTTPSHandler(context=context)).open
+        else:
+            open_url = urllib.request.urlopen
+
         def fetch_json(url: str, max_bytes: int):
             # A rate-limited (429) peer is pacing us, not refusing:
             # wait as asked and retry, bounded, so a sync that
@@ -1897,7 +1994,7 @@ class Node:
             # stall the sync with long demanded sleeps.
             for attempt in range(MAX_RATE_LIMIT_RETRIES + 1):
                 try:
-                    with urllib.request.urlopen(url, timeout=timeout) as response:
+                    with open_url(url, timeout=timeout) as response:
                         body = response.read(max_bytes + 1)
                     break
                 except urllib.error.HTTPError as error:
@@ -2007,13 +2104,16 @@ def serve_in_thread(
     port: int = 0,
     rate_limiter: RateLimiter | bool | None = None,
     max_concurrent_requests: int = DEFAULT_MAX_CONCURRENT_REQUESTS,
+    tls_context: ssl.SSLContext | None = None,
 ):
     """Start a node's HTTP server in a background thread (tests/demo)."""
     server = node.make_server(
         host, port,
         rate_limiter=rate_limiter,
         max_concurrent_requests=max_concurrent_requests,
+        tls_context=tls_context,
     )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    return server, f"http://{host}:{server.server_address[1]}"
+    scheme = "https" if tls_context is not None else "http"
+    return server, f"{scheme}://{host}:{server.server_address[1]}"
