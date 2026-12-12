@@ -10,6 +10,9 @@ still identified only by its content hash.
 A collection is a signed, ordered list of works: a reading list, a
 preservation pledge ("this node keeps these"), a syllabus. Readers
 choose which collections to follow; nobody's collection is canonical.
+A curator updates a list by signing a new version in the same series
+(see Collection); shelves keep the history and follow the newest
+version, never a replayed old one.
 
 Editions link to each other with ``edition_of`` (the work ID of another
 edition), so a reader who finds the 1911 printing can walk to the 1923
@@ -20,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import secrets
 import time
 from dataclasses import asdict, dataclass, field
 
@@ -43,6 +47,24 @@ MAX_COLLECTION_NAME = 500
 MAX_COLLECTION_DESCRIPTION = 5_000
 MAX_COLLECTION_WORKS = 10_000
 MAX_CREATED_AT = 4_102_444_800  # 2100-01-01 UTC
+MAX_COLLECTION_VERSION = 1_000_000
+
+
+def is_valid_collection_id(value: object) -> bool:
+    return (isinstance(value, str) and value.startswith("cl1col-")
+            and is_hex(value.removeprefix("cl1col-"), 64))
+
+
+def is_valid_series_id(value: object) -> bool:
+    """A collection series: the stable name of one curator's list
+    across its signed versions. Scoped by the curator key, so the
+    same series string under another key is a different list."""
+    return (isinstance(value, str) and value.startswith("cl1ser-")
+            and is_hex(value.removeprefix("cl1ser-"), 32))
+
+
+def new_series_id() -> str:
+    return f"cl1ser-{secrets.token_hex(16)}"
 
 
 def _is_int(value: object) -> bool:
@@ -207,7 +229,18 @@ def record_for_work(
 
 @dataclass
 class Collection:
-    """A signed, ordered list of work IDs curated by one key."""
+    """A signed, ordered list of work IDs curated by one key.
+
+    Versioned collections carry a ``series`` (stable across updates),
+    a ``version`` counting from 1, and ``previous`` (the collection
+    ID this version replaces). An update is a new signed collection
+    in the same series; shelves keep every version they have seen as
+    history and treat the highest version as current, so replaying
+    an old version can never roll a list back. Collections signed
+    before versioning existed have none of the three fields (version
+    0 here) and still verify: their payload omits the fields exactly
+    as it did when they were signed.
+    """
 
     name: str
     description: str = ""
@@ -215,10 +248,31 @@ class Collection:
     curator: str = ""
     created_at: int = 0
     signature: str = ""
+    series: str = ""
+    version: int = 0
+    previous: str = ""
+
+    @property
+    def is_versioned(self) -> bool:
+        return bool(self.series)
+
+    @property
+    def follow_id(self) -> str:
+        """What a follower puts in a pinning policy to track this
+        list's current version: series *and* curator key. The bare
+        series string is not enough — another key can copy it and
+        sign its own list under it, and followers must never pin
+        from the copy."""
+        return f"{self.series}@{self.curator}" if self.series else ""
 
     def unsigned_payload(self) -> dict:
         payload = asdict(self)
         payload.pop("signature")
+        if not self.series and not self.version and not self.previous:
+            # Legacy collection: signed before these fields existed,
+            # so they are not part of what was signed.
+            for key in ("series", "version", "previous"):
+                payload.pop(key)
         return payload
 
     @property
@@ -230,6 +284,12 @@ class Collection:
         return pseudonym_for(self.curator) if self.curator else ""
 
     def sign_with(self, identity: Identity) -> "Collection":
+        if not self.series and not self.version and not self.previous:
+            # A newly signed collection starts a series at version 1.
+            # (An update is constructed with its series/version/
+            # previous already set; see Node.update_collection.)
+            self.series = new_series_id()
+            self.version = 1
         self.curator = identity.public_key_hex
         if not self.created_at:
             self.created_at = int(time.time())
@@ -249,7 +309,21 @@ class Collection:
             return False
         if not is_hex(self.curator, 64) or not is_hex(self.signature, 128):
             return False
-        return _is_int(self.created_at) and 0 <= self.created_at <= MAX_CREATED_AT
+        if not (_is_int(self.created_at)
+                and 0 <= self.created_at <= MAX_CREATED_AT):
+            return False
+        if not self.series and not self.version and not self.previous:
+            return True  # legacy, unversioned
+        if not is_valid_series_id(self.series):
+            return False
+        if not (_is_int(self.version)
+                and 1 <= self.version <= MAX_COLLECTION_VERSION):
+            return False
+        # Version 1 may name the legacy collection it succeeds;
+        # later versions must name the version they replace.
+        if self.version == 1:
+            return not self.previous or is_valid_collection_id(self.previous)
+        return is_valid_collection_id(self.previous)
 
     def verify(self) -> bool:
         if not self.validate():

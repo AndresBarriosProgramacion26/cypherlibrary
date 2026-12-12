@@ -17,16 +17,44 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import threading
+import time
+import urllib.error
 import urllib.request
+from dataclasses import replace as _replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable
 
-from .catalog import CatalogRecord, Collection, record_for_work
+from .catalog import (
+    MAX_COLLECTION_VERSION,
+    CatalogRecord,
+    Collection,
+    is_valid_series_id,
+    new_series_id,
+    record_for_work,
+)
+from .fulltext import (
+    MAX_TOTAL_TEXT_CHARS,
+    MAX_WORK_BYTES,
+    MAX_WORKS_SCANNED,
+    READABLE_FORMATS,
+    FullTextHit,
+    FullTextReport,
+    extract_segments,
+    match_segments,
+)
+from .health import prune_holdings, record_observation, sanitize_holdings
 from .identity import Identity
+from .keystatements import KIND_REVOKE, KeyStatement, supersedes
 from .peers import PeerAnnouncement, PeerDirectory, is_public_address
-from .search import search_records
+from .policy import PinPolicy
+from .ratelimit import CATALOG as RATE_CATALOG
+from .ratelimit import CHUNK as RATE_CHUNK
+from .ratelimit import RateLimiter
+from .search import SearchFilters, search_records
+from .trust import TrustList, normalize_curator_key
 from .work import (
     DEFAULT_CHUNK_SIZE,
     MAX_CHUNK_SIZE,
@@ -45,10 +73,61 @@ MAX_RECORDS_PER_SYNC = 100_000
 MAX_COLLECTIONS_PER_SYNC = 10_000
 MAX_PEERS_PER_SYNC = 1_000
 MAX_KNOWN_PEERS = 1_000
+# Key statements (revocation/rotation) are cheap to mint for fresh
+# keys nobody follows, so stored statements are capped like blocked
+# curators. A statement about a curator this shelf holds material
+# from is always accepted past the cap: that is exactly the
+# revocation that must not be crowded out by a flood.
+MAX_KEY_STATEMENTS_PER_SYNC = 10_000
+MAX_KNOWN_KEY_STATEMENTS = 100_000
+# Partial (pending) works: chunks fetched for a work no single peer
+# completed yet. They are kept so the next peer only has to supply the
+# missing chunks, but a manifest is not proven until the assembled
+# bytes hash to the work ID, so pending storage gets its own caps —
+# a peer that withholds the last chunk of many fake works must not
+# fill the disk with unverifiable partials.
+MAX_PENDING_WORKS = 1_000
+MAX_MANIFESTS_PER_WORK = 4
+DEFAULT_MAX_PENDING_BYTES = 512 * 1024**2
 MAX_CATALOG_BYTES = 64 * 1024**2
 MAX_PEERS_BYTES = 4 * 1024**2
 # A chunk is at most MAX_CHUNK_SIZE bytes; base64 inflates by 4/3.
 MAX_CHUNK_RESPONSE_BYTES = MAX_CHUNK_SIZE * 4 // 3 + 4096
+# Serving: how many HTTP requests one shelf answers at once. Each
+# request runs in its own thread, so without a cap a flood is also a
+# thread flood; excess requests get 503 and may retry.
+DEFAULT_MAX_CONCURRENT_REQUESTS = 32
+# Sync client: a peer answering 429 is asked to wait, not refused
+# forever. Retries are bounded and each wait capped, so a hostile
+# peer cannot stall a sync by demanding long sleeps.
+MAX_RATE_LIMIT_RETRIES = 3
+MAX_RATE_LIMIT_WAIT_SECONDS = 5.0
+
+
+def _rate_limit_wait(error: urllib.error.HTTPError) -> float | None:
+    """Seconds a 429 asks us to wait, capped; None if unusable.
+
+    Prefers the body's ``retry_after_seconds`` (sub-second pacing
+    for chunk budgets) over the whole-second ``Retry-After`` header.
+    A peer demanding a wait past the cap, or a nonsensical one, is
+    not obeyed: the request fails and resumable fetching retries on
+    a later sync instead.
+    """
+    wait = None
+    try:
+        payload = json.loads(error.read(4096).decode("utf-8"))
+        if isinstance(payload, dict):
+            wait = float(payload["retry_after_seconds"])
+    except Exception:
+        wait = None
+    if wait is None:
+        try:
+            wait = float(error.headers.get("Retry-After", ""))
+        except (TypeError, ValueError):
+            return None
+    if not math.isfinite(wait) or wait < 0 or wait > MAX_RATE_LIMIT_WAIT_SECONDS:
+        return None
+    return wait
 
 
 class Node:
@@ -64,6 +143,28 @@ class Node:
     sync refuses works that would push stored chunks past the budget
     (counted as ``skipped`` in the sync report) instead of filling
     the volunteer's disk. Default: no budget — pin selectively.
+    ``pin_policy``: a :class:`~cypherlibrary.policy.PinPolicy` —
+    pin only works matching the operator's languages/tags/formats/
+    curators/collections/size ceiling. Persisted as ``policy.json``
+    in the data directory and reloaded on start, so a CLI volunteer
+    sets it once (``policy set``) and every sync obeys it. Default:
+    the persisted policy if one exists, else pin everything.
+    ``trust_list``: a :class:`~cypherlibrary.trust.TrustList` of
+    curator keys whose records and collections this shelf refuses at
+    every ingest path. Persisted as ``trust.json`` and reloaded on
+    start. Default: the persisted list if one exists, else nobody
+    blocked.
+    ``max_pending_bytes``: cap on chunks kept for incomplete works
+    (fetched, hash-verified, but the work is not assembled yet).
+    Keeping them makes fetching resumable across peers; the cap
+    bounds what a chunk-withholding peer can make this node store
+    for works that may never complete or prove genuine.
+
+    The node also keeps the curator key statements it has learned
+    (signed revocations/rotations, see keystatements.py), persisted
+    as ``key_statements.json``: a revoked curator's material is
+    refused and purged, a rotated-away key's later-dated material is
+    refused. Statements gossip on sync and in catalog bundles.
     """
 
     def __init__(
@@ -71,18 +172,38 @@ class Node:
         name: str = "node",
         path: str | Path | None = None,
         accept_work: Callable[[CatalogRecord], bool] | None = None,
+        pin_policy: PinPolicy | None = None,
+        trust_list: TrustList | None = None,
         max_storage_bytes: int | None = None,
+        max_pending_bytes: int = DEFAULT_MAX_PENDING_BYTES,
     ) -> None:
         self.name = name
         self.path = Path(path) if path else None
         self.accept_work = accept_work or (lambda record: True)
+        self.pin_policy = pin_policy
+        self._trust_list_given = trust_list is not None
+        self.trust_list = trust_list if trust_list is not None else TrustList()
         self.max_storage_bytes = max_storage_bytes
+        self.max_pending_bytes = max_pending_bytes
         self.records: dict[str, CatalogRecord] = {}
         self.collections: dict[str, Collection] = {}
         self.manifests: dict[str, Manifest] = {}
+        # Incomplete works: manifest kept, some chunks held, never
+        # pinned or served as held until assembly verifies.
+        self.pending: dict[str, Manifest] = {}
         self.chunks: dict[str, bytes] = {}
         self.pinned: set[str] = set()
+        # Works the operator explicitly unpinned: sync must not
+        # quietly re-pin them next round. ``allow_work`` lifts this.
+        self.declined: set[str] = set()
         self.peers: dict[str, PeerAnnouncement] = {}
+        # Signed curator key statements learned so far, by curator
+        # key: at most one per key, the one supersedes() kept.
+        self.key_statements: dict[str, KeyStatement] = {}
+        # Replication-health sightings of other shelves, gathered
+        # during sync: work ID -> source label -> served/claimed
+        # timestamps (see health.py for why they stay separate).
+        self.holdings: dict = {}
         if self.path:
             self.path.mkdir(parents=True, exist_ok=True)
             self._load()
@@ -106,15 +227,68 @@ class Node:
                 return []
             return data if isinstance(data, list) else []
 
+        # The trust list loads first and fails closed, like the
+        # policy: a corrupt file must stop the node, never silently
+        # unblock curators the operator blocked.
+        trust_file = self.path / "trust.json"
+        if not self._trust_list_given and trust_file.exists():
+            try:
+                self.trust_list = TrustList.from_dict(
+                    json.loads(trust_file.read_text(encoding="utf-8"))
+                )
+            except (OSError, ValueError) as error:
+                raise ValueError(
+                    f"refusing to start with an unreadable trust list "
+                    f"in {trust_file}: {error}. Fix or delete the file; "
+                    f"deleting it means nobody is blocked."
+                ) from error
+        # Key statements load before the catalog and fail closed,
+        # like the trust list: a corrupt file must stop the node,
+        # never silently resurrect a revoked curator. Deleting the
+        # file is the operator's explicit reset; statements re-gossip
+        # from peers on later syncs.
+        statements_file = self.path / "key_statements.json"
+        if statements_file.exists():
+            try:
+                raw_statements = json.loads(
+                    statements_file.read_text(encoding="utf-8"))
+                if not isinstance(raw_statements, list):
+                    raise ValueError("key statements must be a JSON list")
+                if len(raw_statements) > MAX_KNOWN_KEY_STATEMENTS:
+                    raise ValueError("too many key statements")
+                for data in raw_statements:
+                    if not isinstance(data, dict):
+                        raise ValueError("key statement is not an object")
+                    statement = KeyStatement.from_dict(data)
+                    if not statement.verify():
+                        raise ValueError(
+                            "key statement does not verify: "
+                            f"{statement.curator!r}")
+                    held = self.key_statements.get(statement.curator)
+                    if supersedes(statement, held):
+                        self.key_statements[statement.curator] = statement
+            except (OSError, ValueError, TypeError) as error:
+                raise ValueError(
+                    f"refusing to start with unreadable key statements "
+                    f"in {statements_file}: {error}. Fix or delete the "
+                    f"file; deleting it means no curator is treated as "
+                    f"revoked or rotated until statements gossip back."
+                ) from error
         for data in load_list("records.json"):
             if isinstance(data, dict):
                 record = CatalogRecord.from_dict(data)
-                if record.verify():
+                if record.verify() and not self.trust_list.is_blocked(
+                    record.curator
+                ) and self._statement_accepts(record.curator, record.created_at):
                     self.records[record.record_id] = record
         for data in load_list("collections.json"):
             if isinstance(data, dict):
                 collection = Collection.from_dict(data)
-                if collection.verify():
+                if collection.verify() and not self.trust_list.is_blocked(
+                    collection.curator
+                ) and self._statement_accepts(
+                    collection.curator, collection.created_at
+                ):
                     self.collections[collection.collection_id] = collection
         for data in load_list("manifests.json"):
             try:
@@ -122,6 +296,13 @@ class Node:
             except IntegrityError:
                 continue
             self.manifests[manifest.work_id] = manifest
+        for data in load_list("pending.json")[:MAX_PENDING_WORKS]:
+            try:
+                manifest = Manifest.from_dict(data)
+            except IntegrityError:
+                continue
+            if manifest.work_id not in self.manifests:
+                self.pending[manifest.work_id] = manifest
         self.pinned = {
             work_id for work_id in load_list("pinned.json")
             if is_valid_work_id(work_id)
@@ -131,6 +312,14 @@ class Node:
                 announcement = PeerAnnouncement.from_dict(data)
                 if announcement.verify() and announcement.is_fresh():
                     self.peers[announcement.node_key] = announcement
+        holdings_file = self.path / "holdings.json"
+        if holdings_file.exists():
+            try:
+                raw_holdings = json.loads(
+                    holdings_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                raw_holdings = None
+            self.holdings = sanitize_holdings(raw_holdings, int(time.time()))
         chunk_dir = self.path / "chunks"
         if chunk_dir.exists():
             for chunk_file in chunk_dir.iterdir():
@@ -142,6 +331,37 @@ class Node:
                     continue
                 if chunk_id_for(data) == chunk_file.name:
                     self.chunks[chunk_file.name] = data
+        # Operator choices fail closed: a corrupt policy or declined
+        # list must stop the node, never silently widen what it pins
+        # back to "everything".
+        policy_file = self.path / "policy.json"
+        if self.pin_policy is None and policy_file.exists():
+            try:
+                self.pin_policy = PinPolicy.from_dict(
+                    json.loads(policy_file.read_text(encoding="utf-8"))
+                )
+            except (OSError, ValueError) as error:
+                raise ValueError(
+                    f"refusing to start with an unreadable pinning "
+                    f"policy in {policy_file}: {error}. Fix or delete "
+                    f"the file; deleting it means pin everything."
+                ) from error
+        declined_file = self.path / "declined.json"
+        if declined_file.exists():
+            try:
+                declined = json.loads(declined_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as error:
+                raise ValueError(
+                    f"refusing to start with an unreadable declined "
+                    f"list in {declined_file}: {error}"
+                ) from error
+            if not isinstance(declined, list):
+                raise ValueError(
+                    f"declined list in {declined_file} must be a JSON list"
+                )
+            self.declined = {
+                work_id for work_id in declined if is_valid_work_id(work_id)
+            }
 
     def _save(self) -> None:
         if not self.path:
@@ -158,11 +378,50 @@ class Node:
             json.dumps([m.to_dict() for m in self.manifests.values()], indent=1),
             encoding="utf-8",
         )
+        (self.path / "pending.json").write_text(
+            json.dumps([m.to_dict() for m in self.pending.values()], indent=1),
+            encoding="utf-8",
+        )
         (self.path / "pinned.json").write_text(
             json.dumps(sorted(self.pinned), indent=1), encoding="utf-8"
         )
+        (self.path / "declined.json").write_text(
+            json.dumps(sorted(self.declined), indent=1), encoding="utf-8"
+        )
+        policy_file = self.path / "policy.json"
+        if self.pin_policy is None or self.pin_policy.is_unrestricted:
+            policy_file.unlink(missing_ok=True)
+        else:
+            policy_file.write_text(
+                json.dumps(self.pin_policy.to_dict(), indent=1),
+                encoding="utf-8",
+            )
+        trust_file = self.path / "trust.json"
+        if self.trust_list.blocked:
+            trust_file.write_text(
+                json.dumps(self.trust_list.to_dict(), indent=1),
+                encoding="utf-8",
+            )
+        else:
+            trust_file.unlink(missing_ok=True)
+        statements_file = self.path / "key_statements.json"
+        if self.key_statements:
+            statements_file.write_text(
+                json.dumps(
+                    [s.to_dict() for s in sorted(
+                        self.key_statements.values(), key=lambda s: s.curator)],
+                    ensure_ascii=False, indent=1,
+                ),
+                encoding="utf-8",
+            )
+        else:
+            statements_file.unlink(missing_ok=True)
         (self.path / "peers.json").write_text(
             json.dumps([p.to_dict() for p in self.peers.values()], ensure_ascii=False, indent=1),
+            encoding="utf-8",
+        )
+        (self.path / "holdings.json").write_text(
+            json.dumps(self.holdings, ensure_ascii=False, indent=1),
             encoding="utf-8",
         )
         chunk_dir = self.path / "chunks"
@@ -171,8 +430,32 @@ class Node:
             chunk_file = chunk_dir / cid
             if not chunk_file.exists():
                 chunk_file.write_bytes(data)
+        # Chunks dropped from memory (a pending work that proved to
+        # be manifest poisoning) must not resurrect from disk on the
+        # next load: the in-memory set is the shelf's truth.
+        for chunk_file in chunk_dir.iterdir():
+            if is_hex(chunk_file.name, 64) and chunk_file.name not in self.chunks:
+                try:
+                    chunk_file.unlink()
+                except OSError:
+                    pass
 
     # -- adding works ---------------------------------------------------
+    def _refuse_dead_key(self, identity: Identity, what: str) -> None:
+        statement = self.key_statements.get(identity.public_key_hex)
+        if statement is not None:
+            successor = (
+                f" Sign with the successor key {statement.successor} "
+                f"({statement.successor_pseudonym}) instead."
+                if statement.successor else ""
+            )
+            raise ValueError(
+                f"curator key {identity.pseudonym} is "
+                f"{'revoked' if statement.kind == KIND_REVOKE else 'rotated away'}"
+                f" on this shelf; refusing to sign new {what} with it."
+                f"{successor}"
+            )
+
     def add_work(
         self,
         data: bytes,
@@ -186,8 +469,16 @@ class Node:
 
         Adding the same bytes again returns a record for the same work
         ID and stores no duplicate chunks (deduplication by hash).
+
+        Refuses to sign with a key this shelf knows is revoked or
+        rotated away: every shelf that learned the statement would
+        refuse the record, so signing anyway would silently publish
+        into the void. Sign with the successor key instead.
         """
+        self._refuse_dead_key(identity, "records")
         manifest, chunks = split_work(data, chunk_size=chunk_size)
+        self.pending.pop(manifest.work_id, None)
+        self.declined.discard(manifest.work_id)
         self.manifests[manifest.work_id] = manifest
         self.chunks.update(chunks)
         self.pinned.add(manifest.work_id)
@@ -197,8 +488,14 @@ class Node:
         return record
 
     def add_record(self, record: CatalogRecord) -> bool:
-        """Accept a catalog record if its signature verifies."""
+        """Accept a catalog record if its signature verifies, its
+        curator is not on this shelf's blocklist, and no key statement
+        (revocation, or rotation dated before the record) refuses it."""
+        if self.trust_list.is_blocked(record.curator):
+            return False
         if not record.verify():
+            return False
+        if not self._statement_accepts(record.curator, record.created_at):
             return False
         is_new = record.record_id not in self.records
         self.records[record.record_id] = record
@@ -207,7 +504,11 @@ class Node:
         return is_new
 
     def add_collection(self, collection: Collection) -> bool:
+        if self.trust_list.is_blocked(collection.curator):
+            return False
         if not collection.verify():
+            return False
+        if not self._statement_accepts(collection.curator, collection.created_at):
             return False
         is_new = collection.collection_id not in self.collections
         self.collections[collection.collection_id] = collection
@@ -218,14 +519,450 @@ class Node:
     def publish_collection(
         self, identity: Identity, name: str, work_ids: list[str], description: str = ""
     ) -> Collection:
-        collection = Collection(name=name, description=description, work_ids=list(work_ids))
+        """Sign version 1 of a new collection series and keep it.
+
+        Refuses a dead (revoked/rotated) key and a blocked own key
+        instead of returning a collection this shelf did not keep.
+        """
+        self._refuse_dead_key(identity, "collections")
+        collection = Collection(
+            name=name, description=description,
+            work_ids=list(dict.fromkeys(work_ids)),
+        )
         collection.sign_with(identity)
-        self.add_collection(collection)
+        if not self.add_collection(collection):
+            raise ValueError(
+                "this shelf refused the collection (blocked curator "
+                "key, or the fields failed validation)"
+            )
         return collection
+
+    # -- collection versions -------------------------------------------
+    def collection_history(
+        self, curator: str, series: str
+    ) -> list[Collection]:
+        """Every held version of one curator's series, oldest first."""
+        return sorted(
+            (c for c in self.collections.values()
+             if c.curator == curator and c.series == series and series),
+            key=lambda c: (c.version, c.created_at, c.collection_id),
+        )
+
+    def collection_forks(self) -> list[list[Collection]]:
+        """Series whose highest version arrived as two different
+        signed collections (the curator signed twice at one version,
+        or a stolen key did). There is no honest winner: the fork is
+        reported, and no version of it counts as current."""
+        by_series: dict[tuple[str, str], list[Collection]] = {}
+        for collection in self.collections.values():
+            if collection.series:
+                by_series.setdefault(
+                    (collection.curator, collection.series), []
+                ).append(collection)
+        forks = []
+        for versions in by_series.values():
+            top = max(c.version for c in versions)
+            leaders = [c for c in versions if c.version == top]
+            if len(leaders) > 1:
+                forks.append(sorted(
+                    leaders, key=lambda c: c.collection_id))
+        return forks
+
+    def current_collections(self) -> list[Collection]:
+        """The version of each list a reader should see: the highest
+        version of every series, plus legacy unversioned collections
+        (each its own list). A forked series contributes nothing —
+        picking a winner by arrival order would let whoever syncs
+        first decide what followers pin."""
+        forked = {
+            (leaders[0].curator, leaders[0].series)
+            for leaders in self.collection_forks()
+        }
+        current: dict[tuple[str, str], Collection] = {}
+        legacy: list[Collection] = []
+        for collection in self.collections.values():
+            if not collection.series:
+                legacy.append(collection)
+                continue
+            key = (collection.curator, collection.series)
+            if key in forked:
+                continue
+            held = current.get(key)
+            if held is None or collection.version > held.version:
+                current[key] = collection
+        return legacy + list(current.values())
+
+    def find_collection(self, target: str) -> Collection | None:
+        """Resolve a collection ID, or a series ID to its current
+        version (None when the series is unknown or forked)."""
+        held = self.collections.get(target)
+        if held is not None:
+            return held
+        if is_valid_series_id(target):
+            matches = [
+                c for c in self.current_collections()
+                if c.series == target
+            ]
+            # A series string is scoped by curator; if two curators
+            # somehow use it, the bare series names neither.
+            if len(matches) == 1:
+                return matches[0]
+        return None
+
+    def update_collection(
+        self,
+        identity: Identity,
+        target: str,
+        *,
+        work_ids: list[str] | None = None,
+        add: list[str] | None = None,
+        remove: list[str] | None = None,
+        name: str | None = None,
+        description: str | None = None,
+    ) -> Collection:
+        """Sign the next version of your own collection.
+
+        ``target`` is a series ID or any held version's collection
+        ID; the new version always succeeds the current one, so an
+        update based on a stale copy still lands on top of the
+        newest list instead of forking it. Only the curator key
+        that signed the series can update it — a series string
+        copied by another key is that key's own list. Updating a
+        legacy unversioned collection starts a series whose first
+        version names the legacy collection as its predecessor.
+        """
+        self._refuse_dead_key(identity, "collections")
+        base = self.find_collection(target)
+        if base is None and is_valid_series_id(target):
+            # Bare series, ambiguous across curators in general —
+            # but the updating key disambiguates its own list.
+            own = [
+                c for c in self.current_collections()
+                if c.series == target
+                and c.curator == identity.public_key_hex
+            ]
+            base = own[0] if len(own) == 1 else None
+        if base is None:
+            raise ValueError(
+                f"no current collection {target!r} on this shelf "
+                "(unknown, or its newest version is forked — publish "
+                "a new series to resolve a fork)"
+            )
+        if base.curator != identity.public_key_hex:
+            raise ValueError(
+                "only the curator key that signed a collection can "
+                "update it; publish your own collection instead"
+            )
+        if base.series:
+            own = [
+                c for c in self.current_collections()
+                if c.series == base.series
+                and c.curator == identity.public_key_hex
+            ]
+            current = own[0] if len(own) == 1 else None
+            if current is None:
+                raise ValueError(
+                    "this collection's newest version is forked; "
+                    "publish a new series to resolve it"
+                )
+            base = current
+            if base.version >= MAX_COLLECTION_VERSION:
+                raise ValueError("collection version limit reached")
+            series, version = base.series, base.version + 1
+        else:
+            series, version = new_series_id(), 1
+        works = list(base.work_ids) if work_ids is None else list(work_ids)
+        for work_id in remove or []:
+            works = [w for w in works if w != work_id]
+        for work_id in add or []:
+            if work_id not in works:
+                works.append(work_id)
+        works = list(dict.fromkeys(works))
+        if not all(is_valid_work_id(w) for w in works):
+            raise ValueError("work IDs must look like cl1-<sha256>")
+        updated = Collection(
+            name=base.name if name is None else name,
+            description=(
+                base.description if description is None else description
+            ),
+            work_ids=works,
+            series=series,
+            version=version,
+            previous=base.collection_id,
+        )
+        updated.sign_with(identity)
+        if not self.add_collection(updated):
+            raise ValueError(
+                "this shelf refused the update (blocked curator key, "
+                "or the fields failed validation)"
+            )
+        return updated
+
+    # -- operator control: policy, unpin, prune ---------------------------
+    def set_pin_policy(self, policy: PinPolicy | None) -> None:
+        """Set (or clear, with None) the standing pinning policy.
+
+        Persisted in the data directory, so it survives restarts and
+        binds every later sync. It governs future syncs only: works
+        already pinned stay pinned until ``unpin`` — narrowing a
+        policy must not silently delete a shelf.
+        """
+        self.pin_policy = policy
+        self._save()
+
+    def _selected_collection_works(self) -> set[str]:
+        """Work IDs the pinning policy's collection filter selects:
+        exact version IDs as named, plus the *current* version of
+        each named series, named as ``series@curator`` so a copied
+        series string under another key selects nothing (an update
+        that drops a work stops
+        pinning it; one that adds a work starts; a forked series
+        selects nothing until the curator resolves it)."""
+        if self.pin_policy is None or not self.pin_policy.collections:
+            return set()
+        selected = self.pin_policy.collections
+        works: set[str] = set()
+        for collection in self.collections.values():
+            if collection.collection_id in selected:
+                works.update(collection.work_ids)
+        for collection in self.current_collections():
+            if collection.follow_id and collection.follow_id in selected:
+                works.update(collection.work_ids)
+        return works
+
+    def _accepts(
+        self, record: CatalogRecord,
+        selected_works: set[str] | None = None,
+    ) -> bool:
+        """May sync pin the work this record describes? The callback,
+        the standing policy, and the declined list must all allow it.
+        A record from a curator the policy does not name cannot pass
+        a curator filter by asserting the right tags."""
+        if record.work_id in self.declined:
+            return False
+        if not self.accept_work(record):
+            return False
+        if self.pin_policy is None:
+            return True
+        if selected_works is None:
+            selected_works = self._selected_collection_works()
+        in_selected = record.work_id in selected_works
+        return self.pin_policy.matches(
+            record, in_selected_collection=in_selected
+        )
+
+    def unpin(self, work_id: str) -> dict:
+        """Stop preserving a work here, and prune its bytes.
+
+        Removes the pin (and any pending partial), drops the
+        manifest, and deletes chunks no other held or pending work
+        references — shared chunks survive. The catalog record stays:
+        the shelf still knows the work exists, it just no longer
+        keeps a copy. The work is added to the declined list so the
+        next sync does not quietly re-pin it; ``allow_work`` lifts
+        that. Returns what was freed.
+        """
+        was_pinned = work_id in self.pinned
+        self.pinned.discard(work_id)
+        manifest = self.manifests.pop(work_id, None)
+        pending = self.pending.pop(work_id, None)
+        self.declined.add(work_id)
+        candidate_cids = set()
+        for held in (manifest, pending):
+            if held is not None:
+                candidate_cids.update(held.chunk_ids)
+        before = len(self.chunks)
+        freed = self._prune_unreferenced(candidate_cids)
+        self._save()
+        return {
+            "work_id": work_id,
+            "was_pinned": was_pinned,
+            "chunks_removed": before - len(self.chunks),
+            "bytes_freed": freed,
+        }
+
+    def allow_work(self, work_id: str) -> bool:
+        """Lift an earlier ``unpin``: the next sync may pin the work
+        again (subject to policy). Returns True if it was declined.
+        This fetches nothing by itself."""
+        was_declined = work_id in self.declined
+        self.declined.discard(work_id)
+        if was_declined:
+            self._save()
+        return was_declined
+
+    # -- curator trust list ------------------------------------------------
+    def block_curator(self, curator: str) -> dict:
+        """Block a curator key on this shelf and purge what it signed.
+
+        Their records and collections already held are removed (so
+        search and the reader stop showing them and this shelf stops
+        re-serving them), pending partials no remaining record
+        vouches for are dropped with their unreferenced chunks, and
+        every later sync or bundle import refuses their material.
+        Works already pinned stay pinned — the bytes are
+        hash-verified; ``unpin`` prunes them individually. Blocking
+        is local to this shelf and blocks a key, not a person: a
+        spammer can mint a new key, and other curators' records for
+        the same works are untouched.
+        """
+        key = normalize_curator_key(curator)
+        newly = self.trust_list.block(key)
+        purged = self._purge_curator_material(key)
+        self._save()
+        return {"curator": key, "newly_blocked": newly, **purged}
+
+    def _purge_curator_material(
+        self, key: str, *, dated_after: int | None = None
+    ) -> dict:
+        """Remove held records/collections signed by ``key`` (all of
+        them, or only those dated after ``dated_after`` — a rotation
+        keeps the old key's earlier material), drop pending partials
+        no remaining record vouches for, and prune their unreferenced
+        chunks. Pinned works stay pinned. Does not save; callers do."""
+        def doomed(created_at: object) -> bool:
+            if dated_after is None:
+                return True
+            return not (
+                isinstance(created_at, int)
+                and not isinstance(created_at, bool)
+                and created_at <= dated_after
+            )
+
+        purged_records = [
+            record_id for record_id, record in self.records.items()
+            if record.curator == key and doomed(record.created_at)
+        ]
+        for record_id in purged_records:
+            del self.records[record_id]
+        purged_collections = [
+            collection_id
+            for collection_id, collection in self.collections.items()
+            if collection.curator == key and doomed(collection.created_at)
+        ]
+        for collection_id in purged_collections:
+            del self.collections[collection_id]
+        vouched = {record.work_id for record in self.records.values()}
+        candidate_cids = set()
+        dropped_pending = 0
+        for work_id in list(self.pending):
+            if work_id not in vouched and work_id not in self.pinned:
+                candidate_cids.update(self.pending.pop(work_id).chunk_ids)
+                dropped_pending += 1
+        freed = self._prune_unreferenced(candidate_cids)
+        return {
+            "records_purged": len(purged_records),
+            "collections_purged": len(purged_collections),
+            "pending_dropped": dropped_pending,
+            "bytes_freed": freed,
+        }
+
+    def apply_blocklist(self, blocklist, own_key: str = "") -> dict:
+        """Adopt a verified signed blocklist the operator chose.
+
+        Every listed key is blocked and purged exactly as with
+        ``block_curator``, except the operator's own key and the
+        publisher's own key, which are skipped and counted — a list
+        must never make a shelf block itself or its publisher.
+        Already-blocked keys are counted, not re-purged. The caller
+        is responsible for having previewed the list and for the
+        decision to trust its publisher; the signature alone proves
+        only who published it."""
+        own = own_key.lower() if isinstance(own_key, str) else ""
+        report = {"newly_blocked": 0, "already_blocked": 0,
+                  "skipped_own": 0, "skipped_publisher": 0,
+                  "records_purged": 0, "collections_purged": 0,
+                  "pending_dropped": 0, "bytes_freed": 0}
+        for key in blocklist.blocked:
+            if own and key == own:
+                report["skipped_own"] += 1
+                continue
+            if key == blocklist.publisher:
+                report["skipped_publisher"] += 1
+                continue
+            if self.trust_list.is_blocked(key):
+                report["already_blocked"] += 1
+                continue
+            self.trust_list.block(key)
+            purged = self._purge_curator_material(key)
+            report["newly_blocked"] += 1
+            for field in ("records_purged", "collections_purged",
+                          "pending_dropped", "bytes_freed"):
+                report[field] += purged[field]
+        if report["newly_blocked"]:
+            self._save()
+        return report
+
+    def unblock_curator(self, curator: str) -> bool:
+        """Lift a block. Returns True if the key was blocked. Purged
+        material is not restored; a later sync can bring it back."""
+        lifted = self.trust_list.unblock(curator)
+        if lifted:
+            self._save()
+        return lifted
+
+    # -- curator key statements ------------------------------------------
+    def key_statement_for(self, curator: object) -> KeyStatement | None:
+        """The revocation/rotation this shelf has learned for a
+        curator key, or None if the key has said nothing we know of."""
+        if not isinstance(curator, str):
+            return None
+        return self.key_statements.get(curator.lower())
+
+    def _statement_accepts(self, curator: object, created_at: object) -> bool:
+        statement = self.key_statement_for(curator)
+        return statement is None or statement.accepts_material(created_at)
+
+    def add_key_statement(
+        self, statement: KeyStatement, now: int | None = None,
+        save: bool = True,
+    ) -> dict:
+        """Learn a signed revocation/rotation and apply it at once.
+
+        Refused (``accepted`` False, nothing changes): unverifiable,
+        future-dated beyond clock skew, stale against the statement
+        already held (a replay cannot un-revoke or roll a rotation
+        back), or a fresh key beyond the stored-statement cap when
+        this shelf holds nothing from that curator. On acceptance a
+        revocation purges everything the key signed here; a rotation
+        purges only its later-dated material. Pinned works stay
+        pinned either way. Returns what was purged."""
+        report = {"accepted": False, "records_purged": 0,
+                  "collections_purged": 0, "pending_dropped": 0,
+                  "bytes_freed": 0}
+        if not isinstance(statement, KeyStatement):
+            return report
+        if not statement.verify() or not statement.is_timely(now):
+            return report
+        held = self.key_statements.get(statement.curator)
+        if not supersedes(statement, held):
+            return report
+        if held is None and len(self.key_statements) >= MAX_KNOWN_KEY_STATEMENTS:
+            known_here = any(
+                record.curator == statement.curator
+                for record in self.records.values()
+            ) or any(
+                collection.curator == statement.curator
+                for collection in self.collections.values()
+            )
+            if not known_here:
+                return report
+        self.key_statements[statement.curator] = statement
+        if statement.kind == KIND_REVOKE:
+            purged = self._purge_curator_material(statement.curator)
+        else:
+            purged = self._purge_curator_material(
+                statement.curator, dated_after=statement.issued_at)
+        report.update(purged)
+        report["accepted"] = True
+        if save:
+            self._save()
+        return report
 
     # -- peer discovery ---------------------------------------------------
     def add_peer_announcement(
-        self, announcement: PeerAnnouncement, now: int | None = None
+        self, announcement: PeerAnnouncement, now: int | None = None,
+        save: bool = True,
     ) -> bool:
         """Learn a peer from its signed announcement. Returns True if
         stored. Refused: unverifiable, expired or future-dated, older
@@ -242,7 +979,8 @@ class Node:
         if held is None and len(self.peers) >= MAX_KNOWN_PEERS:
             return False
         self.peers[announcement.node_key] = announcement
-        self._save()
+        if save:
+            self._save()
         return True
 
     def add_peer_directory(
@@ -323,8 +1061,60 @@ class Node:
                 linked.extend(self.records_for(record.edition_of))
         return linked
 
-    def search(self, query: str, limit: int = 50) -> list[CatalogRecord]:
-        return search_records(list(self.records.values()), query, limit=limit)
+    def search(
+        self, query: str, limit: int = 50,
+        filters: SearchFilters | None = None,
+    ) -> list[CatalogRecord]:
+        """Search the local catalog, optionally narrowed by facet
+        filters. ``held_only`` is answered from this shelf's own
+        chunks: the caller asks, the node supplies which works it
+        holds, so a filter can never claim a work is held here."""
+        if filters is not None and filters.held_only:
+            filters = _replace(filters, held_work_ids=frozenset(
+                work_id for work_id in self.manifests
+                if self.has_work(work_id)))
+        return search_records(list(self.records.values()), query,
+                              limit=limit, filters=filters)
+
+    def search_full_text(self, query: str, limit: int = 50) -> FullTextReport:
+        """Search inside held TXT/MD/EPUB/PDF works (never catalog-only
+        ones — nothing is fetched to search). Bounded scan; see
+        ``fulltext`` for the caps and the no-index-yet limit."""
+        report = FullTextReport()
+        held = []
+        for work_id, manifest in self.manifests.items():
+            records = self.records_for(work_id)
+            fmt = next((f for f in READABLE_FORMATS
+                        if any(r.format == f for r in records)), "")
+            if records and fmt and self.has_work(work_id):
+                held.append((records[0].title.lower(), work_id, manifest,
+                             records[0], fmt))
+        held.sort()
+        total_chars = 0
+        for _, work_id, manifest, record, fmt in held:
+            if report.scanned >= MAX_WORKS_SCANNED or \
+                    total_chars >= MAX_TOTAL_TEXT_CHARS:
+                report.truncated = True
+                break
+            if manifest.size > MAX_WORK_BYTES:
+                report.skipped += 1
+                continue
+            try:
+                segments = extract_segments(fmt, self.get_work(work_id))
+            except (ValueError, IntegrityError, KeyError):
+                report.skipped += 1
+                continue
+            report.scanned += 1
+            total_chars += sum(len(text) for _, text in segments)
+            matched = match_segments(segments, query)
+            if matched:
+                snippet, location, occurrences = matched
+                report.hits.append(FullTextHit(
+                    record=record, snippet=snippet, location=location,
+                    occurrences=occurrences))
+        report.hits.sort(key=lambda h: (-h.occurrences, h.record.title.lower()))
+        report.hits = report.hits[:limit]
+        return report
 
     def stats(self) -> dict:
         return {
@@ -333,10 +1123,99 @@ class Node:
             "collections": len(self.collections),
             "works_pinned": len(self.pinned),
             "works_held": sum(1 for wid in self.manifests if self.has_work(wid)),
+            "works_pending": len(self.pending),
             "chunks": len(self.chunks),
             "chunk_bytes": sum(len(c) for c in self.chunks.values()),
             "known_peers": len(self.known_peers()),
+            "works_declined": len(self.declined),
+            "blocked_curators": len(self.trust_list.blocked),
+            "revoked_curators": sum(
+                1 for s in self.key_statements.values()
+                if s.kind == KIND_REVOKE),
+            "rotated_curators": sum(
+                1 for s in self.key_statements.values()
+                if s.kind != KIND_REVOKE),
+            "holding_observations": sum(
+                len(holders) for holders in self.holdings.values()),
+            "pin_policy": (
+                self.pin_policy.describe() if self.pin_policy
+                else "pin everything offered (no policy set)"
+            ),
         }
+
+    # -- replication health ----------------------------------------------
+    def _record_holdings(self, sightings: dict, *, served: bool,
+                         now: int | None = None) -> None:
+        """Store sync sightings, but only for works this shelf knows
+        from a verified catalog record (or holds / has pending): a
+        peer offering manifests for invented work IDs must not fill
+        holdings.json with sightings of works that do not exist."""
+        known = {record.work_id for record in self.records.values()}
+        known |= set(self.manifests) | set(self.pending)
+        when = int(time.time()) if now is None else now
+        for work_id, labels in sightings.items():
+            if work_id not in known:
+                continue
+            for label in labels:
+                record_observation(
+                    self.holdings, work_id, label, served=served, now=when)
+
+    def replication_health(self, min_copies: int = 3,
+                           now: int | None = None) -> list[dict]:
+        """Per-work replication report, fewest known sources first.
+
+        ``known_copies`` counts this shelf (when it holds the work)
+        plus distinct sources seen *serving* verified chunks within
+        the freshness window. Manifest claims are reported as
+        ``claimed_holders`` but never counted: listing a manifest
+        proves nothing about holding its chunks. ``status`` is
+        ``orphan`` (no known copy anywhere, including here),
+        ``at-risk`` (below ``min_copies``), or ``ok``. The count is
+        of sources this shelf has seen, not proven independent
+        nodes — see health.py.
+        """
+        if min_copies < 1:
+            raise ValueError("min_copies must be at least 1")
+        when = int(time.time()) if now is None else now
+        if prune_holdings(self.holdings, when):
+            self._save()
+        work_ids = {record.work_id for record in self.records.values()}
+        work_ids |= set(self.manifests) | set(self.pending)
+        work_ids |= set(self.holdings)
+        report = []
+        for work_id in work_ids:
+            holders = self.holdings.get(work_id, {})
+            served = sorted(
+                label for label, entry in holders.items()
+                if entry.get("served_at") is not None)
+            claimed = sorted(
+                label for label, entry in holders.items()
+                if entry.get("claimed_at") is not None
+                and entry.get("served_at") is None)
+            held_here = self.has_work(work_id)
+            known = len(served) + (1 if held_here else 0)
+            records = self.records_for(work_id)
+            report.append({
+                "work_id": work_id,
+                "title": records[0].title if records else "",
+                "held_here": held_here,
+                "pinned_here": work_id in self.pinned,
+                "declined_here": work_id in self.declined,
+                "pending_here": work_id in self.pending,
+                "served_holders": served,
+                "claimed_holders": claimed,
+                "known_copies": known,
+                "status": (
+                    "orphan" if known == 0
+                    else "at-risk" if known < min_copies else "ok"),
+                "last_served_at": max(
+                    (entry["served_at"] for entry in holders.values()
+                     if entry.get("served_at") is not None),
+                    default=None),
+            })
+        report.sort(key=lambda row: (row["known_copies"],
+                                     row["title"].lower(), row["work_id"]))
+        return report
 
     # -- sync (gossip) ---------------------------------------------------
     def _holds_verified(self, work_id: str) -> bool:
@@ -349,95 +1228,265 @@ class Node:
             return False
         return True
 
-    def _ingest(self, records, collections, manifests, chunk_source) -> dict:
+    # -- pending (incomplete) works --------------------------------------
+    def _pending_bytes(self, extra_manifest=None, extra_chunks=None) -> int:
+        """Bytes held only for pending works (not for held works),
+        optionally counting a manifest/chunks about to be stored."""
+        held_cids = {
+            cid for manifest in self.manifests.values()
+            for cid in manifest.chunk_ids
+        }
+        pending_cids = {
+            cid for manifest in self.pending.values()
+            for cid in manifest.chunk_ids
+        }
+        if extra_manifest is not None:
+            pending_cids.update(extra_manifest.chunk_ids)
+        extra_chunks = extra_chunks or {}
+        total = 0
+        for cid in pending_cids - held_cids:
+            if cid in self.chunks:
+                total += len(self.chunks[cid])
+            elif cid in extra_chunks:
+                total += len(extra_chunks[cid])
+        return total
+
+    def _prune_unreferenced(self, cids) -> int:
+        """Drop stored chunks no held or pending manifest references.
+        Returns bytes freed. Used when a pending manifest proves to
+        be poisoning: its garbage must not stay on the shelf."""
+        referenced = {
+            cid
+            for manifest in list(self.manifests.values()) + list(self.pending.values())
+            for cid in manifest.chunk_ids
+        }
+        freed = 0
+        for cid in cids:
+            if cid not in referenced and cid in self.chunks:
+                freed += len(self.chunks.pop(cid))
+        return freed
+
+    def _ingest(self, records, collections, manifests, chunk_source,
+                source_labels=None, claimed_holders=None,
+                served_holders=None, key_statements=()) -> dict:
         """Shared ingest path for in-process and HTTP sync.
 
-        ``chunk_source(chunk_id) -> bytes | None`` fetches one chunk.
+        ``chunk_source`` is one callable ``(chunk_id) -> bytes | None``
+        or a list of them, tried in order per chunk: a work can be
+        assembled from several peers at once, and one peer withholding
+        or corrupting a chunk does not block chunks another peer has.
+        ``manifests`` maps work ID to a manifest or a list of candidate
+        manifests (peers may disagree; each candidate must match a
+        signed record, and only assembly proves it).
+
         Records and collections must be structurally valid and signed.
-        A work is pinned only after its chunks have been fetched into
-        staging and the assembled bytes hash to the work ID: a peer
-        offering a manifest whose chunks assemble into something else
-        (manifest poisoning) can neither replace a manifest already
-        held nor get garbage pinned, and its staged chunks are
-        discarded rather than stored.
+        A work is pinned only after the assembled bytes hash to the
+        work ID: manifest poisoning can neither replace a manifest
+        already held nor get garbage pinned, and chunks fetched for a
+        manifest that proves false are discarded. A work no peer could
+        complete is kept *pending*: its hash-verified chunks and
+        manifest are stored (bounded by the pending caps and the disk
+        budget) so a later sync fetches only the missing chunks —
+        resumable across peers and restarts, never served as held.
         """
+        sources = [chunk_source] if callable(chunk_source) else list(chunk_source)
+        labels = list(source_labels) if source_labels else [None] * len(sources)
+        # Sources seen serving verified chunks, per work. Committed
+        # only when the manifest was not proven poisoning: chunks
+        # fetched for a false manifest prove nothing about the work.
+        served_sightings: dict[str, set] = {}
         report = {"records": 0, "collections": 0, "works": 0,
-                  "chunks": 0, "rejected": 0, "skipped": 0}
+                  "chunks": 0, "pending": 0, "rejected": 0, "skipped": 0,
+                  "key_statements": 0}
+        # Key statements first: a sync carrying both a revocation and
+        # the revoked key's records must refuse the records, not
+        # ingest them and purge a moment later (the purge would also
+        # drop pending state the same sync just fetched for).
+        for statement in list(key_statements)[:MAX_KEY_STATEMENTS_PER_SYNC]:
+            if self.add_key_statement(statement, save=False)["accepted"]:
+                report["key_statements"] += 1
         for collection in list(collections)[:MAX_COLLECTIONS_PER_SYNC]:
             if self.add_collection(collection):
                 report["collections"] += 1
-            elif not collection.verify():
+            elif not collection.verify() or self.trust_list.is_blocked(
+                collection.curator
+            ) or not self._statement_accepts(
+                collection.curator, collection.created_at
+            ):
                 report["rejected"] += 1
         wanted: dict[str, list[CatalogRecord]] = {}
+        # Collections from this sync are in; resolve the policy's
+        # collection filter once, not once per record.
+        selected_works = self._selected_collection_works()
         for record in list(records)[:MAX_RECORDS_PER_SYNC]:
+            if self.trust_list.is_blocked(record.curator):
+                # Refused before verification and never wanted: a
+                # blocked curator must not drive fetching or pinning
+                # either. Another curator's record for the same work
+                # still can.
+                report["rejected"] += 1
+                continue
             if not record.verify():
+                report["rejected"] += 1
+                continue
+            if not self._statement_accepts(record.curator, record.created_at):
+                # Revoked key, or rotated away before this record's
+                # date: refused, and never wanted for fetching.
                 report["rejected"] += 1
                 continue
             if self.add_record(record):
                 report["records"] += 1
-            if self.accept_work(record):
+            if self._accepts(record, selected_works):
                 wanted.setdefault(record.work_id, []).append(record)
         stored_bytes = sum(len(c) for c in self.chunks.values())
+        poisoned_works: set[str] = set()
         for work_id, candidates in wanted.items():
             if self._holds_verified(work_id):
+                self.pending.pop(work_id, None)
                 if work_id not in self.pinned:
                     self.pinned.add(work_id)
                     report["works"] += 1
                 continue
-            manifest = manifests.get(work_id)
-            if manifest is None:
+            offered = manifests.get(work_id)
+            offered = [] if offered is None else (
+                offered if isinstance(offered, list) else [offered]
+            )
+            # The pending manifest from an earlier partial fetch is a
+            # candidate too: a peer with chunks but no manifest can
+            # still complete the work.
+            pool = list(offered[:MAX_MANIFESTS_PER_WORK])
+            if work_id in self.pending and self.pending[work_id] not in pool:
+                pool.append(self.pending[work_id])
+            if not pool:
                 continue
-            if not isinstance(manifest, Manifest) or not manifest.validate() \
-                    or manifest.work_id != work_id:
+            usable = [
+                manifest for manifest in pool
+                if isinstance(manifest, Manifest) and manifest.validate()
+                and manifest.work_id == work_id
+                and any(
+                    manifest.merkle_root == r.merkle_root
+                    and manifest.chunk_count == r.chunk_count
+                    and manifest.size == r.size
+                    for r in candidates
+                )
+            ]
+            if not usable:
                 report["rejected"] += 1
                 continue
-            # The manifest must match at least one signed record for
-            # this work (size, Merkle root, and chunk count).
-            if not any(
-                manifest.merkle_root == r.merkle_root
-                and manifest.chunk_count == r.chunk_count
-                and manifest.size == r.size
-                for r in candidates
-            ):
-                report["rejected"] += 1
-                continue
-            staged: dict[str, bytes] = {}
-            complete = True
-            for index, cid in enumerate(manifest.chunk_ids):
-                if cid in self.chunks or cid in staged:
+            fetched: dict[str, bytes] = {}
+            best_partial = None  # (held_count, manifest, staged)
+            completed = None  # (manifest, staged)
+            for manifest in usable:
+                staged: dict[str, bytes] = {}
+                missing = 0
+                for index, cid in enumerate(manifest.chunk_ids):
+                    if cid in self.chunks or cid in staged:
+                        continue
+                    if cid in fetched:
+                        staged[cid], label = fetched[cid]
+                        if label:
+                            served_sightings.setdefault(work_id, set()).add(label)
+                        continue
+                    data = None
+                    data_label = None
+                    for source, label in zip(sources, labels):
+                        try:
+                            offered_chunk = source(cid)
+                        except Exception:
+                            offered_chunk = None
+                        if offered_chunk is None:
+                            continue
+                        if (
+                            not isinstance(offered_chunk, (bytes, bytearray))
+                            or len(offered_chunk) != manifest.expected_chunk_length(index)
+                            or chunk_id_for(bytes(offered_chunk)) != cid
+                        ):
+                            # Corrupt offer: count it, try the next peer.
+                            report["rejected"] += 1
+                            continue
+                        data = bytes(offered_chunk)
+                        data_label = label
+                        break
+                    if data is None:
+                        missing += 1
+                        continue
+                    staged[cid] = data
+                    fetched[cid] = (data, data_label)
+                    if data_label:
+                        served_sightings.setdefault(work_id, set()).add(data_label)
+                if missing:
+                    held = len(set(manifest.chunk_ids) & (set(self.chunks) | set(staged)))
+                    if best_partial is None or held > best_partial[0]:
+                        best_partial = (held, manifest, staged)
                     continue
-                data = chunk_source(cid)
-                if (
-                    data is None
-                    or not isinstance(data, (bytes, bytearray))
-                    or len(data) != manifest.expected_chunk_length(index)
-                    or chunk_id_for(bytes(data)) != cid
-                ):
+                try:
+                    assemble_work(manifest, {**self.chunks, **staged})
+                except IntegrityError:
+                    # Every chunk hashes, yet they do not assemble into
+                    # this work: this manifest is poisoning. Discard
+                    # its fetched chunks and try the next candidate.
                     report["rejected"] += 1
-                    complete = False
-                    break
-                staged[cid] = bytes(data)
-            if not complete:
+                    for cid in manifest.chunk_ids:
+                        fetched.pop(cid, None)
+                    if self.pending.get(work_id) == manifest:
+                        old = self.pending.pop(work_id)
+                        stored_bytes -= self._prune_unreferenced(old.chunk_ids)
+                    poisoned_works.add(work_id)
+                    continue
+                completed = (manifest, staged)
+                break
+            if completed is not None:
+                manifest, staged = completed
+                new_bytes = sum(len(c) for c in staged.values())
+                if self.max_storage_bytes is not None \
+                        and stored_bytes + new_bytes > self.max_storage_bytes:
+                    report["skipped"] += 1
+                    continue
+                old_pending = self.pending.pop(work_id, None)
+                self.chunks.update(staged)
+                stored_bytes += new_bytes
+                report["chunks"] += len(staged)
+                self.manifests[work_id] = manifest
+                if old_pending is not None:
+                    stored_bytes -= self._prune_unreferenced(old_pending.chunk_ids)
+                if work_id not in self.pinned:
+                    report["works"] += 1
+                self.pinned.add(work_id)
                 continue
-            try:
-                assemble_work(manifest, {**self.chunks, **staged})
-            except IntegrityError:
-                # Chunks hash individually but do not assemble into
-                # this work: refuse, keep any manifest already held.
-                report["rejected"] += 1
+            if best_partial is None:
                 continue
+            _, manifest, staged = best_partial
             new_bytes = sum(len(c) for c in staged.values())
             if self.max_storage_bytes is not None \
                     and stored_bytes + new_bytes > self.max_storage_bytes:
                 report["skipped"] += 1
                 continue
+            if work_id not in self.pending and len(self.pending) >= MAX_PENDING_WORKS:
+                report["skipped"] += 1
+                continue
+            if self._pending_bytes(manifest, staged) > self.max_pending_bytes:
+                # Keeping this partial would exceed the pending cap:
+                # discard the newly fetched chunks, keep any older
+                # pending state for the work untouched.
+                report["skipped"] += 1
+                continue
             self.chunks.update(staged)
             stored_bytes += new_bytes
             report["chunks"] += len(staged)
-            self.manifests[work_id] = manifest
-            if work_id not in self.pinned:
-                report["works"] += 1
-            self.pinned.add(work_id)
+            self.pending[work_id] = manifest
+            report["pending"] += 1
+        for work_id in poisoned_works:
+            # A later candidate may still have completed the work;
+            # only sightings tied to a work nothing could assemble
+            # (and no partial was kept for) are discarded.
+            if work_id not in self.manifests and work_id not in self.pending:
+                served_sightings.pop(work_id, None)
+        if claimed_holders:
+            self._record_holdings(claimed_holders, served=False)
+        if served_holders:
+            self._record_holdings(served_holders, served=True)
+        if served_sightings:
+            self._record_holdings(served_sightings, served=True)
         self._save()
         return report
 
@@ -445,15 +1494,51 @@ class Node:
         """Pull catalog, collections, and pinned works from a peer node,
         and learn the peer announcements it knows (discovery gossip:
         each shelf you sync with can introduce you to others, and every
-        introduction still has to verify under its own key)."""
+        introduction still has to verify under its own key). Works the
+        peer cannot complete stay pending; a later sync from any peer
+        fetches only their missing chunks."""
+        return self.sync_from_many([other])
+
+    def sync_from_many(self, others: list["Node"]) -> dict:
+        """Pull from several peers in one round, fetching each chunk
+        from whichever peer has it. No single peer needs the whole
+        work, and a peer withholding or corrupting a chunk is routed
+        around when another peer serves it."""
+        records, collections, statements = [], [], []
+        manifests: dict[str, list[Manifest]] = {}
+        for other in others:
+            records.extend(other.records.values())
+            collections.extend(other.collections.values())
+            statements.extend(other.key_statements.values())
+            for work_id, manifest in other.manifests.items():
+                candidates = manifests.setdefault(work_id, [])
+                if manifest not in candidates:
+                    candidates.append(manifest)
+        # In-process, holding is directly observable: a peer with
+        # every chunk is a served sighting even if this shelf needed
+        # no chunk from it this round.
+        observed: dict[str, list[str]] = {}
+        for other in others:
+            for work_id in other.manifests:
+                if other.has_work(work_id):
+                    observed.setdefault(work_id, []).append(
+                        f"node:{other.name}")
         report = self._ingest(
-            list(other.records.values()),
-            list(other.collections.values()),
-            dict(other.manifests),
-            lambda cid: other.chunks.get(cid),
+            records,
+            collections,
+            manifests,
+            [lambda cid, other=other: other.chunks.get(cid) for other in others],
+            source_labels=[f"node:{other.name}" for other in others],
+            served_holders=observed,
+            key_statements=statements,
         )
+        announcements = [
+            announcement
+            for other in others
+            for announcement in list(other.peers.values())
+        ][:MAX_PEERS_PER_SYNC]
         report["peers"] = sum(
-            1 for announcement in list(other.peers.values())[:MAX_PEERS_PER_SYNC]
+            1 for announcement in announcements
             if self.add_peer_announcement(announcement)
         )
         return report
@@ -465,22 +1550,73 @@ class Node:
         return mine, theirs
 
     # -- HTTP serving ----------------------------------------------------
-    def make_server(self, host: str = "127.0.0.1", port: int = 0) -> ThreadingHTTPServer:
+    def make_server(
+        self,
+        host: str = "127.0.0.1",
+        port: int = 0,
+        rate_limiter: RateLimiter | bool | None = None,
+        max_concurrent_requests: int = DEFAULT_MAX_CONCURRENT_REQUESTS,
+    ) -> ThreadingHTTPServer:
+        """HTTP server for this shelf.
+
+        ``rate_limiter``: ``None`` (default) builds a
+        :class:`~cypherlibrary.ratelimit.RateLimiter` with the
+        default budgets; pass one to tune them, or ``False`` to
+        serve without limits (a trusted LAN only — a reachable
+        shelf otherwise lets anyone spend the volunteer's bandwidth
+        and CPU at full speed). ``max_concurrent_requests`` caps
+        simultaneous handler threads; excess requests get 503.
+        """
+        if max_concurrent_requests < 1:
+            raise ValueError("max_concurrent_requests must be at least 1")
         node = self
+        limiter = RateLimiter() if rate_limiter is None else rate_limiter or None
+        slots = threading.BoundedSemaphore(max_concurrent_requests)
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):  # keep test/demo output clean
                 pass
 
-            def _json(self, payload, status=200):
+            def _json(self, payload, status=200, retry_after=None):
                 body = json.dumps(payload).encode("utf-8")
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
+                if retry_after is not None:
+                    self.send_header(
+                        "Retry-After", str(max(1, math.ceil(retry_after))))
                 self.end_headers()
                 self.wfile.write(body)
 
             def do_GET(self):
+                if not slots.acquire(blocking=False):
+                    self._json(
+                        {"error": "shelf busy", "retry_after_seconds": 1},
+                        status=503, retry_after=1,
+                    )
+                    return
+                try:
+                    if limiter is not None:
+                        kind = (
+                            RATE_CHUNK
+                            if self.path.startswith("/chunk/")
+                            else RATE_CATALOG
+                        )
+                        wait = limiter.check(self.client_address[0], kind)
+                        if wait is not None:
+                            self._json(
+                                {
+                                    "error": "rate limited",
+                                    "retry_after_seconds": round(wait, 3),
+                                },
+                                status=429, retry_after=wait,
+                            )
+                            return
+                    self._handle()
+                finally:
+                    slots.release()
+
+            def _handle(self):
                 if self.path == "/info":
                     self._json({"name": node.name, "protocol": "cypherlibrary/0.1", **node.stats()})
                 elif self.path == "/peers":
@@ -494,6 +1630,7 @@ class Node:
                         "records": [r.to_dict() for r in node.records.values() if r.validate()],
                         "collections": [c.to_dict() for c in node.collections.values() if c.validate()],
                         "manifests": [m.to_dict() for m in node.manifests.values() if m.validate()],
+                        "key_statements": [s.to_dict() for s in node.key_statements.values() if s.validate()],
                     })
                 elif self.path.startswith("/chunk/"):
                     cid = self.path.removeprefix("/chunk/")
@@ -507,9 +1644,19 @@ class Node:
 
         return ThreadingHTTPServer((host, port), Handler)
 
-    def serve(self, host: str = "127.0.0.1", port: int = 8788) -> None:
-        server = self.make_server(host, port)
-        print(f"{self.name} serving on http://{host}:{server.server_address[1]} (Ctrl+C to stop)")
+    def serve(
+        self,
+        host: str = "127.0.0.1",
+        port: int = 8788,
+        rate_limiter: RateLimiter | bool | None = None,
+        max_concurrent_requests: int = DEFAULT_MAX_CONCURRENT_REQUESTS,
+    ) -> None:
+        server = self.make_server(
+            host, port,
+            rate_limiter=rate_limiter,
+            max_concurrent_requests=max_concurrent_requests,
+        )
+        print(f"{self.name} serving on http://{host}:{server.server_address[1]} (Ctrl+C to stop)", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
@@ -518,74 +1665,148 @@ class Node:
             server.server_close()
 
     def sync_from_url(self, base_url: str, timeout: float = 10.0) -> dict:
-        """Pull from a peer node over HTTP, verifying everything.
+        """Pull from one peer node over HTTP, verifying everything.
+        Raises if the peer's catalog cannot be fetched at all; works
+        it cannot complete stay pending for a later peer."""
+        return self.sync_from_urls([base_url], timeout=timeout)
+
+    def sync_from_urls(self, base_urls: list[str], timeout: float = 10.0) -> dict:
+        """Pull from several peers over HTTP in one round, fetching
+        each chunk from whichever peer has it.
 
         Responses are size-capped and parsed defensively: one
         malformed record, collection, or manifest from a hostile or
-        buggy peer is refused, never crashes the sync.
+        buggy peer is refused, never crashes the sync, and a peer
+        whose catalog cannot be fetched is counted in
+        ``peers_failed`` while the others still serve. Raises only
+        when no peer's catalog could be fetched.
         """
-        base = base_url.rstrip("/")
-
         def fetch_json(url: str, max_bytes: int):
-            with urllib.request.urlopen(url, timeout=timeout) as response:
-                body = response.read(max_bytes + 1)
+            # A rate-limited (429) peer is pacing us, not refusing:
+            # wait as asked and retry, bounded, so a sync that
+            # outruns a volunteer's chunk budget still completes
+            # instead of leaving works pending. The wait is capped
+            # and the retry count small, so a hostile peer cannot
+            # stall the sync with long demanded sleeps.
+            for attempt in range(MAX_RATE_LIMIT_RETRIES + 1):
+                try:
+                    with urllib.request.urlopen(url, timeout=timeout) as response:
+                        body = response.read(max_bytes + 1)
+                    break
+                except urllib.error.HTTPError as error:
+                    if error.code != 429 or attempt == MAX_RATE_LIMIT_RETRIES:
+                        raise
+                    wait = _rate_limit_wait(error)
+                    if wait is None:
+                        raise
+                    time.sleep(wait)
             if len(body) > max_bytes:
                 raise IntegrityError(f"peer response over {max_bytes} bytes")
             return json.loads(body.decode("utf-8"))
 
-        catalog = fetch_json(f"{base}/catalog", MAX_CATALOG_BYTES)
-        if not isinstance(catalog, dict):
-            raise IntegrityError("peer catalog is not an object")
-
-        def parse_list(key, factory):
-            items = catalog.get(key, [])
-            if not isinstance(items, list):
-                return []
-            parsed = []
-            for data in items:
-                if isinstance(data, dict):
-                    try:
-                        parsed.append(factory(data))
-                    except Exception:
-                        continue
-            return parsed
-
-        records = parse_list("records", CatalogRecord.from_dict)
-        collections = parse_list("collections", Collection.from_dict)
-        manifests = {}
-        for manifest in parse_list("manifests", Manifest.from_dict):
-            manifests[manifest.work_id] = manifest
-
-        def chunk_source(cid: str):
+        records, collections, statements = [], [], []
+        manifests: dict[str, list[Manifest]] = {}
+        claimed: dict[str, list[str]] = {}
+        bases = []
+        first_error = None
+        peers_failed = 0
+        for base_url in base_urls:
+            base = base_url.rstrip("/")
             try:
-                payload = fetch_json(f"{base}/chunk/{cid}", MAX_CHUNK_RESPONSE_BYTES)
-                return base64.b64decode(payload["data_b64"], validate=True)
-            except Exception:
-                return None
+                catalog = fetch_json(f"{base}/catalog", MAX_CATALOG_BYTES)
+                if not isinstance(catalog, dict):
+                    raise IntegrityError("peer catalog is not an object")
+            except Exception as error:
+                peers_failed += 1
+                if first_error is None:
+                    first_error = error
+                continue
+            bases.append(base)
 
-        report = self._ingest(records, collections, manifests, chunk_source)
+            def parse_list(key, factory, catalog=catalog):
+                items = catalog.get(key, [])
+                if not isinstance(items, list):
+                    return []
+                parsed = []
+                for data in items:
+                    if isinstance(data, dict):
+                        try:
+                            parsed.append(factory(data))
+                        except Exception:
+                            continue
+                return parsed
+
+            records.extend(parse_list("records", CatalogRecord.from_dict))
+            collections.extend(parse_list("collections", Collection.from_dict))
+            # Older peers do not send key_statements; parse_list
+            # treats a missing section as empty.
+            statements.extend(parse_list("key_statements", KeyStatement.from_dict))
+            for manifest in parse_list("manifests", Manifest.from_dict):
+                candidates = manifests.setdefault(manifest.work_id, [])
+                if manifest not in candidates:
+                    candidates.append(manifest)
+                # A manifest in the catalog is a claim to hold the
+                # work, recorded as such — never counted as a copy
+                # until the peer is seen serving verified chunks.
+                if manifest.validate():
+                    claimed.setdefault(manifest.work_id, []).append(base)
+        if not bases:
+            raise first_error if first_error is not None else IntegrityError(
+                "no peer URLs given"
+            )
+
+        def make_chunk_source(base: str):
+            def chunk_source(cid: str):
+                try:
+                    payload = fetch_json(f"{base}/chunk/{cid}", MAX_CHUNK_RESPONSE_BYTES)
+                    return base64.b64decode(payload["data_b64"], validate=True)
+                except Exception:
+                    return None
+
+            return chunk_source
+
+        report = self._ingest(
+            records, collections, manifests,
+            [make_chunk_source(base) for base in bases],
+            source_labels=list(bases),
+            claimed_holders=claimed,
+            key_statements=statements,
+        )
+        report["peers_failed"] = peers_failed
         # Discovery gossip, best-effort: an older peer without /peers,
         # or a hostile one serving garbage there, must not fail a sync
         # that already succeeded. Learned announcements are verified
         # and capped like any other ingest, and learning one never
         # dials it (see sync_from_known_peers).
         report["peers"] = 0
-        try:
-            payload = fetch_json(f"{base}/peers", MAX_PEERS_BYTES)
-            entries = payload.get("peers", []) if isinstance(payload, dict) else []
-            if isinstance(entries, list):
-                for data in entries[:MAX_PEERS_PER_SYNC]:
-                    if isinstance(data, dict) and self.add_peer_announcement(
-                        PeerAnnouncement.from_dict(data)
-                    ):
-                        report["peers"] += 1
-        except Exception:
-            pass
+        for base in bases:
+            try:
+                payload = fetch_json(f"{base}/peers", MAX_PEERS_BYTES)
+                entries = payload.get("peers", []) if isinstance(payload, dict) else []
+                if isinstance(entries, list):
+                    for data in entries[:MAX_PEERS_PER_SYNC]:
+                        if isinstance(data, dict) and self.add_peer_announcement(
+                            PeerAnnouncement.from_dict(data)
+                        ):
+                            report["peers"] += 1
+            except Exception:
+                pass
         return report
 
-def serve_in_thread(node: Node, host: str = "127.0.0.1", port: int = 0):
+
+def serve_in_thread(
+    node: Node,
+    host: str = "127.0.0.1",
+    port: int = 0,
+    rate_limiter: RateLimiter | bool | None = None,
+    max_concurrent_requests: int = DEFAULT_MAX_CONCURRENT_REQUESTS,
+):
     """Start a node's HTTP server in a background thread (tests/demo)."""
-    server = node.make_server(host, port)
+    server = node.make_server(
+        host, port,
+        rate_limiter=rate_limiter,
+        max_concurrent_requests=max_concurrent_requests,
+    )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server, f"http://{host}:{server.server_address[1]}"

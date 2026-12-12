@@ -4,8 +4,12 @@ Discovery lets shelves find each other; the reader is what a person
 actually opens. It serves the node's *local* catalog — search runs on
 this machine, over records this node already holds, so reading works
 offline and no search server sees what you look for. TXT/MD works open
-in place; PDF/EPUB (and anything else) download as verified bytes for
-a local reader app. Nothing here fetches from peers: if a work is
+in place, EPUB works open in place as extracted plain text (see
+``epub_text``: chapters in spine order, markup parsed only to recover
+its words — no scripts, images, links, or layout), and PDF works open
+in place as the text their pages show (see ``pdf_text``: page-tree
+order, ToUnicode-decoded, no layout, images, links, or actions);
+anything else downloads as verified bytes for a local reader app. Nothing here fetches from peers: if a work is
 catalog-only on this shelf, the page says so, and syncing is the
 operator's explicit action (``sync`` / ``sync-known``), never a side
 effect of clicking a title.
@@ -31,21 +35,27 @@ from __future__ import annotations
 
 import html
 import re
+import secrets
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
 from .catalog import CatalogRecord, Collection
+from .epub_text import EpubTextError, extract_epub_text
+from .pdf_text import PdfTextError, extract_pdf_text
 from .node import Node
+from .reading import MAX_NOTE_LENGTH, STATUSES, ReadingState
+from .search import SearchFilters
 from .work import IntegrityError, is_hex, is_valid_work_id
 
 MAX_QUERY_LENGTH = 500
 MAX_RESULTS = 100
+MAX_FORM_BYTES = 8192
 # In-place reading is for comfort, not bulk transfer: a huge text work
 # shows its beginning and offers the verified download for the rest.
 MAX_READ_CHARS = 1_000_000
 
-_READABLE_FORMATS = {"txt", "md"}
+_READABLE_FORMATS = {"txt", "md", "epub", "pdf"}
 _CONTENT_TYPES = {
     "pdf": "application/pdf",
     "epub": "application/epub+zip",
@@ -83,13 +93,62 @@ def _page(title: str, body: str) -> bytes:
     ).encode("utf-8")
 
 
-def _search_form(query: str = "") -> str:
+def _search_form(
+    query: str = "", full_text: bool = False,
+    filters: SearchFilters | None = None,
+) -> str:
+    checked = " checked" if full_text else ""
+    f = filters or SearchFilters()
+    held = " checked" if f.held_only else ""
+
+    def field(name: str, label: str, value: object, size: int = 10) -> str:
+        return (f"<label>{label} <input type=\"text\" name=\"{name}\" "
+                f"size=\"{size}\" maxlength=\"200\" "
+                f"value=\"{_esc(value)}\"></label> ")
+
     return (
         "<form action=\"/search\" method=\"get\">"
         f"<input type=\"search\" name=\"q\" maxlength=\"{MAX_QUERY_LENGTH}\" "
         f"value=\"{_esc(query)}\" placeholder=\"Search title, author, tags…\">"
-        "<button type=\"submit\">Search</button></form>"
+        "<button type=\"submit\">Search</button>"
+        f"<label><input type=\"checkbox\" name=\"full\" value=\"1\"{checked}> "
+        "inside held works</label>"
+        "<div class=\"meta\">Narrow by "
+        + field("lang", "language", ", ".join(f.languages), 8)
+        + field("format", "format", ", ".join(f.formats), 8)
+        + field("tag", "tag", ", ".join(f.tags), 12)
+        + field("author", "author", f.author, 14)
+        + field("year_from", "year from",
+                "" if f.year_from is None else f.year_from, 6)
+        + field("year_to", "to", "" if f.year_to is None else f.year_to, 6)
+        + f"<label><input type=\"checkbox\" name=\"held\" value=\"1\"{held}> "
+        "only works held here</label></div></form>"
     )
+
+
+def _filters_from_params(params: dict) -> SearchFilters:
+    """Facet filters from the search form's query string. Comma-
+    separated values repeat a facet; anything malformed raises
+    ValueError for the page to report, never a silent empty shelf."""
+    def values(name: str) -> tuple[str, ...]:
+        raw = params.get(name, [""])[0][:500]
+        return tuple(v.strip() for v in raw.split(",") if v.strip())
+
+    def year(name: str) -> int | None:
+        raw = params.get(name, [""])[0].strip()
+        if not raw:
+            return None
+        try:
+            return int(raw)
+        except ValueError:
+            raise ValueError(f"{name.replace('_', ' ')} must be a year")
+
+    return SearchFilters(
+        languages=values("lang"), formats=values("format"),
+        tags=values("tag"),
+        author=params.get("author", [""])[0][:200],
+        year_from=year("year_from"), year_to=year("year_to"),
+        held_only=params.get("held", [""])[0] == "1")
 
 
 def _record_line(node: Node, record: CatalogRecord) -> str:
@@ -128,13 +187,83 @@ def _slug(title: str) -> str:
     return slug[:80] or "work"
 
 
+_STATUS_LABELS = {
+    "want": "want to read",
+    "reading": "reading",
+    "finished": "finished",
+}
+
+
 class Reader:
     """Renders pages from one node. Split from the HTTP handler so the
     rendering rules (escaping, held vs catalog-only) are testable
-    without sockets."""
+    without sockets.
 
-    def __init__(self, node: Node) -> None:
+    Reading progress/bookmarks live in a :class:`ReadingState` beside
+    the node (``reading.json``) — personal, local, never synced.
+    The one state-changing route (``POST /progress/<work>``) requires
+    a per-process token embedded in the forms: the Host guard stops
+    DNS rebinding, but any website can still *post* a form to
+    127.0.0.1, and it must not be able to rewrite someone's place
+    in their books.
+    """
+
+    def __init__(self, node: Node, reading: ReadingState | None = None) -> None:
         self.node = node
+        self.reading = reading if reading is not None else ReadingState(node.path)
+        self.form_token = secrets.token_hex(16)
+
+    def _progress_form(self, work_id: str, return_to: str = "work") -> str:
+        entry = self.reading.get(work_id)
+        status = entry.status if entry else "want"
+        percent = entry.percent if entry else 0
+        note = entry.note if entry else ""
+        options = "".join(
+            f"<option value=\"{s}\"{' selected' if s == status else ''}>"
+            f"{_STATUS_LABELS[s]}</option>"
+            for s in STATUSES
+        )
+        current = (
+            f"<p class=\"meta\">Your progress: {_STATUS_LABELS[status]}, "
+            f"{percent}%"
+            f"{' — ' + _esc(note) if note else ''}. "
+            "Kept only on this machine; never synced.</p>"
+            if entry else
+            "<p class=\"meta\">No progress saved yet. "
+            "Kept only on this machine; never synced.</p>"
+        )
+        return (
+            current
+            + f"<form action=\"/progress/{quote(work_id)}\" method=\"post\">"
+            f"<input type=\"hidden\" name=\"token\" value=\"{self.form_token}\">"
+            f"<input type=\"hidden\" name=\"return_to\" value=\"{_esc(return_to)}\">"
+            f"<label>Status <select name=\"status\">{options}</select></label> "
+            f"<label>Percent <input type=\"number\" name=\"percent\" min=\"0\" "
+            f"max=\"100\" value=\"{percent}\"></label> "
+            f"<label>Bookmark <input type=\"text\" name=\"note\" "
+            f"maxlength=\"{MAX_NOTE_LENGTH}\" value=\"{_esc(note)}\" "
+            "placeholder=\"chapter 12, page 340…\"></label> "
+            "<button type=\"submit\">Save progress</button></form>"
+        )
+
+    def _continue_reading(self) -> str:
+        parts = []
+        for entry in self.reading.by_status("reading")[:MAX_RESULTS]:
+            records = self.node.records_for(entry.work_id)
+            if not records:
+                continue
+            record = records[0]
+            parts.append(
+                "<div class=\"work\">"
+                f"<a href=\"/work/{quote(entry.work_id)}\">"
+                f"{_esc(record.title)}</a> — {_esc(record.author or 'unknown author')} "
+                f"<span class=\"badge\">{entry.percent}% read</span>"
+                f"{'<div class=\"meta\">' + _esc(entry.note) + '</div>' if entry.note else ''}"
+                "</div>"
+            )
+        if not parts:
+            return ""
+        return "<h2>Continue reading</h2>" + "".join(parts)
 
     def home(self) -> bytes:
         records = _dedupe_by_work(
@@ -148,16 +277,52 @@ class Reader:
             f"{stats['collections']} collection(s). "
             "Search runs locally; nothing leaves this machine.</p>"
             + _search_form()
+            + self._continue_reading()
+            + "<h2>Catalog</h2>"
             + ("".join(_record_line(self.node, r) for r in records)
                or "<p>The catalog is empty. Add a work or sync from a peer.</p>")
         )
         return _page("Your shelf", body)
 
-    def search(self, query: str) -> bytes:
+    def search(
+        self, query: str, full_text: bool = False,
+        filters: SearchFilters | None = None, error: str = "",
+    ) -> bytes:
         query = query[:MAX_QUERY_LENGTH]
-        results = _dedupe_by_work(self.node.search(query, limit=MAX_RESULTS))
+        if error:
+            body = (f"<h1>Search</h1>{_search_form(query)}"
+                    f"<p>That search filter does not work: "
+                    f"{_esc(error)}. Nothing was searched; fix the "
+                    "filter and try again.</p>")
+            return _page("Search", body)
+        if full_text:
+            report = self.node.search_full_text(query, limit=MAX_RESULTS)
+            parts = [
+                f"<h1>Search</h1>{_search_form(query, full_text=True)}",
+                f"<p class=\"meta\">{len(report.hits)} held work(s) match "
+                f"inside their text; {report.scanned} held work(s) "
+                "searched"
+                + (f", {report.skipped} skipped (unparseable as claimed, "
+                   "oversized, or unverifiable)" if report.skipped else "")
+                + ("; the scan stopped at its cap, so not every held "
+                   "work was searched" if report.truncated else "")
+                + ". Catalog-only works are never fetched to search "
+                "them.</p>",
+            ]
+            for hit in report.hits:
+                where = f" · {_esc(hit.location)}" if hit.location else ""
+                parts.append(
+                    _record_line(self.node, hit.record)
+                    + f"<div class=\"meta\">{hit.occurrences} matching "
+                    f"word(s){where}</div><div>{_esc(hit.snippet)}</div>"
+                )
+            if not report.hits:
+                parts.append("<p>No matches inside held works.</p>")
+            return _page("Search", "".join(parts))
+        results = _dedupe_by_work(self.node.search(
+            query, limit=MAX_RESULTS, filters=filters))
         body = (
-            f"<h1>Search</h1>{_search_form(query)}"
+            f"<h1>Search</h1>{_search_form(query, filters=filters)}"
             f"<p class=\"meta\">{len(results)} work(s) match in the local catalog.</p>"
             + ("".join(_record_line(self.node, r) for r in results)
                or "<p>No matches. You only find what this shelf has seen — "
@@ -208,6 +373,7 @@ class Reader:
                 f"<div class=\"meta\">catalogued by <a href=\"/curator/{quote(record.curator)}\">"
                 f"{_esc(record.curator_pseudonym)}</a></div></div>"
             )
+        parts.append("<h2>Your reading</h2>" + self._progress_form(work_id))
         editions = self.node.editions_of(work_id)
         if editions:
             parts.append("<h2>Other editions</h2>" + "".join(
@@ -217,8 +383,12 @@ class Reader:
         return _page(title, "".join(parts))
 
     def read_page(self, work_id: str) -> bytes | None:
-        """TXT/MD in place, escaped. Returns None when the work is not
-        held or no record claims a readable format."""
+        """TXT/MD in place, escaped; EPUB/PDF in place as extracted
+        plain text. Returns None when the work is not held or no
+        record claims a readable format. A work claimed as EPUB or
+        PDF whose bytes do not parse as one gets an honest page and
+        the download, never a rendering of whatever the bytes
+        actually are."""
         records = self.node.records_for(work_id)
         if not any(r.format in _READABLE_FORMATS for r in records):
             return None
@@ -226,18 +396,119 @@ class Reader:
             data = self.node.get_work(work_id)
         except (KeyError, IntegrityError):
             return None
-        text = data.decode("utf-8", errors="replace")
-        truncated = len(text) > MAX_READ_CHARS
         title = records[0].title
-        body = (
+        header = (
             f"<h1>{_esc(title)}</h1>"
             f"<p class=\"meta\"><a href=\"/work/{quote(work_id)}\">About this work</a> · "
             f"<a href=\"/download/{quote(work_id)}\">Download verified copy</a></p>"
-            f"<pre>{_esc(text[:MAX_READ_CHARS])}</pre>"
+        )
+        footer = "<h2>Your reading</h2>" + self._progress_form(
+            work_id, return_to="read"
+        )
+        if any(r.format == "epub" for r in records):
+            return _page(title, header + self._epub_body(data) + footer)
+        if any(r.format == "pdf" for r in records):
+            return _page(title, header + self._pdf_body(data) + footer)
+        text = data.decode("utf-8", errors="replace")
+        truncated = len(text) > MAX_READ_CHARS
+        body = (
+            header
+            + f"<pre>{_esc(text[:MAX_READ_CHARS])}</pre>"
             + ("<p class=\"meta\">Shown in part; download for the full verified text.</p>"
                if truncated else "")
+            + footer
         )
         return _page(title, body)
+
+    def _epub_body(self, data: bytes) -> str:
+        """Chapters as escaped plain text. The book's markup was
+        parsed only to recover its words (``epub_text``); nothing in
+        it — script, image, link, style — reaches this page."""
+        try:
+            book = extract_epub_text(data)
+        except EpubTextError as error:
+            return (
+                "<p>This work is catalogued as an EPUB, but its bytes "
+                "could not be opened as one here "
+                f"({_esc(error)}). Download the verified copy to open "
+                "it in a local reader app.</p>"
+            )
+        parts = [
+            "<p class=\"meta\">Read here as plain text extracted from "
+            "the EPUB: chapters in reading order, without images, "
+            "links, or layout. Download the verified copy for the "
+            "full book.</p>"
+        ]
+        budget = MAX_READ_CHARS
+        shown_truncated = book.truncated
+        for chapter in book.chapters:
+            if budget <= 0:
+                shown_truncated = True
+                break
+            parts.append(f"<h2>{_esc(chapter.title)}</h2>")
+            if chapter.note:
+                parts.append(f"<p class=\"meta\">{_esc(chapter.note)}</p>")
+            for paragraph in chapter.paragraphs:
+                if budget <= 0:
+                    shown_truncated = True
+                    break
+                parts.append(f"<p>{_esc(paragraph[:budget])}</p>")
+                budget -= len(paragraph)
+        if shown_truncated:
+            parts.append(
+                "<p class=\"meta\">Shown in part; download for the "
+                "full verified book.</p>"
+            )
+        return "".join(parts)
+
+    def _pdf_body(self, data: bytes) -> str:
+        """Pages as escaped plain text. Only the strings the pages
+        show were recovered (``pdf_text``); layout, images, links,
+        annotations, and actions never reach this page. A scanned
+        PDF has no shown text and says so instead of pretending."""
+        try:
+            book = extract_pdf_text(data)
+        except PdfTextError as error:
+            return (
+                "<p>This work is catalogued as a PDF, but its bytes "
+                "could not be opened as one here "
+                f"({_esc(error)}). Download the verified copy to open "
+                "it in a local reader app.</p>"
+            )
+        if not book.has_text:
+            return (
+                "<p>No text could be extracted from this PDF here — "
+                "its pages may be scanned images, or use fonts this "
+                "reader cannot decode. Download the verified copy to "
+                "open it in a local reader app.</p>"
+            )
+        parts = [
+            "<p class=\"meta\">Read here as plain text extracted from "
+            "the PDF: pages in reading order, without layout, "
+            "images, or links. Download the verified copy for the "
+            "full book.</p>"
+        ]
+        budget = MAX_READ_CHARS
+        shown_truncated = book.truncated
+        for page in book.pages:
+            if budget <= 0:
+                shown_truncated = True
+                break
+            parts.append(f"<h2>Page {page.number}</h2>")
+            if page.note:
+                parts.append(f"<p class=\"meta\">{_esc(page.note)}</p>")
+            for line in page.lines:
+                if budget <= 0:
+                    shown_truncated = True
+                    break
+                parts.append(f"<p>{_esc(line[:budget])}</p>")
+                budget -= len(line)
+        if shown_truncated:
+            parts.append(
+                "<p class=\"meta\">Shown in part; download for the "
+                "full verified book.</p>"
+            )
+        return "".join(parts)
 
     def download(self, work_id: str) -> tuple[bytes, str, str] | None:
         """(verified bytes, content type, filename) or None. The
@@ -254,17 +525,34 @@ class Reader:
             f"{_slug(title)}.{fmt or 'bin'}"
 
     def collections_page(self) -> bytes:
+        # Current version of each series only: older versions are
+        # history on the collection's own page, not rival lists.
         collections = sorted(
-            self.node.collections.values(), key=lambda c: c.name.lower()
+            self.node.current_collections(), key=lambda c: c.name.lower()
         )[:MAX_RESULTS]
         items = "".join(
             "<div class=\"work\">"
             f"<a href=\"/collection/{quote(c.collection_id)}\">{_esc(c.name)}</a>"
-            f" <span class=\"meta\">{len(c.work_ids)} work(s), by "
+            f" <span class=\"meta\">{len(c.work_ids)} work(s)"
+            f"{f', version {c.version}' if c.series else ''}, by "
             f"<a href=\"/curator/{quote(c.curator)}\">{_esc(c.curator_pseudonym)}</a></span>"
             f"{'<div>' + _esc(c.description) + '</div>' if c.description else ''}</div>"
             for c in collections
         )
+        for leaders in self.node.collection_forks():
+            links = ", ".join(
+                f"<a href=\"/collection/{quote(c.collection_id)}\">"
+                f"v{c.version} ({len(c.work_ids)} work(s))</a>"
+                for c in leaders
+            )
+            items += (
+                "<div class=\"work\">"
+                f"{_esc(leaders[0].name)} "
+                "<span class=\"badge\">forked</span>"
+                "<div class=\"meta\">Two different signed versions "
+                "claim to be the newest; neither is shown as current. "
+                f"{links}</div></div>"
+            )
         return _page("Collections",
                      "<h1>Collections</h1><p class=\"meta\">Signed reading lists. "
                      "Following one is your choice; none is canonical.</p>"
@@ -277,10 +565,41 @@ class Reader:
         parts = [f"<h1>{_esc(collection.name)}</h1>"]
         if collection.description:
             parts.append(f"<p>{_esc(collection.description)}</p>")
+        version = (
+            f" · version {collection.version}" if collection.series
+            else " · unversioned (signed before collection updates)"
+        )
         parts.append(
             f"<p class=\"meta\">by <a href=\"/curator/{quote(collection.curator)}\">"
-            f"{_esc(collection.curator_pseudonym)}</a> · {len(collection.work_ids)} work(s)</p>"
+            f"{_esc(collection.curator_pseudonym)}</a> · "
+            f"{len(collection.work_ids)} work(s){version}</p>"
         )
+        if collection.series:
+            history = self.node.collection_history(
+                collection.curator, collection.series)
+            leaders = [
+                c for c in history if c.version == history[-1].version
+            ]
+            current = leaders[0] if len(leaders) == 1 else None
+            if current is None:
+                parts.append(
+                    "<p class=\"meta\">This list is <strong>forked</strong>: "
+                    "another signed version claims the same newest "
+                    "version, so neither counts as current.</p>")
+            elif current.collection_id != collection.collection_id:
+                parts.append(
+                    "<p class=\"meta\">This is an older version. "
+                    f"<a href=\"/collection/{quote(current.collection_id)}\">"
+                    f"Version {current.version}</a> is current.</p>")
+            if len(history) > 1:
+                links = ", ".join(
+                    f"<a href=\"/collection/{quote(c.collection_id)}\">"
+                    f"v{c.version}</a>"
+                    for c in history
+                )
+                parts.append(
+                    f"<p class=\"meta\">History: {links}. "
+                    f"Series: <code>{_esc(collection.series)}</code></p>")
         for work_id in collection.work_ids[:MAX_RESULTS]:
             records = self.node.records_for(work_id)
             if records:
@@ -294,15 +613,55 @@ class Reader:
 
     def curator_page(self, curator: str) -> bytes | None:
         records = [r for r in self.node.records.values() if r.curator == curator]
-        collections = [c for c in self.node.collections.values() if c.curator == curator]
-        if not records and not collections:
+        collections = [
+            c for c in self.node.current_collections()
+            if c.curator == curator
+        ]
+        if not collections:
+            # A curator whose only list is forked still has a page.
+            collections = [
+                c for c in self.node.collections.values()
+                if c.curator == curator
+            ][:1]
+        statement = self.node.key_statement_for(curator)
+        if not records and not collections and statement is None:
             return None
-        pseudonym = (records or collections)[0].curator_pseudonym
+        pseudonym = (
+            (records or collections)[0].curator_pseudonym
+            if records or collections else statement.curator_pseudonym
+        )
         parts = [
             f"<h1>{_esc(pseudonym)}</h1>",
             "<p class=\"meta\">A pseudonymous curator key. Following a curator "
             "means trusting their judgement, not an account or a name.</p>",
+            f"<p class=\"meta\">Curator key: <code>{_esc(curator)}</code></p>",
         ]
+        if statement is not None:
+            # The reason is signer-asserted text: escaped like every
+            # other catalog field, never rendered as markup.
+            if statement.kind == "revoke":
+                banner = (
+                    "This curator key has been <strong>revoked</strong> "
+                    "by a statement signed with the key itself. This "
+                    "shelf refuses and no longer shows anything it "
+                    "signed; treat new material under this key as "
+                    "untrusted."
+                )
+            else:
+                banner = (
+                    "This curator key has <strong>rotated</strong> to a "
+                    "successor. Material it signed before the rotation "
+                    "is shown below; anything dated later is refused "
+                    "by this shelf."
+                )
+            if statement.successor:
+                banner += (
+                    f" Follow instead: <a href=\"/curator/{quote(statement.successor)}\">"
+                    f"{_esc(statement.successor_pseudonym)}</a>."
+                )
+            if statement.reason:
+                banner += f" Reason given: {_esc(statement.reason)}"
+            parts.append(f"<p class=\"meta\">{banner}</p>")
         if collections:
             parts.append("<h2>Collections</h2>" + "".join(
                 f"<div class=\"work\"><a href=\"/collection/{quote(c.collection_id)}\">"
@@ -366,19 +725,83 @@ def make_reader_server(
                 self._send(body, "text/html; charset=utf-8",
                            extra={"Content-Security-Policy": _PAGE_CSP})
 
-        def do_GET(self):
+        def _host_ok(self) -> bool:
             if loopback_only and not _host_header_is_loopback(self.headers.get("Host")):
                 # DNS-rebinding guard: a public hostname resolving to
                 # loopback must not read the shelf through the browser.
                 self._send(b"forbidden host", "text/plain; charset=utf-8", status=403)
+                return False
+            return True
+
+        def do_POST(self):
+            if not self._host_ok():
+                return
+            path = urlparse(self.path).path
+            if not path.startswith("/progress/"):
+                self._html(None)
+                return
+            work_id = path.removeprefix("/progress/")
+            # Progress only for works this shelf knows; the form token
+            # stops other websites posting here (they can reach
+            # 127.0.0.1, but they cannot read the token off our pages).
+            if not is_valid_work_id(work_id) or (
+                not reader.node.records_for(work_id)
+                and work_id not in reader.node.manifests
+            ):
+                self._html(None)
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if length < 0 or length > MAX_FORM_BYTES:
+                self._send(b"form too large", "text/plain; charset=utf-8",
+                           status=413)
+                return
+            fields = parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
+            token = fields.get("token", [""])[0]
+            if not secrets.compare_digest(token, reader.form_token):
+                self._send(b"bad form token", "text/plain; charset=utf-8",
+                           status=403)
+                return
+            try:
+                percent = int(fields.get("percent", ["0"])[0])
+                reader.reading.set(
+                    work_id,
+                    fields.get("status", ["reading"])[0],
+                    percent,
+                    fields.get("note", [""])[0],
+                )
+            except ValueError:
+                self._send(b"invalid progress", "text/plain; charset=utf-8",
+                           status=400)
+                return
+            target = "read" if fields.get("return_to", [""])[0] == "read" else "work"
+            self._send(b"", "text/plain; charset=utf-8", status=303,
+                       extra={"Location": f"/{target}/{quote(work_id)}"})
+
+        def do_GET(self):
+            if not self._host_ok():
                 return
             parsed = urlparse(self.path)
             path = parsed.path
             if path == "/":
                 self._html(reader.home())
             elif path == "/search":
-                query = parse_qs(parsed.query).get("q", [""])[0]
-                self._html(reader.search(query))
+                params = parse_qs(parsed.query)
+                query = params.get("q", [""])[0]
+                full = params.get("full", [""])[0] == "1"
+                try:
+                    filters = _filters_from_params(params)
+                    if full and filters.active:
+                        raise ValueError(
+                            "facet filters narrow the catalog search; "
+                            "'inside held works' does not take them")
+                except ValueError as error:
+                    self._html(reader.search(query, error=str(error)))
+                else:
+                    self._html(reader.search(
+                        query, full_text=full, filters=filters))
             elif path == "/collections":
                 self._html(reader.collections_page())
             elif path.startswith("/work/"):
