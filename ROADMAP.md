@@ -6,15 +6,15 @@ shelf and a reader needs to read, built and tested. A *living
 network* — many independent volunteers, an independent security
 review, a starter commons preserved by enough shelves — is the
 post-1.0 goal below; software alone cannot produce it, so it no
-longer sets the percentage. Current estimate: **~53%** (seed,
+longer sets the percentage. Current estimate: **~54%** (seed,
 adversarial ingest hardening, discovery with peer directory files,
 reader with local progress/bookmarks, resumable multi-peer fetching,
 catalog bundles, operator policy, EPUB/PDF metadata prefill, bulk
 folder import, fetch lists, in-place EPUB/PDF text reading,
 reachability diagnosis, UPnP port mapping, replication health,
 curator blocklist with shared signed lists, serving rate limits, full-text search, faceted
-catalog search, curator key revocation/rotation and signed
-collection updates).
+catalog search, curator key revocation/rotation, signed
+collection updates and preservation pledges).
 
 ## v0.1 — The seed (done; ~20% of the way to software v1.0)
 
@@ -227,8 +227,21 @@ that a work they care about has enough copies. Those are the product.
   this shelf has seen (by address/name), not proven independent
   nodes — one operator behind many addresses inflates them, partial
   sources count as sources not full copies, and shelves never met
-  are invisible. Still missing: preservation pledges per collection
-  and any way to see holders beyond sync partners.
+  are invisible. Preservation pledges done
+  (2026-12-12): `pledge add <follow-id> [--until YYYY-MM-DD]`
+  commits this shelf to keep a collection's works — while active,
+  sync pins them over the pinning policy and an earlier `unpin`
+  (follow ID tracks the curator's updates, version ID keeps that
+  version only, a bare series ID is refused because it does not
+  name whose list it is), `unpin` refuses pledged works until the
+  pledge is removed or expires, expired pledges stop binding but
+  stay listed, and `pledge list`/`health` report keeping /
+  incomplete (missing works named) / unknown / forked / expired
+  with the fewest known copies among the listed works. Persisted
+  fail-closed in `pledges.json`. Honest limit: local and unsigned
+  — not gossiped, proof to nobody; disk budget, blocklist, and key
+  revocation still apply. Still missing: any way to see holders
+  beyond sync partners.
 - [~] Spam resistance: local curator trust lists, record filtering,
   rate limits for sync peers. First slice done (2026-12-12): a local
   curator blocklist (`trust block <key>`, persisted fail-closed in
