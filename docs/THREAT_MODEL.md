@@ -32,10 +32,19 @@ says plainly which is which.
   traffic, seize a volunteer's machine, or punish hosting within its
   reach. Distribution across many jurisdictions raises the cost; it
   does not repeal physics or law where a volunteer lives.
-- **Traffic observation.** v0.1 sync is plain HTTP between known
-  peers. An observer can see which nodes talk and, on an unencrypted
-  link, what they fetch. Anonymity transport is a roadmap item; until
-  then, do not treat this as an anonymity tool.
+- **Traffic observation.** Direct sync is plain HTTP between known
+  peers: an observer can see which nodes talk and, on an unencrypted
+  link, what they fetch. `sync --proxy socks5://host:port` routes
+  outgoing sync through a local SOCKS5 proxy instead — hostnames
+  resolved by the proxy (`.onion` shelves reachable, peer names out
+  of local DNS), redirects kept inside the proxy, environment proxy
+  variables ignored, and proxy failure closed (never a direct
+  fallback). That moves the observation point; it does not remove
+  it: the proxy network sees the traffic, plain HTTP is readable at
+  a proxy exit unless the peer is `.onion` or HTTPS, announcing a
+  clearnet address still publishes where a shelf lives, and
+  `fetch-list`/`check-address` do not use the proxy yet. Treat the
+  anonymity as exactly what the proxy network provides, no more.
 - **Metadata lies.** Signatures prove who signed a record, not that
   its claims are true. A curator can mislabel a work's author, year,
   license, or provenance. The defence is pluralism: competing records,
@@ -103,8 +112,8 @@ says plainly which is which.
   Limits bound request rate, not a day's total transfer, and a
   flood can spend the global budget and starve honest peers until
   it stops; an observer can still see what a node holds and
-  fetches over plain HTTP (anonymity transport is a roadmap
-  item).
+  fetches over direct plain HTTP (proxy sync above moves that
+  observation point to the proxy network).
 - **Discovery abuse.** Peer announcements are self-signed and
   expiring, replay cannot roll a peer back to a stale address, and
   syncing from known peers refuses non-public literal addresses by
@@ -159,9 +168,16 @@ says plainly which is which.
   when it stopped early, and never fetches a catalog-only work to
   search it. Snippets are single printable lines — terminal escapes
   stripped — and escaped in the reader, so a hostile book's words
-  stay inert. What remains is cost: with no persistent index yet,
-  each search re-extracts, so a shelf of large hostile books makes
-  its owner wait, bounded by the caps, not hang.
+  stay inert. Extracted text is cached in a local index
+  (`fulltext_index.json`) so repeat searches do not re-parse every
+  book; the cache is derived data only — never synced or bundled,
+  bounded in works/characters/file size, corrupt or hostile entries
+  dropped on load, consulted only for works still held whose bytes
+  still verify, and dropped when a work leaves the shelf, so it is
+  neither a shadow copy nor a way to attribute invented text to a
+  work. What remains is cost: a first search over a shelf of large
+  hostile books makes its owner wait, bounded by the caps, not
+  hang.
 - **Hostile catalog bundles.** A bundle file is untrusted input:
   import caps its size and section counts, verifies every record,
   collection, and announcement, keeps a manifest only when a

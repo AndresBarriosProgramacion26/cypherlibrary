@@ -208,9 +208,19 @@ and a hit carries a snippet plus chapter/page location when known.
 Catalog-only works are never fetched to search them, a work whose
 bytes do not parse as their claimed format (or fail verification) is
 skipped and counted, and snippets are single printable lines. There
-is no persistent index yet, so each search re-extracts under caps
-(500 works, 64 MiB per work, 20M extracted characters) and reports
-when the scan stopped early. Faceted catalog search
+scan is bounded (500 works, 64 MiB per work, 20M characters) and
+reports when it stopped early. Extracted segments are cached in a
+persistent local index (`fulltext_index.json`, format
+`cypherlibrary-fulltext-index/1`: work ID, claimed format, and
+location/text segments; at most 2,000 works and 20M characters,
+oldest evicted, file capped at 64 MiB on load). The index is derived
+data: never signed, synced, gossiped, or bundled, and deleting it
+loses only speed. A corrupt file loads as an empty index and
+malformed entries are dropped individually. An entry is consulted
+only after the held bytes re-verify, only for a work still held, and
+only for the format it was extracted as; unpinning a work, or
+finding it gone on load, drops its entry, so extracted text never
+outlives the copy it came from. Faceted catalog search
 (`SearchFilters`, CLI `search --language/--format/--tag/--author/
 --year-from/--year-to/--curator/--held-only`, reader filter fields)
 narrows the ranked results: within one facet any listed value
@@ -223,7 +233,7 @@ with no stated year matches no year range. Malformed filters
 (backwards range, short/non-hex curator, empty value) are errors
 reported to the searcher, not empty results. Facet fields are
 curator-asserted metadata; only the curator key is proven by the
-signature. There is still no persistent index.
+signature.
 
 ## 8. The local reader
 
@@ -527,11 +537,32 @@ before `issued_at`; rotation is planned succession, revocation is
 the compromise tool. A shelf that never syncs with one that learned
 a statement never learns it.
 
-## 16. What the protocol does not do yet
+## 16. Proxy sync (transport option, not protocol)
+
+Outgoing sync may route every connection through a SOCKS5 proxy
+(`sync --proxy socks5://host:port`, `sync-known --proxy ...`):
+catalog, chunks, peer gossip and redirects all travel through the
+proxy. Hostnames are sent to the proxy as names (SOCKS5 address
+type 3) and resolved there — never locally — so `.onion` shelf
+addresses work and peer names do not appear in local DNS lookups;
+literal IPs travel as IPs. Only the no-authentication method is
+offered; a proxy demanding username/password, credentials embedded
+in the proxy address, a missing port, or a non-SOCKS5 scheme is
+refused before anything dials. Environment proxy variables are
+ignored for proxied sync. Failure is closed: a dead or refusing
+proxy raises, and no request falls back to a direct connection.
+HTTPS peers keep certificate verification against the peer's name
+inside the tunnel. The private-address skip in `sync-known` still
+applies through a proxy. What anonymity this gives is the proxy
+network's property, not this protocol's: plain HTTP through a
+proxy is readable at its exit unless the peer address is `.onion`
+or HTTPS.
+
+## 17. What the protocol does not do yet
 
 No hole punching, relays, or NAT-PMP/PCP (UPnP port mapping
 traverses one home router; carrier-grade NAT still wins), no
-anonymity transport, no
+encrypted peer links by default, no
 encryption of works, no storage proofs or replication incentives, no
 in-place PDF/EPUB layout or images (in-place reading is plain
 text), no installable

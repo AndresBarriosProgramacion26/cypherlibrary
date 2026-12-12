@@ -81,6 +81,12 @@ works kept for resumable fetching have their own separate cap
 (512 MiB by default), so a peer withholding final chunks cannot eat
 the whole budget with partials. `stats` shows chunk bytes, pinned /
 held / pending / declined counts, and the active policy.
+Full-text search keeps a derived cache of extracted text in
+`fulltext_index.json` (at most 2,000 works / 20M characters, oldest
+evicted; `stats` shows `fulltext_indexed_works`). It is never synced
+or bundled, and deleting it loses only search speed — the next
+search re-extracts. Unpinning a work drops its cached text with its
+bytes.
 
 ## Remove a work from your shelf
 
@@ -233,9 +239,28 @@ will keep saying *incomplete* until it does.
   unauthenticated — any LAN device can ask the router to open
   ports — so disable UPnP and forward by hand if that is not
   acceptable on your network.
-- No anonymity transport: peers you sync with see your address, and
-  announcing publishes it. This is a preservation tool, not yet a
-  reading-in-secret tool.
+- Anonymity transport, first slice: `sync <url> --proxy
+  socks5://127.0.0.1:9050` and `sync-known --proxy ...` route every
+  connection through a local SOCKS5 proxy (the interface an
+  anonymity network's client offers on your machine; the port is
+  whatever that client listens on) instead of dialing peers
+  directly. Peers then see the proxy network, not your address;
+  hostnames are resolved by the proxy, so `.onion` shelf addresses
+  work and peer names stay out of your DNS lookups; and if the
+  proxy is down or refuses, the sync fails — it never falls back
+  to dialing directly. Only proxies needing no authentication are
+  supported. To *serve* without publishing your address: run
+  `serve` on loopback (the default) and let your anonymity
+  network's forwarding expose that port under its own address
+  (for example a `.onion` address), then `announce` that address;
+  readers sync from it with `--proxy`. Behind same-machine
+  forwarding every client looks like loopback, so add
+  `serve --rate-limit-loopback`. Honest limits: plain HTTP through
+  a proxy is readable at the proxy's exit unless the peer address
+  is `.onion` or HTTPS, announcing a clearnet address still
+  publishes where the shelf lives, `fetch-list` and
+  `check-address` do not use the proxy yet, and the anonymity is
+  whatever the proxy network itself provides.
 - Policy filters asserted metadata except for curator/collection
   filters, as above. A known spammer can be blocked with
   `trust block <curator-key>` (the full 64-hex key `search` and the

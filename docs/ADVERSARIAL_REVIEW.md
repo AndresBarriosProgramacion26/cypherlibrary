@@ -110,7 +110,13 @@ audit — that remains a v1.0 roadmap item.
   total; a flood can spend the global budget and starve honest
   peers; loopback is exempt by default (a same-machine reverse
   proxy needs `--rate-limit-loopback`); an observer can still see
-  what a node holds and fetches over plain HTTP. Anonymity
-  transport and encrypted peer links are roadmap items.
+  what a node holds and fetches over direct plain HTTP. SOCKS5
+  proxy sync added 2026-12-12 (hostnames resolved by the proxy,
+  `.onion` reachable, redirects and environment proxies cannot
+  step outside it, failure closed with no direct fallback —
+  locked in tests against a fake proxy). Remaining: plain HTTP
+  through a proxy is readable at its exit unless `.onion`/HTTPS,
+  only no-authentication proxies, `fetch-list`/`check-address`
+  not proxied yet, encrypted peer links still a roadmap item.
 - **Catalog growth.** Records are never pruned or superseded in
   storage; a long-lived node accumulates every record it has seen.
