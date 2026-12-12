@@ -41,9 +41,22 @@ says plainly which is which.
   license, or provenance. The defence is pluralism: competing records,
   followed curators, and reader judgement — not protocol magic.
 - **Spam and flooding.** Anyone can publish records and collections.
-  v0.1 has no rate limits, reputation, or filtering beyond local
-  search and the pinning policy. A hostile peer can waste your disk
-  if your policy accepts everything; pin selectively.
+  Ingest caps bound each record, collection, manifest, and HTTP
+  response, a work is pinned only after its assembled bytes verify,
+  and a node can set a disk budget (`max_storage_bytes`) — see
+  `ADVERSARIAL_REVIEW.md`. But there are still no rate limits,
+  reputation, or curator trust lists: a peer can offer many
+  individually valid records, and the default policy pins everything
+  offered. Pin selectively.
+- **Discovery abuse.** Peer announcements are self-signed and
+  expiring, replay cannot roll a peer back to a stale address, and
+  syncing from known peers refuses non-public literal addresses by
+  default so an announcement cannot probe a volunteer's local
+  network. But announcements are cheap to mint (Sybil shelves can
+  flood peer lists up to the known-peer cap), a public hostname that
+  resolves to a private address is not detected, and announcing
+  publishes where a shelf lives — use the separate node key, and do
+  not announce if being findable is itself the risk.
 - **Key loss and key theft.** Lose a curator key and the pseudonym is
   unrecoverable. Steal it and the thief publishes as that curator.
   Guard `curator.key` like a diary key.

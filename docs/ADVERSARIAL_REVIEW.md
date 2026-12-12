@@ -1,0 +1,72 @@
+# Adversarial Review — ingest hardening (2026-12-11)
+
+A self-review of the v0.1 code, attacking it the way a hostile or
+buggy peer would. Every finding below was reproduced against the
+published code before being fixed; `tests/test_adversarial.py` locks
+each fix in. This is an internal review, not an independent security
+audit — that remains a v1.0 roadmap item.
+
+## Findings, fixed in this batch
+
+1. **Manifest poisoning (serious).** Sync stored a peer's manifest
+   for a work and pinned the work as soon as the listed chunks were
+   present, without checking that the chunks assemble into that work
+   ID. A peer could sign its own record claiming a victim work's ID
+   with a different Merkle root, serve chunks that hash individually
+   but assemble into garbage, and every syncing node would overwrite
+   its good manifest and pin the garbage — a work it already held
+   intact became unreadable. Fix: chunks are fetched into staging,
+   the assembled bytes must hash to the work ID before anything is
+   stored or pinned, staged garbage is discarded, and a work already
+   held and verified is never re-fetched or replaced.
+2. **Type confusion crashed search.** Records were accepted on
+   signature alone, so a validly signed record with a numeric title
+   or tags as one string was replicated everywhere and crashed local
+   search on every accepting node. Fix: structural validation (types,
+   field bounds, ID formats, count consistency) runs before signature
+   checking; `verify()` includes it for records and collections.
+3. **Unbounded fields were a storage-exhaustion vector.** A 5 MB
+   title or a 200,000-entry collection was accepted, stored, and
+   replicated. Fix: generous but finite caps on every field, tag
+   count, collection size, work size (4 GiB), chunk size (16 MiB),
+   and chunk count; manifests must list exactly as many chunks as
+   their size and chunk size imply.
+4. **One malformed manifest crashed HTTP sync.** Parsing raised
+   `KeyError`/`ValueError` outside the caught exception type, so a
+   single bad entry aborted the whole sync. Fix: manifest parsing
+   raises only `IntegrityError`, catalog entries are refused one by
+   one, and HTTP responses are size-capped (catalog and per-chunk).
+5. **Corrupt local state crashed or poisoned loading.** A torn
+   `records.json` crashed startup; chunk files were trusted by file
+   name. Fix: loading skips entries that no longer verify, re-hashes
+   chunk files, and ignores non-hex chunk file names.
+6. **No disk budget.** The default pin-everything policy let any
+   synced peer fill a volunteer's disk with valid chunks. Fix:
+   optional `max_storage_bytes` budget on the node; works that would
+   exceed it are skipped and counted in the sync report. The default
+   remains unlimited, so operators should still pin selectively.
+7. **Serving invalid state crashed `/catalog`.** A structurally
+   invalid manifest in local state made the catalog endpoint raise
+   for every peer. Fix: the endpoint filters out invalid entries.
+
+## Reviewed, not yet fixed (known limits)
+
+- **Catalog spam volume.** Caps bound each record, but a peer can
+  still offer up to 100,000 records per sync and mint unlimited
+  curator keys. Real resistance needs local curator trust lists and
+  record filtering (roadmap v0.3), not protocol bans.
+- **Chunk withholding / replication health.** Nothing yet counts how
+  many independent nodes hold a work, so an under-replicated work
+  can vanish unnoticed. Roadmap: replication health (v0.3).
+- **Curator key revocation and rotation.** A stolen curator key
+  publishes as that curator forever; there is no revocation or
+  successor-key statement yet. Roadmap v0.3.
+- **Rights-metadata abuse.** Signatures prove who claimed a license
+  or provenance, not that the claim is true. The defence remains
+  plural records and followed curators, stated in the threat model.
+- **Sync and serving abuse.** `/catalog` and `/chunk/` are public by
+  design (a shelf anyone may copy), with no rate limiting; an
+  observer can see what a node holds and fetches over plain HTTP.
+  Anonymity transport and encrypted peer links are roadmap items.
+- **Catalog growth.** Records are never pruned or superseded in
+  storage; a long-lived node accumulates every record it has seen.

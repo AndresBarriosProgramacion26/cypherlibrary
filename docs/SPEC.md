@@ -76,19 +76,52 @@ a new one instead.
   accept all). This is the sovereignty rule: no central delete switch,
   and no forced hosting either.
 - **Sync is pull-based gossip.** A node asks a peer for its catalog,
-  verifies every record and collection signature, checks each manifest
-  against the record's Merkle root and chunk count, fetches missing
-  chunks for accepted works, and verifies every chunk hash. Anything
-  that fails verification is refused and counted as rejected.
+  structurally validates and signature-checks every record and
+  collection, checks each manifest against a signed record's size,
+  Merkle root, and chunk count, fetches missing chunks for accepted
+  works into staging, and pins a work only after the assembled bytes
+  hash to its work ID — a manifest whose chunks assemble into
+  something else is refused and never replaces one already held.
+  Field, size, and per-sync count caps bound what one peer can make
+  a node store; an optional disk budget (`max_storage_bytes`) bounds
+  total chunk storage. Anything refused is counted in the sync
+  report (`rejected`, or `skipped` for budget).
 - Sync runs in-process between node objects and over HTTP between
   machines:
   - `GET /info` — node name, protocol version, statistics.
   - `GET /catalog` — records, collections, manifests as JSON.
   - `GET /chunk/<chunk-id>` — one chunk, base64-encoded.
-- v0.1 has no peer discovery: you sync from peer URLs you know.
-  Discovery is a roadmap item, deliberately not improvised here.
+  - `GET /peers` — peer announcements this node knows, as JSON.
 
-## 6. Search
+## 6. Peer discovery (no central registry)
+
+- A **peer announcement** (`cl1peer-…`) is a node stating, under its
+  own node key (separate from any curator key, so announcing an
+  address does not link it to published records), the http(s) base
+  URLs where it is reachable, with `created_at`/`expires_at`.
+  Lifetime is capped at 30 days; expired or future-dated
+  announcements are refused, and a newer announcement from the same
+  key replaces an older one while an older one never replaces a
+  newer one, so replay cannot roll a peer back to a stale address.
+  Addresses carry no embedded credentials or fragments.
+- Announcements **gossip**: syncing with a peer also learns the
+  announcements it knows (`/peers`, capped per sync and in total),
+  each still verified under its own key. Learning an announcement
+  never dials it. `sync_from_known_peers` is the explicit operator
+  action, and by default it refuses loopback/private/reserved
+  literal addresses and local hostnames, so a hostile announcement
+  cannot turn a node into a probe of its own local network; LAN
+  volunteers opt in with `allow_private`.
+- A **peer directory** (`cl1dir-…`) is anyone's signed list of
+  announcements. Readers choose which directories to read, as they
+  choose curators; a publisher can omit or include but cannot forge
+  an entry, because each announcement verifies on its own.
+- Announcing is a choice and an announcement is public: it says where
+  a shelf lives. A node that never announces is not discoverable
+  this way. There is still no NAT traversal: an announced address
+  must actually be reachable.
+
+## 7. Search
 
 Search runs locally over the node's replicated catalog. Query tokens
 must all match; title matches weigh most, then author, then tags, then
@@ -97,9 +130,9 @@ search server, so there is no one who can remove a work from
 everyone's results — and, honestly, you only find what your node has
 seen. Full-text search inside works is a roadmap item.
 
-## 7. What the protocol does not do (v0.1)
+## 8. What the protocol does not do yet
 
-No peer discovery, no NAT traversal, no anonymity transport, no
+No NAT traversal, no anonymity transport, no
 encryption of works, no storage proofs or replication incentives, no
 parsing of document internals, no graphical reader. See
 [ROADMAP.md](../ROADMAP.md) and [THREAT_MODEL.md](THREAT_MODEL.md).
