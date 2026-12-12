@@ -23,7 +23,7 @@ from .fetchlist import (
     download_work,
     parse_fetch_list,
 )
-from .fulltext import FullTextHit, FullTextReport
+from .fulltext import FullTextHit, FullTextIndex, FullTextReport
 from .health import HOLDING_FRESH_SECONDS
 from .epub_text import EpubChapter, EpubText, EpubTextError, extract_epub_text
 from .identity import Identity, pseudonym_for, verify_signature
@@ -57,6 +57,7 @@ from .reader import Reader, make_reader_server, serve_reader, serve_reader_in_th
 from .reachability import AddressAssessment, ProbeResult, assess_address, probe_address
 from .reading import ReadingEntry, ReadingState
 from .search import SearchFilters, search_records
+from .socks import ProxyConfig, SocksProxyError, make_proxy_opener, parse_proxy
 from .trust import (
     BlocklistError,
     SignedBlocklist,
@@ -91,6 +92,7 @@ __all__ = [
     "FetchListError",
     "FetchPlan",
     "FullTextHit",
+    "FullTextIndex",
     "FullTextReport",
     "FetchReport",
     "HOLDING_FRESH_SECONDS",
@@ -134,6 +136,7 @@ __all__ = [
     "parse_blocklist",
     "sign_blocklist",
     "parse_directory",
+    "parse_proxy",
     "parse_fetch_list",
     "assemble_work",
     "export_bundle",
@@ -149,6 +152,7 @@ __all__ = [
     "is_valid_peer_address",
     "is_valid_pledge_target",
     "is_valid_work_id",
+    "make_proxy_opener",
     "make_reader_server",
     "merkle_root",
     "plan_bulk_import",
@@ -161,7 +165,9 @@ __all__ = [
     "record_for_work",
     "revoke_statement",
     "rotate_statement",
+    "ProxyConfig",
     "SearchFilters",
+    "SocksProxyError",
     "search_records",
     "serve_in_thread",
     "serve_reader",

@@ -59,6 +59,7 @@ from .portmap import (
 from .ratelimit import RateLimiter
 from .reader import serve_reader
 from .search import SearchFilters
+from .socks import parse_proxy
 from .trust import (
     MAX_BLOCKLIST_BYTES,
     BlocklistError,
@@ -107,6 +108,18 @@ def _until_timestamp(text: str) -> int:
         day.year, day.month, day.day, 23, 59, 59,
         tzinfo=datetime.timezone.utc)
     return int(moment.timestamp())
+
+
+def _checked_proxy(spec):
+    """None for no proxy, a ProxyConfig, or False after printing why
+    the operator's --proxy value is refused (before anything dials)."""
+    if spec is None:
+        return None
+    try:
+        return parse_proxy(spec)
+    except ValueError as error:
+        print(f"Refused --proxy: {error}", file=sys.stderr)
+        return False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -458,6 +471,14 @@ def main(argv: list[str] | None = None) -> int:
         "works no peer completes stay pending and resume next sync)",
     )
     sync.add_argument("url", nargs="+")
+    sync.add_argument(
+        "--proxy", default=None, metavar="socks5://HOST:PORT",
+        help="route every connection through this SOCKS5 proxy "
+             "(e.g. an anonymity network's local client) instead of "
+             "dialing peers directly; hostnames are resolved by the "
+             "proxy, so .onion shelf addresses work, and if the "
+             "proxy fails nothing is dialed directly",
+    )
 
     sub.add_parser("peers", help="list peer announcements this node has learned")
 
@@ -494,6 +515,14 @@ def main(argv: list[str] | None = None) -> int:
         "--allow-private",
         action="store_true",
         help="also dial loopback/private addresses (LAN volunteers)",
+    )
+    sync_known.add_argument(
+        "--proxy", default=None, metavar="socks5://HOST:PORT",
+        help="route every connection through this SOCKS5 proxy "
+             "(e.g. an anonymity network's local client) instead of "
+             "dialing peers directly; hostnames are resolved by the "
+             "proxy, so .onion shelf addresses work, and if the "
+             "proxy fails nothing is dialed directly",
     )
 
     announce_cmd = sub.add_parser(
@@ -1332,7 +1361,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "sync":
-        report = node.sync_from_urls(args.url)
+        proxy = _checked_proxy(args.proxy)
+        if proxy is False:
+            return 1
+        if proxy is not None:
+            print(f"Syncing through SOCKS5 proxy {proxy}; peers see "
+                  "the proxy's network, not this address, and a proxy "
+                  "failure dials nothing directly.")
+        report = node.sync_from_urls(args.url, proxy=proxy)
         print(f"Sync from {', '.join(args.url)}: {report}")
         return 0
 
@@ -1419,7 +1455,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "sync-known":
-        report = node.sync_from_known_peers(allow_private=args.allow_private)
+        proxy = _checked_proxy(args.proxy)
+        if proxy is False:
+            return 1
+        if proxy is not None:
+            print(f"Syncing through SOCKS5 proxy {proxy}; peers see "
+                  "the proxy's network, not this address, and a proxy "
+                  "failure dials nothing directly.")
+        report = node.sync_from_known_peers(
+            allow_private=args.allow_private, proxy=proxy)
         print(f"Sync from known peers: {report}")
         return 0
 
