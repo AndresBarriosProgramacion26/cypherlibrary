@@ -5,7 +5,8 @@ Percentages are honest estimates of distance to a *living network*
 part; volunteers, discovery, and a reader people love are the hard
 part, and they are most of the remaining distance.
 
-## v0.1 — The seed (done, ~15% of the way to v1.0)
+## v0.1 — The seed (done; ~18% of the way to v1.0 with the first
+v0.2 discovery slice below)
 
 - [x] Manifesto, protocol spec, and threat model with honest limits.
 - [x] Python reference library: content-addressed works (`cl1-<sha256>`),
@@ -17,7 +18,8 @@ part, and they are most of the remaining distance.
   sync in-process and over HTTP, local accent-insensitive search.
 - [x] CLI (add/search/get/list/stats/sync/serve), node runner, and an
   end-to-end demo proving origin-offline survival and forgery refusal.
-- [x] 32 pytest tests, all passing.
+- [x] 49 pytest tests, all passing (32 original + 17 adversarial ingest tests).
+- [x] Adversarial self-review of ingest (2026-12-11): manifest poisoning, type confusion, unbounded fields, sync crashes, and disk exhaustion reproduced and fixed; see `docs/ADVERSARIAL_REVIEW.md`.
 
 Why only ~15%: the seed proves the mechanism, but nobody can yet
 *find* peers without being handed a URL, read comfortably, or trust
@@ -25,9 +27,13 @@ that a work they care about has enough copies. Those are the product.
 
 ## v0.2 — Find each other, read comfortably (~35%)
 
-- [ ] Peer discovery without a central registry: signed peer
-  directories any node may publish and any reader may choose, plus
-  manual peer lists that actually get used.
+- [x] Peer discovery without a central registry (first slice,
+  2026-12-11): signed, expiring peer announcements gossiped between
+  shelves (`/peers`), signed peer directories any node may publish
+  and any reader may choose, and `announce`/`peers`/`sync-known`
+  CLI so known peers actually get used. Still missing: NAT
+  traversal, directory import/export in the CLI, and real volunteers
+  announcing — proven between test nodes, not a living network.
 - [ ] A reader: browse/search the local catalog, follow curators and
   collections, open TXT/MD in place, hand PDF/EPUB to local readers,
   offline shelf of pinned works.

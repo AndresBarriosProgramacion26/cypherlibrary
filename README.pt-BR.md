@@ -85,10 +85,12 @@ adulterado é rejeitado.
 | ---------- | --------------- |
 | Obras endereçadas por conteúdo, blocos com manifesto e raiz de Merkle, rejeição de adulteração | Leitor gráfico ou interface web |
 | Registros de catálogo assinados (metadados completos, direitos, proveniência) e coleções de curadores assinadas | Leitura interna de PDF/EPUB — arquivos são bytes opacos mais metadados |
-| Nós voluntários com política de fixação, persistência em disco, sincronização entre nós e via HTTP | Descoberta de pares, travessia de NAT ou transporte anônimo |
+| Nós voluntários com política de fixação, persistência em disco, sincronização entre nós e via HTTP | Travessia de NAT ou transporte anônimo |
 | Busca local no catálogo replicado (título/autor/etiquetas/metadados, sem diferenciar acentos) | Busca no texto completo das obras |
 | Ligação entre edições, deduplicação por hash, CLI completa | Incentivos de replicação, provas de armazenamento ou rede pública |
-| 32 testes passando e demonstração de ponta a ponta | Qualquer servidor central, conta ou botão de apagar |
+| Endurecimento contra pares hostis: validação estrutural, montagem verificada antes de fixar, limites de tamanho, orçamento de disco opcional ([revisão adversarial](docs/ADVERSARIAL_REVIEW.md), em inglês) | Listas de confiança de curadores ou filtro de spam além dos limites de ingestão |
+| Descoberta de pares sem registro central: anúncios de pares assinados e com validade, propagados entre prateleiras, diretórios de pares assinados escolhidos pelo leitor, CLI `announce`/`peers`/`sync-known` | Um leitor, uma rede pública ou voluntários ainda — a descoberta está provada entre nós de teste, não é uma rede viva |
+| 60 testes passando e demonstração de ponta a ponta | Qualquer servidor central, conta ou botão de apagar |
 
 **Estado:** v0.1, a semente. O ciclo central — adicionar, catalogar,
 replicar, sobreviver à origem, verificar — funciona e está testado.

@@ -102,10 +102,12 @@ The work outlived its origin node, and a forgery was refused.
 | -------- | ------------------ |
 | Content-addressed works (`cl1-<sha256>`), chunking, Merkle-root manifests, tamper rejection | A graphical reader or web frontend |
 | Signed catalog records (full bibliographic metadata, rights, provenance) and signed curator collections | Parsing of PDF/EPUB internals — files are opaque bytes plus metadata |
-| Volunteer nodes with pinning policy, on-disk persistence, gossip sync in-process and over HTTP | Peer discovery, NAT traversal, or anonymity transport |
+| Volunteer nodes with pinning policy, on-disk persistence, gossip sync in-process and over HTTP | NAT traversal or anonymity transport |
 | Local search over the replicated catalog (title/author/tags/metadata, accent-insensitive) | Full-text search inside works |
 | Edition linking, deduplication by hash, CLI (add/search/get/list/stats/sync/serve) | Replication incentives, storage proofs, or a public network |
-| 32 passing tests and an end-to-end demo | Any central server, account, or delete switch |
+| Hostile-peer ingest hardening: structural validation, staged verified assembly before pinning, size caps, optional disk budget ([adversarial review](docs/ADVERSARIAL_REVIEW.md)) | Curator trust lists or spam filtering beyond ingest caps |
+| Peer discovery without a central registry: signed, expiring peer announcements gossiped between shelves, signed peer directories readers choose, `announce`/`peers`/`sync-known` CLI | A reader, a public network, or volunteers yet — discovery is proven between test nodes, not a living network |
+| 60 passing tests and an end-to-end demo | Any central server, account, or delete switch |
 
 **Status:** v0.1, the seed. The core loop — add, catalogue, replicate,
 survive the origin, verify — works and is tested. Everything that
