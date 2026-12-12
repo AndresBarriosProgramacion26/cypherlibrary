@@ -235,6 +235,13 @@ says plainly which is which.
   served sighting, sightings expire after 30 days, and shelves never
   met are invisible — so read the number as "sources seen lately",
   a prompt to adopt orphans, not as proof of independent copies.
+  Preservation pledges (`pledge add`) bind only the pledging shelf
+  — local, unsigned, never gossiped — so a pledge is not evidence
+  to anyone else that a copy exists; and because an active pledge
+  overrides the pinning policy, pledging a hostile curator's
+  follow ID would pin whatever that list names next, which is why
+  the follow ID names the curator key and a bare series ID is
+  refused.
 - **Key loss and key theft.** Lose a curator key and the pseudonym is
   unrecoverable. Steal it and the thief publishes as that curator.
   Guard `curator.key` like a diary key.

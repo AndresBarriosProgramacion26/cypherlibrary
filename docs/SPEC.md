@@ -402,6 +402,27 @@ seen rather than proven independent nodes, a partial source counts
 as a source (multi-peer fetching makes it useful) rather than a
 full copy, and shelves never met are invisible.
 
+Preservation pledges are the operator's answer to that report: a
+local, unsigned commitment to keep one collection's works, stored
+in `pledges.json` (fail-closed on load, like the policy — a corrupt
+file stops the node rather than silently dropping a commitment).
+The target is a follow ID (`cl1ser-...@<curator-key>`, tracking the
+series' current version) or an exact version ID (`cl1col-...`); a
+bare series ID is refused because it does not name whose list it
+is. While a pledge is active, sync pins its works even when the
+pinning policy, the accept callback, or an earlier `unpin` would
+refuse them, and `unpin` refuses a pledged work until the pledge is
+removed or expires — removing a pledge deletes nothing by itself.
+An optional expiry stops the binding but keeps the pledge listed;
+pledging again renews it, keeping the original date. `pledge list`
+and `health` report each pledge as keeping, incomplete (missing
+works named), unknown (collection not seen yet), forked (selects
+nothing until the curator resolves it), or expired, with the
+fewest known copies among its works. A pledge never overrides the
+blocklist, key revocation, or the disk budget, and it is not
+gossiped or bundled: it binds this shelf and proves nothing to
+anyone else.
+
 ## 13. Curator blocklist (local trust, not protocol)
 
 Each shelf keeps a local blocklist of curator public keys

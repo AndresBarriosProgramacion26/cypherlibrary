@@ -75,8 +75,13 @@ audit — that remains a v1.0 roadmap item.
   `health` surfaces orphans/at-risk works. Remaining limit: counts
   are sources seen by address/name, not proven independent nodes —
   Sybil addresses inflate them, partial sources count as sources,
-  and unmet shelves are invisible. Preservation pledges remain
-  roadmap v0.3.
+  and unmet shelves are invisible. Preservation pledges done
+  2026-12-12 (`tests/test_pledges.py`): a local, unsigned,
+  fail-closed commitment to a collection that binds sync pinning
+  over policy/declined and refuses `unpin` while active, with
+  keeping/incomplete/unknown/forked/expired status. Remaining
+  limit: it binds only this shelf and proves nothing to anyone
+  else; disk budget, blocklist, and revocation still apply.
 - **Curator key revocation and rotation.** Done 2026-12-12
   (`tests/test_keystatements.py`): reproduced first (junk signed
   with a leaked key synced and pinned with no signed way to kill

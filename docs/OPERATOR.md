@@ -177,6 +177,29 @@ sources seen, not proven independent nodes: one operator behind
 many addresses inflates them, and shelves you never met are
 invisible.
 
+When a collection matters enough that this shelf should keep it
+whatever the policy says, pledge it:
+
+```bash
+.venv/bin/python -m cypherlibrary.cli --data ./shelf \
+    pledge add cl1ser-...@<curator-key> --until 2027-12-31 \
+    --note "starter commons"
+.venv/bin/python -m cypherlibrary.cli --data ./shelf pledge list
+```
+
+While the pledge is active, sync pins the collection's works even
+when the pinning policy or an earlier `unpin` would refuse them,
+and `unpin` refuses them — remove the pledge first
+(`pledge remove <target>`; removing deletes nothing by itself).
+A follow ID tracks the curator's updates; a version ID
+(`cl1col-...`) keeps that version only. `pledge list` says whether
+each pledge is being kept — *incomplete* names the missing works
+(sync from a shelf that holds them), *unknown* means the
+collection has not reached this shelf yet, *expired* means it
+stopped binding (pledge again to renew). The disk budget still
+applies: a pledge cannot keep what does not fit, and `pledge list`
+will keep saying *incomplete* until it does.
+
 ## Honest limits
 
 - NAT traversal is one slice deep: `map-port` asks the home
