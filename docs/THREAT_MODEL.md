@@ -288,8 +288,9 @@ says plainly which is which.
   and byte caps (external/escaping references and
   manifest-contradicted members load nothing, ``@import`` is
   skipped whole), and only simple element/class/id selectors
-  and the ``text-align``/``vertical-align`` properties are
-  read, so alignment/position cannot smuggle declarations —
+  and the ``text-align``/``vertical-align``/``list-style-type``
+  properties are read, so alignment/position/marker cannot
+  smuggle declarations —
   or a fetch — into the reader. Emphasis
   likewise survives only as a subset of {``em``, ``strong``,
   ``sub``, ``sup``} parsed out of
@@ -301,9 +302,11 @@ says plainly which is which.
   markup; an unclosed tag ends with its block or cell instead
   of restyling the chapter. A list marker likewise survives
   only as ``ul``/``ol`` plus a bounded integer counted at
-  extraction from ``start``/``value``/``reversed`` — the
-  attribute text itself never reaches the page, so a hostile
-  ``value`` cannot become markup. An embedded raster image is shown only when it is a
+  extraction from ``start``/``value``/``reversed`` and one of
+  ten allowlisted marker-style words from ``type``/
+  ``list-style-type`` — the attribute/CSS text itself never
+  reaches the page, so a hostile ``value`` or marker
+  declaration cannot become markup. An embedded raster image is shown only when it is a
   PNG/JPEG/GIF/WebP member of the archive, the manifest does not
   contradict its type, and its magic bytes match the claimed type
   (200 images / 8 MiB each at most, served `nosniff` under a sandbox

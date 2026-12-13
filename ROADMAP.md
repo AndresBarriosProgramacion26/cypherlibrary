@@ -259,7 +259,7 @@ that a work they care about has enough copies. Those are the product.
   XHTML and HTML-fallback chapters alike. At-rules (``@media``,
   ``@import``), combinators, pseudo-classes, attribute
   selectors, and every property but ``text-align``/
-  ``vertical-align`` (below) are not read,
+  ``vertical-align``/``list-style-type`` (below) are not read,
   so no book CSS text reaches the page and no sheet can make the
   reader fetch anything. EPUB emphasis done (2026-12-13):
   ``<em>``/``<i>`` and ``<strong>``/``<b>`` keep their emphasis
@@ -297,8 +297,17 @@ that a work they care about has enough copies. Those are the product.
   back stay two, and a multi-paragraph item is counted once
   with its later paragraphs as continuations — only ``ul``/``ol``
   and a bounded integer reach the page, never the book's
-  attribute text. List marker styles (letters, roman numerals)
-  are not read yet. EPUB definition lists done (2026-12-13): a
+  attribute text. EPUB list marker styles done (2026-12-13):
+  a list that letters its sub-points (a, b, c) or numbers them
+  in roman numerals keeps that marker — from the ``type``
+  attribute (case-sensitive one-letter codes) or CSS
+  ``list-style-type`` inline/stylesheet under the same cascade
+  as alignment (the ``type`` hint loses to any rule, an item's
+  own stated style wins over its list's), reduced to one of
+  ten allowlisted words (decimal, letters, roman, bullet
+  shapes, none) and re-checked at render, XHTML and
+  HTML-fallback alike; marker images, positions, and custom
+  counter styles are not read. EPUB definition lists done (2026-12-13): a
   glossary's term/definition pairing survives into the reader —
   ``dt``/``dd`` keep their kinds (a definition wrapped in a
   paragraph is still the definition), consecutive terms and

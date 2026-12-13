@@ -689,9 +689,33 @@ class Reader:
                                       and value is not None else "")
                             if value is not None:
                                 list_numbered = True
+                            # The book's marker style (letters,
+                            # roman numerals, a bullet shape),
+                            # re-checked against the allowlist so
+                            # no book CSS text reaches the page;
+                            # combined with any stated alignment
+                            # in one style attribute.
+                            declarations = []
+                            align = getattr(block, "align", "")
+                            if align in ("left", "right", "center",
+                                         "justify"):
+                                declarations.append(
+                                    f"text-align:{align}")
+                            list_style = getattr(
+                                block, "list_style", "")
+                            if list_style in (
+                                    "decimal",
+                                    "decimal-leading-zero",
+                                    "lower-alpha", "upper-alpha",
+                                    "lower-roman", "upper-roman",
+                                    "disc", "circle", "square",
+                                    "none"):
+                                declarations.append(
+                                    "list-style-type:" + list_style)
+                            style = (' style="' + ";".join(declarations)
+                                     + '"' if declarations else "")
                             parts.append(
-                                f"<li{marker}{_align_attr(block)}>"
-                                f"{inner}</li>")
+                                f"<li{marker}{style}>{inner}</li>")
                     elif is_definition:
                         # A glossary keeps its term/definition
                         # pairing: consecutive terms and

@@ -381,8 +381,15 @@ ordered list the marker number counted at extraction from
 ``start``/``value``/``reversed`` (nested lists count separately;
 a multi-paragraph item counts once, later paragraphs are
 continuations; a reversed HTML-fallback list with no start
-numbers in order; marker styles are not read), the reader
-rendering the bounded integer, never the book's attribute text;
+numbers in order), the reader rendering the bounded integer,
+never the book's attribute text; the marker style survives as
+one of ten allowlisted words (decimal, decimal-leading-zero,
+lower/upper-alpha, lower/upper-roman, disc, circle, square,
+none) from the ``type`` attribute (case-sensitive codes, a hint
+any rule beats) or CSS ``list-style-type`` inline/stylesheet
+under the alignment cascade, an item's own stated style winning
+over its list's and otherwise inheriting it — marker images,
+positions, and custom counter styles are not read;
 a definition term/description carries only its allowlisted kind
 (``dt``/``dd``; a paragraph inside one is that term or
 description, unclosed terms close as browsers read them), the

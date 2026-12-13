@@ -250,6 +250,27 @@ def _list_int(value) -> int | None:
     return number if -1_000_000 <= number <= 1_000_000 else None
 
 
+# The only list markers a list may carry into the reader. A book
+# that letters its sub-points (a, b, c) or numbers them in roman
+# numerals is saying something a plain 1, 2, 3 does not — references
+# in the text point at "point (b)" — so the marker style survives,
+# reduced to one of these words whether stated by the older
+# ``type`` attribute or by CSS ``list-style-type`` (inline or
+# stylesheet). Marker images, positions, and custom counter styles
+# are not read.
+_LIST_STYLES = {
+    "decimal", "decimal-leading-zero", "lower-alpha", "upper-alpha",
+    "lower-roman", "upper-roman", "disc", "circle", "square", "none",
+}
+# The ``type`` attribute's one-letter codes are case-sensitive:
+# ``a`` and ``A`` are different markers.
+_LIST_TYPE_STYLES = {
+    "1": "decimal", "a": "lower-alpha", "A": "upper-alpha",
+    "i": "lower-roman", "I": "upper-roman",
+    "disc": "disc", "circle": "circle", "square": "square",
+}
+
+
 def _css_declaration(declarations: str, prop: str,
                      allowed) -> tuple[str, bool]:
     """The ``prop`` a declaration block states, as (value,
@@ -323,7 +344,8 @@ def _parse_css_rules(text: str, order: int) -> list:
     skipped whole — nothing is fetched and no conditional layout
     is evaluated — as is any rule whose selector is not a simple
     element/class/id selector or which states no valid
-    ``text-align``/``vertical-align``. Bounded at
+    ``text-align``/``vertical-align``/``list-style-type``.
+    Bounded at
     ``MAX_CSS_RULES`` rules across both properties."""
     text = _CSS_COMMENT.sub("", text[:MAX_STYLESHEET_BYTES])
     rules: list = []
@@ -358,7 +380,8 @@ def _parse_css_rules(text: str, order: int) -> list:
         stated = []
         for prop, allowed in (("text-align", _ALIGNMENTS),
                               ("vertical-align",
-                               _VERTICAL_ALIGNMENTS)):
+                               _VERTICAL_ALIGNMENTS),
+                              ("list-style-type", _LIST_STYLES)):
             value, important = _css_declaration(
                 declarations, prop, allowed)
             if value:
@@ -466,6 +489,35 @@ def _vertical_align(style: str | None,
     return _VERTICAL_ALIGNMENTS.get(value, "")
 
 
+def _list_style(style: str | None, type_attr: str | None,
+                rules: list | None = None, tag: str = "",
+                class_attr: str | None = None,
+                element_id: str | None = None,
+                inherited: str = "") -> str:
+    """A list's (or item's) stated marker style, or "" when it
+    states none this reader honours, under the browser cascade:
+    the ``type`` attribute is a presentational hint any stylesheet
+    rule beats; a normal inline style beats normal rules; a
+    stylesheet ``!important`` beats a normal inline style; an
+    inline ``!important`` beats everything. With nothing stated,
+    ``inherited`` (the enclosing list's style, for an item) holds,
+    as ``list-style-type`` inherits in a browser."""
+    inline, inline_important = _css_declaration(
+        style or "", "list-style-type", _LIST_STYLES)
+    sheet, sheet_important = _sheet_value(
+        rules or [], "list-style-type", tag, class_attr, element_id)
+    if inline and inline_important:
+        return inline
+    if sheet and sheet_important:
+        return sheet
+    if inline:
+        return inline
+    if sheet:
+        return sheet
+    hint = _LIST_TYPE_STYLES.get((type_attr or "").strip(), "")
+    return hint or inherited
+
+
 @dataclass
 class EpubCell:
     """One table cell: ``header`` for a ``th``, plain for a ``td``,
@@ -512,12 +564,13 @@ class EpubParagraph(str):
     list_kind: str
     list_value: int | None
     list_new: bool
+    list_style: str
 
     def __new__(cls, text: str, segments: list | None = None,
                 kind: str = "p", cells: list | None = None,
                 align: str = "", list_kind: str = "",
                 list_value: int | None = None,
-                list_new: bool = False):
+                list_new: bool = False, list_style: str = ""):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
@@ -543,6 +596,12 @@ class EpubParagraph(str):
         # True on the first item of a list, so two lists back to
         # back stay two lists in the reader.
         paragraph.list_new = bool(list_new and paragraph.list_kind)
+        # The marker style the book states for the item's list
+        # (letters, roman numerals, a bullet shape, or none), one
+        # of _LIST_STYLES or "" — never CSS or attribute text.
+        paragraph.list_style = (
+            list_style if paragraph.list_kind
+            and list_style in _LIST_STYLES else "")
         return paragraph
 
 
@@ -829,7 +888,8 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
         text, segments, kind, align=align,
         list_kind=list_info[0] if list_info else "",
         list_value=list_info[1] if len(list_info) > 1 else None,
-        list_new=bool(len(list_info) > 2 and list_info[2]))
+        list_new=bool(len(list_info) > 2 and list_info[2]),
+        list_style=list_info[3] if len(list_info) > 3 else "")
 
 
 def _span(value, cap: int) -> int:
@@ -935,7 +995,8 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
         if pending is not None and kind == "li":
             list_info = (pending[0],
                          None if pending[2] else pending[1],
-                         pending[3] and not pending[2])
+                         pending[3] and not pending[2],
+                         pending[4] if len(pending) > 4 else "")
         paragraph = _paragraph_from_runs(runs, kind, align, list_info)
         if paragraph is not None and pending is not None:
             pending[2] = True
@@ -1271,9 +1332,13 @@ def _blocks_from_xml(root: ElementTree.Element,
                     start = (sum(1 for child in element
                                  if _local_name(child.tag) == "li")
                              if step < 0 else 1)
-                list_ctx = ["ol", start, step, True]
+                list_ctx = ["ol", start, step, True, _list_style(
+                    element.get("style"), element.get("type"), rules,
+                    tag, element.get("class"), element.get("id"))]
             else:
-                list_ctx = ["ul", None, 0, True]
+                list_ctx = ["ul", None, 0, True, _list_style(
+                    element.get("style"), element.get("type"), rules,
+                    tag, element.get("class"), element.get("id"))]
         elif tag == "li" and list_ctx is not None:
             value = None
             if list_ctx[0] == "ol":
@@ -1281,7 +1346,12 @@ def _blocks_from_xml(root: ElementTree.Element,
                 if value is None:
                     value = list_ctx[1]
                 list_ctx[1] = value + list_ctx[2]
-            pending = [list_ctx[0], value, False, list_ctx[3]]
+            pending = [list_ctx[0], value, False, list_ctx[3],
+                       _list_style(
+                           element.get("style"), element.get("type"),
+                           rules, tag, element.get("class"),
+                           element.get("id"),
+                           inherited=list_ctx[4])]
             list_ctx[3] = False
         if tag == "table":
             return _table_blocks_xml(element, emphasis, rules)
@@ -1524,7 +1594,8 @@ class _TextHTMLParser(HTMLParser):
             if pending is not None:
                 list_info = (pending[0],
                              None if pending[2] else pending[1],
-                             pending[3] and not pending[2])
+                             pending[3] and not pending[2],
+                             pending[4] if len(pending) > 4 else "")
         paragraph = _paragraph_from_runs(
             self._buffer, effective, self._effective_align(),
             list_info)
@@ -1848,7 +1919,12 @@ class _TextHTMLParser(HTMLParser):
                         value = ctx[1]
                     if value is not None:
                         ctx[1] = value + ctx[2]
-                pending = [ctx[0], value, False, ctx[3]]
+                pending = [ctx[0], value, False, ctx[3],
+                           _list_style(
+                               values.get("style"), values.get("type"),
+                               self._css_rules, tag,
+                               values.get("class"), values.get("id"),
+                               inherited=ctx[4] if len(ctx) > 4 else "")]
                 ctx[3] = False
             self._block_stack.append((tag, _alignment(
                 values.get("style"), values.get("align"),
@@ -1868,9 +1944,21 @@ class _TextHTMLParser(HTMLParser):
                 # reader numbers them in order (documented limit).
                 if start is None and step > 0:
                     start = 1
-                self._list_stack.append(["ol", start, step, True])
+                self._list_stack.append(["ol", start, step, True,
+                                         _list_style(
+                                             values.get("style"),
+                                             values.get("type"),
+                                             self._css_rules, tag,
+                                             values.get("class"),
+                                             values.get("id"))])
             else:
-                self._list_stack.append(["ul", None, 0, True])
+                self._list_stack.append(["ul", None, 0, True,
+                                         _list_style(
+                                             values.get("style"),
+                                             values.get("type"),
+                                             self._css_rules, tag,
+                                             values.get("class"),
+                                             values.get("id"))])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
             self._emphasis_stack = []
