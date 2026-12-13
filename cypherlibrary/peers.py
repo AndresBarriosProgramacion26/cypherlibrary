@@ -41,6 +41,7 @@ from dataclasses import asdict, dataclass, field
 from urllib.parse import urlparse
 
 from .identity import Identity, pseudonym_for, verify_signature
+from .statefile import JsonNestingError, loads_bounded_json
 from .work import is_hex
 
 MAX_PEER_NAME = 200
@@ -378,8 +379,9 @@ def parse_directory(data: bytes, now: int | None = None) -> PeerDirectory:
             f"{MAX_DIRECTORY_BYTES}"
         )
     try:
-        payload = json.loads(data.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as error:
+        payload = loads_bounded_json(data)
+    except (UnicodeDecodeError, json.JSONDecodeError,
+            JsonNestingError) as error:
         raise DirectoryError(f"not readable JSON: {error}") from error
     if not isinstance(payload, dict):
         raise DirectoryError("directory file must be a JSON object")

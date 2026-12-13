@@ -1119,6 +1119,15 @@ whether the world uses it is the next goal, not this one.
   mid-save leaves the previous file whole, chunk files must be
   regular and within the maximum chunk size, and loaded peer
   announcements obey newest-wins under the known-peer cap.
+  JSON-nesting hardening (2026-12-13,
+  `tests/test_json_nesting_hardening.py`): every remaining JSON
+  ingest site (peer answers, bundles, fetch lists, blocklists,
+  backup manifests, relay bodies and answers, the address probe,
+  PCP state, `relay.json`) now shares one 100-level nesting cap,
+  so over-nested JSON — including a deeply nested value inside
+  an otherwise valid entry — is a named refusal or a counted
+  failed peer, never a `RecursionError` traceback; `relay.json`
+  is size-capped before parsing.
 - [ ] Starter-commons tooling: import and curate a public-domain /
   open-license starter collection with provenance, ready for
   shelves to pin (the collection existing is software; enough

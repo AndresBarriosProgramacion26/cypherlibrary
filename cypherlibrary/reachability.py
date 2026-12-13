@@ -36,7 +36,6 @@ router to forward the port is ``map-port`` (``portmap.py``).
 from __future__ import annotations
 
 import ipaddress
-import json
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -44,6 +43,7 @@ from urllib.parse import urlparse
 
 from .peers import is_public_address, is_valid_peer_address
 from .socks import make_proxy_opener, parse_proxy
+from .statefile import loads_bounded_json
 
 # /info is a name, a protocol string, and small counters. Anything
 # larger is not a shelf answering; do not read it whole.
@@ -230,8 +230,8 @@ def probe_address(
             "something answered with an oversized /info; not treated "
             "as a shelf")
     try:
-        payload = json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+        payload = loads_bounded_json(body)
+    except ValueError:
         payload = None
     if not isinstance(payload, dict) or not str(
         payload.get("protocol", "")

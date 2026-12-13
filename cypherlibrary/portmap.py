@@ -70,6 +70,7 @@ from urllib.parse import urljoin, urlparse
 from xml.sax.saxutils import escape as xml_escape
 
 from .reachability import assess_address
+from .statefile import loads_bounded_json
 
 SSDP_TARGET = ("239.255.255.250", 1900)
 SSDP_SEARCH_TARGETS = (
@@ -964,7 +965,7 @@ def _load_pcp_state(state_path) -> list[dict]:
             "mapping it recorded then runs to its lease expiry, "
             "or delete it with --nonce)")
     try:
-        data = json.loads(raw.decode("utf-8"))
+        data = loads_bounded_json(raw)
     except (UnicodeDecodeError, ValueError) as error:
         raise PortMapError(
             f"the PCP mapping state {path} is corrupt ({error}); "

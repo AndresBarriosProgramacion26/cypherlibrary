@@ -28,6 +28,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .statefile import loads_bounded_json
 from .work import is_hex
 
 # Bound for a trust list read back from disk: the operator's own file,
@@ -194,7 +195,7 @@ def parse_blocklist(data: object, now: int | None = None) -> SignedBlocklist:
         if len(data.encode("utf-8")) > MAX_BLOCKLIST_BYTES:
             raise BlocklistError("blocklist file is too large")
         try:
-            data = _json.loads(data)
+            data = loads_bounded_json(data)
         except ValueError:
             raise BlocklistError("blocklist file is not valid JSON") from None
     if not isinstance(data, dict):

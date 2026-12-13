@@ -111,6 +111,21 @@ signed payload and still verify as legacy, unversioned lists.
   than the protocol's maximum chunk size, refused unread otherwise,
   and a symlink planted at a chunk's name is likewise replaced,
   never written through.
+- **JSON nesting cap.** Every JSON ingest path — peer catalog,
+  chunk, peer and holder answers, catalog bundles, commons
+  packages, peer directories, fetch lists, signed blocklists,
+  backup manifests, relay request bodies and answers, the
+  reachability probe, PCP mapping state, `relay.json`, and the
+  shelf state files above — parses through one shared helper that
+  refuses containers nested past 100 levels. Legitimate shapes
+  nest a handful of levels; the cap sits far below the parser's
+  stack, so over-nested JSON (including a deeply nested value
+  hidden inside an otherwise valid entry) becomes each surface's
+  normal refusal — its named error, a not-a-shelf probe result, a
+  counted failed peer, a relay 400 — never a `RecursionError`
+  traceback in parsing or in later recursive handling.
+  `relay.json` is also size-capped (64 KiB) before parsing and
+  refused unread past it, never overwritten.
 - **Pinning policy**: catalog records and collections are always
   replicated (they are small). Chunks are fetched and kept only for
   works the node's policy accepts (`accept_work` predicate; default:

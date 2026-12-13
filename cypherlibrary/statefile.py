@@ -22,6 +22,17 @@ temporary name is never followed) and renamed over the target: the
 rename replaces a planted symlink itself rather than its target,
 and a reader sees either the whole old file or the whole new one.
 
+The same nesting bound guards every other JSON ingest in the
+project (peer catalogs, bundles, fetch lists, blocklists, relay
+bodies, backup manifests, and the rest) through
+:func:`loads_bounded_json`: nesting past the cap is a plain
+``ValueError`` each caller turns into its own named refusal, never
+a ``RecursionError`` traceback — and because the cap sits far
+below the parser's stack, a structure that parses also cannot
+crash later recursive handling (canonicalisation, ``asdict``
+deep-copies, equality) with a deeply nested value hidden inside
+an otherwise valid entry.
+
 Honest limit: whoever can write the shelf directory can still
 replace a state file outright, as they can the shelf itself. This
 module bounds what a hostile or damaged file can do to the process
@@ -43,6 +54,65 @@ from pathlib import Path
 # the three agree on what a shelf may contain.
 MAX_STATE_FILE_BYTES = 256 * 1024**2
 
+# Every JSON shape this project legitimately ingests nests only a
+# handful of levels (a commons package wrapping a bundle wrapping
+# records wrapping tag lists is about the deepest). 100 is generous
+# headroom over that and far below the depth where the parser, or
+# later recursive handling of the parsed value, exhausts the stack.
+MAX_JSON_DEPTH = 100
+
+
+class JsonNestingError(ValueError):
+    """JSON nested past ``MAX_JSON_DEPTH``.
+
+    A ``ValueError`` like the parser's own ``JSONDecodeError``, so
+    callers that already refuse invalid JSON with a named error
+    refuse this the same way; callers that want to name the nesting
+    specifically can catch this type first.
+    """
+
+
+def loads_bounded_json(data: str | bytes | bytearray) -> object:
+    """``json.loads`` with a nesting-depth cap, for hostile input.
+
+    Raises ``UnicodeDecodeError`` for non-UTF-8 bytes and
+    ``json.JSONDecodeError`` for malformed JSON, exactly as
+    decoding then parsing did before, and ``JsonNestingError``
+    when containers nest past ``MAX_JSON_DEPTH`` — including the
+    extreme case the parser itself cannot stack, which it reports
+    as ``RecursionError``. The depth check walks the parsed value
+    iteratively, so checking cannot recurse either, and it runs
+    before any caller touches the structure.
+    """
+    if isinstance(data, (bytes, bytearray)):
+        data = bytes(data).decode("utf-8")
+    try:
+        value = json.loads(data)
+    except RecursionError as error:
+        raise JsonNestingError(
+            f"JSON is nested too deeply (over {MAX_JSON_DEPTH} "
+            f"levels); refusing to parse it"
+        ) from error
+    stack: list[tuple[object, int]] = [(value, 1)]
+    while stack:
+        item, depth = stack.pop()
+        if depth > MAX_JSON_DEPTH:
+            raise JsonNestingError(
+                f"JSON is nested too deeply (over {MAX_JSON_DEPTH} "
+                f"levels); refusing to parse it"
+            )
+        if isinstance(item, dict):
+            stack.extend(
+                (child, depth + 1) for child in item.values()
+                if isinstance(child, (dict, list))
+            )
+        elif isinstance(item, list):
+            stack.extend(
+                (child, depth + 1) for child in item
+                if isinstance(child, (dict, list))
+            )
+    return value
+
 
 def read_state_json(
     file: str | Path, max_bytes: int = MAX_STATE_FILE_BYTES
@@ -51,8 +121,8 @@ def read_state_json(
 
     Raises ``OSError`` when the file cannot be read and
     ``ValueError`` when it is not a regular file, is larger than
-    ``max_bytes``, is not UTF-8 JSON, or is nested past the
-    parser's stack. Callers decide whether that is fatal (the
+    ``max_bytes``, is not UTF-8 JSON, or is nested past
+    ``MAX_JSON_DEPTH``. Callers decide whether that is fatal (the
     fail-closed operator-choice files) or a skip (derived state).
     """
     path = Path(file)
@@ -74,8 +144,8 @@ def read_state_json(
             f"limit while being read; refusing to parse it"
         )
     try:
-        return json.loads(raw.decode("utf-8"))
-    except RecursionError as error:
+        return loads_bounded_json(raw)
+    except JsonNestingError as error:
         raise ValueError(
             f"{path.name} is nested too deeply to be state this "
             f"shelf wrote"

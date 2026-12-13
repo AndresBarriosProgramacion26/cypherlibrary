@@ -62,7 +62,6 @@ The posture matches bulk import, adjusted for the network:
 from __future__ import annotations
 
 import hashlib
-import json
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -72,6 +71,7 @@ from .bulk import MAX_BULK_FILE_BYTES, _merge_tags
 from .identity import Identity
 from .metadata import MetadataError, extract_epub_metadata, extract_pdf_metadata
 from .peers import is_public_address
+from .statefile import loads_bounded_json
 from .socks import make_proxy_opener, parse_proxy
 from .work import work_id_for
 
@@ -191,8 +191,8 @@ def parse_fetch_list(data: bytes, *, allow_http: bool = False,
         raise FetchListError(
             f"fetch list is {len(data)} bytes; cap is {MAX_LIST_BYTES}")
     try:
-        document = json.loads(data.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        document = loads_bounded_json(data)
+    except ValueError as error:
         raise FetchListError(f"fetch list is not valid JSON: {error}") from error
     if not isinstance(document, dict):
         raise FetchListError("fetch list must be a JSON object")

@@ -58,6 +58,7 @@ from pathlib import Path
 from .ratelimit import CATALOG as RATE_CATALOG
 from .ratelimit import CHUNK as RATE_CHUNK
 from .ratelimit import RateLimiter
+from .statefile import loads_bounded_json, read_state_json
 
 MAX_SHELVES = 64
 MAX_QUEUED_PER_SHELF = 32
@@ -76,6 +77,11 @@ MAX_RESPONSE_BYTES = 64 * 1024**2
 # A response travels base64 inside JSON, so the POST cap is larger.
 MAX_POST_BYTES = MAX_RESPONSE_BYTES * 4 // 3 + 65536
 MAX_REGISTER_BYTES = 4096
+# relay.json holds one small identity per relay this shelf uses;
+# 64 KiB is room for hundreds of them (the same bound the PCP
+# mapping state uses). A larger file is refused unread, never
+# parsed whole and never overwritten.
+MAX_IDENTITIES_BYTES = 64 * 1024
 PEER_WAIT_SECONDS = 30.0
 POLL_WAIT_SECONDS = 20.0
 SHELF_IDLE_SECONDS = 180.0
@@ -294,8 +300,8 @@ def make_relay_server(relay: Relay, host: str = "127.0.0.1",
                 raise RelayError("body over the size cap")
             raw = self.rfile.read(length)
             try:
-                payload = json.loads(raw.decode("utf-8"))
-            except (ValueError, UnicodeDecodeError):
+                payload = loads_bounded_json(raw)
+            except ValueError:
                 raise RelayError("body is not JSON")
             if not isinstance(payload, dict):
                 raise RelayError("body is not an object")
@@ -421,7 +427,7 @@ def load_or_create_relay_identity(data_dir: Path, relay_url: str):
     identities = {}
     if path.exists():
         try:
-            identities = json.loads(path.read_text(encoding="utf-8"))
+            identities = read_state_json(path, MAX_IDENTITIES_BYTES)
         except (OSError, ValueError) as error:
             raise RelayError(f"relay.json is unreadable: {error}")
         if not isinstance(identities, dict):
@@ -477,7 +483,12 @@ def _request(url, token, payload=None, timeout=35.0):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(request, timeout=timeout) as response:
         raw = response.read(MAX_REGISTER_BYTES + 1)
-        return response.status, json.loads(raw.decode()) if raw else {}
+        if not raw:
+            return response.status, {}
+        payload = loads_bounded_json(raw)
+        if not isinstance(payload, dict):
+            raise ValueError("relay response is not a JSON object")
+        return response.status, payload
 
 
 class RelayClient:

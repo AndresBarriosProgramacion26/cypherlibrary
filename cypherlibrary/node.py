@@ -63,7 +63,12 @@ from .ratelimit import CHUNK as RATE_CHUNK
 from .ratelimit import RateLimiter
 from .reputation import ReputationBook, sanitize_reputation
 from .search import SearchFilters, search_records
-from .statefile import read_state_json, write_state_bytes, write_state_text
+from .statefile import (
+    loads_bounded_json,
+    read_state_json,
+    write_state_bytes,
+    write_state_text,
+)
 from .socks import ProxyConfig, make_proxy_opener, parse_proxy
 from .tls import client_context, server_context
 from .trust import TrustList, normalize_curator_key
@@ -386,7 +391,7 @@ def _rate_limit_wait(error: urllib.error.HTTPError) -> float | None:
     """
     wait = None
     try:
-        payload = json.loads(error.read(4096).decode("utf-8"))
+        payload = loads_bounded_json(error.read(4096))
         if isinstance(payload, dict):
             wait = float(payload["retry_after_seconds"])
     except Exception:
@@ -2691,7 +2696,12 @@ class Node:
                     attempt += 1
             if len(body) > max_bytes:
                 raise IntegrityError(f"peer response over {max_bytes} bytes")
-            return json.loads(body.decode("utf-8"))
+            try:
+                return loads_bounded_json(body)
+            except ValueError as error:
+                raise IntegrityError(
+                    f"peer response is not valid JSON: {error}"
+                ) from error
 
         records, collections, statements = [], [], []
         manifests: dict[str, list[Manifest]] = {}

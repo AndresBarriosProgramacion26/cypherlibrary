@@ -61,6 +61,7 @@ import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .statefile import loads_bounded_json
 from .work import is_hex
 
 BACKUP_FORMAT = "cypherlibrary-backup/1"
@@ -494,7 +495,7 @@ def _read_manifest(archive: zipfile.ZipFile,
             f"the backup manifest cannot be read: {error}"
         ) from error
     try:
-        manifest = json.loads(b"".join(chunks).decode("utf-8"))
+        manifest = loads_bounded_json(b"".join(chunks))
     except (ValueError, UnicodeDecodeError) as error:
         raise BackupError(
             f"the backup manifest is not readable JSON: {error}"

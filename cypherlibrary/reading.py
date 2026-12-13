@@ -42,6 +42,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from .statefile import loads_bounded_json
 from .work import is_valid_work_id
 
 STATUSES = ("want", "reading", "finished")
@@ -137,9 +138,9 @@ class ReadingState:
                 raw = handle.read(MAX_FILE_BYTES + 1)
             if len(raw) > MAX_FILE_BYTES:
                 return  # grew past the cap between stat and read
-            data = json.loads(raw.decode("utf-8"))
-        except (OSError, ValueError, RecursionError):
-            # Absent, corrupt, or nested past the parser's stack:
+            data = loads_bounded_json(raw)
+        except (OSError, ValueError):
+            # Absent, corrupt, or nested past the depth cap:
             # start empty, books unaffected.
             return
         if not isinstance(data, list):

@@ -178,6 +178,28 @@ audit — that remains a v1.0 roadmap item.
   outright, as they can the shelf itself; a state file at the cap
   is still parsed into memory, so the cap is a bound, not a
   streaming parser.
+- **JSON nesting everywhere else.** The state-file pass left the
+  other ingest sites parsing on their own, and a later audit
+  (`tests/test_json_nesting_hardening.py`) reproduced the same
+  `RecursionError` traceback in the fetch-list and shared-
+  blocklist parsers, catalog-bundle import, backup-manifest
+  restore, the PCP mapping state, the reachability `/info`
+  probe, relay request bodies and `relay.json`, and a peer
+  catalog (counted as a failed peer, then re-raised as
+  `RecursionError` when it was the only peer); a value nested a
+  few hundred levels inside an otherwise valid peer-directory
+  entry parsed, then crashed the `asdict` deep-copy behind
+  verification. `relay.json` was also read unbounded. All fixed
+  through one shared depth-capped parser (100 levels, checked
+  iteratively after parsing, parser stack exhaustion converted
+  to the same refusal) used by every JSON ingest site, so
+  over-nested JSON becomes each surface's named error, a
+  not-a-shelf probe, a counted failed peer, or a relay 400;
+  `relay.json` is size-capped at 64 KiB and refused unread past
+  it. A relay answer that is not a JSON object is likewise a
+  failed request now, not a crash in the poll loop. Remaining
+  limit: within the size caps a large shallow document is still
+  parsed whole into memory.
 - **Sync and serving abuse.** `/catalog` and `/chunk/` are public by
   design (a shelf anyone may copy). Serving rate limits added
   2026-12-12: per-client and global token buckets (catalog small,

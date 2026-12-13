@@ -79,6 +79,7 @@ from .catalog import (
     is_valid_series_id,
 )
 from .pledges import MAX_PLEDGES, Pledge, is_valid_pledge_target
+from .statefile import JsonNestingError, loads_bounded_json
 from .work import MAX_WORK_SIZE, IntegrityError, Manifest, is_hex, is_valid_work_id
 
 if TYPE_CHECKING:  # pragma: no cover - typing only, avoids a cycle
@@ -449,10 +450,10 @@ def _verify_payload(data: object) -> tuple[dict | None, dict]:
             "to parse it")
         return None, report
     try:
-        payload = json.loads(bytes(data).decode("utf-8"))
-    except RecursionError:
-        # Deeply nested JSON exhausts the parser's stack; that is a
-        # hostile package to report, not a crash to traceback.
+        payload = loads_bounded_json(bytes(data))
+    except JsonNestingError:
+        # Deeply nested JSON is a hostile package to report, not a
+        # crash to traceback.
         problems.append("package JSON is nested too deeply to parse")
         return None, report
     except (UnicodeDecodeError, ValueError) as error:

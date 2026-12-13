@@ -37,6 +37,7 @@ from .catalog import CatalogRecord, Collection
 from .holders import HolderStatement
 from .keystatements import KeyStatement
 from .peers import PeerAnnouncement
+from .statefile import loads_bounded_json
 from .work import IntegrityError, Manifest
 
 if TYPE_CHECKING:  # pragma: no cover - typing only, avoids a cycle
@@ -131,7 +132,7 @@ def import_bundle(node: "Node", data: bytes, *, now: int | None = None) -> dict:
     if len(data) > MAX_BUNDLE_BYTES:
         raise BundleError(f"bundle over {MAX_BUNDLE_BYTES} bytes")
     try:
-        payload = json.loads(bytes(data).decode("utf-8"))
+        payload = loads_bounded_json(bytes(data))
     except (UnicodeDecodeError, ValueError) as error:
         raise BundleError(f"bundle is not valid JSON: {error}") from error
     if not isinstance(payload, dict) or payload.get("format") != BUNDLE_FORMAT:

@@ -249,6 +249,21 @@ says plainly which is which.
   file, and a crash mid-save leaves the previous file whole. The
   residual risk is the directory itself: anyone who can write it
   can replace the shelf wholesale.
+- **Deeply nested JSON.** `[[[...]]]` is the cheapest hostile
+  payload there is: past a few thousand levels the parser itself
+  exhausts its stack, and a few hundred levels hidden inside an
+  otherwise valid entry used to crash later recursive handling
+  (canonicalisation deep-copies) even though it parsed. Every
+  JSON ingest path — peer answers, bundles, commons packages,
+  directories, fetch lists, blocklists, backup manifests, relay
+  bodies and answers, the address probe, PCP state, `relay.json`,
+  and the state files above — now shares one depth cap (100
+  levels; legitimate shapes nest a handful), so over-nested JSON
+  is each surface's ordinary refusal, never a traceback.
+  `relay.json` is additionally size-capped before parsing. What
+  remains is cost within the caps: a large but shallow document
+  is still parsed into memory, bounded by each surface's size
+  cap, not streamed.
 - **Full-text search over hostile works.** Searching inside held
   works parses every held TXT/MD/EPUB/PDF, so it reuses the
   reader's bounded text extraction (caps on chapters, pages,
