@@ -1147,6 +1147,14 @@ whether the world uses it is the next goal, not this one.
   bounded, holdings junk placed first cannot consume the kept
   slots, cleaned-label collisions merge newest-per-field, and
   expired sightings drop on load instead of filling the caps.
+  Capped-state load hardening (2026-12-13,
+  `tests/test_capped_state_load_hardening.py`): `pending.json` and
+  `holder_statements.json` were sliced to their kept caps before
+  validation, so junk at the front of a copied shelf consumed every
+  slot and the real pending manifest / holder statement behind it
+  vanished at startup; the caps now apply after validation under a
+  bounded scan, and a duplicate manifest later in `manifests.json`
+  no longer replaces the first valid one for a work.
 - [ ] Starter-commons tooling: import and curate a public-domain /
   open-license starter collection with provenance, ready for
   shelves to pin (the collection existing is software; enough

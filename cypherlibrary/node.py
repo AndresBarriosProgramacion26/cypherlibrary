@@ -111,6 +111,14 @@ MAX_KNOWN_KEY_STATEMENTS = 100_000
 # fill the disk with unverifiable partials.
 MAX_PENDING_WORKS = 1_000
 MAX_MANIFESTS_PER_WORK = 4
+# Load scans for the capped state files: the kept caps above apply
+# after validation, never by slicing the raw list first — a copied
+# or restored shelf whose pending.json / holder_statements.json
+# starts with junk entries must not lose the real entries behind
+# them. The scan bounds keep a planted file from making startup
+# validate an unbounded list; entries past them are not read.
+MAX_PENDING_SCANNED = 10_000
+MAX_HOLDER_STATEMENTS_SCANNED = 10_000
 DEFAULT_MAX_PENDING_BYTES = 512 * 1024**2
 MAX_CATALOG_BYTES = 64 * 1024**2
 MAX_PEERS_BYTES = 4 * 1024**2
@@ -639,14 +647,19 @@ class Node:
                 manifest = Manifest.from_dict(data)
             except IntegrityError:
                 continue
-            self.manifests[manifest.work_id] = manifest
-        for data in load_list("pending.json")[:MAX_PENDING_WORKS]:
+            # First valid manifest for a work wins: a duplicate
+            # later in the file must not replace the manifest the
+            # shelf's chunks were verified against.
+            self.manifests.setdefault(manifest.work_id, manifest)
+        for data in load_list("pending.json")[:MAX_PENDING_SCANNED]:
+            if len(self.pending) >= MAX_PENDING_WORKS:
+                break
             try:
                 manifest = Manifest.from_dict(data)
             except IntegrityError:
                 continue
             if manifest.work_id not in self.manifests:
-                self.pending[manifest.work_id] = manifest
+                self.pending.setdefault(manifest.work_id, manifest)
         self.pinned = {
             work_id for work_id in load_list("pinned.json")
             if is_valid_work_id(work_id)
@@ -674,7 +687,8 @@ class Node:
                 key=lambda a: a.created_at, reverse=True,
             )[:MAX_KNOWN_PEERS]
             self.peers = {a.node_key: a for a in newest}
-        for data in load_list("holder_statements.json")[:MAX_KNOWN_HOLDER_STATEMENTS]:
+        for data in load_list(
+                "holder_statements.json")[:MAX_HOLDER_STATEMENTS_SCANNED]:
             if isinstance(data, dict):
                 try:
                     statement = HolderStatement.from_dict(data)
@@ -683,7 +697,14 @@ class Node:
                     continue
                 if verified and statement.is_fresh():
                     held = self.holder_statements.get(statement.node_key)
-                    if held is None or statement.created_at > held.created_at:
+                    if held is not None:
+                        # Newest wins for a key already kept, even
+                        # once the kept cap is full.
+                        if statement.created_at > held.created_at:
+                            self.holder_statements[
+                                statement.node_key] = statement
+                    elif len(self.holder_statements) < \
+                            MAX_KNOWN_HOLDER_STATEMENTS:
                         self.holder_statements[statement.node_key] = statement
         holdings_file = self.path / "holdings.json"
         if holdings_file.exists():
