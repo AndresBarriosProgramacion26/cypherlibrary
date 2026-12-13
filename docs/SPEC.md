@@ -828,7 +828,21 @@ local only, never signed, synced, gossiped, or bundled. Saving it
 route and requires a per-process form token embedded in its pages,
 because the Host guard alone cannot stop another website posting a
 form to 127.0.0.1. Entries are bounded and validated; a corrupt
-file loses bookmarks, never books.
+file loses bookmarks, never books. Because the file can arrive via
+a restored backup or a copied shelf, loading treats it as hostile
+input: a 32 MiB cap before parsing, deeply nested JSON refused
+rather than crashing, exactly the written fields with
+status/percent in agreement (finished means 100%, 100% means
+finished, progress on a want-to-read work means reading), a
+timestamp more than a day in the future refused, the newest of
+duplicate entries for one work kept, junk entries unable to crowd
+real bookmarks out of the bounded scan, and note control
+characters cleaned. Saving writes an exclusively created
+temporary file (mode 0600) in the shelf directory and renames it
+over `reading.json`, so a symlink planted at a predictable
+temporary name is never followed and the saved file is never a
+symlink; a failed save rolls the in-memory state back to match
+disk.
 
 ## 9. Catalog bundles (move a catalog by file)
 

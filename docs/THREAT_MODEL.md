@@ -227,6 +227,17 @@ says plainly which is which.
   peer learns nothing about what the operator reads — and saving
   progress requires a per-process form token, since any website can
   post a form to 127.0.0.1 even though it cannot read the shelf.
+  The file itself is loaded as hostile input (it can arrive via a
+  restored backup or copied shelf): size-capped before parsing,
+  deeply nested JSON refused instead of crashing the reader,
+  inconsistent or far-future-dated entries refused, the newest
+  duplicate kept; saving goes through an exclusively created 0600
+  temporary file renamed over it, so a planted symlink at a
+  predictable temporary name cannot redirect the write onto
+  another file. The residual risk is local: anyone who can write
+  the shelf directory can still replace `reading.json` outright —
+  they can also replace the shelf — so the file is trusted exactly
+  as far as the directory is.
 - **Full-text search over hostile works.** Searching inside held
   works parses every held TXT/MD/EPUB/PDF, so it reuses the
   reader's bounded text extraction (caps on chapters, pages,

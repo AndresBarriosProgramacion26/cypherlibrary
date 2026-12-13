@@ -138,6 +138,24 @@ audit — that remains a v1.0 roadmap item.
   Remaining limit: presence and signature are verified, truth is
   not, and the bundled seed is four original works, not yet a
   curated collection of classics.
+- **Reading-state poisoning.** `reading.json` is local and never
+  synced, but it travels in backups and copied shelves. Dedicated
+  pass 2026-12-13 (`tests/test_reading_hardening.py`), reproduced
+  first: deeply nested JSON crashed the reader (RecursionError),
+  an oversized file was parsed whole, finished-at-3% and
+  far-future timestamps loaded as written (one planted entry
+  pinned to the top of "Continue reading" forever), an older
+  duplicate later in the file rolled progress back, control
+  characters survived in notes, and saving followed a symlink
+  planted at the predictable `reading.json.tmp`, overwriting its
+  target and leaving `reading.json` itself a symlink; a failed
+  save left memory claiming progress disk did not hold. All
+  fixed: size cap before parsing, nested JSON refused, exact
+  fields with status/percent agreement, future-skew bound,
+  newest duplicate wins, notes cleaned, exclusively created 0600
+  temporary file renamed over, rollback on save failure.
+  Remaining limit: whoever can write the shelf directory can
+  replace the file outright, as they can the shelf itself.
 - **Sync and serving abuse.** `/catalog` and `/chunk/` are public by
   design (a shelf anyone may copy). Serving rate limits added
   2026-12-12: per-client and global token buckets (catalog small,

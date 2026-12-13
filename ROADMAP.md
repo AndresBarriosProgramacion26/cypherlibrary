@@ -144,7 +144,16 @@ that a work they care about has enough copies. Those are the product.
   persisted locally in `reading.json`, shown as "Continue reading",
   never signed or synced; the one state-changing route requires a
   per-process form token so other websites cannot post progress to
-  the loopback reader. In-place EPUB reading done (2026-12-12):
+  the loopback reader. Reading-state hardening done (2026-12-13):
+  `reading.json` can arrive via a restored backup or copied shelf,
+  so loading caps the file before parsing, refuses deeply nested
+  JSON instead of crashing, requires exactly the fields written
+  with status/percent in agreement, refuses far-future timestamps,
+  keeps the newest duplicate, and cleans control characters from
+  notes; saving writes through an exclusively created 0600
+  temporary file and renames it over, never following a symlink
+  planted at a predictable temporary name, and a failed save rolls
+  memory back to what disk still holds. In-place EPUB reading done (2026-12-12):
   chapters extracted in spine order as plain text (`epub_text`) —
   markup parsed only to recover its words, so no scripts, images,
   links, or layout reach the page; per-chapter/total byte and text
