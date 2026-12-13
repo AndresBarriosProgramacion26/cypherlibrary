@@ -81,12 +81,15 @@ def test_peer_without_manifest_completes_pending_work():
 def test_multi_peer_one_round_and_corrupt_chunk_routed_around():
     origin, record, cids = origin_with_work()
     corrupt = partial_peer(origin, record, cids, cids[:2])
-    corrupt.chunks[cids[1]] = b"X" * 100  # right length, wrong hash
-    honest = partial_peer(origin, record, cids, cids[1:])
+    corrupt.chunks[cids[0]] = b"X" * 100  # right length, wrong hash
+    honest = partial_peer(origin, record, cids, cids[:])
     reader = Node("reader")
     report = reader.sync_from_many([corrupt, honest])
     assert report["works"] == 1
-    assert report["rejected"] >= 1  # the corrupt offer was counted
+    # First choice for chunk 0 is the corrupt peer (load-spreading
+    # weights the best-known source most); its offer is counted and
+    # the honest fallback serves the chunk.
+    assert report["rejected"] == 1
     assert reader.get_work(record.work_id) == DATA
 
 

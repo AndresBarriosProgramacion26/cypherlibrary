@@ -241,9 +241,11 @@ that a work they care about has enough copies. Those are the product.
   catalog order — the offering peer's choice — cannot fill the disk
   budget with common works before the rare one is safe. Still
   missing: rarest-first at chunk level (no per-chunk availability is
-  known) and spreading one work's requests across peers —
-  parallelism speeds up fetching from the best-known shelf rather
-  than balancing load.
+  known). Load-spreading done (2026-12-13): chunk first choice
+  rotates across sources by rank weight (best-known shelf asked
+  most, never exclusively; fallbacks in reputation order), so
+  parallelism balances load between shelves instead of hammering
+  the best-known one.
 - [x] Catalog import/export (2026-12-12). First slice done (2026-12-12): catalog
   bundles (`export-catalog`/`import-catalog`, format
   `cypherlibrary-catalog-bundle/1`) move signed records, collections,

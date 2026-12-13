@@ -108,8 +108,13 @@ signed payload and still verify as legacy, unversioned lists.
   assembles into the work ID. Chunk requests pipeline up to eight
   at a time per work (`MAX_PARALLEL_CHUNK_FETCHES`, windowed so a
   huge manifest queues neither unbounded work nor unbounded
-  unverified bytes), with sources still tried in reputation order
-  for each chunk; worker threads touch no node state — results are
+  unverified bytes). First choice among sources is spread by rank
+  weight (sources arrive in reputation order; weights n, n-1, ...,
+  smoothed so choices interleave, at most eight sources take first
+  choices, the rotation continues across works in one sync), so
+  parallel fetching does not hammer the best-known shelf alone;
+  fallbacks after the first choice stay in reputation order.
+  Worker threads touch no node state — results are
   folded in on the sync thread, and reputation recording is
   lock-serialized. A peer that answers 429 switches to serialized
   chunk requests for the rest of that sync, and 429 retries are
@@ -122,8 +127,8 @@ signed payload and still verify as legacy, unversioned lists.
   one claimed copy, verified-rare before unknown, pending partial
   before fresh start, work ID breaks ties), so the offering peer's
   catalog order cannot starve a rare work of disk budget. There is
-  no chunk-level rarest-first (per-chunk availability is not known)
-  and no load-spreading across peers yet. A work no peer completes stays
+  no chunk-level rarest-first (per-chunk availability is not known,
+  so spreading balances by rank weight, not actual rarity or load). A work no peer completes stays
   *pending* (`pending.json` plus its verified chunks): never pinned
   or served as held, and the next sync fetches only its missing
   chunks. Pending storage has its own caps (work count and

@@ -4,7 +4,8 @@ Fetching was sequential per chunk: a large book from a distant shelf
 paid a full round trip per 256 KiB even with bandwidth to spare.
 These tests lock in bounded pipelining — several chunk requests in
 flight at once, never more than the cap — with the semantics
-unchanged: sources tried in order per chunk, corrupt offers counted
+unchanged apart from load-spread first choices (see
+test_load_spreading.py): fallbacks in order per chunk, corrupt offers counted
 and routed around, missing chunks leave the work pending, a repeated
 chunk ID is fetched once, and reputation outcomes recorded from the
 fetch workers are not lost.
@@ -87,7 +88,11 @@ def test_parallel_fetch_routes_around_corrupt_and_missing():
     reader = Node("reader")
     report = reader.sync_from_many([corrupt, honest])
     assert report["works"] == 1
-    assert report["rejected"] == len(cids[::2])  # each corrupt offer counted
+    # Corrupt offers are counted when that peer is asked: first
+    # choice rotates by rank weight (corrupt, honest, corrupt, ...),
+    # so of its six corrupt chunks it is asked first for four; the
+    # other two are served by honest without touching it.
+    assert report["rejected"] == 4
     assert reader.get_work(record.work_id) == data
 
 

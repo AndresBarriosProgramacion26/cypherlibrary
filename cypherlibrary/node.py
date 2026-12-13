@@ -134,13 +134,47 @@ MAX_RATE_LIMIT_ATTEMPTS = 60
 # bandwidth to spare. Eight in flight hides that latency while
 # staying well inside a serving shelf's chunk rate budget (burst
 # 300, 30/second per client) and bounding the unverified bytes held
-# at once to about 2 MiB. Sources are still tried in reputation
-# order for each chunk, so parallelism does not spread load across
-# peers or change which peer is asked first. Which *work* is fetched
+# at once to about 2 MiB. First choice among sources is spread
+# across peers (see _first_choice_pattern) so parallelism does not
+# hammer the best-known shelf alone; fallbacks stay in reputation
+# order. Which *work* is fetched
 # first is rarest-first (see Node._fetch_order): when disk budget or
 # a dying peer cuts a sync short, the work with the fewest known
 # copies is the one that must already be safe.
 MAX_PARALLEL_CHUNK_FETCHES = 8
+
+
+def _first_choice_pattern(source_count: int) -> list[int]:
+    """Deterministic load-spreading pattern for chunk first choices.
+
+    Sources arrive in reputation order (best first). Asking the best
+    peer first for every chunk would make parallel fetching speed up
+    one volunteer's shelf by hammering it, while other shelves that
+    offered the same work sit idle. Instead first choice rotates
+    with rank weights — best source weight ``n``, next ``n-1``, and
+    so on — smoothed so choices interleave rather than burst (two
+    sources: best, second, best, repeating; three: 3:2:1). Only the
+    first ``MAX_PARALLEL_CHUNK_FETCHES`` sources take first choices
+    (more cannot be in flight at once anyway); the rest remain
+    fallbacks, always tried in reputation order after the first
+    choice. The pattern is a pure function of source count: no peer
+    controls it, and a corrupt or withholding first choice is routed
+    around exactly as before.
+    """
+    pool = min(source_count, MAX_PARALLEL_CHUNK_FETCHES)
+    if pool <= 1:
+        return [0]
+    weights = [pool - i for i in range(pool)]
+    total = sum(weights)
+    pattern: list[int] = []
+    current = [0] * pool
+    for _ in range(total):
+        for i in range(pool):
+            current[i] += weights[i]
+        best = max(range(pool), key=lambda i: current[i])
+        current[best] -= total
+        pattern.append(best)
+    return pattern
 
 
 def _rate_limit_wait(error: urllib.error.HTTPError) -> float | None:
@@ -1884,6 +1918,11 @@ class Node:
             if self._accepts(record, selected_works, pledged_works):
                 wanted.setdefault(record.work_id, []).append(record)
         stored_bytes = sum(len(c) for c in self.chunks.values())
+        # Chunk first-choice spreading continues across works in one
+        # sync, so many small works do not each restart on the best
+        # peer (see _first_choice_pattern).
+        spread_pattern = _first_choice_pattern(len(sources))
+        spread_offset = 0
         poisoned_works: set[str] = set()
         for work_id in self._fetch_order(wanted, pledged_works):
             candidates = wanted[work_id]
@@ -1929,7 +1968,7 @@ class Node:
                 # order. A chunk ID repeated in the manifest is
                 # fetched once; chunks already held or fetched for an
                 # earlier candidate manifest are never re-asked.
-                todo: list[tuple[int, str]] = []
+                todo: list[tuple[int, int, str]] = []
                 seen: set[str] = set()
                 for index, cid in enumerate(manifest.chunk_ids):
                     if cid in seen or cid in self.chunks:
@@ -1940,16 +1979,24 @@ class Node:
                         if label:
                             served_sightings.setdefault(work_id, set()).add(label)
                         continue
-                    todo.append((index, cid))
+                    todo.append((spread_offset + len(todo), index, cid))
+
+                spread_offset += len(todo)
 
                 def fetch_one(task, manifest=manifest):
-                    """One chunk, sources in order. Runs in a worker
+                    """One chunk, first choice spread across sources,
+                    fallbacks in reputation order. Runs in a worker
                     thread: it touches no node state — the caller
                     folds the result (staged bytes, corrupt-offer
                     count, serving label) in on the main thread."""
-                    index, cid = task
+                    ordinal, index, cid = task
                     rejected = 0
-                    for source, label in zip(sources, labels):
+                    first = spread_pattern[ordinal % len(spread_pattern)]
+                    order = [first] + [
+                        i for i in range(len(sources)) if i != first
+                    ]
+                    for i in order:
+                        source, label = sources[i], labels[i]
                         try:
                             offered_chunk = source(cid)
                         except Exception:
