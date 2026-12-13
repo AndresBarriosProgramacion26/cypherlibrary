@@ -443,7 +443,31 @@ size or ``loose`` at or above 1.8 — unitless, percentage, and
 em/rem values alike — on the block, the reader showing one
 fixed leading per allowlisted word and never keeping the
 stated value; absolute lengths, zero/negative values, and the
-``font`` shorthand are not read), and hidden content (a
+``font`` shorthand are not read), and a stated block inset
+(a quotation, letter, or verse stanza set in from the margin
+by class; a stated positive ``margin``/``padding`` on the
+inline sides — the ``margin-left``/``margin-right``/
+``margin-inline-start``/``margin-inline-end`` and padding
+longhands, and the ``margin``/``padding``/``margin-inline``/
+``padding-inline`` shorthands expanded in declaration order
+so a longhand after a shorthand wins its side and a
+shorthand after a longhand resets it — inline or stylesheet
+class under the same cascade, each longhand cascading on
+its own, margin and padding adding rather than overriding,
+the logical sides resolved to the physical side against the
+block's stated direction; carried as ``left``/``right``/
+``both`` on the block, the reader showing one fixed inset
+per side and never keeping the stated length; an inset does
+not inherit, but a container's margin shifts everything
+inside it, so the block carries the union of its
+containers' and its own insets and a stated zero inside an
+inset container does not pull it back to the margin; a
+stated zero or negative margin is stated, not absent, and
+overrides a stylesheet inset under the cascade, while
+``auto``, ``calc()``, a unitless nonzero value, a negative
+padding, a shorthand with an invalid component, vertical
+margins/padding, and an inset stated on an inline element,
+a table, or a table cell state nothing), and hidden content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides
 the element and its whole subtree from the extracted text —

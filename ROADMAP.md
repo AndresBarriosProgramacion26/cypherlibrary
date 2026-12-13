@@ -409,7 +409,25 @@ that a work they care about has enough copies. Those are the product.
   absolute lengths, zero/negative values, and the ``font``
   shorthand not read) is kept as ``tight``/``loose`` on the
   block and shown at one fixed leading each way — the stated
-  value itself is never kept. Hidden content stays hidden
+  value itself is never kept. A stated block inset (a
+  quotation, letter, or verse stanza set in from the margin
+  by class, ``.quote { margin-left: 2em; margin-right: 2em; }``;
+  a stated positive ``margin``/``padding`` on the inline
+  sides, longhands and the ``margin``/``padding``/
+  ``margin-inline``/``padding-inline`` shorthands expanded in
+  declaration order, inline or stylesheet class, same
+  cascade, the logical sides resolved against the block's
+  stated direction) is kept as ``left``/``right``/``both`` on
+  the block and shown at one fixed inset each way — the
+  stated length itself is never kept. An inset does not
+  inherit, but a container's margin shifts everything inside
+  it, so a block carries the union of its containers' and
+  its own insets and a stated zero inside an inset container
+  does not pull it back to the margin; ``auto`` (centering
+  against a width this reader does not read), ``calc()``, a
+  unitless nonzero value, a negative padding, and an inset
+  on an inline element, a table, or a cell are not read.
+  Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute
   hides the element and its whole subtree — an answer key or

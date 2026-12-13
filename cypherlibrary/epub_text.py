@@ -831,6 +831,146 @@ def _indent_declaration(
     return found
 
 
+# The only block insets a block may carry: a stated positive
+# ``margin-left``/``margin-right`` (or the logical
+# ``margin-inline-start``/``margin-inline-end``, resolved to the
+# physical side against the block's stated direction), and the
+# same for ``padding``, set a quotation, a letter, or a verse
+# stanza in from the margin by class
+# (``.quote { margin-left: 2em; margin-right: 2em; }``) — the
+# shape most books state instead of a ``<blockquote>`` tag, and
+# flattening it to the margin loses where the words sit. The
+# stated length itself is never kept, only which side is inset,
+# shown at one fixed inset each way. The ``margin``/``padding``
+# and ``margin-inline``/``padding-inline`` shorthands state the
+# same sides and are expanded in declaration order, so a
+# longhand after a shorthand wins its side and a shorthand
+# after a longhand resets it, as in a browser; every component
+# must be a length (``auto`` for a margin) or the whole
+# declaration states nothing. A stated zero or negative margin
+# is "none" for its side — stated, not absent, so it overrides
+# a stylesheet inset under the cascade — while a negative
+# padding is not a CSS value and states nothing, and ``auto``
+# (centering against a width this reader does not read) states
+# nothing either. An inset does not inherit, but a container's
+# margin shifts everything inside it, so blocks carry the
+# union of their own and their containers' insets; a stated
+# zero on a block inside an inset container therefore does not
+# pull it back to the margin, as in a browser. Vertical
+# margins/padding, a stated ``width``/``max-width``, and an
+# inset stated on an inline element, a table, or a table cell
+# are not read.
+_INSETS = {"left", "right", "both"}
+_INSET_LONGHANDS = {
+    "margin-left", "margin-right", "margin-inline-start",
+    "margin-inline-end", "padding-left", "padding-right",
+    "padding-inline-start", "padding-inline-end",
+}
+
+
+def _inset_component(value: str, family: str) -> str | None:
+    """One margin/padding component reduced to "inset" (a stated
+    positive length or percentage), "none" (a stated zero, or a
+    negative margin), "" when it states nothing this reader
+    honours (``auto``), or None when it is not a component this
+    family carries and the whole declaration is invalid."""
+    if value == "auto":
+        return "" if family == "margin" else None
+    match = _SPACING_LENGTH.match(value)
+    if match is None:
+        return None
+    amount = float(match.group(1))
+    if amount != 0 and not match.group(2):
+        return None
+    if amount > 0:
+        return "inset"
+    if amount < 0 and family == "padding":
+        return None
+    return "none"
+
+
+def _inset_declarations(declarations: str) -> dict:
+    """The inset longhands one declaration block states, as
+    {prop: (value, important)} with each value reduced to
+    "inset"/"none" by ``_inset_component``. Declarations are
+    read in order and the shorthands expand to their longhands
+    where they sit, so within one importance the last statement
+    of a side wins and an ``!important`` statement beats a
+    normal one wherever it sits, as in a browser."""
+    found: dict = {}
+
+    def state(prop: str, value: str, important: bool) -> None:
+        if not value:
+            return
+        current = found.get(prop)
+        if current is None or important or not current[1]:
+            found[prop] = (value, important)
+
+    for declaration in declarations[:8192].split(";"):
+        name, sep, value = declaration.partition(":")
+        if not sep:
+            continue
+        name = name.strip().lower()
+        family = name.split("-", 1)[0]
+        if family not in ("margin", "padding"):
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        parts = value.split()
+        if name in _INSET_LONGHANDS:
+            if len(parts) != 1:
+                continue
+            reduced = _inset_component(parts[0], family)
+            if reduced is not None:
+                state(name, reduced, important)
+        elif name in ("margin", "padding"):
+            if not 1 <= len(parts) <= 4:
+                continue
+            reduced = [_inset_component(part, family)
+                       for part in parts]
+            if None in reduced:
+                continue
+            # top, right, bottom, left — only the sides ride.
+            if len(reduced) == 1:
+                right = left = reduced[0]
+            elif len(reduced) == 2:
+                right = left = reduced[1]
+            elif len(reduced) == 3:
+                right = left = reduced[1]
+            else:
+                right, left = reduced[1], reduced[3]
+            state(f"{family}-left", left, important)
+            state(f"{family}-right", right, important)
+        elif name in ("margin-inline", "padding-inline"):
+            if not 1 <= len(parts) <= 2:
+                continue
+            reduced = [_inset_component(part, family)
+                       for part in parts]
+            if None in reduced:
+                continue
+            state(f"{family}-inline-start", reduced[0],
+                  important)
+            state(f"{family}-inline-end",
+                  reduced[-1], important)
+    return found
+
+
+def _union_inset(first: str, second: str) -> str:
+    """Two insets combined: a container inset from the left and
+    a block inset from the right sit inset from both."""
+    sides = set()
+    for inset in (first, second):
+        if inset == "both":
+            sides.update(("left", "right"))
+        elif inset in ("left", "right"):
+            sides.add(inset)
+    if sides == {"left", "right"}:
+        return "both"
+    return sides.pop() if sides else ""
+
+
 # The only white-space handlings a block may carry: verse or
 # code set by class (``.verse { white-space: pre-wrap; }``)
 # states that its line breaks are the author's, not the
@@ -871,8 +1011,8 @@ class _CssAlignRule:
     ``text-decoration-line``, ``text-transform``,
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
-    ``white-space``, ``font-size``, ``font-family``, or
-    ``line-height``) and its
+    ``white-space``, ``font-size``, ``font-family``,
+    ``line-height``, or a margin/padding longhand) and its
     allowlisted
     value, and its place in the cascade. Nothing else of the
     stylesheet is kept."""
@@ -994,6 +1134,12 @@ def _parse_css_rules(text: str, order: int) -> list:
         value, important = _opacity_declaration(declarations)
         if value:
             stated.append(("opacity", value, important))
+        # Block inset likewise: the rule keeps only the
+        # reduced "inset"/"none" per margin/padding longhand,
+        # shorthands already expanded in declaration order.
+        for prop, (value, important) in (
+                _inset_declarations(declarations).items()):
+            stated.append((prop, value, important))
         position = closing + 1
         if not stated:
             continue
@@ -1296,6 +1442,48 @@ def _line_height(style: str | None,
     if sheet and sheet_important:
         return sheet
     return inline or sheet
+
+
+def _inset(style: str | None,
+           rules: list | None = None, tag: str = "",
+           class_attr: str | None = None,
+           element_id: str | None = None,
+           direction: str = "") -> str:
+    """An element's own stated block inset, reduced to "left",
+    "right", "both", or "" when it states none this reader
+    honours. Each margin/padding longhand cascades on its own
+    under the same rules as alignment (inline ``!important`` >
+    sheet ``!important`` > inline > sheet), margin and padding
+    add rather than override, and the logical inline sides
+    resolve to the physical side against the element's stated
+    ``direction`` — ``margin-inline-start`` is the right in a
+    right-to-left passage, as in a browser."""
+    inline = _inset_declarations(style or "")
+    sides = set()
+    for prop in sorted(_INSET_LONGHANDS):
+        inline_value, inline_important = inline.get(
+            prop, ("", False))
+        sheet, sheet_important = _sheet_value(
+            rules or [], prop, tag, class_attr, element_id)
+        if inline_value and inline_important:
+            value = inline_value
+        elif sheet and sheet_important:
+            value = sheet
+        else:
+            value = inline_value or sheet
+        if value != "inset":
+            continue
+        if prop.endswith("-left"):
+            sides.add("left")
+        elif prop.endswith("-right"):
+            sides.add("right")
+        elif prop.endswith("-inline-start"):
+            sides.add("right" if direction == "rtl" else "left")
+        else:
+            sides.add("left" if direction == "rtl" else "right")
+    if sides == {"left", "right"}:
+        return "both"
+    return sides.pop() if sides else ""
 
 
 # The only ``display`` values read: ``none`` hides the element
@@ -1613,6 +1801,7 @@ class EpubParagraph(str):
     indent: str
     white_space: str
     line_height: str
+    inset: str
     list_kind: str
     list_value: int | None
     list_new: bool
@@ -1624,7 +1813,8 @@ class EpubParagraph(str):
                 list_value: int | None = None,
                 list_new: bool = False, list_style: str = "",
                 direction: str = "", indent: str = "",
-                white_space: str = "", line_height: str = ""):
+                white_space: str = "", line_height: str = "",
+                inset: str = ""):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
@@ -1661,6 +1851,12 @@ class EpubParagraph(str):
         # or any CSS text.
         paragraph.line_height = (
             line_height if line_height in _LINE_HEIGHTS else "")
+        # One of _INSETS or "": the sides this block sits inset
+        # from (its own stated margin/padding, or a container's
+        # that shifts it) — a quotation or letter set in from
+        # the margin by class — never the stated length or any
+        # CSS text.
+        paragraph.inset = inset if inset in _INSETS else ""
         # A list item also carries which list it sits in and, for
         # an ordered list, the marker number the book counts it
         # as — steps and references lose their meaning flattened
@@ -1973,7 +2169,8 @@ def _preserved_paragraph(runs: list, kind: str, align: str,
                          list_info: tuple, direction: str,
                          indent: str,
                          white_space: str,
-                         line_height: str = "") -> EpubParagraph | None:
+                         line_height: str = "",
+                         inset: str = "") -> EpubParagraph | None:
     """One paragraph whose line breaks are the author's (see
     ``_paragraph_from_runs``): the runs cleaned with their
     breaks kept, joined exactly as authored — no separator
@@ -2053,7 +2250,8 @@ def _preserved_paragraph(runs: list, kind: str, align: str,
         list_new=bool(len(list_info) > 2 and list_info[2]),
         list_style=list_info[3] if len(list_info) > 3 else "",
         direction=direction, indent=indent,
-        white_space=white_space, line_height=line_height)
+        white_space=white_space, line_height=line_height,
+        inset=inset)
 
 
 def _paragraph_from_runs(runs: list, kind: str = "p",
@@ -2062,7 +2260,8 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
                          direction: str = "",
                          indent: str = "",
                          white_space: str = "",
-                         line_height: str = "") -> EpubParagraph | None:
+                         line_height: str = "",
+                         inset: str = "") -> EpubParagraph | None:
     """One paragraph from raw (text, href-or-None, emphasis) runs,
     or None when the runs hold no words. The paragraph's plain
     text is the runs cleaned together, exactly as before links
@@ -2096,7 +2295,7 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
         return _preserved_paragraph(
             runs, kind, align, list_info, direction, indent,
             white_space if white_space in _PRESERVED_WHITE_SPACES
-            else "pre", line_height)
+            else "pre", line_height, inset)
     if any(_LINE_BREAK in raw for raw, _, _ in runs):
         lines: list = [[]]
         for raw, href, emphasis in runs:
@@ -2134,7 +2333,7 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
             list_new=bool(len(list_info) > 2 and list_info[2]),
             list_style=list_info[3] if len(list_info) > 3 else "",
             direction=direction, indent=indent,
-            line_height=line_height)
+            line_height=line_height, inset=inset)
     text = _clean_text("".join(raw for raw, _, _ in runs))
     if not text:
         return None
@@ -2179,7 +2378,7 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
         list_new=bool(len(list_info) > 2 and list_info[2]),
         list_style=list_info[3] if len(list_info) > 3 else "",
         direction=direction, indent=indent,
-        line_height=line_height)
+        line_height=line_height, inset=inset)
 
 
 def _span(value, cap: int) -> int:
@@ -2277,7 +2476,8 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
                 align: str = "", pending: list | None = None,
                 direction: str = "", indent: str = "",
                 white_space: str = "",
-                line_height: str = "") -> None:
+                line_height: str = "",
+                inset: str = "") -> None:
     runs: list = []
 
     def flush_runs() -> None:
@@ -2293,7 +2493,7 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
                          pending[4] if len(pending) > 4 else "")
         paragraph = _paragraph_from_runs(
             runs, kind, align, list_info, direction, indent,
-            white_space, line_height)
+            white_space, line_height, inset)
         if paragraph is not None and pending is not None:
             pending[2] = True
         if paragraph is not None:
@@ -2778,6 +2978,7 @@ def _blocks_from_xml(root: ElementTree.Element,
                 indent: str = "",
                 white_space: str = "",
                 line_height: str = "",
+                inset: str = "",
                 visible: bool = True) -> list:
         if _element_hidden(element, rules):
             # Hidden from the flow whole: a hidden list item
@@ -2861,6 +3062,15 @@ def _blocks_from_xml(root: ElementTree.Element,
         if stated_line_height:
             line_height = ("" if stated_line_height == "normal"
                            else stated_line_height)
+        # An inset does not inherit, but a container's margin
+        # shifts everything inside it, so the block carries
+        # the union of its containers' and its own insets; a
+        # stated zero inside an inset container does not pull
+        # it back to the margin, as in a browser.
+        inset = _union_inset(inset, _inset(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id"),
+            _stated_direction(emphasis)))
         if tag in _SKIP_TAGS:
             return []
         if tag in ("ul", "ol"):
@@ -2913,7 +3123,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                 _cell_runs(element, images, emphasis=emphasis,
                            rules=rules, visible=visible),
                 _resolve_kind("p", context), align,
-                direction=_stated_direction(emphasis))
+                direction=_stated_direction(emphasis),
+                inset=inset)
             return ([paragraph] if paragraph is not None else []) + images
         if tag in _BLOCK_TAGS and not _has_block_descendant(element):
             buffer: _FlowBuffer = []
@@ -2923,7 +3134,7 @@ def _blocks_from_xml(root: ElementTree.Element,
             _flush_flow(buffer, blocks, _resolve_kind(tag, context),
                         align, pending,
                         _stated_direction(emphasis), indent,
-                        white_space, line_height)
+                        white_space, line_height, inset)
             return blocks
         # A container that is itself a list item or quotation lends
         # its kind to the paragraphs and loose words inside it.
@@ -2943,11 +3154,11 @@ def _blocks_from_xml(root: ElementTree.Element,
                 _flush_flow(buffer, blocks, context, align,
                             pending if context == "li" else None,
                             _stated_direction(emphasis), indent,
-                            white_space, line_height)
+                            white_space, line_height, inset)
                 blocks.extend(collect(child, context, align, emphasis,
                                       list_ctx, pending, indent,
                                       white_space, line_height,
-                                      visible))
+                                      inset, visible))
             elif child_tag in ("img", "image"):
                 image = (None if _element_hidden(child, rules)
                          or not _effective_visible(
@@ -2978,7 +3189,7 @@ def _blocks_from_xml(root: ElementTree.Element,
         _flush_flow(buffer, blocks, context, align,
                     pending if context == "li" else None,
                     _stated_direction(emphasis), indent,
-                    white_space, line_height)
+                    white_space, line_height, inset)
         return blocks
 
     if _element_hidden(root, rules):
@@ -2994,6 +3205,7 @@ def _blocks_from_xml(root: ElementTree.Element,
     seed_indent = ""
     seed_white_space = ""
     seed_line_height = ""
+    seed_inset = ""
     seed_visible = True
     if body is not root:
         seed_visible = _effective_visible(
@@ -3016,9 +3228,14 @@ def _blocks_from_xml(root: ElementTree.Element,
             root.get("style"), rules, _local_name(root.tag),
             root.get("class"), root.get("id"))
         seed_line_height = "" if stated == "normal" else stated
+        seed_inset = _inset(
+            root.get("style"), rules, _local_name(root.tag),
+            root.get("class"), root.get("id"),
+            _stated_direction(seed))
     return collect(body, emphasis=seed, indent=seed_indent,
                    white_space=seed_white_space,
                    line_height=seed_line_height,
+                   inset=seed_inset,
                    visible=seed_visible)
 
 
@@ -3140,10 +3357,10 @@ class _TextHTMLParser(HTMLParser):
         self._svg_refused = False  # past the element cap: show nothing
         self._svg_count = 0
         # (tag, align, pending, direction, indent, white_space,
-        # line_height),
-        # outermost first
+        # line_height, inset), outermost first
         self._block_stack: list = []
-        # [kind, next value, step, new, style, direction] per list
+        # [kind, next value, step, new, style, direction, inset]
+        # per list
         self._list_stack: list = []
         # The html/body elements' attributes, for a direction
         # stated there (``<html dir="rtl">``): read lazily, so
@@ -3181,13 +3398,14 @@ class _TextHTMLParser(HTMLParser):
 
     def _effective_kind(self) -> str:
         kind = "p"
-        for tag, _align, _pending, _dir, _ind, _ws, _lh in self._block_stack:
+        for tag, _align, _pending, _dir, _ind, _ws, _lh, _ins in (
+                self._block_stack):
             kind = _resolve_kind(tag, kind)
         return kind
 
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
-        for _tag, align, _pending, _dir, _ind, _ws, _lh in reversed(
+        for _tag, align, _pending, _dir, _ind, _ws, _lh, _ins in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -3212,8 +3430,8 @@ class _TextHTMLParser(HTMLParser):
         # The innermost stated direction wins, as in a browser:
         # block/container first, then the enclosing list, then
         # the document's own.
-        for _tag, _align, _pending, direction, _ind, _ws, _lh in reversed(
-                self._block_stack):
+        for _tag, _align, _pending, direction, _ind, _ws, _lh, _ins in (
+                reversed(self._block_stack)):
             if direction:
                 return direction
         if self._list_stack and len(self._list_stack[-1]) > 5:
@@ -3240,8 +3458,8 @@ class _TextHTMLParser(HTMLParser):
         # The innermost stated indent wins, as in a browser; a
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
-        for _tag, _align, _pending, _dir, indent, _ws, _lh in reversed(
-                self._block_stack):
+        for _tag, _align, _pending, _dir, indent, _ws, _lh, _ins in (
+                reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
         return self._document_indent()
@@ -3269,7 +3487,7 @@ class _TextHTMLParser(HTMLParser):
         # browser; a stated ``normal``/``nowrap`` switches
         # inherited preservation off rather than leaving it
         # in place.
-        for _tag, _align, _pending, _dir, _ind, stated, _lh in (
+        for _tag, _align, _pending, _dir, _ind, stated, _lh, _ins in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -3295,11 +3513,50 @@ class _TextHTMLParser(HTMLParser):
         # The innermost stated leading wins, as in a browser;
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
-        for _tag, _align, _pending, _dir, _ind, _ws, stated in (
+        for _tag, _align, _pending, _dir, _ind, _ws, stated, _ins in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
         return self._document_line_height()
+
+    def _stated_inset(self, tag: str, values: dict) -> str:
+        # One element's own stated inset, its logical sides
+        # resolved against its own stated direction or the
+        # direction in force where it opens.
+        direction = _direction(
+            values.get("style"), values.get("dir"),
+            self._css_rules, tag, values.get("class"),
+            values.get("id")) or self._effective_direction()
+        return _inset(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"), direction)
+
+    def _document_inset(self) -> str:
+        # An inset stated on the html or body element shifts
+        # every block inside it; both together shift it from
+        # both sides where they state them.
+        inset = ""
+        for tag, attrs in (("html", self._html_attrs),
+                           ("body", self._body_attrs)):
+            if attrs is not None:
+                inset = _union_inset(inset, _inset(
+                    attrs.get("style"), self._css_rules, tag,
+                    attrs.get("class"), attrs.get("id"),
+                    self._document_direction()))
+        return inset
+
+    def _effective_inset(self) -> str:
+        # An inset does not inherit, but every open container's
+        # margin shifts the block inside it, so the block
+        # carries the union of the document's, the open lists',
+        # and the open blocks' insets, as in the XML path.
+        inset = self._document_inset()
+        for ctx in self._list_stack:
+            if len(ctx) > 6:
+                inset = _union_inset(inset, ctx[6])
+        for entry in self._block_stack:
+            inset = _union_inset(inset, entry[7])
+        return inset
 
     def _current_emphasis(self) -> frozenset:
         """The emphasis/position open elements state, in order:
@@ -3450,7 +3707,7 @@ class _TextHTMLParser(HTMLParser):
         list_info: tuple = ()
         pending = None
         if effective == "li":
-            for tag, _align, candidate, _dir, _ind, _ws, _lh in reversed(
+            for tag, _align, candidate, _dir, _ind, _ws, _lh, _ins in reversed(
                     self._block_stack):
                 if tag == "li" and candidate is not None:
                     pending = candidate
@@ -3467,7 +3724,8 @@ class _TextHTMLParser(HTMLParser):
                        if direction is None else direction),
             indent=self._effective_indent(),
             white_space=self._effective_white_space(),
-            line_height=self._effective_line_height())
+            line_height=self._effective_line_height(),
+            inset=self._effective_inset())
         if paragraph is not None and pending is not None:
             pending[2] = True
         self._buffer = []
@@ -3986,7 +4244,8 @@ class _TextHTMLParser(HTMLParser):
                     values.get("class"), values.get("id")),
                 _line_height(
                     values.get("style"), self._css_rules, tag,
-                    values.get("class"), values.get("id"))))
+                    values.get("class"), values.get("id")),
+                self._stated_inset(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
                 and not self._tables:
@@ -4017,7 +4276,9 @@ class _TextHTMLParser(HTMLParser):
                                              self._css_rules, tag,
                                              values.get("class"),
                                              values.get("id"))
-                                         or self._effective_direction()])
+                                         or self._effective_direction(),
+                                         self._stated_inset(
+                                             tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
                                          _list_style(
@@ -4032,7 +4293,9 @@ class _TextHTMLParser(HTMLParser):
                                              self._css_rules, tag,
                                              values.get("class"),
                                              values.get("id"))
-                                         or self._effective_direction()])
+                                         or self._effective_direction(),
+                                         self._stated_inset(
+                                             tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
             self._emphasis_stack = []
@@ -4058,7 +4321,8 @@ class _TextHTMLParser(HTMLParser):
                     values.get("class"), values.get("id")),
                 _line_height(
                     values.get("style"), self._css_rules, tag,
-                    values.get("class"), values.get("id"))))
+                    values.get("class"), values.get("id")),
+                self._stated_inset(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
                      "dl"):

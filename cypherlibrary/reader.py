@@ -334,6 +334,23 @@ def _line_height_declarations(block: object) -> list:
     return []
 
 
+def _inset_declarations(block: object) -> list:
+    """The block's stated inset as fixed style declarations:
+    a quotation or letter set in from the margin by class
+    shows inset at one fixed margin on each side it states.
+    Extraction already reduces the inset to one of three words
+    and never keeps the stated length; this checks again so
+    the declarations are uninjectable by construction,
+    whatever a hand-built block carries."""
+    inset = getattr(block, "inset", "")
+    declarations = []
+    if inset in ("left", "both"):
+        declarations.append("margin-left:2em")
+    if inset in ("right", "both"):
+        declarations.append("margin-right:2em")
+    return declarations
+
+
 def _align_attr(block: object) -> str:
     """The block's stated alignment, first-line indent, and
     preserved line breaks as one style attribute, or "".
@@ -352,6 +369,7 @@ def _align_attr(block: object) -> str:
         declarations.append(f"text-align:{align}")
     declarations.extend(_indent_declarations(block))
     declarations.extend(_line_height_declarations(block))
+    declarations.extend(_inset_declarations(block))
     declarations.extend(_break_declarations(block))
     if declarations:
         return ' style="' + ";".join(declarations) + '"'
@@ -881,6 +899,8 @@ class Reader:
                                 _indent_declarations(block))
                             declarations.extend(
                                 _line_height_declarations(block))
+                            declarations.extend(
+                                _inset_declarations(block))
                             declarations.extend(
                                 _break_declarations(block))
                             list_style = getattr(

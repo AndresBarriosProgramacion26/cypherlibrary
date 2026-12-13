@@ -329,7 +329,8 @@ says plainly which is which.
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
   ``line-height``/
-  ``display``/``visibility``/``opacity``
+  ``display``/``visibility``/``opacity`` and the
+  margin/padding longhands
   properties
   are read, so alignment/position/marker/emphasis cannot
   smuggle declarations —
@@ -364,6 +365,11 @@ says plainly which is which.
   page), and ``line-height`` declarations
   reduced to one fixed tight/loose leading each (the stated
   value never kept; absolute lengths are not read), and
+  margin/padding declarations reduced to which inline sides
+  are inset (only whether each side's stated length is
+  positive is read, the length itself never kept, so a book
+  cannot push words off the column or smuggle a declaration
+  through a shorthand component), and
   ``display`` declarations reduced to hidden or shown (only
   ``none`` and the common one-word values are read, so a
   book cannot smuggle layout through it; hidden subtrees are
