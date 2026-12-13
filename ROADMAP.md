@@ -287,7 +287,14 @@ that a work they care about has enough copies. Those are the product.
   with its later paragraphs as continuations — only ``ul``/``ol``
   and a bounded integer reach the page, never the book's
   attribute text. List marker styles (letters, roman numerals)
-  are not read yet.
+  are not read yet. EPUB definition lists done (2026-12-13): a
+  glossary's term/definition pairing survives into the reader —
+  ``dt``/``dd`` keep their kinds (a definition wrapped in a
+  paragraph is still the definition), consecutive terms and
+  descriptions group into one ``<dl>``, unclosed terms close as
+  browsers read sloppy HTML, XHTML and HTML-fallback alike, and
+  only the allowlisted kinds reach the page; plain text for
+  search is unchanged.
   Fonts, colours, and sizes from the book are still not read.
   Still
   missing: EPUB/PDF layout (CSS layout/positioning, visual

@@ -102,6 +102,7 @@ table{border-collapse:collapse}
 th,td{border:1px solid #ccc;padding:.35rem .6rem;text-align:left;
 vertical-align:top}
 th{background:#f0ead8}
+dt{font-weight:bold;margin-top:.6rem} dd{margin-left:1.5rem}
 """.strip()
 
 
@@ -607,11 +608,14 @@ class Reader:
             in_list = ""  # "ul"/"ol" while a list is open
             list_numbered = False  # an item carried its number
             in_table = False
+            in_dl = False
             for block in chapter.blocks:
                 is_item = (isinstance(block, str)
                            and getattr(block, "kind", "p") == "li")
                 is_row = (isinstance(block, str)
                           and getattr(block, "kind", "p") == "tr")
+                is_definition = (isinstance(block, str) and getattr(
+                    block, "kind", "p") in ("dt", "dd"))
                 if in_list and not is_item:
                     parts.append(f"</{in_list}>")
                     in_list = ""
@@ -619,11 +623,17 @@ class Reader:
                 if in_table and not is_row:
                     parts.append("</table></div>")
                     in_table = False
+                if in_dl and not is_definition:
+                    parts.append("</dl>")
+                    in_dl = False
                 if isinstance(block, str):
                     if budget <= 0:
                         if in_table:
                             parts.append("</table></div>")
                             in_table = False
+                        if in_dl:
+                            parts.append("</dl>")
+                            in_dl = False
                         shown_truncated = True
                         cut = True
                         break
@@ -682,6 +692,21 @@ class Reader:
                             parts.append(
                                 f"<li{marker}{_align_attr(block)}>"
                                 f"{inner}</li>")
+                    elif is_definition:
+                        # A glossary keeps its term/definition
+                        # pairing: consecutive terms and
+                        # descriptions are one definition list, so
+                        # a screen reader announces which
+                        # definition belongs to which term. The
+                        # kind is extraction's allowlist (dt/dd),
+                        # never book markup.
+                        if not in_dl:
+                            parts.append("<dl>")
+                            in_dl = True
+                        kind = block.kind
+                        parts.append(
+                            f"<{kind}{_align_attr(block)}>"
+                            f"{inner}</{kind}>")
                     else:
                         # A row the budget cuts mid-way reads as
                         # its escaped plain text, never as half a
@@ -712,6 +737,8 @@ class Reader:
                 parts.append(f"</{in_list}>")
             if in_table:
                 parts.append("</table></div>")
+            if in_dl:
+                parts.append("</dl>")
             if cut:
                 break
         if shown_truncated:

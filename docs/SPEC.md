@@ -377,7 +377,12 @@ ordered list the marker number counted at extraction from
 a multi-paragraph item counts once, later paragraphs are
 continuations; a reversed HTML-fallback list with no start
 numbers in order; marker styles are not read), the reader
-rendering the bounded integer, never the book's attribute text —
+rendering the bounded integer, never the book's attribute text;
+a definition term/description carries only its allowlisted kind
+(``dt``/``dd``; a paragraph inside one is that term or
+description, unclosed terms close as browsers read them), the
+reader grouping consecutive terms and descriptions into one
+definition list so the pairing survives —
 under
 chapter/byte/text caps, with hrefs confined to the archive, entity
 declarations refused per chapter, and bad chapters skipped with a

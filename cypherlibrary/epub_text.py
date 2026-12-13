@@ -205,7 +205,7 @@ def _emphasis_for(tag: str, current: frozenset) -> frozenset:
 
 _PARAGRAPH_KINDS = {
     "p", "h1", "h2", "h3", "h4", "h5", "h6",
-    "li", "blockquote", "pre", "tr",
+    "li", "blockquote", "pre", "tr", "dt", "dd",
 }
 
 # The only alignments a block may carry into the reader. The book
@@ -419,7 +419,8 @@ class EpubParagraph(str):
     order, for the reader to render internal links and emphasis
     where the book places them, and ``kind``: the
     block the book placed it in (``p``, a heading level, ``li``,
-    ``blockquote``, ``pre``, ``tr``), so the reader can show the
+    ``blockquote``, ``pre``, ``tr``, ``dt``/``dd``), so the reader
+    can show the
     book's own structure — headings, lists, quotations, tables —
     instead of flattening every block into the same paragraph.
     The kind is one of a fixed allowlist, never markup copied from
@@ -830,15 +831,20 @@ def _row_blocks(raw_cells: list, images: list) -> list:
 
 def _resolve_kind(tag: str, context: str) -> str:
     """The block kind a block element's words carry. A plain
-    paragraph inside a list item or quotation is that item or
-    quotation; a heading, item, quotation, or preformatted block
-    keeps its own kind wherever it sits; every other block tag
-    (caption, definition, …) reads as a paragraph. A table row
-    never lends its kind: rows are built by the table code, not
-    by flattening their cells into a paragraph."""
+    paragraph inside a list item, quotation, or definition
+    term/description is that item, quotation, term, or
+    description — a glossary's pairing is information a screen
+    reader announces, and flattening it loses which definition
+    belongs to which term; a heading, item, quotation,
+    preformatted block, term, or description keeps its own kind
+    wherever it sits; every other block tag (caption, …) reads
+    as a paragraph. A table row never lends its kind: rows are
+    built by the table code, not by flattening their cells into
+    a paragraph."""
     if tag in _PARAGRAPH_KINDS and tag not in ("p", "tr"):
         return tag
-    return context if context in ("li", "blockquote") else "p"
+    return context if context in (
+        "li", "blockquote", "dt", "dd") else "p"
 
 
 def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
@@ -1681,7 +1687,9 @@ class _TextHTMLParser(HTMLParser):
             # A new item or paragraph closes an unclosed one of the
             # same kind, as browsers read sloppy HTML lists.
             if (tag in ("li", "p") and self._block_stack
-                    and self._block_stack[-1][0] == tag):
+                    and self._block_stack[-1][0] == tag) or (
+                    tag in ("dt", "dd") and self._block_stack
+                    and self._block_stack[-1][0] in ("dt", "dd")):
                 self._flush()
                 self._block_stack.pop()
             self._flush()
@@ -1718,7 +1726,8 @@ class _TextHTMLParser(HTMLParser):
                 self._list_stack.append(["ol", start, step, True])
             else:
                 self._list_stack.append(["ul", None, 0, True])
-        elif tag in ("div", "section", "article") and not self._skip_depth:
+        elif tag in ("div", "section", "article", "dl") \
+                and not self._skip_depth:
             self._emphasis_stack = []
             # A container: flush what precedes it, then lend its
             # stated alignment to the blocks inside it.
@@ -1728,7 +1737,8 @@ class _TextHTMLParser(HTMLParser):
                 values.get("style"), values.get("align"),
                 self._css_rules, tag, values.get("class"),
                 values.get("id")), None))
-        elif tag in ("br", "div", "section", "article", "ul", "ol"):
+        elif tag in ("br", "div", "section", "article", "ul", "ol",
+                     "dl"):
             self._flush()
 
     def handle_endtag(self, tag):
@@ -1797,7 +1807,9 @@ class _TextHTMLParser(HTMLParser):
                 if self._block_stack[position][0] == "li":
                     del self._block_stack[position:]
                     break
-        elif tag in ("div", "section", "article"):
+        elif tag in ("div", "section", "article", "dl"):
+            # A definition list ends any term/description it left
+            # unclosed, as a list ends its items.
             self._flush()
             for position in range(len(self._block_stack) - 1, -1, -1):
                 if self._block_stack[position][0] == tag:
