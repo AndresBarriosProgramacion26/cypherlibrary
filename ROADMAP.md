@@ -22,8 +22,9 @@ backup/restore, safe shelf repair (`repair`), bad-days drills (`drill`), local p
 `--tls-auto` encrypted serving, starter-commons packages
 (`commons build/verify/adopt`), EPUB/PDF raster images in
 the reader, a first security-review package slice with a
-deterministic parser fuzzer, EPUB internal links, and PDF
-internal links with the document outline).
+deterministic parser fuzzer, EPUB internal links, PDF
+internal links with the document outline, and PDF inline
+images).
 
 ## v0.1 — The seed (done; ~20% of the way to software v1.0)
 
@@ -198,7 +199,10 @@ that a work they care about has enough copies. Those are the product.
   positioning), PDF JPEG 2000/JBIG2/
   CCITT images (not listed rather than shown broken; LZW content
   streams and images decode since 2026-12-13, EarlyChange 0 and 1,
-  predictors undone, output capped like Flate), and a
+  predictors undone, output capped like Flate; inline images
+  `BI`/`ID`/`EI` read since 2026-12-13 under the same caps, their
+  undeclared-length data end accepted only where the bytes decode
+  as claimed), and a
   signed installer / package-index release a non-technical person
   uses without Python. Reproducible release archive done
   (2026-12-12): `scripts/build_release.py` builds a byte-identical

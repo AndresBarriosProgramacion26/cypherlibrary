@@ -302,8 +302,13 @@ says plainly which is which.
   object/page/per-stream/total-decompressed/text caps bound
   decompression bombs (a capped page is noted, the rest reads).
   Painted images are listed only when servable (invoked by the
-  page, supported codec, header within dimension/pixel/count
-  caps); JPEG bytes must agree with their magic before serving,
+  page or painted inline in its content stream, supported codec,
+  header within dimension/pixel/count caps); inline image bytes
+  are never tokenized as operators, their dictionary keys are
+  whitelisted in translation, and their undeclared-length end is
+  accepted only where the bytes decode as claimed, so a hostile
+  picture cannot smuggle text or a second image into the page;
+  JPEG bytes must agree with their magic before serving,
   raw/Flate/LZW samples are decoded under a cap derived from the
   declared dimensions and re-encoded as PNG here, and served
   images carry `nosniff` and a sandbox policy, addressed by index

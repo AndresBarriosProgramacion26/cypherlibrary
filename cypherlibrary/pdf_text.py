@@ -38,8 +38,13 @@ best-effort single-byte text (their glyph codes may not be
 characters at all), multi-column layout comes out in content-stream
 order, image codecs beyond JPEG (DCTDecode) and raw/Flate/LZW samples
 (JPEG 2000, JBIG2, CCITT fax) are not decoded — such an image
-is simply not listed — inline images are not read, and nothing
-here does OCR. A link annotation carries no text and this module
+is simply not listed — and nothing here does OCR. Inline images
+(``BI`` … ``ID`` … ``EI`` in a content stream) are read like
+image XObjects, under the same caps; because inline data has no
+declared length, its end is accepted only where the bytes decode
+as the dictionary claims, so image bytes that merely contain
+the letters ``EI`` do not end the picture early or leak into the
+page text. A link annotation carries no text and this module
 recovers no rectangle, so links are listed by the page they jump
 to, not shown where the book places them, and a jump lands on the
 target page, not at an exact spot on it; outline entries whose
@@ -52,6 +57,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import re
 import struct
 import zlib
@@ -1248,8 +1254,225 @@ def _tokenize(data: bytes):
         if end == pos:  # stray delimiter such as ] or >
             pos += 1
             continue
-        yield ("operator", data[pos:end].decode("latin-1"))
+        word = data[pos:end].decode("latin-1")
+        if word == "BI":
+            # An inline image: its dictionary and raw bytes are
+            # not operators, and tokenizing the bytes as if they
+            # were could invent text or paint an image the page
+            # never paints. The whole construct is one token.
+            image, pos = _parse_inline_image(data, end)
+            yield ("inline_image", image)
+            continue
+        yield ("operator", word)
         pos = end
+
+
+# Inline images (BI … ID … EI) carry their dictionary in the
+# content stream, with abbreviated keys, and their bytes with no
+# declared length. The dictionary is translated to the equivalent
+# image-XObject dictionary (whitelisted keys only, so a stray
+# /SMask reference or /Length cannot smuggle anything in) and the
+# result goes through exactly the XObject vetting and serving
+# path. Finding where the bytes end is the delicate part: EI
+# preceded by whitespace ends the data, but the data may contain
+# that pattern itself, so a candidate end is believed only when
+# the bytes up to it actually decode as the dictionary claims
+# (the same check serving performs). An image this module cannot
+# decode at all (an unsupported codec, a mask, over the caps) is
+# skipped to the first candidate end and not listed; a decodable
+# claim whose bytes never validate is likewise not listed.
+_INLINE_KEYS = {
+    b"W": b"Width", b"Width": b"Width",
+    b"H": b"Height", b"Height": b"Height",
+    b"BPC": b"BitsPerComponent", b"BitsPerComponent": b"BitsPerComponent",
+    b"CS": b"ColorSpace", b"ColorSpace": b"ColorSpace",
+    b"F": b"Filter", b"Filter": b"Filter",
+    b"DP": b"DecodeParms", b"DecodeParms": b"DecodeParms",
+    b"D": b"Decode", b"Decode": b"Decode",
+    b"IM": b"ImageMask", b"ImageMask": b"ImageMask",
+    b"I": b"Interpolate", b"Interpolate": b"Interpolate",
+}
+_MAX_INLINE_DICT_BYTES = 128 * 1024
+_MAX_INLINE_VALUE_BYTES = 64 * 1024
+_MAX_INLINE_ENTRIES = 32
+_MAX_INLINE_EI_CANDIDATES = 64
+
+
+def _skip_space_and_comments(data: bytes, pos: int) -> int:
+    while pos < len(data):
+        if data[pos] in _WHITESPACE:
+            pos += 1
+        elif data[pos] == 0x25:  # comment
+            end = data.find(b"\n", pos)
+            pos = len(data) if end == -1 else end + 1
+        else:
+            break
+    return pos
+
+
+def _scan_inline_value(data: bytes, pos: int) -> tuple[bytes, int] | None:
+    """One inline-image dictionary value as raw bytes, bounded:
+    a name, number, boolean, string, hex string, array, or
+    dictionary. The raw span is re-emitted into the translated
+    dictionary, so it is captured by structure, never by
+    pattern-matching across a value boundary."""
+    pos = _skip_space_and_comments(data, pos)
+    if pos >= len(data):
+        return None
+    start = pos
+    if data[pos:pos + 2] == b"<<":
+        balanced = _balanced_dict(data, pos)
+        if balanced is None:
+            return None
+        pos += len(balanced)
+    elif data[pos:pos + 1] == b"[":
+        depth = 0
+        while pos < len(data):
+            pair = data[pos:pos + 2]
+            if pair == b"<<":
+                balanced = _balanced_dict(data, pos)
+                if balanced is None:
+                    return None
+                pos += len(balanced)
+            elif data[pos:pos + 1] == b"(":
+                _, pos = _literal_string(data, pos)
+            elif data[pos:pos + 1] == b"<":
+                end = data.find(b">", pos)
+                if end == -1:
+                    return None
+                pos = end + 1
+            elif data[pos:pos + 1] == b"[":
+                depth += 1
+                if depth > 8:
+                    return None
+                pos += 1
+            elif data[pos:pos + 1] == b"]":
+                depth -= 1
+                pos += 1
+                if depth == 0:
+                    break
+            else:
+                pos += 1
+            if pos - start > _MAX_INLINE_VALUE_BYTES:
+                return None
+        if depth != 0:
+            return None
+    elif data[pos:pos + 1] == b"(":
+        _, pos = _literal_string(data, pos)
+    elif data[pos:pos + 1] == b"<":
+        end = data.find(b">", pos)
+        if end == -1:
+            return None
+        pos = end + 1
+    elif data[pos:pos + 1] == b"/":
+        match = _NAME_RE.match(data, pos)
+        if match is None:
+            return None
+        pos = match.end()
+    else:
+        match = _NUMBER_RE.match(data, pos)
+        if match and match.end() > pos:
+            pos = match.end()
+        else:
+            word = re.match(rb"true|false|null(?![A-Za-z0-9])",
+                            data[pos:])
+            if word is None:
+                return None
+            pos += word.end()
+    if pos - start > _MAX_INLINE_VALUE_BYTES:
+        return None
+    return data[start:pos], pos
+
+
+def _ei_candidates(data: bytes, start: int):
+    """Positions of EI markers that could end inline image data
+    starting at ``start``: preceded by whitespace (which is not
+    part of the data) and followed by whitespace, a delimiter,
+    or the end of the stream."""
+    pos = start
+    tried = 0
+    while tried < _MAX_INLINE_EI_CANDIDATES:
+        found = data.find(b"EI", pos)
+        if found == -1:
+            return
+        after = found + 2
+        if found > start and data[found - 1] in _WHITESPACE and (
+                after >= len(data)
+                or data[after] in _WHITESPACE + _DELIMITERS):
+            tried += 1
+            yield found
+        pos = found + 1
+
+
+def _parse_inline_image(
+        data: bytes, pos: int) -> tuple[_PdfObject | None, int]:
+    """Parse one inline image after its BI operator: the
+    translated image object (or None when it is not listed) and
+    the position just past EI, so the tokenizer resumes on real
+    operators whatever the image bytes contained."""
+    entries: dict[bytes, bytes] = {}
+    dict_start = pos
+    while True:
+        pos = _skip_space_and_comments(data, pos)
+        if pos - dict_start > _MAX_INLINE_DICT_BYTES \
+                or len(entries) > _MAX_INLINE_ENTRIES:
+            break
+        if data[pos:pos + 2] == b"ID" and (
+                pos + 2 >= len(data)
+                or data[pos + 2] in _WHITESPACE):
+            # ID is followed by a single whitespace character
+            # (a CRLF pair counts as one) that is not data.
+            start = pos + 2
+            if data[start:start + 2] == b"\r\n":
+                start += 2
+            elif start < len(data) and data[start] in _WHITESPACE:
+                start += 1
+            else:
+                break
+            body = b"<< /Subtype /Image " + b" ".join(
+                b"/" + key + b" " + value
+                for key, value in entries.items()) + b" >>"
+            first_end = None
+            for candidate in _ei_candidates(data, start):
+                if first_end is None:
+                    first_end = candidate + 2
+                image = _PdfObject(body, data[start:candidate - 1])
+                if _image_spec({}, image) is None:
+                    # Not decodable here at all: skip the bytes
+                    # and list nothing, rather than hunting for
+                    # a later EI through data we cannot check.
+                    return None, candidate + 2
+                if _serve_image({}, image) is not None:
+                    return image, candidate + 2
+            # No candidate decoded as claimed (or no EI at all):
+            # list nothing, and resume after the first EI if
+            # there was one so the rest of the page still reads.
+            return None, first_end if first_end is not None else len(data)
+        key_match = _NAME_RE.match(data, pos)
+        if key_match is None:
+            break
+        scanned = _scan_inline_value(data, key_match.end())
+        if scanned is None:
+            break
+        value, pos = scanned
+        key = _INLINE_KEYS.get(key_match.group(1))
+        if key is not None:
+            entries[key] = value
+    # A malformed dictionary: skip to the first EI marker so the
+    # image bytes are never tokenized as page content.
+    for candidate in _ei_candidates(data, pos):
+        return None, candidate + 2
+    return None, len(data)
+
+
+def _inline_key(image: _PdfObject) -> tuple[str, str]:
+    """An inline image's registry key: its dictionary and bytes
+    hashed, so the same inline image painted again (on this page
+    or another) keeps one index, exactly as a reused XObject
+    does, and the key is re-derived identically when serving."""
+    digest = hashlib.sha256(
+        image.body + b"\x00" + (image.stream or b"")).hexdigest()
+    return ("inline", digest)
 
 
 def _clean_line(value: str) -> str:
@@ -1260,9 +1483,10 @@ def _clean_line(value: str) -> str:
 def _page_flow(content: bytes, fonts: dict[str, dict[bytes, str]],
                budget_chars: list[int],
                xobjects: dict[str, int],
-               painted: set[int]) -> list[str | int]:
+               painted: set) -> list:
     """One page content stream in drawing order: shown-text lines
-    (strings) and painted-image object numbers (ints) interleaved
+    (strings) and painted-image keys (an XObject reference or an
+    inline image's hash) interleaved
     where the page paints them. Only text-showing, text-positioning
     and image-painting (``Do``) operators are acted on; every other
     operator (painting, marked content, …) is ignored with its
@@ -1271,7 +1495,7 @@ def _page_flow(content: bytes, fonts: dict[str, dict[bytes, str]],
     budget stops further lines, never the images: a scanned page
     after the cap still lists its pictures, and the reader's own
     display budget cuts the flow where it runs out."""
-    blocks: list[str | int] = []
+    blocks: list = []
     current: list[str] = []
     font = ""
     operands: list[tuple[str, object]] = []
@@ -1293,6 +1517,15 @@ def _page_flow(content: bytes, fonts: dict[str, dict[bytes, str]],
             current.append(piece)
 
     for kind, value in _tokenize(content):
+        if kind == "inline_image":
+            if value is not None:
+                key = _inline_key(value)  # type: ignore[arg-type]
+                if key not in painted:
+                    flush()
+                    painted.add(key)
+                    blocks.append(key)
+            operands.clear()
+            continue
         if kind != "operator":
             operands.append((kind, value))
             if len(operands) > 64:
@@ -1330,10 +1563,11 @@ def _page_flow(content: bytes, fonts: dict[str, dict[bytes, str]],
             # nothing (whether it is a servable image at all is
             # decided when the page's images are registered).
             ref = xobjects.get(str(names[-1]))
-            if ref is not None and ref not in painted:
+            key = ("xobject", ref)
+            if ref is not None and key not in painted:
                 flush()
-                painted.add(ref)
-                blocks.append(ref)
+                painted.add(key)
+                blocks.append(key)
         operands.clear()
     flush()
     return blocks
@@ -1342,13 +1576,14 @@ def _page_flow(content: bytes, fonts: dict[str, dict[bytes, str]],
 # ------------------------------------------------------------- images
 #
 # A page paints an image by naming an XObject in its resources and
-# invoking it (``/Im1 Do``) in the content stream. Only invoked
-# images are listed, in invocation order, and only when this module
+# invoking it (``/Im1 Do``) in the content stream, or inline
+# (``BI`` … ``ID`` … ``EI``) in the stream itself. Only painted
+# images are listed, in painting order, and only when this module
 # can serve them: JPEG streams (DCTDecode) as they are, and raw or
 # Flate or LZW samples (gray / RGB / CMYK / indexed, 1–16 bits per
 # component, PNG/TIFF predictors undone, an SMask kept as alpha)
 # re-encoded as PNG here. Everything else — JPEG 2000, JBIG2, CCITT,
-# image masks, inline images, images inside form XObjects —
+# image masks, images inside form XObjects —
 # is not listed rather than shown broken. Listing reads only the
 # image dictionary; the stream is decoded on request, under caps
 # derived from the declared dimensions, so a hostile header cannot
@@ -1863,29 +2098,43 @@ def _xobject_refs(objects: dict[int, _PdfObject],
     }
 
 
-def _page_image_refs(
+def _page_images(
         objects: dict[int, _PdfObject], resources: bytes | None,
-        contents: list[bytes]) -> list[int]:
-    """Object numbers of the images one page paints, in invocation
-    order, each once. An image sitting in resources but never
-    painted is not shown; a name painted but missing is skipped."""
+        contents: list[bytes]) -> list[tuple[tuple, _PdfObject | None]]:
+    """(key, inline object or None) for the images one page
+    paints, in painting order, each once: an XObject by its
+    object number, an inline image by its content hash with its
+    translated object attached. An image sitting in resources
+    but never painted is not shown; a name painted but missing
+    is skipped."""
     by_name = _xobject_refs(objects, resources)
-    refs: list[int] = []
+    painted: list[tuple[tuple, _PdfObject | None]] = []
+    seen: set = set()
     for content in contents:
         # Tokenized, not pattern-matched: a shown string that
         # merely mentions ``/Foto Do`` paints nothing and must
-        # not list the image.
+        # not list the image, and inline image bytes are one
+        # token, never operators.
         names: list[str] = []
         for kind, value in _tokenize(content):
             if kind == "name":
                 names.append(str(value))
+            elif kind == "inline_image":
+                names.clear()
+                if value is not None:
+                    key = _inline_key(value)  # type: ignore[arg-type]
+                    if key not in seen:
+                        seen.add(key)
+                        painted.append((key, value))  # type: ignore[arg-type]
             elif kind == "operator":
                 if value == "Do" and names:
                     ref = by_name.get(names[-1])
-                    if ref is not None and ref not in refs:
-                        refs.append(ref)
+                    key = ("xobject", ref)
+                    if ref is not None and key not in seen:
+                        seen.add(key)
+                        painted.append((key, None))
                 names.clear()
-    return refs
+    return painted
 
 
 # -------------------------------------------------------------- pages
@@ -1964,30 +2213,34 @@ def _open_pdf(data: bytes) -> tuple[dict[int, _PdfObject],
 
 def _assign_page_images(
         objects: dict[int, _PdfObject], resources: bytes | None,
-        contents: list[bytes], registry: dict[int, PdfImage],
-        result: PdfText) -> dict[int, PdfImage]:
-    """The page's listed images by object number, registering new
-    ones in book order under the per-book cap (past it, pages keep
-    their text and the result is marked truncated). Registration
-    follows invocation order over the whole page, independent of
-    the text budget, so the index an image is listed under is the
-    index :func:`extract_pdf_image` re-derives for it."""
-    images: dict[int, PdfImage] = {}
-    for ref in _page_image_refs(objects, resources, contents):
-        if ref in registry:
-            images[ref] = registry[ref]
+        contents: list[bytes], registry: dict,
+        result: PdfText) -> dict:
+    """The page's listed images by key, registering new ones in
+    book order under the per-book cap (past it, pages keep
+    their text and the result is marked truncated). Each entry
+    carries the object to serve (the XObject, or an inline
+    image's translated object). Registration follows painting
+    order over the whole page, independent of the text budget,
+    so the index an image is listed under is the index
+    :func:`extract_pdf_image` re-derives for it."""
+    images: dict = {}
+    for key, inline in _page_images(objects, resources, contents):
+        target = inline if inline is not None else objects.get(key[1])
+        if target is None:
+            continue
+        if key in registry:
+            images[key] = (registry[key], target)
             continue
         if len(registry) >= MAX_IMAGES:
             result.truncated = True
             continue
-        target = objects.get(ref)
-        spec = _image_spec(objects, target) if target else None
+        spec = _image_spec(objects, target)
         if spec is None:
             continue
         image = PdfImage(index=len(registry), width=spec.width,
                          height=spec.height)
-        registry[ref] = image
-        images[ref] = image
+        registry[key] = image
+        images[key] = (image, target)
     return images
 
 
@@ -2004,7 +2257,7 @@ def extract_pdf_text(data: bytes) -> PdfText:
     budget = [MAX_TOTAL_STREAM_BYTES]
     budget_chars = [MAX_TEXT_CHARS]
     cmap_cache: dict[int, dict[bytes, str]] = {}
-    image_registry: dict[int, PdfImage] = {}
+    image_registry: dict = {}
     result = PdfText()
     # Links and outline vet against the page tree as walked: a
     # destination naming any other object — another document's
@@ -2027,8 +2280,8 @@ def extract_pdf_text(data: bytes) -> PdfText:
         fonts = _font_maps(objects, resources, budget, cmap_cache)
         notes = []
         contents: list[bytes] = []
-        raw_blocks: list[str | int] = []
-        painted: set[int] = set()
+        raw_blocks: list = []
+        painted: set = set()
         xobjects = _xobject_refs(objects, resources)
         for ref in _refs_after(obj.body, b"Contents"):
             content_obj = objects.get(ref)
@@ -2053,12 +2306,15 @@ def extract_pdf_text(data: bytes) -> PdfText:
         # only the images that proved servable, in place; an
         # unservable or over-cap painting vanishes from the flow
         # and the text order around it is intact.
-        by_ref = _assign_page_images(
-            objects, resources, contents, image_registry, result)
+        by_key = {
+            key: image for key, (image, _) in _assign_page_images(
+                objects, resources, contents, image_registry,
+                result).items()
+        }
         page.blocks = [
-            block if isinstance(block, str) else by_ref[block]
+            block if isinstance(block, str) else by_key[block]
             for block in raw_blocks
-            if isinstance(block, str) or block in by_ref
+            if isinstance(block, str) or block in by_key
         ]
         # Belt and braces: a registered image the flow somehow
         # did not place still belongs to the page, appended in
@@ -2066,7 +2322,7 @@ def extract_pdf_text(data: bytes) -> PdfText:
         # extract_pdf_image can serve must be one the page shows.
         placed = {id(block) for block in page.blocks
                   if not isinstance(block, str)}
-        for image in by_ref.values():
+        for image in by_key.values():
             if id(image) not in placed:
                 page.blocks.append(image)
         page.lines = [b for b in page.blocks if isinstance(b, str)]
@@ -2100,7 +2356,7 @@ def extract_pdf_image(data: bytes, index: int) -> tuple[bytes, str] | None:
     except PdfTextError:
         return None
     budget = [MAX_TOTAL_STREAM_BYTES]
-    registry: dict[int, PdfImage] = {}
+    registry: dict = {}
     sink = PdfText()
     for number, inherited in ordered:
         obj = objects[number]
@@ -2116,8 +2372,9 @@ def extract_pdf_image(data: bytes, index: int) -> tuple[bytes, str] | None:
                     _decode_stream(content_obj, budget, objects))
             except _StreamProblem:
                 continue
-        _assign_page_images(objects, resources, contents, registry, sink)
-        for ref, image in registry.items():
+        assigned = _assign_page_images(
+            objects, resources, contents, registry, sink)
+        for image, target in assigned.values():
             if image.index == index:
-                return _serve_image(objects, objects[ref])
+                return _serve_image(objects, target)
     return None

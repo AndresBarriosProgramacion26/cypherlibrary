@@ -340,17 +340,25 @@ entries at depth at most 20 with titles capped at 500 characters,
 hostile `/Next`/`/First` cycle ends. Jumps land on the target
 page, not an exact spot on it. A painted image is listed only
 when it can be served: invoked from the page's content stream (an
-image merely sitting in resources is not shown), in invocation
-order, one index per image object however many pages paint it,
-under a 200-image cap. JPEG streams (DCTDecode) are served as they
+image merely sitting in resources is not shown) or painted inline
+in it (`BI` … `ID` … `EI`, abbreviated dictionary keys translated
+to the equivalent image dictionary, whitelisted keys only), in
+painting order, one index per image however many pages paint it
+(an inline image is keyed by a hash of its dictionary and bytes),
+under a 200-image cap. Inline data has no declared length, so its
+end is accepted only where the bytes decode as the dictionary
+claims — image bytes containing the letters `EI` neither end the
+picture early nor leak into the page text; an inline image that
+cannot be decoded here is skipped to the first `EI` marker and
+not listed. JPEG streams (DCTDecode) are served as they
 are once their magic bytes agree; raw/Flate/LZW samples (gray, RGB,
 CMYK, indexed; 1–16 bits per component; PNG/TIFF predictors undone;
 an SMask of matching size kept as alpha; an inverted `/Decode`
 range flipped) are re-encoded as PNG by the reader itself, under
 dimension (20,000), pixel (16M), and served-size (8 MiB) caps
 derived from the declared header before any stream is decoded.
-JPEG 2000, JBIG2, and CCITT images, image masks, inline
-images, and images inside form XObjects are not listed rather than
+JPEG 2000, JBIG2, and CCITT images, image masks, and images
+inside form XObjects are not listed rather than
 shown broken; a stream that does not decode as its header claims
 is refused at serve time. Images are addressed by index
 (`GET /image/<work-id>/<index>`, shared with EPUB) with `nosniff`
