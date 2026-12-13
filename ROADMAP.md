@@ -385,7 +385,15 @@ that a work they care about has enough copies. Those are the product.
   length (the title set with wide gaps between words) the same
   way as ``word-spaced`` at one fixed gap, each switching off
   without touching the other — the stated length itself is
-  never kept. A stated text direction (``dir="rtl"``/
+  never kept. A stated relative CSS ``font-size`` (the chapter
+  number set large by class, the footnote set small; inline or
+  stylesheet class, same cascade; ``medium`` or a relative
+  size at the surrounding size returns words to that size over
+  inheritance and over a ``<small>`` tag; absolute lengths,
+  unitless/negative/zero values, and the ``font`` shorthand
+  are not read) is shown at one fixed step each way as
+  ``large``/``small`` — the stated size itself is never kept.
+  A stated text direction (``dir="rtl"``/
   ``dir="ltr"`` or CSS ``direction: rtl``/``ltr``, inline or
   stylesheet class, same cascade with CSS beating the
   ``dir`` hint; inherited from the html/body or a container

@@ -37,11 +37,14 @@ def test_stylesheet_class_raises_footnote_marker():
         '<a class="fn" href="cap1.xhtml">2</a> fim.</p>',
         ".fn { vertical-align: super; font-size: 70%; }")
     block = book.chapters[0].blocks[0]
-    assert ("EpubEmphasis", "1", frozenset({"sup"})) in shapes(block)
+    # The class's relative font-size rides along as ``small``
+    # beside the raised position.
+    assert ("EpubEmphasis", "1",
+            frozenset({"sup", "small"})) in shapes(block)
     links = [s for s in block.segments
              if type(s).__name__ == "EpubLink"]
     assert [(link.text, link.emphasis) for link in links] == [
-        ("2", frozenset({"sup"}))]
+        ("2", frozenset({"sup", "small"}))]
 
 
 def test_cascade_specificity_and_important():

@@ -414,7 +414,17 @@ one fixed spacing as ``spaced``, the stated length never
 kept), and a stated CSS ``word-spacing`` of a positive
 length the same way (shown at one fixed gap as
 ``word-spaced``, each spacing switching off without touching
-the other), and a stated text direction (``dir="rtl"``/
+the other), and a stated relative CSS ``font-size`` (inline or
+stylesheet class under the same cascade; ``larger``/``large``
+and up or an em/rem/percentage above the surrounding text
+carried as ``large``, ``smaller``/``small`` and down or one
+below it as ``small``, ``medium`` or a relative size at the
+surrounding size stated, not absent, returning words to that
+size over inheritance and over a ``<small>`` tag; shown at one
+fixed step each way, the stated size never kept; absolute
+lengths — a size against a base this reader does not share —
+unitless/negative/zero values, and the ``font`` shorthand are
+not read), and a stated text direction (``dir="rtl"``/
 ``dir="ltr"`` or CSS ``direction: rtl``/``ltr`` inline or
 stylesheet class under the same cascade, CSS beating the
 ``dir`` hint as a presentational hint; inherited from the

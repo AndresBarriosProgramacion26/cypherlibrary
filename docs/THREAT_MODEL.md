@@ -327,7 +327,7 @@ says plainly which is which.
   ``font-style``/``font-weight``/``text-decoration``/
   ``text-transform``/``font-variant``/``font-variant-caps``/
   ``letter-spacing``/``word-spacing``/``direction``/
-  ``text-indent``/``white-space``
+  ``text-indent``/``white-space``/``font-size``
   properties
   are read, so alignment/position/marker/emphasis cannot
   smuggle declarations —
@@ -337,7 +337,7 @@ says plainly which is which.
   ``q``, ``abbr``, ``dfn``, ``cite``, ``kbd``, ``var``,
   ``ins``, ``samp``, ``upper``, ``lower``, ``capitalize``,
   ``small-caps``, ``all-small-caps``, ``spaced``,
-  ``word-spaced``, ``rtl``, ``ltr``}
+  ``word-spaced``, ``large``, ``rtl``, ``ltr``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -354,6 +354,9 @@ says plainly which is which.
   fixed small-caps showings, and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and
+  relative ``font-size`` declarations reduced to one fixed
+  step up/down each (the stated size never kept; absolute
+  lengths are not read), and
   ``dir``/``direction`` reduced to one of two fixed
   direction words, all rebuilt by the reader itself
   (other attributes and values are never read)

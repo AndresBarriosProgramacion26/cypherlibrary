@@ -120,7 +120,7 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     "mark", "q", "abbr", "dfn", "cite", "kbd", "var",
     "ins", "samp", "upper", "lower", "capitalize",
     "small-caps", "all-small-caps", "spaced",
-    "word-spaced", "rtl", "ltr"}; this
+    "word-spaced", "large", "rtl", "ltr"}; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -133,7 +133,7 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
                               "upper", "lower", "capitalize",
                               "small-caps", "all-small-caps",
                               "spaced", "word-spaced",
-                              "rtl", "ltr"}
+                              "large", "rtl", "ltr"}
              if isinstance(emphasis, (set, frozenset, list, tuple))
              else set())
     if "em" in kinds:
@@ -188,6 +188,12 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     # reaches the page.
     if "word-spaced" in kinds:
         escaped = (f'<span style="word-spacing: .35em">'
+                   f"{escaped}</span>")
+    # A stated larger relative font size is shown at one fixed
+    # step up; the book's stated size never reaches the page.
+    # (A stated smaller size rides as ``small`` above.)
+    if "large" in kinds:
+        escaped = (f'<span style="font-size: 1.25em">'
                    f"{escaped}</span>")
     if "sub" in kinds:
         escaped = f"<sub>{escaped}</sub>"

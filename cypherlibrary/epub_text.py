@@ -186,7 +186,10 @@ class EpubEmphasis:
     ``small-caps``/``all-small-caps`` for a stated CSS
     ``font-variant``/``font-variant-caps``, ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
-    for a stated positive CSS ``word-spacing``, and
+    for a stated positive CSS ``word-spacing``, ``large`` for
+    a stated relative CSS ``font-size`` above the surrounding
+    text (a stated smaller size is ``small``, as ``<small>``
+    states), and
     ``rtl``/``ltr`` for a stated text direction (the ``dir``
     attribute or CSS ``direction``), combined
     when nested. Only the allowlisted words can ride here — the book's
@@ -237,21 +240,26 @@ class EpubEmphasis:
 # tracked out by class) as ``spaced`` and a stated positive CSS
 # ``word-spacing`` (the wide-set title) as ``word-spaced`` —
 # the stated length itself is not kept, only that the words
-# are spaced; and a stated text direction — ``dir="rtl"`` on
+# are spaced; and a stated relative CSS ``font-size`` (the
+# chapter number set large by class, the footnote set small)
+# as ``large``/``small`` — the stated size itself is not kept,
+# only that the words are larger or smaller than the text
+# around them, shown at one fixed step each way; and a stated
+# text direction — ``dir="rtl"`` on
 # an Arabic/Hebrew/Persian/Urdu chapter or quotation, or CSS
 # ``direction: rtl`` by class, and ``ltr`` where a nested
 # passage switches back — as ``rtl``/``ltr``, so the reader
 # can set the run (and its block) in the direction the book
 # states instead of flattening it left-to-right; everything
 # else
-# about the book's inline markup (font families, colours, sizes)
+# about the book's inline markup (font families, colours)
 # stays unread.
 _EMPHASIS_KINDS = frozenset(
     {"em", "strong", "sub", "sup", "code", "small", "s",
      "mark", "q", "abbr", "dfn", "cite", "kbd", "var",
      "ins", "samp", "upper", "lower", "capitalize",
      "small-caps", "all-small-caps", "spaced", "word-spaced",
-     "rtl", "ltr"})
+     "large", "rtl", "ltr"})
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
     "sub": "sub", "sup": "sup", "code": "code", "small": "small",
@@ -274,7 +282,8 @@ def _emphasis_for(tag: str, current: frozenset,
                   caps: str = "",
                   spacing: str = "",
                   word_spacing: str = "",
-                  direction: str = "") -> frozenset:
+                  direction: str = "",
+                  font_size: str = "") -> frozenset:
     """The emphasis/position inside one element: its tag's kind,
     with a stated CSS ``vertical-align`` winning over both the
     tag's default position and any inherited one, as in a
@@ -297,17 +306,22 @@ def _emphasis_for(tag: str, current: frozenset,
     or CSS ``direction``, already cascaded by ``_direction``)
     replaces any inherited one the same way, so a nested
     ``ltr`` passage inside an ``rtl`` chapter reads
-    left-to-right and the words after it return to ``rtl``.
+    left-to-right and the words after it return to ``rtl``,
+    and a stated relative CSS ``font-size`` replaces any
+    inherited size the same way (``medium`` returns the words
+    to the surrounding size, over a ``<small>`` tag too, as in
+    a browser).
     ``vertical`` is "", "sup", "sub", or "baseline", ``font``
     is (em, strong, s) states of "", "on", or "off",
     ``transform`` is "", "upper", "lower", "capitalize", or
     "none", ``caps`` is "", "small-caps", "all-small-caps",
     or "normal", ``spacing``/``word_spacing`` are "",
-    "spaced", or "normal", and ``direction`` is "", "rtl",
-    or "ltr" — already reduced from the book's markup/CSS
+    "spaced", or "normal", ``direction`` is "", "rtl", or
+    "ltr", and ``font_size`` is "", "large", "small", or
+    "medium" — already reduced from the book's markup/CSS
     by ``_vertical_align``/``_font_emphasis``/
     ``_text_transform``/``_font_variant_caps``/
-    ``_stated_spacing``/``_direction``."""
+    ``_stated_spacing``/``_direction``/``_font_size``."""
     kind = _EMPHASIS_TAGS.get(tag)
     result = current | {kind} if kind else current
     if vertical == "baseline":
@@ -337,6 +351,10 @@ def _emphasis_for(tag: str, current: frozenset,
             result = result | {"word-spaced"}
     if direction in ("rtl", "ltr"):
         result = (result - {"rtl", "ltr"}) | {direction}
+    if font_size:
+        result = result - {"large", "small"}
+        if font_size in ("large", "small"):
+            result = result | {font_size}
     return result
 
 
@@ -537,6 +555,73 @@ def _spacing_declaration(
     return found
 
 
+# The only font sizes a run may carry: a stated relative size
+# above the surrounding text (``larger``, ``large`` and up, or
+# an em/rem/percentage above it — the chapter number set large
+# by class) is "large", one below it (``smaller``, ``small``
+# and down, the footnote set small) is "small", the same
+# ``small`` a ``<small>`` tag states, and ``medium`` (or a
+# relative size at the surrounding size) is "medium" — stated,
+# not absent, so it switches off a size an enclosing element
+# stated, as ``font-size`` inherits in a browser. The stated
+# size itself is never kept, only which side of the
+# surrounding text it falls, shown at one fixed step each way.
+# Absolute lengths (px/pt/…) are not read: they state a size
+# against a base this reader does not share with the book, so
+# honouring one would invent the comparison. A unitless or
+# negative value is not a CSS font size and states nothing,
+# and neither does a stated zero, which would hide the words;
+# the ``font`` shorthand is not read either.
+_FONT_SIZE_KEYWORDS = {
+    "xx-small": "small", "x-small": "small", "small": "small",
+    "smaller": "small", "medium": "medium", "large": "large",
+    "x-large": "large", "xx-large": "large", "larger": "large",
+}
+_FONT_SIZE_RELATIVE = re.compile(
+    r"^([+]?(?:\d+(?:\.\d+)?|\.\d+))(em|rem|%)$")
+
+
+def _font_size_value(value: str) -> str:
+    """One ``font-size`` value reduced to "large", "small",
+    "medium", or "" when it states nothing this reader
+    honours. A relative length within a twentieth of the
+    surrounding size states that size, not a step away."""
+    if value in _FONT_SIZE_KEYWORDS:
+        return _FONT_SIZE_KEYWORDS[value]
+    match = _FONT_SIZE_RELATIVE.match(value)
+    if match is None:
+        return ""
+    amount = float(match.group(1))
+    if amount == 0:
+        return ""
+    ratio = amount / 100 if match.group(2) == "%" else amount
+    if ratio > 1.05:
+        return "large"
+    return "small" if ratio < 0.95 else "medium"
+
+
+def _font_size_declaration(
+        declarations: str) -> tuple[str, bool]:
+    """The ``font-size`` a declaration block states, as
+    (value, important) with the value already reduced by
+    ``_font_size_value``, or ("", False) — the same
+    ``!important``/last-valid-wins reading as
+    ``_spacing_declaration``."""
+    found = ("", False)
+    for declaration in declarations[:8192].split(";"):
+        name, sep, value = declaration.partition(":")
+        if not sep or name.strip().lower() != "font-size":
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        reduced = _font_size_value(value)
+        if reduced and (important or not found[1]):
+            found = (reduced, important)
+    return found
+
+
 # The only first-line indents a block may carry: a stated
 # positive length/percentage (the classic book paragraph,
 # ``p { text-indent: 1.5em }``) is "indent", a stated negative
@@ -627,8 +712,8 @@ class _CssAlignRule:
     ``font-style``, ``font-weight``, ``text-decoration``,
     ``text-decoration-line``, ``text-transform``,
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
-    ``word-spacing``, ``direction``, ``text-indent``, or
-    ``white-space``) and its
+    ``word-spacing``, ``direction``, ``text-indent``,
+    ``white-space``, or ``font-size``) and its
     allowlisted
     value, and its place in the cascade. Nothing else of the
     stylesheet is kept."""
@@ -728,6 +813,11 @@ def _parse_css_rules(text: str, order: int) -> list:
         value, important = _indent_declaration(declarations)
         if value:
             stated.append(("text-indent", value, important))
+        # font-size likewise: the rule keeps only the reduced
+        # "large"/"small"/"medium".
+        value, important = _font_size_declaration(declarations)
+        if value:
+            stated.append(("font-size", value, important))
         position = closing + 1
         if not stated:
             continue
@@ -971,6 +1061,26 @@ def _white_space(style: str | None,
     off preservation an enclosing element stated."""
     return _cascaded(style, "white-space", _WHITE_SPACES,
                      rules, tag, class_attr, element_id)
+
+
+def _font_size(style: str | None,
+               rules: list | None = None, tag: str = "",
+               class_attr: str | None = None,
+               element_id: str | None = None) -> str:
+    """An element's stated relative CSS ``font-size``, reduced
+    to "large", "small", "medium", or "" when it states none
+    this reader honours, under the same cascade as alignment.
+    "medium" is stated, not absent: it returns words an
+    enclosing element set larger or smaller to the surrounding
+    size."""
+    inline, inline_important = _font_size_declaration(style or "")
+    sheet, sheet_important = _sheet_value(
+        rules or [], "font-size", tag, class_attr, element_id)
+    if inline and inline_important:
+        return inline
+    if sheet and sheet_important:
+        return sheet
+    return inline or sheet
 
 
 # The only text directions a block or run may carry. A chapter
@@ -1834,7 +1944,9 @@ def _inline_flow(
                         element.get("id")),
         _direction(element.get("style"), element.get("dir"),
                    rules, tag, element.get("class"),
-                   element.get("id")))
+                   element.get("id")),
+        _font_size(element.get("style"), rules, tag,
+                   element.get("class"), element.get("id")))
     _append_text(buffer, element.text or "", href, emphasis)
     for child in element:
         tag = _local_name(child.tag)
@@ -1901,7 +2013,9 @@ def _cell_runs(element, images: list, href: str | None = None,
                             node.get("id")),
             _direction(node.get("style"), node.get("dir"),
                        rules, node_tag, node.get("class"),
-                       node.get("id")))
+                       node.get("id")),
+            _font_size(node.get("style"), rules, node_tag,
+                       node.get("class"), node.get("id")))
         if node.text:
             runs.append((node.text, href, emphasis))
         for child in node:
@@ -2127,13 +2241,18 @@ def _nested_table_runs(table, images: list, href,
             continue
         if runs:
             runs.append(("; ", href, emphasis))
-        # A direction the inner table stated wins over the
-        # outer cell's; the union would carry both words.
+        # A direction or size the inner table stated wins over
+        # the outer cell's; the union would carry both words.
         runs.extend(
             (raw, run_href if run_href is not None else href,
-             run_emphasis | (emphasis - _DIRECTIONS)
-             if run_emphasis & _DIRECTIONS
-             else run_emphasis | emphasis)
+             run_emphasis | (emphasis
+                             - (_DIRECTIONS
+                                if run_emphasis & _DIRECTIONS
+                                else frozenset())
+                             - ({"large", "small"}
+                                if run_emphasis
+                                & {"large", "small"}
+                                else frozenset())))
             for raw, run_href, run_emphasis in part_runs)
     return runs
 
@@ -2189,7 +2308,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                             element.get("id")),
             _direction(element.get("style"), element.get("dir"),
                        rules, tag, element.get("class"),
-                       element.get("id")))
+                       element.get("id")),
+            _font_size(element.get("style"), rules, tag,
+                       element.get("class"), element.get("id")))
         # Alignment inherits: a centred container centres the
         # blocks inside it unless a block states its own.
         align = _alignment(element.get("style"),
@@ -2586,7 +2707,8 @@ class _TextHTMLParser(HTMLParser):
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
         and a stated direction replaces any inherited one
-        (dir-rtl/dir-ltr), while nested
+        (dir-rtl/dir-ltr), and a stated relative font-size
+        likewise (fs-large/fs-small/fs-medium), while nested
         ``<sub>``/``<sup>`` tags keep both, as in the XML path."""
         result: frozenset = frozenset()
         for _tag, kind in self._emphasis_stack:
@@ -2613,6 +2735,10 @@ class _TextHTMLParser(HTMLParser):
                     result = result | {"word-spaced"}
             elif kind.startswith("dir-"):
                 result = (result - {"rtl", "ltr"}) | {kind[4:]}
+            elif kind.startswith("fs-"):
+                result = result - {"large", "small"}
+                if kind != "fs-medium":
+                    result = result | {kind[3:]}
             elif kind.endswith("-on"):
                 result = result | {kind[:-3]}
             elif kind.endswith("-off"):
@@ -2676,6 +2802,11 @@ class _TextHTMLParser(HTMLParser):
             values.get("id"))
         if direction:
             self._emphasis_stack.append((tag, f"dir-{direction}"))
+        font_size = _font_size(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if font_size:
+            self._emphasis_stack.append((tag, f"fs-{font_size}"))
 
     def _pop_emphasis(self, tag) -> None:
         # Remove only the innermost open element of this tag:
