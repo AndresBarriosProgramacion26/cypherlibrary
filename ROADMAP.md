@@ -245,7 +245,22 @@ that a work they care about has enough copies. Those are the product.
   block states its own, in XHTML and HTML-fallback chapters
   alike — reduced to one of four allowlisted words, so no book
   CSS text reaches the page; stylesheets and classes are not
-  read, so alignment stated only there stays unstated. Still
+  read, so alignment stated only there stays unstated. EPUB
+  stylesheet alignment done (2026-12-13): a chapter's linked
+  and embedded stylesheets — where most books actually state a
+  centred title page, as a class rule — are read inside the
+  archive only (a ``.css`` member the manifest does not
+  contradict, or manifest ``text/css``; 16 sheets per chapter,
+  512 KiB per sheet, 4 MiB per book, 2,000 rules, cached across
+  chapters) and reduced to alignment rules for simple
+  element/class/id selectors under the browser cascade
+  (specificity, source order, ``!important`` against inline
+  style; the ``align`` attribute is a hint any rule beats), in
+  XHTML and HTML-fallback chapters alike. At-rules (``@media``,
+  ``@import``), combinators, pseudo-classes, attribute
+  selectors, and every property but ``text-align`` are not read,
+  so no book CSS text reaches the page and no sheet can make the
+  reader fetch anything. Still
   missing: EPUB/PDF layout (CSS layout/positioning, visual
   positioning), PDF JPEG 2000/JBIG2/
   CCITT images (not listed rather than shown broken; LZW content

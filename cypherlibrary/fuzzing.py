@@ -69,13 +69,23 @@ def _epub_seed() -> bytes:
             '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
             "<dc:title>Seed</dc:title></metadata>"
             '<manifest><item id="c1" href="c1.xhtml" '
-            'media-type="application/xhtml+xml"/></manifest>'
+            'media-type="application/xhtml+xml"/>'
+            '<item id="css" href="style.css" '
+            'media-type="text/css"/></manifest>'
             '<spine><itemref idref="c1"/></spine></package>',
         )
         archive.writestr(
             "OEBPS/c1.xhtml",
-            '<html xmlns="http://www.w3.org/1999/xhtml"><body>'
-            "<p>Hello world</p></body></html>",
+            '<html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            '<link rel="stylesheet" href="style.css"/></head><body>'
+            '<p class="center">Hello world</p></body></html>',
+        )
+        # The stylesheet alignment parser is hostile-input surface
+        # too; mutations of the seed must reach it.
+        archive.writestr(
+            "OEBPS/style.css",
+            ".center { text-align: center; } "
+            "@media print { p { text-align: left; } }",
         )
     return buffer.getvalue()
 

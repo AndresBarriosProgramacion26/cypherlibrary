@@ -281,11 +281,15 @@ says plainly which is which.
   from the book's attribute text), so a hostile table cannot
   claim a layout wider or taller than the reader renders, nor
   inject through a span attribute. Stated text alignment
-  survives only as one of four allowlisted words parsed out of
-  an inline ``style``/``align`` attribute; the book's CSS text
-  itself is never copied to the page and stylesheets are not
-  read, so alignment cannot smuggle declarations into the
-  reader. An embedded raster image is shown only when it is a
+  survives only as one of four allowlisted words, parsed out of
+  an inline ``style``/``align`` attribute or a stylesheet rule;
+  the book's CSS text itself is never copied to the page, a
+  linked sheet loads only from inside the archive under count
+  and byte caps (external/escaping references and
+  manifest-contradicted members load nothing, ``@import`` is
+  skipped whole), and only simple element/class/id selectors
+  and the ``text-align`` property are read, so alignment cannot
+  smuggle declarations — or a fetch — into the reader. An embedded raster image is shown only when it is a
   PNG/JPEG/GIF/WebP member of the archive, the manifest does not
   contradict its type, and its magic bytes match the claimed type
   (200 images / 8 MiB each at most, served `nosniff` under a sandbox

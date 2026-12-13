@@ -351,11 +351,18 @@ paragraph, a nested table flattens into the cell holding it
 a cell follows its row in the flow, unclosed cells and rows in an
 HTML-fallback chapter close the way browsers read them, and the
 reader renders consecutive rows as one table in a
-sideways-scrolling wrapper; a block's stated alignment (inline
-``text-align`` or the ``align`` attribute, inherited from a
-container unless the block states its own) survives only as one
-of four allowlisted words — left, right, center, justify — and
-stylesheets/classes are not read — under
+sideways-scrolling wrapper; a block's stated alignment survives
+only as one of four allowlisted words — left, right, center,
+justify — whether stated inline (``text-align``/``align``) or in
+the chapter's linked/embedded stylesheets, which are read inside
+the archive only (a ``.css`` member the manifest does not
+contradict, or manifest ``text/css``; at most 16 sheets per
+chapter, 512 KiB per sheet, 4 MiB per book, 2,000 rules) and
+reduced to simple element/class/id selectors under the browser
+cascade (specificity, source order, ``!important``; the ``align``
+attribute is a hint any rule beats) — at-rules, combinators,
+pseudo-classes, and every other property are not read, alignment
+inherits from a container unless the block states its own — under
 chapter/byte/text caps, with hrefs confined to the archive, entity
 declarations refused per chapter, and bad chapters skipped with a
 note; each chapter's embedded PNG/JPEG/GIF/WebP/SVG images are shown

@@ -77,6 +77,13 @@ MAX_LINK_HREF = 2_048
 MAX_CELLS_PER_ROW = 64
 MAX_COLSPAN = 64
 MAX_ROWSPAN = 1000
+# Stylesheets are read only to recover stated text alignment (see
+# _parse_css_alignment): bounded in count, per-sheet and total
+# bytes, and rules kept, like every other hostile input here.
+MAX_STYLESHEETS_PER_CHAPTER = 16
+MAX_STYLESHEET_BYTES = 512 * 1024
+MAX_TOTAL_STYLESHEET_BYTES = 4 * 1024 * 1024
+MAX_CSS_RULES = 2_000
 
 # Image types the reader will show. For raster types, extension,
 # manifest media type, and the bytes' own magic must all agree
@@ -154,31 +161,168 @@ _PARAGRAPH_KINDS = {
 
 # The only alignments a block may carry into the reader. The book
 # states alignment in an inline ``style`` (``text-align: center``,
-# the title-page and epigraph shape) or the older ``align``
-# attribute; either way only one of these four words survives, so
-# nothing of the book's CSS text itself reaches the page.
+# the title-page and epigraph shape), in a stylesheet rule for its
+# element/class/id (where most books actually state it — a centred
+# title page is usually ``.title { text-align: center }``), or in
+# the older ``align`` attribute; either way only one of these four
+# words survives, so nothing of the book's CSS text itself reaches
+# the page.
 _ALIGNMENTS = {"left", "right", "center", "justify"}
 
 
-def _alignment(style: str | None, align_attr: str | None) -> str:
-    """A block's stated alignment, or "" when it states none this
-    reader honours. Inline style wins over the ``align``
-    attribute, as in a browser; within the style the last valid
-    ``text-align`` declaration wins and invalid ones are ignored,
-    also as in a browser. Stylesheets and classes are not read —
-    alignment stated only there stays unstated here."""
-    found = ""
-    for declaration in (style or "")[:4096].split(";"):
+def _text_align_declaration(declarations: str) -> tuple[str, bool]:
+    """The ``text-align`` a declaration block states, as
+    (alignment, important), or ("", False). An ``!important``
+    declaration beats a normal one wherever it sits; within one
+    importance the last valid declaration wins and invalid ones are
+    ignored, as in a browser. Every other property is dropped —
+    alignment is the only thing read from a book's CSS."""
+    found = ("", False)
+    for declaration in declarations[:8192].split(";"):
         prop, sep, value = declaration.partition(":")
         if not sep or prop.strip().lower() != "text-align":
             continue
         value = value.strip().lower()
-        if value.endswith("!important"):
+        important = value.endswith("!important")
+        if important:
             value = value[:-len("!important")].strip()
-        if value in _ALIGNMENTS:
-            found = value
-    if found:
-        return found
+        if value in _ALIGNMENTS and (important or not found[1]):
+            found = (value, important)
+    return found
+
+
+@dataclass(frozen=True)
+class _CssAlignRule:
+    """One stylesheet rule reduced to what alignment needs: a
+    simple selector (element, classes, id — no combinators,
+    pseudo-classes, or attribute selectors; a rule using those is
+    not read), the alignment it states, and its place in the
+    cascade. Nothing else of the stylesheet is kept."""
+
+    tag: str  # element name, "*" or "" for any element
+    classes: frozenset
+    element_id: str
+    value: str
+    important: bool
+    order: int
+
+    @property
+    def specificity(self) -> tuple[int, int, int]:
+        return (1 if self.element_id else 0, len(self.classes),
+                1 if self.tag not in ("", "*") else 0)
+
+
+_CSS_SELECTOR = re.compile(
+    r"^(\*|[A-Za-z][A-Za-z0-9-]*)?((?:[.#][A-Za-z0-9_-]+)*)$")
+_CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+
+
+def _parse_css_alignment(text: str, order: int) -> list:
+    """The alignment rules in one stylesheet, in source order
+    starting at ``order`` (so later sheets cascade after earlier
+    ones). At-rules (``@media``, ``@import``, …) are skipped
+    whole — nothing is fetched and no conditional layout is
+    evaluated — as is any rule whose selector is not a simple
+    element/class/id selector or which states no valid
+    ``text-align``. Bounded at ``MAX_CSS_RULES`` rules."""
+    text = _CSS_COMMENT.sub("", text[:MAX_STYLESHEET_BYTES])
+    rules: list = []
+    position = 0
+    while len(rules) < MAX_CSS_RULES:
+        opening = text.find("{", position)
+        if opening < 0:
+            break
+        selector_text = text[position:opening]
+        # A stray close or a statement at-rule (@import …;) before
+        # the brace ends whatever preceded it.
+        selector_text = selector_text.rsplit("}", 1)[-1]
+        selector_text = selector_text.rsplit(";", 1)[-1].strip()
+        if selector_text.startswith("@"):
+            # Skip the at-rule's whole balanced block.
+            depth = 0
+            cursor = opening
+            while cursor < len(text):
+                if text[cursor] == "{":
+                    depth += 1
+                elif text[cursor] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                cursor += 1
+            position = cursor + 1
+            continue
+        closing = text.find("}", opening)
+        if closing < 0:
+            break
+        value, important = _text_align_declaration(
+            text[opening + 1:closing])
+        position = closing + 1
+        if not value:
+            continue
+        for selector in selector_text.split(",")[:32]:
+            match = _CSS_SELECTOR.match(selector.strip())
+            if match is None or not match.group(0):
+                continue
+            classes = frozenset(
+                part[1:] for part in re.findall(
+                    r"\.[A-Za-z0-9_-]+", match.group(2)))
+            ids = [part[1:] for part in re.findall(
+                r"#[A-Za-z0-9_-]+", match.group(2))]
+            if len(ids) > 1:
+                continue
+            rules.append(_CssAlignRule(
+                tag=(match.group(1) or "").lower(), classes=classes,
+                element_id=ids[0] if ids else "", value=value,
+                important=important, order=order))
+            order += 1
+            if len(rules) >= MAX_CSS_RULES:
+                break
+    return rules
+
+
+def _sheet_alignment(rules: list, tag: str, class_attr: str | None,
+                     element_id: str | None) -> tuple[str, bool]:
+    """The alignment the chapter's stylesheets state for one
+    element: ``!important`` first, then specificity (id over class
+    over element), then source order, as in a browser."""
+    classes = frozenset((class_attr or "").split()[:64])
+    best: tuple | None = None
+    found = ("", False)
+    for rule in rules:
+        if rule.tag not in ("", "*") and rule.tag != tag:
+            continue
+        if rule.element_id and rule.element_id != (element_id or ""):
+            continue
+        if not rule.classes <= classes:
+            continue
+        key = (rule.important, rule.specificity, rule.order)
+        if best is None or key > best:
+            best = key
+            found = (rule.value, rule.important)
+    return found
+
+
+def _alignment(style: str | None, align_attr: str | None,
+               rules: list | None = None, tag: str = "",
+               class_attr: str | None = None,
+               element_id: str | None = None) -> str:
+    """A block's stated alignment, or "" when it states none this
+    reader honours, following the browser cascade: the ``align``
+    attribute is a presentational hint any stylesheet rule beats;
+    a normal inline style beats normal rules; a stylesheet
+    ``!important`` beats a normal inline style; an inline
+    ``!important`` beats everything."""
+    inline, inline_important = _text_align_declaration(style or "")
+    sheet, sheet_important = _sheet_alignment(
+        rules or [], tag, class_attr, element_id)
+    if inline and inline_important:
+        return inline
+    if sheet and sheet_important:
+        return sheet
+    if inline:
+        return inline
+    if sheet:
+        return sheet
     attr = (align_attr or "").strip().lower()
     return attr if attr in _ALIGNMENTS else ""
 
@@ -847,14 +991,17 @@ def _table_blocks_xml(table) -> list:
     return blocks
 
 
-def _blocks_from_xml(root: ElementTree.Element) -> list:
+def _blocks_from_xml(root: ElementTree.Element,
+                     rules: list | None = None) -> list:
     def collect(element: ElementTree.Element, context: str = "p",
                 align: str = "") -> list:
         tag = _local_name(element.tag)
         # Alignment inherits: a centred container centres the
         # blocks inside it unless a block states its own.
         align = _alignment(element.get("style"),
-                           element.get("align")) or align
+                           element.get("align"), rules, tag,
+                           element.get("class"),
+                           element.get("id")) or align
         if tag in _SKIP_TAGS:
             return []
         if tag == "table":
@@ -986,8 +1133,17 @@ class _TextHTMLParser(HTMLParser):
     sloppy-HTML chapter shows its diagrams too — and the drawing's
     words never leak into the paragraphs."""
 
-    def __init__(self) -> None:
+    def __init__(self, stylesheet_loader=None) -> None:
         super().__init__(convert_charrefs=True)
+        # Loads a linked stylesheet's text from inside the archive
+        # (or None); rules accumulate as link/style elements are
+        # met — in practice the head, before any block — so a
+        # sloppy-HTML chapter aligns like an XHTML one. A style
+        # element met mid-body aligns only what follows it.
+        self._stylesheet_loader = stylesheet_loader
+        self._css_rules: list = []
+        self._sheet_count = 0
+        self._style_capture: list | None = None
         self.paragraphs: list[str] = []
         self.images: list[EpubImage] = []
         self.blocks: list = []
@@ -1237,6 +1393,16 @@ class _TextHTMLParser(HTMLParser):
             if self._tables:
                 self._close_cell(self._tables[-1])
 
+    def _add_stylesheet(self, text: str | None) -> None:
+        if text is None or self._sheet_count >= (
+                MAX_STYLESHEETS_PER_CHAPTER):
+            return
+        self._sheet_count += 1
+        order = (self._css_rules[-1].order + 1
+                 if self._css_rules else 0)
+        self._css_rules.extend(_parse_css_alignment(text, order))
+        del self._css_rules[MAX_CSS_RULES:]
+
     def handle_starttag(self, tag, attrs):
         if self._svg_stack:
             if len(self._svg_stack) > MAX_SVG_DEPTH:
@@ -1273,6 +1439,20 @@ class _TextHTMLParser(HTMLParser):
                 alt = values.get("alt") or values.get("title") or ""
                 self._emit_image(EpubImage(
                     -1, src, _clean_text(alt)[:MAX_IMAGE_ALT]))
+        elif tag == "link":
+            # A linked stylesheet inside the archive, read only
+            # for its alignment rules; the loader refuses anything
+            # outside the book. Met in the head, so it is in force
+            # before the first block.
+            values = dict(attrs)
+            if ("stylesheet" in (values.get("rel") or "").lower().split()
+                    and values.get("href")
+                    and self._stylesheet_loader is not None):
+                self._add_stylesheet(
+                    self._stylesheet_loader(values["href"]))
+        elif tag == "style":
+            self._style_capture = []
+            self._skip_depth += 1
         elif tag in _SKIP_TAGS:
             self._skip_depth += 1
         elif tag == "title":
@@ -1300,14 +1480,18 @@ class _TextHTMLParser(HTMLParser):
             self._flush()
             values = dict(attrs)
             self._block_stack.append((tag, _alignment(
-                values.get("style"), values.get("align"))))
+                values.get("style"), values.get("align"),
+                self._css_rules, tag, values.get("class"),
+                values.get("id"))))
         elif tag in ("div", "section", "article") and not self._skip_depth:
             # A container: flush what precedes it, then lend its
             # stated alignment to the blocks inside it.
             self._flush()
             values = dict(attrs)
             self._block_stack.append((tag, _alignment(
-                values.get("style"), values.get("align"))))
+                values.get("style"), values.get("align"),
+                self._css_rules, tag, values.get("class"),
+                values.get("id"))))
         elif tag in ("br", "div", "section", "article", "ul", "ol"):
             self._flush()
 
@@ -1330,6 +1514,10 @@ class _TextHTMLParser(HTMLParser):
         if tag == "a":
             if self._link_stack:
                 self._link_stack.pop()
+        elif tag == "style" and self._style_capture is not None:
+            self._add_stylesheet("".join(self._style_capture))
+            self._style_capture = None
+            self._skip_depth = max(0, self._skip_depth - 1)
         elif tag in _SKIP_TAGS:
             self._skip_depth = max(0, self._skip_depth - 1)
         elif tag == "title":
@@ -1366,7 +1554,11 @@ class _TextHTMLParser(HTMLParser):
                     break
 
     def handle_data(self, data):
-        if self._svg_stack:
+        if self._style_capture is not None:
+            if sum(map(len, self._style_capture)) < MAX_STYLESHEET_BYTES:
+                self._style_capture.append(
+                    data[:MAX_STYLESHEET_BYTES])
+        elif self._svg_stack:
             if not self._svg_refused:
                 current = self._svg_stack[-1]
                 if len(current):
@@ -1406,6 +1598,9 @@ class _TextHTMLParser(HTMLParser):
 
     def close(self):
         super().close()
+        if self._style_capture is not None:
+            self._add_stylesheet("".join(self._style_capture))
+            self._style_capture = None
         if self._svg_stack:  # a drawing the chapter never closed
             self._svg_stack = []
             self._finish_svg()
@@ -1414,7 +1609,37 @@ class _TextHTMLParser(HTMLParser):
         self._flush()
 
 
-def _chapter_from_bytes(data: bytes, fallback_title: str) -> EpubChapter:
+def _xml_stylesheet_rules(root, stylesheet_loader) -> list:
+    """Alignment rules from the chapter's linked and embedded
+    stylesheets, in document order. A linked sheet is loaded only
+    through ``stylesheet_loader`` (inside the archive, bounded);
+    an embedded ``<style>`` is read as text and reduced to rules
+    like any sheet. Count and rule caps bound the whole chapter."""
+    rules: list = []
+    sheets = 0
+    for element in root.iter():
+        if sheets >= MAX_STYLESHEETS_PER_CHAPTER:
+            break
+        tag = _local_name(element.tag)
+        text = None
+        if tag == "link":
+            rel = (element.get("rel") or "").lower().split()
+            if "stylesheet" in rel and element.get("href") \
+                    and stylesheet_loader is not None:
+                text = stylesheet_loader(element.get("href", ""))
+        elif tag == "style":
+            text = "".join(element.itertext())
+        if text is None:
+            continue
+        sheets += 1
+        order = rules[-1].order + 1 if rules else 0
+        rules.extend(_parse_css_alignment(text, order))
+        del rules[MAX_CSS_RULES:]
+    return rules
+
+
+def _chapter_from_bytes(data: bytes, fallback_title: str,
+                        stylesheet_loader=None) -> EpubChapter:
     prepared = _prepare_xml(data)
     if prepared is None:
         return EpubChapter(
@@ -1425,7 +1650,7 @@ def _chapter_from_bytes(data: bytes, fallback_title: str) -> EpubChapter:
     try:
         root = ElementTree.fromstring(prepared)
     except ElementTree.ParseError:
-        parser = _TextHTMLParser()
+        parser = _TextHTMLParser(stylesheet_loader)
         parser.feed(data.decode("utf-8", errors="replace"))
         parser.close()
         title = _clean_text(parser.title)[:MAX_CHAPTER_TITLE]
@@ -1452,7 +1677,11 @@ def _chapter_from_bytes(data: bytes, fallback_title: str) -> EpubChapter:
     # Image references in the flow are still raw here;
     # extract_epub_text resolves and vets them against the archive
     # and manifest, and a dropped one vanishes from the flow.
-    blocks = _drop_title_heading(title, _blocks_from_xml(root))
+    blocks = _drop_title_heading(
+        title,
+        _blocks_from_xml(root,
+                         _xml_stylesheet_rules(root,
+                                               stylesheet_loader)))
     return EpubChapter(
         title=title or fallback_title,
         paragraphs=[b for b in blocks if isinstance(b, str)],
@@ -1521,6 +1750,12 @@ def extract_epub_text(data: bytes) -> EpubText:
                 manifest_media.setdefault(resolved, media_type)
         image_count = 0
         chapter_paths: list = []  # archive path per chapter, or None
+        # Stylesheets, cached by archive path across chapters (a
+        # book usually links one sheet from every chapter) under a
+        # whole-book byte cap; a refused sheet is cached as refused
+        # so a hostile book cannot make the reader re-read it.
+        stylesheet_cache: dict = {}
+        stylesheet_bytes = [0]
 
         for index, idref in enumerate(spine):
             fallback = f"Chapter {index + 1}"
@@ -1565,7 +1800,48 @@ def extract_epub_text(data: bytes) -> EpubText:
                 chapter_paths.append(resolved)
                 continue
             total_bytes += len(raw)
-            chapter = _chapter_from_bytes(raw, fallback)
+            chapter_dir = posixpath.dirname(resolved)
+
+            def load_stylesheet(href: str,
+                                chapter_dir: str = chapter_dir):
+                """One linked stylesheet's text, or None: it must
+                resolve inside the archive to a member that exists
+                and reads as CSS (a ``.css`` name the manifest does
+                not contradict, or a manifest ``text/css``), under
+                per-sheet and whole-book byte caps. External and
+                escaping references load nothing."""
+                if not href or len(href) > MAX_LINK_HREF:
+                    return None
+                target = _resolve_relative(chapter_dir, href)
+                if target is None or target not in name_set:
+                    return None
+                if target in stylesheet_cache:
+                    return stylesheet_cache[target]
+                declared = manifest_media.get(target, "")
+                is_css_name = target.lower().endswith(".css")
+                text = None
+                if declared in ("", "text/css") and (
+                        is_css_name or declared == "text/css"):
+                    try:
+                        with archive.open(target) as handle:
+                            sheet = handle.read(
+                                MAX_STYLESHEET_BYTES + 1)
+                    except (KeyError, zipfile.BadZipFile,
+                            zipfile.LargeZipFile, RuntimeError,
+                            OSError, EOFError,
+                            NotImplementedError):
+                        sheet = None
+                    if sheet is not None and len(sheet) <= (
+                            MAX_STYLESHEET_BYTES) and (
+                            stylesheet_bytes[0] + len(sheet)
+                            <= MAX_TOTAL_STYLESHEET_BYTES):
+                        stylesheet_bytes[0] += len(sheet)
+                        text = sheet.decode("utf-8", errors="replace")
+                stylesheet_cache[target] = text
+                return text
+
+            chapter = _chapter_from_bytes(raw, fallback,
+                                          load_stylesheet)
             # The text cap cuts the flow, not just the paragraph
             # list: no text beyond the cap stays, and an image
             # placed after the first text that does not fit goes
@@ -1603,7 +1879,6 @@ def extract_epub_text(data: bytes) -> EpubText:
             # ``chapter.images``.
             vetted: list[EpubImage] = []
             vetted_by_raw: dict[int, EpubImage] = {}
-            chapter_dir = posixpath.dirname(resolved)
             for image in (b for b in kept if isinstance(b, EpubImage)):
                 if image_count >= MAX_IMAGES:
                     result.truncated = True
