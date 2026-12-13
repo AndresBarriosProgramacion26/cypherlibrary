@@ -36,8 +36,8 @@ Honest limits: text and images inside form XObjects are not
 followed, subset fonts without a ToUnicode map decode as
 best-effort single-byte text (their glyph codes may not be
 characters at all), multi-column layout comes out in content-stream
-order, image codecs beyond JPEG (DCTDecode) and raw/Flate/LZW samples
-(JPEG 2000, JBIG2, CCITT fax) are not decoded — such an image
+order, image codecs beyond JPEG (DCTDecode), CCITT fax, and
+raw/Flate/LZW samples (JPEG 2000, JBIG2) are not decoded — such an image
 is simply not listed — and nothing here does OCR. Inline images
 (``BI`` … ``ID`` … ``EI`` in a content stream) are read like
 image XObjects, under the same caps; because inline data has no
@@ -62,6 +62,8 @@ import re
 import struct
 import zlib
 from dataclasses import dataclass, field
+
+from .ccitt import CcittError, decode_ccitt
 
 MAX_OBJECTS = 20_000
 MAX_PAGES = 2_000
@@ -1579,11 +1581,12 @@ def _page_flow(content: bytes, fonts: dict[str, dict[bytes, str]],
 # invoking it (``/Im1 Do``) in the content stream, or inline
 # (``BI`` … ``ID`` … ``EI``) in the stream itself. Only painted
 # images are listed, in painting order, and only when this module
-# can serve them: JPEG streams (DCTDecode) as they are, and raw or
-# Flate or LZW samples (gray / RGB / CMYK / indexed, 1–16 bits per
-# component, PNG/TIFF predictors undone, an SMask kept as alpha)
-# re-encoded as PNG here. Everything else — JPEG 2000, JBIG2, CCITT,
-# image masks, images inside form XObjects —
+# can serve them: JPEG streams (DCTDecode) as they are, CCITT fax
+# (Group 3 1D/2D and Group 4, the usual scanned-page encoding), and
+# raw or Flate or LZW samples (gray / RGB / CMYK / indexed, 1–16
+# bits per component, PNG/TIFF predictors undone, an SMask kept as
+# alpha) re-encoded as PNG here. Everything else — JPEG 2000,
+# JBIG2, image masks, images inside form XObjects —
 # is not listed rather than shown broken. Listing reads only the
 # image dictionary; the stream is decoded on request, under caps
 # derived from the declared dimensions, so a hostile header cannot
@@ -1593,6 +1596,7 @@ _SIMPLE_FILTERS = {"ASCIIHexDecode", "AHx", "ASCII85Decode", "A85"}
 _FLATE_FILTERS = {"FlateDecode", "Fl"}
 _LZW_FILTERS = {"LZWDecode", "LZW"}
 _JPEG_FILTERS = {"DCTDecode", "DCT"}
+_CCITT_FILTERS = {"CCITTFaxDecode", "CCF"}
 _COLOR_COMPONENTS = {
     "DeviceGray": 1, "G": 1,
     "DeviceRGB": 3, "RGB": 3,
@@ -1612,6 +1616,11 @@ class _ImageSpec:
     filters: list[str] = field(default_factory=list)
     predictor: int = 1
     early_change: int = 1
+    ccitt_k: int = 0
+    ccitt_columns: int = 0
+    ccitt_black_is_1: bool = False
+    ccitt_end_of_line: bool = False
+    ccitt_byte_align: bool = False
 
 
 def _int_after(body: bytes, *keys: bytes) -> int | None:
@@ -1770,6 +1779,70 @@ def _color_space(
     return None
 
 
+def _bool_after(body: bytes, key: bytes, default: bool) -> bool | None:
+    match = re.search(rb"/" + key + rb"(?![A-Za-z0-9])\s+(true|false)\b",
+                      body)
+    if match:
+        return match.group(1) == b"true"
+    if re.search(rb"/" + key + rb"(?![A-Za-z0-9])\s+\S", body):
+        return None  # stated, but not a boolean: refuse the image
+    return default
+
+
+def _ccitt_spec(objects: dict[int, _PdfObject], body: bytes,
+                width: int, height: int, filters: list[str],
+                stream_bytes: int) -> _ImageSpec | None:
+    """A CCITTFaxDecode image's spec from its DecodeParms, or None
+    when the header claims something this module does not decode:
+    not bilevel, a colour space other than gray (or none stated),
+    or columns demanding more pixels than the cap allows."""
+    if stream_bytes > MAX_IMAGE_BYTES:
+        return None
+    bits = _int_after(body, b"BitsPerComponent", b"BPC")
+    if bits not in (None, 1):
+        return None
+    space = _color_space(objects, body)
+    if space is not None and space[0] != "gray":
+        return None
+    parms = _decode_parms(objects, body)
+    codec_parms = parms[-1] if len(parms) == len(filters) else None
+    k = 0
+    columns = 1728
+    black_is_1 = False
+    end_of_line = False
+    byte_align = False
+    if codec_parms:
+        stated_k = re.search(rb"/K(?![A-Za-z0-9])\s+(-?\d+)",
+                             codec_parms)
+        if stated_k:
+            k = int(stated_k.group(1))
+        stated_columns = _int_after(codec_parms, b"Columns")
+        if stated_columns is not None:
+            columns = stated_columns
+        black_is_1 = _bool_after(codec_parms, b"BlackIs1", False)
+        end_of_line = _bool_after(codec_parms, b"EndOfLine", False)
+        byte_align = _bool_after(codec_parms, b"EncodedByteAlign",
+                                 False)
+        if None in (black_is_1, end_of_line, byte_align):
+            return None
+    if columns <= 0 or columns > MAX_IMAGE_DIMENSION \
+            or columns * height > MAX_IMAGE_PIXELS:
+        return None
+    invert = False
+    decode = _value_after(body, b"Decode")
+    if decode.startswith(b"["):
+        numbers = [float(n) for n in _NUMBER_RE.findall(
+            decode[:decode.find(b"]") + 1] if b"]" in decode else decode)]
+        if len(numbers) >= 2 and numbers[0] > numbers[1]:
+            invert = True
+    return _ImageSpec(width, height, 1, 1, "gray", invert=invert,
+                      filters=filters, ccitt_k=k,
+                      ccitt_columns=columns,
+                      ccitt_black_is_1=bool(black_is_1),
+                      ccitt_end_of_line=bool(end_of_line),
+                      ccitt_byte_align=bool(byte_align))
+
+
 def _image_spec(objects: dict[int, _PdfObject],
                 obj: _PdfObject) -> _ImageSpec | None:
     """Whether (and how) an XObject can be served as an image,
@@ -1793,11 +1866,11 @@ def _image_spec(objects: dict[int, _PdfObject],
         if name in _SIMPLE_FILTERS:
             continue
         if name in _FLATE_FILTERS or name in _LZW_FILTERS \
-                or name in _JPEG_FILTERS:
+                or name in _JPEG_FILTERS or name in _CCITT_FILTERS:
             if index != len(filters) - 1:
                 return None  # a codec filter is the last step
             continue
-        return None  # JPX/JBIG2/CCITT/…: not decoded here
+        return None  # JPX/JBIG2/…: not decoded here
     if filters and filters[-1] in _JPEG_FILTERS:
         if len(obj.stream) > MAX_IMAGE_BYTES:
             return None
@@ -1807,6 +1880,9 @@ def _image_spec(objects: dict[int, _PdfObject],
         components = space[1] if space else 3
         return _ImageSpec(width, height, 8, components, "jpeg",
                           filters=filters)
+    if filters and filters[-1] in _CCITT_FILTERS:
+        return _ccitt_spec(objects, body, width, height, filters,
+                           len(obj.stream))
     space = _color_space(objects, body)
     if space is None:
         return None
@@ -2000,11 +2076,32 @@ def _png(width: int, height: int, color_type: int, rows: bytes) -> bytes:
 
 def _image_rows(objects: dict[int, _PdfObject], obj: _PdfObject,
                 spec: _ImageSpec) -> bytes:
-    """8-bit samples for a raw/Flate/LZW image, decoded under a cap
-    derived from its declared dimensions."""
+    """8-bit samples for a raw/Flate/LZW/CCITT image, decoded under
+    a cap derived from its declared dimensions."""
     row_bytes = (spec.width * spec.components * spec.bits + 7) // 8
     cap = (row_bytes + 1) * spec.height
     data = obj.stream or b""
+    if spec.filters and spec.filters[-1] in _CCITT_FILTERS:
+        for name in spec.filters[:-1]:
+            data = _apply_simple_filter(name, data, MAX_IMAGE_BYTES)
+        if len(data) > MAX_IMAGE_BYTES:
+            raise _StreamProblem("fax stream larger than the cap")
+        try:
+            rows = decode_ccitt(
+                data, spec.ccitt_columns, spec.height, k=spec.ccitt_k,
+                end_of_line=spec.ccitt_end_of_line,
+                encoded_byte_align=spec.ccitt_byte_align)
+        except CcittError as error:
+            raise _StreamProblem(str(error)) from error
+        samples = bytearray()
+        for row in rows:
+            for at in range(spec.width):
+                black = bool(row[at]) if at < len(row) else False
+                # The decoded bit, then the /Decode range, then
+                # DeviceGray: BlackIs1 says which bit black is.
+                value = 255 if black == spec.ccitt_black_is_1 else 0
+                samples.append(255 - value if spec.invert else value)
+        return bytes(samples)
     for name in spec.filters:
         if name in _SIMPLE_FILTERS:
             data = _apply_simple_filter(name, data, cap)

@@ -21,7 +21,7 @@ command and a single-file app (`cypherlibrary.pyz`), a read-only shelf integrity
 backup/restore, safe shelf repair (`repair`), bad-days drills (`drill`), local peer reputation, and self-signed
 `--tls-auto` encrypted serving, starter-commons packages
 (`commons build/verify/adopt`), EPUB/PDF raster images in
-the reader, a first security-review package slice with a
+the reader (CCITT fax scanned pages included), a first security-review package slice with a
 deterministic parser fuzzer, EPUB internal links, PDF
 internal links with the document outline, PDF inline
 images, parallel chunk fetching, and speed-aware chunk
@@ -564,8 +564,11 @@ that a work they care about has enough copies. Those are the product.
   colours, and sizes from the book are still not read.
   Still
   missing: EPUB/PDF layout (CSS layout/positioning, visual
-  positioning), PDF JPEG 2000/JBIG2/
-  CCITT images (not listed rather than shown broken; LZW content
+  positioning), PDF JPEG 2000/JBIG2
+  images (not listed rather than shown broken; CCITT fax
+  scanned pages decode since 2026-12-13 — Group 3 1D/2D and
+  Group 4 to PNG under the same caps, DecodeParms honoured,
+  hostile runs bounded by the stated columns; LZW content
   streams and images decode since 2026-12-13, EarlyChange 0 and 1,
   predictors undone, output capped like Flate; inline images
   `BI`/`ID`/`EI` read since 2026-12-13 under the same caps, their

@@ -693,13 +693,18 @@ claims — image bytes containing the letters `EI` neither end the
 picture early nor leak into the page text; an inline image that
 cannot be decoded here is skipped to the first `EI` marker and
 not listed. JPEG streams (DCTDecode) are served as they
-are once their magic bytes agree; raw/Flate/LZW samples (gray, RGB,
+are once their magic bytes agree; CCITT fax images
+(CCITTFaxDecode: Group 3 one- and two-dimensional and Group 4,
+the usual scanned-page encoding; `/K`, `/Columns`, `/BlackIs1`,
+`/EndOfLine`, and `/EncodedByteAlign` honoured, runs bounded by
+the stated columns, a non-bilevel or non-gray header refused)
+decode to PNG; raw/Flate/LZW samples (gray, RGB,
 CMYK, indexed; 1–16 bits per component; PNG/TIFF predictors undone;
 an SMask of matching size kept as alpha; an inverted `/Decode`
 range flipped) are re-encoded as PNG by the reader itself, under
 dimension (20,000), pixel (16M), and served-size (8 MiB) caps
 derived from the declared header before any stream is decoded.
-JPEG 2000, JBIG2, and CCITT images, image masks, and images
+JPEG 2000 and JBIG2 images, image masks, and images
 inside form XObjects are not listed rather than
 shown broken; a stream that does not decode as its header claims
 is refused at serve time. Images are addressed by index
@@ -1377,7 +1382,7 @@ encryption of works, no storage proofs or replication incentives, no
 in-place PDF/EPUB layout (EPUB images, SVG included after
 sanitizing, show where the chapter places them in reading order,
 not CSS layout or
-positioning; PDF raster images show where the page paints them in content-stream order, not visual position; PDF JPEG 2000/JBIG2/CCITT images are not decoded), no signed
+positioning; PDF raster images show where the page paints them in content-stream order, not visual position; PDF JPEG 2000/JBIG2 images are not decoded; CCITT fax scanned pages decode), no signed
 installer or package-index release yet (installing
 the package provides a `cypherlibrary` command and
 `read --open`, and `scripts/build_zipapp.py` builds

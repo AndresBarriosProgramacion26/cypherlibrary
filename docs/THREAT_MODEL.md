@@ -459,8 +459,11 @@ says plainly which is which.
   — no object number or name from the book or the request selects
   bytes. Encrypted PDFs are refused rather than guessed at. What
   remains is the content itself — a hostile book can still *say*
-  and *show* anything — plus honest gaps: JPEG 2000/JBIG2/CCITT
-  images and images inside form XObjects are not shown,
+  and *show* anything — plus honest gaps: JPEG 2000/JBIG2
+  images and images inside form XObjects are not shown
+  (CCITT fax scanned pages decode under the same caps, runs
+  bounded by the stated width, a stream that does not decode
+  as claimed refused),
   subset fonts without a ToUnicode map may decode as noise,
   image position follows the page rather than the layout, and
   links are listed by target page (an annotation carries no
