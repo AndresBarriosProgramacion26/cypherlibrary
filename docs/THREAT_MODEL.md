@@ -282,7 +282,14 @@ says plainly which is which.
   claim a layout wider or taller than the reader renders, nor
   inject through a span attribute. Stated text alignment
   survives only as one of four allowlisted words, parsed out of
-  an inline ``style``/``align`` attribute or a stylesheet rule;
+  an inline ``style``/``align`` attribute or a stylesheet rule,
+  and a stated text direction only as ``rtl``/``ltr``, parsed
+  out of a ``dir`` attribute or a CSS ``direction``
+  declaration under the same cascade (CSS beating the hint;
+  ``dir="auto"`` and invalid values state nothing, and
+  ``unicode-bidi``/``<bdi>``/``<bdo>`` are never read), the
+  reader emitting one fixed ``dir`` attribute on the block,
+  cell, or run;
   the book's CSS text itself is never copied to the page, a
   linked sheet loads only from inside the archive under count
   and byte caps (external/escaping references and
@@ -290,7 +297,8 @@ says plainly which is which.
   skipped whole), and only simple element/class/id selectors
   and the ``text-align``/``vertical-align``/``list-style-type``/
   ``font-style``/``font-weight``/``text-decoration``/
-  ``text-transform``/``font-variant``/``font-variant-caps``
+  ``text-transform``/``font-variant``/``font-variant-caps``/
+  ``direction``
   properties
   are read, so alignment/position/marker/emphasis cannot
   smuggle declarations —
@@ -300,7 +308,7 @@ says plainly which is which.
   ``q``, ``abbr``, ``dfn``, ``cite``, ``kbd``, ``var``,
   ``ins``, ``samp``, ``upper``, ``lower``, ``capitalize``,
   ``small-caps``, ``all-small-caps``, ``spaced``,
-  ``word-spaced``}
+  ``word-spaced``, ``rtl``, ``ltr``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -316,7 +324,9 @@ says plainly which is which.
   ``font-variant-caps`` declarations reduced to one of two
   fixed small-caps showings, and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
-  spacing/gap each (the stated length never kept), all rebuilt by the reader itself
+  spacing/gap each (the stated length never kept), and
+  ``dir``/``direction`` reduced to one of two fixed
+  direction words, all rebuilt by the reader itself
   (other attributes and values are never read)
   and rebuilt around
   escaped text, so a hostile book cannot turn emphasis into

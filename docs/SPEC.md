@@ -410,7 +410,18 @@ one fixed spacing as ``spaced``, the stated length never
 kept), and a stated CSS ``word-spacing`` of a positive
 length the same way (shown at one fixed gap as
 ``word-spaced``, each spacing switching off without touching
-the other)
+the other), and a stated text direction (``dir="rtl"``/
+``dir="ltr"`` or CSS ``direction: rtl``/``ltr`` inline or
+stylesheet class under the same cascade, CSS beating the
+``dir`` hint as a presentational hint; inherited from the
+html/body, a container, a list, or a table/row until a
+nested element states the other direction, and back again
+after it; carried as ``rtl``/``ltr`` on the block and the
+table cell as well as the inline run, the reader emitting
+one fixed ``dir`` attribute per allowlisted word;
+``dir="auto"`` — a guess from the first strong character —
+and invalid values state nothing, and ``unicode-bidi`` and
+``<bdi>``/``<bdo>`` are not read)
 for footnote
 markers and formula indices, nested,
 around and inside links and table cells, wrapping whole

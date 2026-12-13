@@ -120,7 +120,7 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     "mark", "q", "abbr", "dfn", "cite", "kbd", "var",
     "ins", "samp", "upper", "lower", "capitalize",
     "small-caps", "all-small-caps", "spaced",
-    "word-spaced"}; this
+    "word-spaced", "rtl", "ltr"}; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -132,7 +132,8 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
                               "abbr", "dfn", "cite", "kbd", "var", "ins", "samp",
                               "upper", "lower", "capitalize",
                               "small-caps", "all-small-caps",
-                              "spaced", "word-spaced"}
+                              "spaced", "word-spaced",
+                              "rtl", "ltr"}
              if isinstance(emphasis, (set, frozenset, list, tuple))
              else set())
     if "em" in kinds:
@@ -192,6 +193,16 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
         escaped = f"<sub>{escaped}</sub>"
     if "sup" in kinds:
         escaped = f"<sup>{escaped}</sup>"
+    # A stated text direction wraps the whole run in one fixed
+    # ``dir`` attribute, so a right-to-left passage (or a
+    # left-to-right one nested inside it) is set in the
+    # direction the book states; the browser's bidirectional
+    # algorithm does the rest. Extraction states at most one;
+    # a hand-built run carrying both gets ``rtl``.
+    for word in ("rtl", "ltr"):
+        if word in kinds:
+            escaped = f'<span dir="{word}">{escaped}</span>'
+            break
     return escaped
 
 
@@ -244,7 +255,8 @@ def _row_html(block: object, inner: str) -> str:
             if span > 1:
                 attrs += f' {name}="{min(cap, span)}"'
         rendered.append(
-            f"<{tag}{attrs}>{_segments_html(cell.segments)}</{tag}>")
+            f"<{tag}{_dir_attr(cell)}{attrs}>"
+            f"{_segments_html(cell.segments)}</{tag}>")
     return "<tr>" + "".join(rendered) + "</tr>"
 
 
@@ -259,22 +271,37 @@ def _align_attr(block: object) -> str:
     return ""
 
 
+def _dir_attr(block: object) -> str:
+    """The block's (or cell's) stated text direction as a
+    ``dir`` attribute, or "". Extraction already reduces
+    direction to one of two words; this checks again so the
+    attribute is uninjectable by construction, whatever a
+    hand-built block carries."""
+    direction = getattr(block, "direction", "")
+    if direction in ("rtl", "ltr"):
+        return f' dir="{direction}"'
+    return ""
+
+
 def _block_html(block: object, inner: str) -> str:
     """One extracted block in the book's own structure: a heading
     below the chapter title's level, a quotation, a preformatted
     block, or a plain paragraph, aligned as the book states.
-    List items are grouped by the caller. The kind and alignment
-    are extraction's allowlists, never book markup."""
+    List items are grouped by the caller. The kind, alignment,
+    and direction are extraction's allowlists, never book
+    markup."""
     kind = getattr(block, "kind", "p")
     align = _align_attr(block)
+    direction = _dir_attr(block)
     if kind in ("h1", "h2", "h3", "h4", "h5", "h6"):
         level = min(6, int(kind[1]) + 2)
-        return f"<h{level}{align}>{inner}</h{level}>"
+        return f"<h{level}{direction}{align}>{inner}</h{level}>"
     if kind == "blockquote":
-        return f"<blockquote{align}><p>{inner}</p></blockquote>"
+        return (f"<blockquote{direction}{align}>"
+                f"<p>{inner}</p></blockquote>")
     if kind == "pre":
-        return f"<pre{align}>{inner}</pre>"
-    return f"<p{align}>{inner}</p>"
+        return f"<pre{direction}{align}>{inner}</pre>"
+    return f"<p{direction}{align}>{inner}</p>"
 
 
 def _page(title: str, body: str) -> bytes:
@@ -732,7 +759,8 @@ class Reader:
                             in_list = ""
                             list_numbered = False
                             parts.append(
-                                f"<p{_align_attr(block)}>{inner}</p>")
+                                f"<p{_dir_attr(block)}"
+                                f"{_align_attr(block)}>{inner}</p>")
                         else:
                             if in_list and (in_list != list_kind
                                             or getattr(block,
@@ -775,7 +803,8 @@ class Reader:
                             style = (' style="' + ";".join(declarations)
                                      + '"' if declarations else "")
                             parts.append(
-                                f"<li{marker}{style}>{inner}</li>")
+                                f"<li{marker}{_dir_attr(block)}"
+                                f"{style}>{inner}</li>")
                     elif is_definition:
                         # A glossary keeps its term/definition
                         # pairing: consecutive terms and
@@ -789,7 +818,8 @@ class Reader:
                             in_dl = True
                         kind = block.kind
                         parts.append(
-                            f"<{kind}{_align_attr(block)}>"
+                            f"<{kind}{_dir_attr(block)}"
+                            f"{_align_attr(block)}>"
                             f"{inner}</{kind}>")
                     else:
                         # A row the budget cuts mid-way reads as

@@ -175,8 +175,10 @@ class EpubEmphasis:
     ``capitalize`` for a stated CSS ``text-transform``, and
     ``small-caps``/``all-small-caps`` for a stated CSS
     ``font-variant``/``font-variant-caps``, ``spaced`` for a
-    stated positive CSS ``letter-spacing``, and ``word-spaced``
-    for a stated positive CSS ``word-spacing``, combined
+    stated positive CSS ``letter-spacing``, ``word-spaced``
+    for a stated positive CSS ``word-spacing``, and
+    ``rtl``/``ltr`` for a stated text direction (the ``dir``
+    attribute or CSS ``direction``), combined
     when nested. Only the allowlisted words can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -225,7 +227,12 @@ class EpubEmphasis:
 # tracked out by class) as ``spaced`` and a stated positive CSS
 # ``word-spacing`` (the wide-set title) as ``word-spaced`` —
 # the stated length itself is not kept, only that the words
-# are spaced; everything
+# are spaced; and a stated text direction — ``dir="rtl"`` on
+# an Arabic/Hebrew/Persian/Urdu chapter or quotation, or CSS
+# ``direction: rtl`` by class, and ``ltr`` where a nested
+# passage switches back — as ``rtl``/``ltr``, so the reader
+# can set the run (and its block) in the direction the book
+# states instead of flattening it left-to-right; everything
 # else
 # about the book's inline markup (font families, colours, sizes)
 # stays unread.
@@ -233,7 +240,8 @@ _EMPHASIS_KINDS = frozenset(
     {"em", "strong", "sub", "sup", "code", "small", "s",
      "mark", "q", "abbr", "dfn", "cite", "kbd", "var",
      "ins", "samp", "upper", "lower", "capitalize",
-     "small-caps", "all-small-caps", "spaced", "word-spaced"})
+     "small-caps", "all-small-caps", "spaced", "word-spaced",
+     "rtl", "ltr"})
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
     "sub": "sub", "sup": "sup", "code": "code", "small": "small",
@@ -255,7 +263,8 @@ def _emphasis_for(tag: str, current: frozenset,
                   transform: str = "",
                   caps: str = "",
                   spacing: str = "",
-                  word_spacing: str = "") -> frozenset:
+                  word_spacing: str = "",
+                  direction: str = "") -> frozenset:
     """The emphasis/position inside one element: its tag's kind,
     with a stated CSS ``vertical-align`` winning over both the
     tag's default position and any inherited one, as in a
@@ -274,16 +283,21 @@ def _emphasis_for(tag: str, current: frozenset,
     and a stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
-    between words.
+    between words, and a stated direction (``dir`` attribute
+    or CSS ``direction``, already cascaded by ``_direction``)
+    replaces any inherited one the same way, so a nested
+    ``ltr`` passage inside an ``rtl`` chapter reads
+    left-to-right and the words after it return to ``rtl``.
     ``vertical`` is "", "sup", "sub", or "baseline", ``font``
     is (em, strong, s) states of "", "on", or "off",
     ``transform`` is "", "upper", "lower", "capitalize", or
     "none", ``caps`` is "", "small-caps", "all-small-caps",
-    or "normal", and ``spacing``/``word_spacing`` are "",
-    "spaced", or "normal" — already reduced from the book's CSS
+    or "normal", ``spacing``/``word_spacing`` are "",
+    "spaced", or "normal", and ``direction`` is "", "rtl",
+    or "ltr" — already reduced from the book's markup/CSS
     by ``_vertical_align``/``_font_emphasis``/
     ``_text_transform``/``_font_variant_caps``/
-    ``_stated_spacing``."""
+    ``_stated_spacing``/``_direction``."""
     kind = _EMPHASIS_TAGS.get(tag)
     result = current | {kind} if kind else current
     if vertical == "baseline":
@@ -311,6 +325,8 @@ def _emphasis_for(tag: str, current: frozenset,
         result = result - {"word-spaced"}
         if word_spacing == "spaced":
             result = result | {"word-spaced"}
+    if direction in ("rtl", "ltr"):
+        result = (result - {"rtl", "ltr"}) | {direction}
     return result
 
 
@@ -514,7 +530,7 @@ class _CssAlignRule:
     ``font-style``, ``font-weight``, ``text-decoration``,
     ``text-decoration-line``, ``text-transform``,
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
-    or ``word-spacing``) and its
+    ``word-spacing``, or ``direction``) and its
     allowlisted
     value, and its place in the cascade. Nothing else of the
     stylesheet is kept."""
@@ -593,7 +609,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                               ("font-variant",
                                _FONT_VARIANT_CAPS),
                               ("font-variant-caps",
-                               _FONT_VARIANT_CAPS)):
+                               _FONT_VARIANT_CAPS),
+                              ("direction", _DIRECTIONS)):
             value, important = _css_declaration(
                 declarations, prop, allowed)
             if value:
@@ -816,6 +833,64 @@ def _stated_spacing(prop: str, style: str | None,
     return inline or sheet
 
 
+# The only text directions a block or run may carry. A chapter
+# in a right-to-left language states it with ``dir="rtl"`` (on
+# the html/body, a container, a paragraph, or an inline span)
+# or with CSS ``direction: rtl`` inline or by class, and a
+# nested left-to-right passage states ``ltr`` the same way;
+# either way only one of these two words survives, so nothing
+# of the book's markup or CSS text itself reaches the page.
+# ``dir="auto"`` is not read: it asks the browser to guess the
+# direction from the first strong character, a guess this
+# reader does not make — unstated direction stays unstated.
+# ``unicode-bidi`` and the ``<bdi>``/``<bdo>`` elements, which
+# isolate or override the bidirectional algorithm inside a
+# run, are not read either (documented limit).
+_DIRECTIONS = {"rtl", "ltr"}
+
+
+def _direction(style: str | None, dir_attr: str | None,
+               rules: list | None = None, tag: str = "",
+               class_attr: str | None = None,
+               element_id: str | None = None) -> str:
+    """An element's stated text direction, "rtl", "ltr", or ""
+    when it states none this reader honours, following the
+    browser cascade: the ``dir`` attribute is a presentational
+    hint any CSS ``direction`` declaration beats (inline or
+    stylesheet, ``!important`` as usual, the same cascade as
+    alignment); with no CSS stated, a ``dir`` of exactly
+    ``rtl``/``ltr`` (any case) holds. ``dir="auto"`` and any
+    other value state nothing here, and neither does a
+    ``<bdi>``/``<bdo>`` element: its ``dir`` means isolation
+    or override, not ordinary directionality, and honouring
+    it as the latter would state something the element does
+    not mean."""
+    if tag in ("bdi", "bdo"):
+        return ""
+    stated = _cascaded(style, "direction", _DIRECTIONS,
+                       rules, tag, class_attr, element_id)
+    if stated:
+        return stated
+    attr = (dir_attr or "").strip().lower()
+    return attr if attr in _DIRECTIONS else ""
+
+
+def _with_direction(emphasis: frozenset, direction: str) -> frozenset:
+    """``emphasis`` with its direction replaced by a stated one
+    ("" keeps the inherited direction, as direction inherits
+    in a browser until a nested element states its own)."""
+    if direction in _DIRECTIONS:
+        return (emphasis - _DIRECTIONS) | {direction}
+    return emphasis
+
+
+def _stated_direction(emphasis: frozenset) -> str:
+    """The direction an emphasis set carries, or ""."""
+    if "rtl" in emphasis:
+        return "rtl"
+    return "ltr" if "ltr" in emphasis else ""
+
+
 def _list_style(style: str | None, type_attr: str | None,
                 rules: list | None = None, tag: str = "",
                 class_attr: str | None = None,
@@ -863,6 +938,14 @@ class EpubCell:
     text: str = ""
     colspan: int = 1
     rowspan: int = 1
+    # One of _DIRECTIONS or "": the direction the book states
+    # for this cell (its own, or inherited from the row, table,
+    # or a container), never markup copied from the book.
+    direction: str = ""
+
+    def __post_init__(self) -> None:
+        if self.direction not in _DIRECTIONS:
+            self.direction = ""
 
 
 class EpubParagraph(str):
@@ -888,6 +971,7 @@ class EpubParagraph(str):
     kind: str
     cells: list
     align: str
+    direction: str
     list_kind: str
     list_value: int | None
     list_new: bool
@@ -897,7 +981,8 @@ class EpubParagraph(str):
                 kind: str = "p", cells: list | None = None,
                 align: str = "", list_kind: str = "",
                 list_value: int | None = None,
-                list_new: bool = False, list_style: str = ""):
+                list_new: bool = False, list_style: str = "",
+                direction: str = ""):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
@@ -906,6 +991,13 @@ class EpubParagraph(str):
         # for this block (its own, or inherited from a container),
         # never CSS text copied from the book.
         paragraph.align = align if align in _ALIGNMENTS else ""
+        # One of _DIRECTIONS or "": the direction the book
+        # states for this block (its own, or inherited from a
+        # container), so the reader sets the whole block —
+        # not only its inline runs — right-to-left or
+        # left-to-right as stated. Never book markup.
+        paragraph.direction = (
+            direction if direction in _DIRECTIONS else "")
         # A list item also carries which list it sits in and, for
         # an ordered list, the marker number the book counts it
         # as — steps and references lose their meaning flattened
@@ -1166,7 +1258,8 @@ def _append_text(
 
 def _paragraph_from_runs(runs: list, kind: str = "p",
                          align: str = "",
-                         list_info: tuple = ()) -> EpubParagraph | None:
+                         list_info: tuple = (),
+                         direction: str = "") -> EpubParagraph | None:
     """One paragraph from raw (text, href-or-None, emphasis) runs,
     or None when the runs hold no words. The paragraph's plain
     text is the runs cleaned together, exactly as before links
@@ -1216,7 +1309,8 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
         list_kind=list_info[0] if list_info else "",
         list_value=list_info[1] if len(list_info) > 1 else None,
         list_new=bool(len(list_info) > 2 and list_info[2]),
-        list_style=list_info[3] if len(list_info) > 3 else "")
+        list_style=list_info[3] if len(list_info) > 3 else "",
+        direction=direction)
 
 
 def _span(value, cap: int) -> int:
@@ -1241,7 +1335,7 @@ def _row_blocks(raw_cells: list, images: list) -> list:
     sit inside the rendered table cell without breaking the row,
     so it follows the row in the flow, where the reader shows it
     as a figure). ``raw_cells`` is ``(header, runs, colspan,
-    rowspan)`` tuples. Empty cells keep their place; a row of only
+    rowspan, direction)`` tuples. Empty cells keep their place; a row of only
     empty cells is dropped (its images still show). Past
     ``MAX_CELLS_PER_ROW`` cells the excess merges into the last
     cell, joined with ``" | "``, so no words are lost to the cap.
@@ -1253,31 +1347,32 @@ def _row_blocks(raw_cells: list, images: list) -> list:
         head = raw_cells[:MAX_CELLS_PER_ROW - 1]
         excess = raw_cells[MAX_CELLS_PER_ROW - 1:]
         merged_runs: list = []
-        for position, (_, runs, _, _) in enumerate(excess):
+        for position, (_, runs, _, _, _) in enumerate(excess):
             if position:
                 merged_runs.append((" | ", None, frozenset()))
             merged_runs.extend(runs)
         raw_cells = head + [(
             excess[0][0], merged_runs,
             min(MAX_COLSPAN, sum(cell[2] for cell in excess)),
-            excess[0][3])]
+            excess[0][3], excess[0][4])]
     cells = []
     used = 0
-    for position, (header, runs, colspan, rowspan) in enumerate(
-            raw_cells):
+    for position, (header, runs, colspan, rowspan,
+                   direction) in enumerate(raw_cells):
         # Reserve one column for every cell still to come, so
         # the grid never exceeds the cap and no cell vanishes.
         room = MAX_CELLS_PER_ROW - used - (
             len(raw_cells) - position - 1)
         colspan = max(1, min(colspan, room))
         used += colspan
-        paragraph = _paragraph_from_runs(runs)
+        paragraph = _paragraph_from_runs(runs, direction=direction)
         cells.append(EpubCell(
             header=header,
             segments=paragraph.segments if paragraph else [],
             text=str(paragraph) if paragraph else "",
             colspan=colspan,
             rowspan=max(1, min(MAX_ROWSPAN, rowspan)),
+            direction=direction,
         ))
     if not any(cell.text for cell in cells):
         return list(images)
@@ -1310,7 +1405,8 @@ def _resolve_kind(tag: str, context: str) -> str:
 
 
 def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
-                align: str = "", pending: list | None = None) -> None:
+                align: str = "", pending: list | None = None,
+                direction: str = "") -> None:
     runs: list = []
 
     def flush_runs() -> None:
@@ -1324,7 +1420,8 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
                          None if pending[2] else pending[1],
                          pending[3] and not pending[2],
                          pending[4] if len(pending) > 4 else "")
-        paragraph = _paragraph_from_runs(runs, kind, align, list_info)
+        paragraph = _paragraph_from_runs(
+            runs, kind, align, list_info, direction)
         if paragraph is not None and pending is not None:
             pending[2] = True
         if paragraph is not None:
@@ -1391,7 +1488,10 @@ def _inline_flow(
         _stated_spacing("word-spacing",
                         element.get("style"), rules, tag,
                         element.get("class"),
-                        element.get("id")))
+                        element.get("id")),
+        _direction(element.get("style"), element.get("dir"),
+                   rules, tag, element.get("class"),
+                   element.get("id")))
     _append_text(buffer, element.text or "", href, emphasis)
     for child in element:
         tag = _local_name(child.tag)
@@ -1455,7 +1555,10 @@ def _cell_runs(element, images: list, href: str | None = None,
             _stated_spacing("word-spacing",
                             node.get("style"), rules,
                             node_tag, node.get("class"),
-                            node.get("id")))
+                            node.get("id")),
+            _direction(node.get("style"), node.get("dir"),
+                       rules, node_tag, node.get("class"),
+                       node.get("id")))
         if node.text:
             runs.append((node.text, href, emphasis))
         for child in node:
@@ -1494,17 +1597,23 @@ def _cell_runs(element, images: list, href: str | None = None,
 def _row_cells_xml(tr, images: list,
                    emphasis: frozenset = frozenset(),
                    rules: list | None = None) -> list:
-    """A ``tr`` element's ``(header, runs, colspan, rowspan)``
-    cells. Words sitting
+    """A ``tr`` element's ``(header, runs, colspan, rowspan,
+    direction)`` cells. Words sitting
     in the row outside any cell become a plain cell of their own
     where they sit, so nothing is lost and the columns after
     them stay put."""
+    # The row's own stated direction is inherited by its
+    # cells, as in a browser; a cell stating its own wins.
+    emphasis = _with_direction(emphasis, _direction(
+        tr.get("style"), tr.get("dir"), rules, "tr",
+        tr.get("class"), tr.get("id")))
     cells: list = []
     stray: list = []
 
     def flush_stray() -> None:
         if _clean_text("".join(raw for raw, _, _ in stray)):
-            cells.append((False, list(stray), 1, 1))
+            cells.append((False, list(stray), 1, 1,
+                          _stated_direction(emphasis)))
         stray.clear()
 
     if tr.text:
@@ -1517,13 +1626,19 @@ def _row_cells_xml(tr, images: list,
                           _cell_runs(child, images,
                                      emphasis=emphasis, rules=rules),
                           _span(child.get("colspan"), MAX_COLSPAN),
-                          _span(child.get("rowspan"), MAX_ROWSPAN)))
+                          _span(child.get("rowspan"), MAX_ROWSPAN),
+                          _stated_direction(_with_direction(
+                              emphasis, _direction(
+                                  child.get("style"),
+                                  child.get("dir"), rules, tag,
+                                  child.get("class"),
+                                  child.get("id"))))))
         elif tag == "table":
             flush_stray()
             cells.append((False,
                           _nested_table_runs(child, images, None,
                                              emphasis, rules),
-                          1, 1))
+                          1, 1, _stated_direction(emphasis)))
         elif tag in _SKIP_TAGS:
             pass
         elif tag in ("img", "image"):
@@ -1546,22 +1661,32 @@ def _row_cells_xml(tr, images: list,
 def _table_parts_xml(table,
                      emphasis: frozenset = frozenset(),
                      rules: list | None = None) -> list:
-    """A table's parts in order: ``("caption", runs, images)`` and
-    ``("row", raw_cells, images)``. Sections (thead/tbody/tfoot)
+    """A table's parts in order: ``("caption", runs, images,
+    direction)`` and ``("row", raw_cells, images)``.
+    Sections (thead/tbody/tfoot)
     are transparent, a caption stays a paragraph of its own, a
     cell with no row around it is a one-cell row, and stray words
     between rows read as a paragraph where they sit."""
     parts: list = []
 
-    def stray_part(runs, images) -> None:
+    def stray_part(runs, images, direction="") -> None:
         if _clean_text("".join(raw for raw, _, _ in runs)):
-            parts.append(("caption", runs, images))
+            parts.append(("caption", runs, images, direction))
         else:
-            parts.extend(("caption", [], [image]) for image in images)
+            parts.extend(("caption", [], [image], direction)
+                         for image in images)
 
-    def walk(element) -> None:
+    def walk(element, current) -> None:
+        # A stated direction on the table, a section, or a
+        # wrapper is inherited by the rows and cells inside
+        # it, as in a browser.
+        tag = _local_name(element.tag)
+        current = _with_direction(current, _direction(
+            element.get("style"), element.get("dir"), rules, tag,
+            element.get("class"), element.get("id")))
         if element.text and element.text.strip():
-            stray_part([(element.text, None, emphasis)], [])
+            stray_part([(element.text, None, current)], [],
+                       _stated_direction(current))
         for child in element:
             tag = _local_name(child.tag)
             if tag in _SKIP_TAGS or tag in ("col", "colgroup"):
@@ -1570,38 +1695,59 @@ def _table_parts_xml(table,
                 images: list = []
                 parts.append(("caption",
                               _cell_runs(child, images,
-                                         emphasis=emphasis, rules=rules),
-                              images))
+                                         emphasis=current, rules=rules),
+                              images,
+                              _stated_direction(_with_direction(
+                                  current, _direction(
+                                      child.get("style"),
+                                      child.get("dir"), rules, tag,
+                                      child.get("class"),
+                                      child.get("id"))))))
             elif tag in ("thead", "tbody", "tfoot", "table"):
-                walk(child)
+                walk(child, current)
             elif tag == "tr":
                 images = []
                 parts.append(("row",
-                              _row_cells_xml(child, images, emphasis, rules),
+                              _row_cells_xml(child, images, current, rules),
                               images))
             elif tag in ("td", "th"):
                 images = []
                 parts.append(("row", [(tag == "th",
                                         _cell_runs(
                                             child, images,
-                                            emphasis=emphasis, rules=rules),
+                                            emphasis=current, rules=rules),
                                         _span(child.get("colspan"),
                                               MAX_COLSPAN),
                                         _span(child.get("rowspan"),
-                                              MAX_ROWSPAN))],
+                                              MAX_ROWSPAN),
+                                        _stated_direction(
+                                            _with_direction(
+                                                current, _direction(
+                                                    child.get("style"),
+                                                    child.get("dir"),
+                                                    rules, tag,
+                                                    child.get("class"),
+                                                    child.get("id")))))],
                               images))
             elif any(_local_name(d.tag) in ("tr", "caption", "table",
                                              "td", "th")
                      for d in child.iter() if d is not child):
-                walk(child)  # a wrapper around rows: look inside it
+                walk(child, current)  # a wrapper: look inside it
             else:
                 images = []
-                stray_part(_cell_runs(child, images,
-                                      emphasis=emphasis, rules=rules), images)
+                stray_part(
+                    _cell_runs(child, images,
+                               emphasis=current, rules=rules), images,
+                    _stated_direction(_with_direction(
+                        current, _direction(
+                            child.get("style"), child.get("dir"),
+                            rules, tag, child.get("class"),
+                            child.get("id")))))
             if child.tail and child.tail.strip():
-                stray_part([(child.tail, None, emphasis)], [])
+                stray_part([(child.tail, None, current)], [],
+                           _stated_direction(current))
 
-    walk(table)
+    walk(table, emphasis)
     return parts
 
 
@@ -1614,7 +1760,7 @@ def _nested_table_runs(table, images: list, href,
     row. The outer row keeps its own columns; the inner grid
     reads as text, which is the honest limit here."""
     runs: list = []
-    for kind, payload, part_images in _table_parts_xml(
+    for kind, payload, part_images, *_rest in _table_parts_xml(
             table, emphasis, rules):
         images.extend(part_images)
         if kind == "caption":
@@ -1622,10 +1768,10 @@ def _nested_table_runs(table, images: list, href,
         else:
             if not any(_clean_text(
                     "".join(raw for raw, _, _ in cell_runs))
-                       for _, cell_runs, _, _ in payload):
+                       for _, cell_runs, _, _, _ in payload):
                 continue  # an all-empty inner row says nothing
             part_runs = []
-            for position, (_, cell_runs, _, _) in enumerate(payload):
+            for position, (_, cell_runs, _, _, _) in enumerate(payload):
                 if position:
                     part_runs.append((" | ", href, emphasis))
                 part_runs.extend(cell_runs)
@@ -1633,9 +1779,13 @@ def _nested_table_runs(table, images: list, href,
             continue
         if runs:
             runs.append(("; ", href, emphasis))
+        # A direction the inner table stated wins over the
+        # outer cell's; the union would carry both words.
         runs.extend(
             (raw, run_href if run_href is not None else href,
-             run_emphasis | emphasis)
+             run_emphasis | (emphasis - _DIRECTIONS)
+             if run_emphasis & _DIRECTIONS
+             else run_emphasis | emphasis)
             for raw, run_href, run_emphasis in part_runs)
     return runs
 
@@ -1644,10 +1794,11 @@ def _table_blocks_xml(table,
                       emphasis: frozenset = frozenset(),
                       rules: list | None = None) -> list:
     blocks: list = []
-    for kind, payload, images in _table_parts_xml(
+    for kind, payload, images, *rest in _table_parts_xml(
             table, emphasis, rules):
         if kind == "caption":
-            paragraph = _paragraph_from_runs(payload)
+            paragraph = _paragraph_from_runs(
+                payload, direction=rest[0] if rest else "")
             if paragraph is not None:
                 blocks.append(paragraph)
             blocks.extend(images)
@@ -1685,7 +1836,10 @@ def _blocks_from_xml(root: ElementTree.Element,
             _stated_spacing("word-spacing",
                             element.get("style"), rules, tag,
                             element.get("class"),
-                            element.get("id")))
+                            element.get("id")),
+            _direction(element.get("style"), element.get("dir"),
+                       rules, tag, element.get("class"),
+                       element.get("id")))
         # Alignment inherits: a centred container centres the
         # blocks inside it unless a block states its own.
         align = _alignment(element.get("style"),
@@ -1739,7 +1893,8 @@ def _blocks_from_xml(root: ElementTree.Element,
             images = []
             paragraph = _paragraph_from_runs(
                 _cell_runs(element, images, emphasis=emphasis, rules=rules),
-                _resolve_kind("p", context), align)
+                _resolve_kind("p", context), align,
+                direction=_stated_direction(emphasis))
             return ([paragraph] if paragraph is not None else []) + images
         if tag in _BLOCK_TAGS and not _has_block_descendant(element):
             buffer: _FlowBuffer = []
@@ -1747,7 +1902,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                          rules=rules)
             blocks: list = []
             _flush_flow(buffer, blocks, _resolve_kind(tag, context),
-                        align, pending)
+                        align, pending,
+                        _stated_direction(emphasis))
             return blocks
         # A container that is itself a list item or quotation lends
         # its kind to the paragraphs and loose words inside it.
@@ -1763,7 +1919,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                   or child_tag in ("table", "td", "th")
                   or _has_block_descendant(child)):
                 _flush_flow(buffer, blocks, context, align,
-                            pending if context == "li" else None)
+                            pending if context == "li" else None,
+                            _stated_direction(emphasis))
                 blocks.extend(collect(child, context, align, emphasis,
                                       list_ctx, pending))
             elif child_tag in ("img", "image"):
@@ -1783,13 +1940,24 @@ def _blocks_from_xml(root: ElementTree.Element,
                                  rules=rules)
             _append_text(buffer, child.tail or "", emphasis=emphasis)
         _flush_flow(buffer, blocks, context, align,
-                    pending if context == "li" else None)
+                    pending if context == "li" else None,
+                    _stated_direction(emphasis))
         return blocks
 
     body = next(
         (el for el in root.iter() if _local_name(el.tag) == "body"), root
     )
-    return collect(body)
+    # A direction stated on the html element (the usual
+    # ``<html dir="rtl">`` of a right-to-left book) is inherited
+    # by the body and everything in it, unless the body or a
+    # nearer element states its own.
+    seed = frozenset()
+    if body is not root:
+        seed = _with_direction(seed, _direction(
+            root.get("style"), root.get("dir"), rules,
+            _local_name(root.tag), root.get("class"),
+            root.get("id")))
+    return collect(body, emphasis=seed)
 
 
 def _drop_title_heading(
@@ -1897,8 +2065,17 @@ class _TextHTMLParser(HTMLParser):
         self._svg_discard = False  # drawing inside skipped markup
         self._svg_refused = False  # past the element cap: show nothing
         self._svg_count = 0
-        self._block_stack: list = []  # (tag, align, pending), outermost first
-        self._list_stack: list = []  # [kind, next value, step] per open list
+        # (tag, align, pending, direction), outermost first
+        self._block_stack: list = []
+        # [kind, next value, step, new, style, direction] per list
+        self._list_stack: list = []
+        # The html/body elements' attributes, for a direction
+        # stated there (``<html dir="rtl">``): read lazily, so
+        # a stylesheet met in the head is in force by the time
+        # the first block asks.
+        self._html_attrs: dict | None = None
+        self._body_attrs: dict | None = None
+        self._caption_direction = ""
         # Open tables, outermost first. Each context holds the row
         # and cell being read (``cell`` is [header, runs, colspan,
         # rowspan]), images
@@ -1910,16 +2087,45 @@ class _TextHTMLParser(HTMLParser):
 
     def _effective_kind(self) -> str:
         kind = "p"
-        for tag, _align, _pending in self._block_stack:
+        for tag, _align, _pending, _dir in self._block_stack:
             kind = _resolve_kind(tag, kind)
         return kind
 
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
-        for _tag, align, _pending in reversed(self._block_stack):
+        for _tag, align, _pending, _dir in reversed(
+                self._block_stack):
             if align:
                 return align
         return ""
+
+    def _document_direction(self) -> str:
+        # A direction stated on the body wins over one stated
+        # on the html element; either is inherited by every
+        # block that states none nearer.
+        for tag, attrs in (("body", self._body_attrs),
+                           ("html", self._html_attrs)):
+            if attrs is not None:
+                stated = _direction(
+                    attrs.get("style"), attrs.get("dir"),
+                    self._css_rules, tag, attrs.get("class"),
+                    attrs.get("id"))
+                if stated:
+                    return stated
+        return ""
+
+    def _effective_direction(self) -> str:
+        # The innermost stated direction wins, as in a browser:
+        # block/container first, then the enclosing list, then
+        # the document's own.
+        for _tag, _align, _pending, direction in reversed(
+                self._block_stack):
+            if direction:
+                return direction
+        if self._list_stack and len(self._list_stack[-1]) > 5:
+            if self._list_stack[-1][5]:
+                return self._list_stack[-1][5]
+        return self._document_direction()
 
     def _current_emphasis(self) -> frozenset:
         """The emphasis/position open elements state, in order:
@@ -1933,7 +2139,8 @@ class _TextHTMLParser(HTMLParser):
         does the same (fv-normal switches it off) and a stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
-        while nested
+        and a stated direction replaces any inherited one
+        (dir-rtl/dir-ltr), while nested
         ``<sub>``/``<sup>`` tags keep both, as in the XML path."""
         result: frozenset = frozenset()
         for _tag, kind in self._emphasis_stack:
@@ -1958,6 +2165,8 @@ class _TextHTMLParser(HTMLParser):
                 result = result - {"word-spaced"}
                 if kind == "ws-spaced":
                     result = result | {"word-spaced"}
+            elif kind.startswith("dir-"):
+                result = (result - {"rtl", "ltr"}) | {kind[4:]}
             elif kind.endswith("-on"):
                 result = result | {kind[:-3]}
             elif kind.endswith("-off"):
@@ -2015,6 +2224,12 @@ class _TextHTMLParser(HTMLParser):
         if word_spacing:
             self._emphasis_stack.append(
                 (tag, f"ws-{word_spacing}"))
+        direction = _direction(
+            values.get("style"), values.get("dir"),
+            self._css_rules, tag, values.get("class"),
+            values.get("id"))
+        if direction:
+            self._emphasis_stack.append((tag, f"dir-{direction}"))
 
     def _pop_emphasis(self, tag) -> None:
         # Remove only the innermost open element of this tag:
@@ -2034,12 +2249,14 @@ class _TextHTMLParser(HTMLParser):
                 del self._emphasis_stack[position:end]
                 return
 
-    def _flush(self, kind: str | None = None) -> None:
+    def _flush(self, kind: str | None = None,
+               direction: str | None = None) -> None:
         effective = kind or self._effective_kind()
         list_info: tuple = ()
         pending = None
         if effective == "li":
-            for tag, _align, candidate in reversed(self._block_stack):
+            for tag, _align, candidate, _dir in reversed(
+                    self._block_stack):
                 if tag == "li" and candidate is not None:
                     pending = candidate
                     break
@@ -2050,7 +2267,9 @@ class _TextHTMLParser(HTMLParser):
                              pending[4] if len(pending) > 4 else "")
         paragraph = _paragraph_from_runs(
             self._buffer, effective, self._effective_align(),
-            list_info)
+            list_info,
+            direction=(self._effective_direction()
+                       if direction is None else direction))
         if paragraph is not None and pending is not None:
             pending[2] = True
         self._buffer = []
@@ -2069,10 +2288,12 @@ class _TextHTMLParser(HTMLParser):
 
     def _close_cell(self, context) -> None:
         if context["cell"] is not None:
-            header, runs, colspan, rowspan = context["cell"]
+            header, runs, colspan, rowspan, direction = (
+                context["cell"])
             if context["row"] is None:
                 context["row"] = []
-            context["row"].append((header, runs, colspan, rowspan))
+            context["row"].append(
+                (header, runs, colspan, rowspan, direction))
             context["cell"] = None
 
     def _flatten_target(self, context):
@@ -2094,10 +2315,11 @@ class _TextHTMLParser(HTMLParser):
             if target is not None:
                 if any(_clean_text(
                         "".join(raw for raw, _, _ in runs))
-                       for _, runs, _, _ in cells):
+                       for _, runs, _, _, _ in cells):
                     if context["flattened"]:
                         target.append(("; ", None, frozenset()))
-                    for position, (_, runs, _, _) in enumerate(cells):
+                    for position, (_, runs, _, _, _) in enumerate(
+                            cells):
                         if position:
                             target.append((" | ", None, frozenset()))
                         target.extend(runs)
@@ -2126,17 +2348,27 @@ class _TextHTMLParser(HTMLParser):
         self.images.append(image)
         self.blocks.append(image)
 
-    def _new_table(self, implicit: bool = False):
+    def _new_table(self, implicit: bool = False,
+                   direction: str = ""):
         outer = self._tables[-1] if self._tables else None
         flatten = bool(outer and (outer["cell"] is not None
                                   or outer["caption_runs"] is not None))
         if not flatten:
             self._flush()
+        if not direction:
+            # Inherited: from the outer cell a nested table
+            # sits in, else from the enclosing block/document.
+            if flatten and outer["cell"] is not None:
+                direction = outer["cell"][4]
+            else:
+                direction = self._effective_direction()
         context = {
             "row": None, "cell": None, "images": [],
             "flatten": flatten, "outer": outer if flatten else None,
             "flattened": False, "caption_runs": None,
-            "implicit": implicit,
+            "implicit": implicit, "direction": direction,
+            "section_direction": "", "row_direction": "",
+            "caption_direction": "",
         }
         self._tables.append(context)
         return context
@@ -2192,12 +2424,17 @@ class _TextHTMLParser(HTMLParser):
                     self._emit_image(raster)
 
     def _table_start(self, tag, attrs=()) -> None:
+        values = dict(attrs)
+        stated = _direction(
+            values.get("style"), values.get("dir"),
+            self._css_rules, tag, values.get("class"),
+            values.get("id"))
         if tag == "table":
             if (self._tables and self._tables[-1]["implicit"]
                     and self._tables[-1]["row"] is None
                     and self._tables[-1]["cell"] is None):
                 self._tables.pop()
-            self._new_table()
+            self._new_table(direction=stated)
             return
         if tag in ("col", "colgroup"):
             return
@@ -2205,11 +2442,17 @@ class _TextHTMLParser(HTMLParser):
             if self._tables and self._tables[-1]["flatten"]:
                 if self._tables[-1]["caption_runs"] is None:
                     self._tables[-1]["caption_runs"] = []
+                self._tables[-1]["caption_direction"] = (
+                    stated or self._tables[-1]["direction"])
             else:
                 if self._tables:
                     self._emit_row(self._tables[-1])
                 self._flush()
                 self._caption_depth += 1
+                self._caption_direction = stated or (
+                    self._tables[-1]["direction"]
+                    if self._tables
+                    else self._effective_direction())
             return
         if self._caption_depth or (
                 self._tables
@@ -2218,6 +2461,7 @@ class _TextHTMLParser(HTMLParser):
         if tag in ("thead", "tbody", "tfoot"):
             if self._tables:
                 self._emit_row(self._tables[-1])
+                self._tables[-1]["section_direction"] = stated
             return
         context = (self._tables[-1] if self._tables
                    else self._new_table(implicit=True))
@@ -2226,17 +2470,24 @@ class _TextHTMLParser(HTMLParser):
                 self._flush()  # stray words before the row
             self._emit_row(context)
             context["row"] = []
+            context["row_direction"] = (
+                stated or context["section_direction"]
+                or context["direction"])
         else:  # td / th: a new cell closes the previous one
             if context["row"] is None:
                 if not context["flatten"]:
                     self._flush()
                 context["row"] = []
+                context["row_direction"] = (
+                    context["section_direction"]
+                    or context["direction"])
             self._close_cell(context)
-            values = dict(attrs)
             context["cell"] = [
                 tag == "th", [],
                 _span(values.get("colspan"), MAX_COLSPAN),
-                _span(values.get("rowspan"), MAX_ROWSPAN)]
+                _span(values.get("rowspan"), MAX_ROWSPAN),
+                stated or context["row_direction"]
+                or context["direction"]]
 
     def _table_end(self, tag) -> None:
         if tag == "table":
@@ -2256,10 +2507,14 @@ class _TextHTMLParser(HTMLParser):
                     target.extend(runs)
             elif self._caption_depth:
                 self._caption_depth -= 1
-                self._flush("p")  # a caption stays a paragraph
+                # a caption stays a paragraph, in its direction
+                self._flush("p", self._caption_direction)
+                self._caption_direction = ""
         elif tag in ("thead", "tbody", "tfoot", "tr"):
             if self._tables:
                 self._emit_row(self._tables[-1])
+                if tag != "tr":
+                    self._tables[-1]["section_direction"] = ""
         elif tag in ("td", "th"):
             if self._tables:
                 self._close_cell(self._tables[-1])
@@ -2292,7 +2547,14 @@ class _TextHTMLParser(HTMLParser):
                 and tag not in ("tr", "td", "th", "thead", "tbody",
                                 "tfoot")):
             self._tables.pop()  # the implied table is over
-        if tag == "svg":
+        if tag in ("html", "body"):
+            # Kept for a direction stated there; the blocks
+            # inside inherit it (see _document_direction).
+            if tag == "html":
+                self._html_attrs = dict(attrs)
+            else:
+                self._body_attrs = dict(attrs)
+        elif tag == "svg":
             self._svg_discard = bool(self._skip_depth)
             self._svg_refused = False
             self._svg_count = 1
@@ -2338,13 +2600,45 @@ class _TextHTMLParser(HTMLParser):
               and not self._skip_depth):
             if tag in ("td", "th", "tr", "caption"):
                 self._emphasis_stack = []
+            if tag == "table" and not self._in_cell():
+                self._flush()
+                if (self._block_stack
+                        and self._block_stack[-1][0] == "p"):
+                    self._block_stack.pop()
             self._table_start(tag, attrs)
+            if tag in ("td", "th", "tr", "caption"):
+                # The cell/row/caption's effective direction
+                # (its own, or inherited from the row, table,
+                # or container) rides its runs, so a nested
+                # passage stating the other direction switches
+                # and the words after it switch back. The
+                # matching end tag clears the stack, as before.
+                values = dict(attrs)
+                self._push_emphasis(tag, values)
+                direction = ""
+                if self._tables:
+                    context = self._tables[-1]
+                    if tag in ("td", "th") and context["cell"]:
+                        direction = context["cell"][4]
+                    elif tag == "tr":
+                        direction = context["row_direction"]
+                    elif tag == "caption":
+                        direction = (context["caption_direction"]
+                                     or self._caption_direction)
+                elif tag == "caption":
+                    direction = self._caption_direction
+                if direction:
+                    self._emphasis_stack.append(
+                        (tag, f"dir-{direction}"))
         elif (self._in_cell() and not self._skip_depth
               and tag in _CELL_BLOCK_TAGS):
             # A block inside a cell flattens into it, separated
-            # by a space, as in the XML path.
+            # by a space, as in the XML path; a direction it
+            # states rides its words until it closes.
             self._tables[-1]["cell"][1].append(
                 (" ", None, frozenset()))
+            if tag not in ("br", "hr"):
+                self._push_emphasis(tag, dict(attrs))
         elif (self._tables and not self._skip_depth
               and tag in _BLOCK_TAGS | {"div", "section", "article",
                                          "ul", "ol", "br"}):
@@ -2360,6 +2654,9 @@ class _TextHTMLParser(HTMLParser):
                 self._flush()
                 self._block_stack.pop()
             self._flush()
+            if (tag != "p" and self._block_stack
+                    and self._block_stack[-1][0] == "p"):
+                self._block_stack.pop()
             values = dict(attrs)
             pending = None
             if tag == "li" and self._list_stack:
@@ -2381,11 +2678,17 @@ class _TextHTMLParser(HTMLParser):
             self._block_stack.append((tag, _alignment(
                 values.get("style"), values.get("align"),
                 self._css_rules, tag, values.get("class"),
-                values.get("id")), pending))
+                values.get("id")), pending, _direction(
+                    values.get("style"), values.get("dir"),
+                    self._css_rules, tag, values.get("class"),
+                    values.get("id"))))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
                 and not self._tables:
             self._flush()
+            if (self._block_stack
+                    and self._block_stack[-1][0] == "p"):
+                self._block_stack.pop()
             values = dict(attrs)
             if tag == "ol":
                 step = -1 if "reversed" in values else 1
@@ -2402,7 +2705,14 @@ class _TextHTMLParser(HTMLParser):
                                              values.get("type"),
                                              self._css_rules, tag,
                                              values.get("class"),
-                                             values.get("id"))])
+                                             values.get("id")),
+                                         _direction(
+                                             values.get("style"),
+                                             values.get("dir"),
+                                             self._css_rules, tag,
+                                             values.get("class"),
+                                             values.get("id"))
+                                         or self._effective_direction()])
             else:
                 self._list_stack.append(["ul", None, 0, True,
                                          _list_style(
@@ -2410,18 +2720,32 @@ class _TextHTMLParser(HTMLParser):
                                              values.get("type"),
                                              self._css_rules, tag,
                                              values.get("class"),
-                                             values.get("id"))])
+                                             values.get("id")),
+                                         _direction(
+                                             values.get("style"),
+                                             values.get("dir"),
+                                             self._css_rules, tag,
+                                             values.get("class"),
+                                             values.get("id"))
+                                         or self._effective_direction()])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
             self._emphasis_stack = []
             # A container: flush what precedes it, then lend its
-            # stated alignment to the blocks inside it.
+            # stated alignment and direction to the blocks
+            # inside it.
             self._flush()
+            if (self._block_stack
+                    and self._block_stack[-1][0] == "p"):
+                self._block_stack.pop()
             values = dict(attrs)
             self._block_stack.append((tag, _alignment(
                 values.get("style"), values.get("align"),
                 self._css_rules, tag, values.get("class"),
-                values.get("id")), None))
+                values.get("id")), None, _direction(
+                    values.get("style"), values.get("dir"),
+                    self._css_rules, tag, values.get("class"),
+                    values.get("id"))))
             self._push_emphasis(tag, values)
         elif tag in ("br", "div", "section", "article", "ul", "ol",
                      "dl"):
@@ -2472,6 +2796,8 @@ class _TextHTMLParser(HTMLParser):
               and tag in _CELL_BLOCK_TAGS):
             self._tables[-1]["cell"][1].append(
                 (" ", None, frozenset()))
+            if tag not in ("br", "hr"):
+                self._pop_emphasis(tag)
         elif (self._tables and not self._skip_depth
               and tag in _BLOCK_TAGS | {"div", "section", "article",
                                          "ul", "ol"}):
@@ -2540,7 +2866,10 @@ class _TextHTMLParser(HTMLParser):
                     # Words in a row outside any cell become a
                     # plain cell where they sit, as in XML.
                     if data.strip():
-                        context["cell"] = [False, [(data, href, emphasis)], 1, 1]
+                        context["cell"] = [
+                            False, [(data, href, emphasis)], 1, 1,
+                            context["row_direction"]
+                            or context["direction"]]
                 elif context["flatten"]:
                     target = self._flatten_target(context)
                     if target is not None:

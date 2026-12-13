@@ -375,7 +375,15 @@ that a work they care about has enough copies. Those are the product.
   length (the title set with wide gaps between words) the same
   way as ``word-spaced`` at one fixed gap, each switching off
   without touching the other — the stated length itself is
-  never kept. Font
+  never kept. A stated text direction (``dir="rtl"``/
+  ``dir="ltr"`` or CSS ``direction: rtl``/``ltr``, inline or
+  stylesheet class, same cascade with CSS beating the
+  ``dir`` hint; inherited from the html/body or a container
+  until a nested passage states the other direction) is kept
+  as ``rtl``/``ltr`` on the block, the table cell, and the
+  inline run, so a right-to-left chapter reads
+  right-to-left; ``dir="auto"``/invalid values and
+  ``unicode-bidi``/``<bdi>``/``<bdo>`` are not read. Font
   families,
   colours, and sizes from the book are still not read.
   Still
