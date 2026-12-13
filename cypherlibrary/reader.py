@@ -135,16 +135,28 @@ def _paragraph_html(paragraph: EpubParagraph) -> str:
 def _row_html(block: object, inner: str) -> str:
     """One table row: header cells as ``th``, plain cells as
     ``td``, each cell's segments escaped and linked exactly as a
-    paragraph's are. A row built by hand without cells renders
-    its text as one plain cell."""
+    paragraph's are, with the book's bounded colspan/rowspan
+    kept so merged cells stay merged. A row built by hand
+    without cells renders its text as one plain cell."""
     cells = getattr(block, "cells", [])
     if not cells:
         return f"<tr><td>{inner}</td></tr>"
     rendered = []
     for cell in cells:
         tag = "th" if cell.header else "td"
+        # Spans render only as bounded integers, whatever a
+        # hand-built cell carries: extraction already caps them,
+        # and this keeps the attribute uninjectable by construction.
+        attrs = ""
+        for name, cap in (("colspan", 64), ("rowspan", 1000)):
+            try:
+                span = int(getattr(cell, name, 1))
+            except (TypeError, ValueError):
+                span = 1
+            if span > 1:
+                attrs += f' {name}="{min(cap, span)}"'
         rendered.append(
-            f"<{tag}>{_segments_html(cell.segments)}</{tag}>")
+            f"<{tag}{attrs}>{_segments_html(cell.segments)}</{tag}>")
     return "<tr>" + "".join(rendered) + "</tr>"
 
 

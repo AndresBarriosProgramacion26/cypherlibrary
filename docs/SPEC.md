@@ -338,7 +338,11 @@ each block keeps its kind from a fixed allowlist (paragraph,
 heading level, list item, quotation, preformatted, table row), so
 the reader shows the book's own structure below the chapter title
 instead of flattening every block into one paragraph shape; a
-table row carries its cells (header flag and per-cell segments,
+table row carries its cells (header flag, per-cell segments, and
+bounded ``colspan``/``rowspan`` so merged cells stay merged —
+the row's grid is at most 64 columns wide with a column reserved
+per cell, a rowspan is at most 1,000, and a span that is not a
+plain positive integer reads as one),
 empty cells keeping their column, all-empty rows dropped, at most
 64 cells per row with the excess merged into the last), its plain
 text is the cells joined with ``" | "``, the caption stays a
@@ -347,9 +351,7 @@ paragraph, a nested table flattens into the cell holding it
 a cell follows its row in the flow, unclosed cells and rows in an
 HTML-fallback chapter close the way browsers read them, and the
 reader renders consecutive rows as one table in a
-sideways-scrolling wrapper; ``colspan``/``rowspan`` and CSS are
-not read — a cell is one column, whatever the book claims —
-under
+sideways-scrolling wrapper; CSS is not read — under
 chapter/byte/text caps, with hrefs confined to the archive, entity
 declarations refused per chapter, and bad chapters skipped with a
 note; each chapter's embedded PNG/JPEG/GIF/WebP/SVG images are shown

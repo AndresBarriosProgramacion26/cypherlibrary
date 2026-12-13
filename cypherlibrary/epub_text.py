@@ -75,6 +75,8 @@ MAX_IMAGE_ALT = 500
 MAX_LINKS = 5_000
 MAX_LINK_HREF = 2_048
 MAX_CELLS_PER_ROW = 64
+MAX_COLSPAN = 64
+MAX_ROWSPAN = 1000
 
 # Image types the reader will show. For raster types, extension,
 # manifest media type, and the bytes' own magic must all agree
@@ -157,11 +159,18 @@ class EpubCell:
     with the same segment shape a paragraph carries (plain runs and
     link runs), so a link inside a cell is vetted exactly like a
     link inside a paragraph. An empty cell keeps its place — column
-    alignment is information — with no segments and empty text."""
+    alignment is information — with no segments and empty text.
+    ``colspan``/``rowspan`` carry the book's grid spans as bounded
+    integers (never markup): a row's colspans sum to at most
+    ``MAX_CELLS_PER_ROW`` columns and a rowspan is at most
+    ``MAX_ROWSPAN``, so a hostile table cannot claim a layout
+    wider or taller than the reader will render."""
 
     header: bool = False
     segments: list = field(default_factory=list)
     text: str = ""
+    colspan: int = 1
+    rowspan: int = 1
 
 
 class EpubParagraph(str):
@@ -451,33 +460,65 @@ def _paragraph_from_runs(runs: list, kind: str = "p") -> EpubParagraph | None:
     return EpubParagraph(text, segments, kind)
 
 
+def _span(value, cap: int) -> int:
+    """A ``colspan``/``rowspan`` attribute as a bounded integer.
+    Only a plain run of digits counts (leading zeros fine);
+    anything else — missing, signed, fractional, words, markup —
+    and zero (HTML's rowspan-to-section-end, which this reader
+    does not track sections for) reads as one, the safe cell."""
+    if value is None:
+        return 1
+    text = str(value).strip()
+    if not text.isdigit():
+        return 1
+    if len(text) > 10:
+        return cap
+    return max(1, min(cap, int(text)))
+
+
 def _row_blocks(raw_cells: list, images: list) -> list:
     """One table row as flow blocks: the ``tr`` paragraph, then any
     images the row's cells embedded (an image inside a cell cannot
     sit inside the rendered table cell without breaking the row,
     so it follows the row in the flow, where the reader shows it
-    as a figure). ``raw_cells`` is ``(header, runs)`` pairs. Empty
-    cells keep their place; a row of only empty cells is dropped
-    (its images still show). Past ``MAX_CELLS_PER_ROW`` cells the
-    excess merges into the last cell, joined with ``" | "``, so
-    no words are lost to the cap. ``colspan``/``rowspan`` are not
-    read at all: a cell is one column, whatever the book claims."""
+    as a figure). ``raw_cells`` is ``(header, runs, colspan,
+    rowspan)`` tuples. Empty cells keep their place; a row of only
+    empty cells is dropped (its images still show). Past
+    ``MAX_CELLS_PER_ROW`` cells the excess merges into the last
+    cell, joined with ``" | "``, so no words are lost to the cap.
+    Colspans are honoured but the row's grid is at most
+    ``MAX_CELLS_PER_ROW`` columns wide: each cell keeps at least
+    its own column, and a claim past the remaining width is cut
+    to what is left."""
     if len(raw_cells) > MAX_CELLS_PER_ROW:
         head = raw_cells[:MAX_CELLS_PER_ROW - 1]
         excess = raw_cells[MAX_CELLS_PER_ROW - 1:]
         merged_runs: list = []
-        for position, (_, runs) in enumerate(excess):
+        for position, (_, runs, _, _) in enumerate(excess):
             if position:
                 merged_runs.append((" | ", None))
             merged_runs.extend(runs)
-        raw_cells = head + [(excess[0][0], merged_runs)]
+        raw_cells = head + [(
+            excess[0][0], merged_runs,
+            min(MAX_COLSPAN, sum(cell[2] for cell in excess)),
+            excess[0][3])]
     cells = []
-    for header, runs in raw_cells:
+    used = 0
+    for position, (header, runs, colspan, rowspan) in enumerate(
+            raw_cells):
+        # Reserve one column for every cell still to come, so
+        # the grid never exceeds the cap and no cell vanishes.
+        room = MAX_CELLS_PER_ROW - used - (
+            len(raw_cells) - position - 1)
+        colspan = max(1, min(colspan, room))
+        used += colspan
         paragraph = _paragraph_from_runs(runs)
         cells.append(EpubCell(
             header=header,
             segments=paragraph.segments if paragraph else [],
             text=str(paragraph) if paragraph else "",
+            colspan=colspan,
+            rowspan=max(1, min(MAX_ROWSPAN, rowspan)),
         ))
     if not any(cell.text for cell in cells):
         return list(images)
@@ -627,7 +668,8 @@ def _cell_runs(element, images: list, href: str | None = None) -> list:
 
 
 def _row_cells_xml(tr, images: list) -> list:
-    """A ``tr`` element's ``(header, runs)`` cells. Words sitting
+    """A ``tr`` element's ``(header, runs, colspan, rowspan)``
+    cells. Words sitting
     in the row outside any cell become a plain cell of their own
     where they sit, so nothing is lost and the columns after
     them stay put."""
@@ -636,7 +678,7 @@ def _row_cells_xml(tr, images: list) -> list:
 
     def flush_stray() -> None:
         if _clean_text("".join(raw for raw, _ in stray)):
-            cells.append((False, list(stray)))
+            cells.append((False, list(stray), 1, 1))
         stray.clear()
 
     if tr.text:
@@ -645,10 +687,13 @@ def _row_cells_xml(tr, images: list) -> list:
         tag = _local_name(child.tag)
         if tag in ("td", "th"):
             flush_stray()
-            cells.append((tag == "th", _cell_runs(child, images)))
+            cells.append((tag == "th", _cell_runs(child, images),
+                          _span(child.get("colspan"), MAX_COLSPAN),
+                          _span(child.get("rowspan"), MAX_ROWSPAN)))
         elif tag == "table":
             flush_stray()
-            cells.append((False, _nested_table_runs(child, images, None)))
+            cells.append((False, _nested_table_runs(child, images, None),
+                          1, 1))
         elif tag in _SKIP_TAGS:
             pass
         elif tag in ("img", "image"):
@@ -701,7 +746,11 @@ def _table_parts_xml(table) -> list:
             elif tag in ("td", "th"):
                 images = []
                 parts.append(("row", [(tag == "th",
-                                        _cell_runs(child, images))],
+                                        _cell_runs(child, images),
+                                        _span(child.get("colspan"),
+                                              MAX_COLSPAN),
+                                        _span(child.get("rowspan"),
+                                              MAX_ROWSPAN))],
                               images))
             elif any(_local_name(d.tag) in ("tr", "caption", "table",
                                              "td", "th")
@@ -730,10 +779,10 @@ def _nested_table_runs(table, images: list, href) -> list:
             part_runs = list(payload)
         else:
             if not any(_clean_text("".join(raw for raw, _ in cell_runs))
-                       for _, cell_runs in payload):
+                       for _, cell_runs, _, _ in payload):
                 continue  # an all-empty inner row says nothing
             part_runs = []
-            for position, (_, cell_runs) in enumerate(payload):
+            for position, (_, cell_runs, _, _) in enumerate(payload):
                 if position:
                     part_runs.append((" | ", href))
                 part_runs.extend(cell_runs)
@@ -909,7 +958,8 @@ class _TextHTMLParser(HTMLParser):
         self._svg_count = 0
         self._block_stack: list = []  # open block tags, outermost first
         # Open tables, outermost first. Each context holds the row
-        # and cell being read (``cell`` is [header, runs]), images
+        # and cell being read (``cell`` is [header, runs, colspan,
+        # rowspan]), images
         # queued to follow the row, and — for a table nested in a
         # cell — ``flatten`` with the outer context its rows
         # flatten into, as in the XML path.
@@ -941,10 +991,10 @@ class _TextHTMLParser(HTMLParser):
 
     def _close_cell(self, context) -> None:
         if context["cell"] is not None:
-            header, runs = context["cell"]
+            header, runs, colspan, rowspan = context["cell"]
             if context["row"] is None:
                 context["row"] = []
-            context["row"].append((header, runs))
+            context["row"].append((header, runs, colspan, rowspan))
             context["cell"] = None
 
     def _flatten_target(self, context):
@@ -965,10 +1015,10 @@ class _TextHTMLParser(HTMLParser):
             target = self._flatten_target(context)
             if target is not None:
                 if any(_clean_text("".join(raw for raw, _ in runs))
-                       for _, runs in cells):
+                       for _, runs, _, _ in cells):
                     if context["flattened"]:
                         target.append(("; ", None))
-                    for position, (_, runs) in enumerate(cells):
+                    for position, (_, runs, _, _) in enumerate(cells):
                         if position:
                             target.append((" | ", None))
                         target.extend(runs)
@@ -1062,7 +1112,7 @@ class _TextHTMLParser(HTMLParser):
                 if raster is not None:
                     self._emit_image(raster)
 
-    def _table_start(self, tag) -> None:
+    def _table_start(self, tag, attrs=()) -> None:
         if tag == "table":
             if (self._tables and self._tables[-1]["implicit"]
                     and self._tables[-1]["row"] is None
@@ -1103,7 +1153,11 @@ class _TextHTMLParser(HTMLParser):
                     self._flush()
                 context["row"] = []
             self._close_cell(context)
-            context["cell"] = [tag == "th", []]
+            values = dict(attrs)
+            context["cell"] = [
+                tag == "th", [],
+                _span(values.get("colspan"), MAX_COLSPAN),
+                _span(values.get("rowspan"), MAX_ROWSPAN)]
 
     def _table_end(self, tag) -> None:
         if tag == "table":
@@ -1173,7 +1227,7 @@ class _TextHTMLParser(HTMLParser):
         elif (tag in ("table", "tr", "td", "th", "caption", "thead",
                       "tbody", "tfoot", "col", "colgroup")
               and not self._skip_depth):
-            self._table_start(tag)
+            self._table_start(tag, attrs)
         elif (self._in_cell() and not self._skip_depth
               and tag in _CELL_BLOCK_TAGS):
             # A block inside a cell flattens into it, separated
@@ -1274,7 +1328,7 @@ class _TextHTMLParser(HTMLParser):
                     # Words in a row outside any cell become a
                     # plain cell where they sit, as in XML.
                     if data.strip():
-                        context["cell"] = [False, [(data, href)]]
+                        context["cell"] = [False, [(data, href)], 1, 1]
                 elif context["flatten"]:
                     target = self._flatten_target(context)
                     if target is not None:

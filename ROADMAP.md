@@ -230,8 +230,15 @@ that a work they care about has enough copies. Those are the product.
   nested table flattens into the cell holding it, an image
   inside a cell follows its row, links in cells are vetted like
   any link, and the reader renders consecutive rows as one
-  table in a sideways-scrolling wrapper. ``colspan``/``rowspan``
-  and CSS are not read — a cell is one column. Still missing:
+  table in a sideways-scrolling wrapper. EPUB merged cells
+  done (2026-12-13): ``colspan``/``rowspan`` keep merged cells
+  merged in XHTML and HTML-fallback chapters alike, as bounded
+  integers — a row's grid is at most 64 columns wide (a column
+  reserved per cell, excess claim cut to what remains), a
+  rowspan is at most 1,000, a span that is not a plain positive
+  integer (zero, negative, fractional, words, markup) reads as
+  one, and the reader renders the integer, never the book's
+  attribute text. CSS is still not read. Still missing:
   EPUB/PDF layout (CSS layout/positioning, visual
   positioning), PDF JPEG 2000/JBIG2/
   CCITT images (not listed rather than shown broken; LZW content

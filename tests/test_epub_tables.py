@@ -3,10 +3,10 @@
 A table used to flatten into one paragraph per row, losing which
 words were headers, which column an empty cell held open, and
 where one cell ended. Now a row is a ``tr`` block carrying its
-cells (header flag, segments), its plain text is the cells joined
+cells (header flag, segments, bounded colspan/rowspan), its plain text is the cells joined
 with ``" | "`` for search, and the reader renders consecutive
-rows as one table. ``colspan``/``rowspan`` and CSS are not read:
-a cell is one column, whatever the book claims. A nested table
+rows as one table. ``colspan``/``rowspan`` keep merged cells merged as bounded
+integers (grid capped, nonsense reads as one); CSS is not read. A nested table
 flattens into the cell that holds it, and an image inside a cell
 follows its row in the flow instead of breaking the grid.
 """
@@ -72,8 +72,10 @@ def test_xhtml_table_rows_keep_their_cells():
     assert [cell.header for cell in header.cells] == [True, True, True]
     assert [cell.header for cell in first.cells] == [False] * 3
     assert [cell.text for cell in first.cells] == ["1900", "", "Primeira"]
-    # colspan is not trusted: the cell is still one column.
+    # The merged cell keeps its span, as a bounded integer.
     assert len(first.cells) == 3
+    assert [cell.colspan for cell in first.cells] == [1, 1, 2]
+    assert [cell.rowspan for cell in first.cells] == [1, 1, 1]
     # Plain text for search is the joined row.
     assert "1900 |  | Primeira" in book.chapters[0].paragraphs
 
@@ -211,7 +213,8 @@ def test_reader_groups_consecutive_rows_into_one_table():
     assert (
         '<div class="tablewrap"><table>'
         "<tr><th>Ano</th><th>Cidade</th><th>Obra</th></tr>"
-        "<tr><td>1900</td><td></td><td>Primeira</td></tr>"
+        "<tr><td>1900</td><td></td>"
+        '<td colspan="2">Primeira</td></tr>'
         "<tr><td>1950</td><td>Porto Alto</td><td>Segunda</td></tr>"
         "</table></div><p>Fim.</p>"
     ) in rendered
@@ -231,3 +234,59 @@ def test_reader_budget_cut_never_leaves_a_table_open(monkeypatch):
     # The row the budget cuts reads as escaped plain text.
     assert "<p>1900 </p>" in rendered
     assert "Shown in part" in rendered
+
+
+def test_spans_in_xhtml_and_html_fallback():
+    data = make_book([("c1", "cap1.xhtml", chapter(
+        "Capítulo",
+        "<table>"
+        '<tr><th colspan="2">Anos</th><th rowspan="2">Obra</th></tr>'
+        "<tr><td>1900</td><td>1950</td></tr>"
+        "</table>"))])
+    header, _ = rows(extract_epub_text(data))
+    assert [(c.colspan, c.rowspan) for c in header.cells] == [
+        (2, 1), (1, 2)]
+    rendered = page(data)
+    assert '<th colspan="2">Anos</th>' in rendered
+    assert '<th rowspan="2">Obra</th>' in rendered
+
+    html = ("<html><head><title>Capítulo</title></head><body>"
+            '<table><tr><td colspan="3">largo'
+            '<td rowspan="2">alto'
+            "<tr><td>a<td>b<td>c</table></body></html>")
+    data = make_book([("c1", "cap1.xhtml", html)])
+    first, _ = rows(extract_epub_text(data))
+    assert [(c.colspan, c.rowspan) for c in first.cells] == [
+        (3, 1), (1, 2)]
+
+
+def test_hostile_spans_are_bounded_integers():
+    data = make_book([("c1", "cap1.xhtml", chapter(
+        "Capítulo",
+        "<table><tr>"
+        '<td colspan="99999999999999999999">enorme</td>'
+        '<td rowspan="99999">alto</td>'
+        '<td colspan="0">zero</td>'
+        '<td colspan="-2">negativo</td>'
+        '<td colspan="2.5">fração</td>'
+        '<td colspan="x&quot; onclick=&quot;evil()">texto</td>'
+        "</tr></table>"))])
+    row = rows(extract_epub_text(data))[0]
+    # The grid is at most MAX_CELLS_PER_ROW columns wide, every
+    # cell keeps its own column, and nonsense reads as one.
+    assert sum(cell.colspan for cell in row.cells) <= MAX_CELLS_PER_ROW
+    assert [cell.colspan for cell in row.cells[2:]] == [1, 1, 1, 1]
+    assert row.cells[1].rowspan == 1000
+    rendered = page(data)
+    assert "onclick" not in rendered
+    assert 'rowspan="1000"' in rendered
+
+
+def test_grid_cap_reserves_a_column_per_cell():
+    cells = "".join(
+        f'<td colspan="64">c{index}</td>' for index in range(4))
+    data = make_book([("c1", "cap1.xhtml", chapter(
+        "Capítulo", f"<table><tr>{cells}</tr></table>"))])
+    row = rows(extract_epub_text(data))[0]
+    assert [cell.colspan for cell in row.cells] == [61, 1, 1, 1]
+    assert sum(cell.colspan for cell in row.cells) == MAX_CELLS_PER_ROW
