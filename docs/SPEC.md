@@ -364,8 +364,12 @@ attribute is a hint any rule beats) — at-rules, combinators,
 pseudo-classes, and every other property are not read, alignment
 inherits from a container unless the block states its own;
 emphasis/position survives only as a subset of {``em``,
-``strong``, ``sub``, ``sup``} — ``<em>``/``<i>``,
-``<strong>``/``<b>``, ``<sub>``/``<sup>``, and a stated CSS
+``strong``, ``sub``, ``sup``, ``code``, ``small``, ``s``} —
+``<em>``/``<i>``, ``<strong>``/``<b>``, ``<sub>``/``<sup>``,
+``<code>``, ``<small>``, ``<s>``/``<del>``/``<strike>``, a
+stated CSS ``text-decoration``/``text-decoration-line`` of
+``line-through`` (``none`` switches ``s`` off; underline and
+overline are not read), and a stated CSS
 ``vertical-align`` of ``super``/``sub``/``baseline`` (inline or
 stylesheet class, same cascade as alignment; lengths,
 percentages, and table-cell values are not read; a stated

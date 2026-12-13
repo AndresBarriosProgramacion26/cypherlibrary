@@ -260,7 +260,7 @@ that a work they care about has enough copies. Those are the product.
   ``@import``), combinators, pseudo-classes, attribute
   selectors, and every property but ``text-align``/
   ``vertical-align``/``list-style-type``/``font-style``/
-  ``font-weight`` (below) are not read,
+  ``font-weight``/``text-decoration`` (below) are not read,
   so no book CSS text reaches the page and no sheet can make the
   reader fetch anything. EPUB emphasis done (2026-12-13):
   ``<em>``/``<i>`` and ``<strong>``/``<b>`` keep their emphasis
@@ -327,8 +327,19 @@ that a work they care about has enough copies. Those are the product.
   below 600) switch the emphasis off over a tag or inheritance,
   while ``lighter``, an ``oblique`` angle, and a variable-font
   weight state a degree this reader does not render and are
-  not read. Font families, colours, and sizes from the book
-  are still not read.
+  not read. EPUB inline semantics done (2026-12-13):
+  ``<code>`` (a command to copy exactly), ``<small>`` (fine
+  print), and ``<s>``/``<del>``/``<strike>`` (struck-through
+  text) keep their meaning the same way — nested, in links
+  and table cells, XHTML and HTML-fallback alike, an unclosed
+  tag ending with its block — as the allowlisted words
+  ``code``/``small``/``s`` rebuilt around escaped text; CSS
+  ``text-decoration: line-through`` (or the
+  ``text-decoration-line`` longhand, which wins over the
+  shorthand) states the strikethrough under the same cascade
+  and ``none`` switches it off over a tag or inheritance,
+  while underline/overline are not read. Font families,
+  colours, and sizes from the book are still not read.
   Still
   missing: EPUB/PDF layout (CSS layout/positioning, visual
   positioning), PDF JPEG 2000/JBIG2/

@@ -154,7 +154,8 @@ class EpubLink:
     href: str = ""
     chapter: int | None = None
     # Emphasis/position the book states around the link text: a
-    # subset of {"em", "strong", "sub", "sup"}, never markup
+    # subset of {"em", "strong", "sub", "sup", "code", "small", "s"},
+    # never markup
     # copied from the book.
     emphasis: frozenset = frozenset()
 
@@ -189,13 +190,19 @@ class EpubEmphasis:
 # way (see _vertical_align), and emphasis stated by CSS
 # ``font-style``/``font-weight`` instead of ``<em>``/``<strong>``
 # tags — the ``.italic``/``.bold`` classes many books use — is
-# read the same way (see _font_emphasis); everything else about
-# the book's inline markup (font families, colours, sizes) stays
-# unread.
-_EMPHASIS_KINDS = frozenset({"em", "strong", "sub", "sup"})
+# read the same way (see _font_emphasis); ``<code>`` (a command or
+# literal the reader must copy exactly), ``<small>`` (fine print),
+# and ``<s>``/``<del>``/``<strike>`` (text struck through — a price
+# crossed out is not the price) state meaning the same way, as
+# does CSS ``text-decoration: line-through``; everything else
+# about the book's inline markup (font families, colours, sizes)
+# stays unread.
+_EMPHASIS_KINDS = frozenset(
+    {"em", "strong", "sub", "sup", "code", "small", "s"})
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
-    "sub": "sub", "sup": "sup",
+    "sub": "sub", "sup": "sup", "code": "code", "small": "small",
+    "s": "s", "del": "s", "strike": "s",
 }
 
 
@@ -207,7 +214,7 @@ def _clean_emphasis(emphasis) -> frozenset:
 
 def _emphasis_for(tag: str, current: frozenset,
                   vertical: str = "",
-                  font: tuple = ("", "")) -> frozenset:
+                  font: tuple = ("", "", "")) -> frozenset:
     """The emphasis/position inside one element: its tag's kind,
     with a stated CSS ``vertical-align`` winning over both the
     tag's default position and any inherited one, as in a
@@ -217,9 +224,11 @@ def _emphasis_for(tag: str, current: frozenset,
     the same way over the tag and inheritance (``<em
     style="font-style: normal">`` is not italic; a ``.bold`` span
     inside plain text is strong, a ``font-weight: normal`` span
-    inside ``<strong>`` is not). ``vertical`` is "", "sup",
-    "sub", or "baseline" and ``font`` is (em, strong) states of
-    "", "on", or "off" — already reduced from the book's CSS by
+    inside ``<strong>`` is not), and stated CSS
+    ``text-decoration`` switches strikethrough the same way.
+    ``vertical`` is "", "sup", "sub", or "baseline" and ``font``
+    is (em, strong, s) states of "", "on", or "off" — already
+    reduced from the book's CSS by
     ``_vertical_align``/``_font_emphasis``."""
     kind = _EMPHASIS_TAGS.get(tag)
     result = current | {kind} if kind else current
@@ -227,7 +236,7 @@ def _emphasis_for(tag: str, current: frozenset,
         result = result - {"sub", "sup"}
     elif vertical in ("sub", "sup"):
         result = (result - {"sub", "sup"}) | {vertical}
-    for state, word in zip(font, ("em", "strong")):
+    for state, word in zip(font, ("em", "strong", "s")):
         if state == "on":
             result = result | {word}
         elif state == "off":
@@ -336,6 +345,15 @@ _FONT_WEIGHTS = {"bold", "bolder", "normal",
                  "100", "200", "300", "400", "500",
                  "600", "700", "800", "900"}
 
+# The only text decorations a run may carry: ``line-through``
+# states the strikethrough ``<s>`` states (alone or beside an
+# underline, which this reader does not render — an underlined
+# run would read as a link) and ``none`` takes it away. Overline,
+# blink, and decoration style/colour/thickness are not read.
+_TEXT_DECORATIONS = {"line-through", "none",
+                     "underline line-through",
+                     "line-through underline"}
+
 
 @dataclass(frozen=True)
 class _CssAlignRule:
@@ -344,7 +362,8 @@ class _CssAlignRule:
     combinators, pseudo-classes, or attribute selectors; a rule
     using those is not read), the property it states
     (``text-align``, ``vertical-align``, ``list-style-type``,
-    ``font-style``, or ``font-weight``) and its allowlisted
+    ``font-style``, ``font-weight``, ``text-decoration``, or
+    ``text-decoration-line``) and its allowlisted
     value, and its place in the cascade. Nothing else of the
     stylesheet is kept."""
 
@@ -412,7 +431,11 @@ def _parse_css_rules(text: str, order: int) -> list:
                                _VERTICAL_ALIGNMENTS),
                               ("list-style-type", _LIST_STYLES),
                               ("font-style", _FONT_STYLES),
-                              ("font-weight", _FONT_WEIGHTS)):
+                              ("font-weight", _FONT_WEIGHTS),
+                              ("text-decoration",
+                               _TEXT_DECORATIONS),
+                              ("text-decoration-line",
+                               _TEXT_DECORATIONS)):
             value, important = _css_declaration(
                 declarations, prop, allowed)
             if value:
@@ -543,12 +566,15 @@ def _font_emphasis(style: str | None,
                    rules: list | None = None, tag: str = "",
                    class_attr: str | None = None,
                    element_id: str | None = None) -> tuple:
-    """An element's stated CSS emphasis as (em, strong) states,
-    each "", "on", or "off": ``font-style: italic``/``oblique``
-    is "on" and ``normal`` is "off"; ``font-weight: bold``/
-    ``bolder``/600-900 is "on" and ``normal``/100-500 is "off",
-    under the same cascade as alignment. "" states nothing, so
-    the tag and inheritance hold."""
+    """An element's stated CSS emphasis as (em, strong, s)
+    states, each "", "on", or "off": ``font-style:
+    italic``/``oblique`` is "on" and ``normal`` is "off";
+    ``font-weight: bold``/``bolder``/600-900 is "on" and
+    ``normal``/100-500 is "off"; ``text-decoration:
+    line-through`` is "on" and ``none`` is "off" (the
+    ``text-decoration-line`` longhand, when stated, wins over
+    the shorthand), all under the same cascade as alignment.
+    "" states nothing, so the tag and inheritance hold."""
     font_style = _cascaded(style, "font-style", _FONT_STYLES,
                            rules, tag, class_attr, element_id)
     font_weight = _cascaded(style, "font-weight", _FONT_WEIGHTS,
@@ -558,7 +584,14 @@ def _font_emphasis(style: str | None,
     strong = ("on" if font_weight in ("bold", "bolder", "600",
                                       "700", "800", "900")
               else "off" if font_weight else "")
-    return (em, strong)
+    decoration = _cascaded(style, "text-decoration-line",
+                           _TEXT_DECORATIONS, rules, tag,
+                           class_attr, element_id) or _cascaded(
+        style, "text-decoration", _TEXT_DECORATIONS, rules, tag,
+        class_attr, element_id)
+    struck = ("on" if "line-through" in decoration
+              else "off" if decoration == "none" else "")
+    return (em, strong, struck)
 
 
 def _list_style(style: str | None, type_attr: str | None,
@@ -1587,9 +1620,10 @@ class _TextHTMLParser(HTMLParser):
         self._buffer: list = []  # raw (text, href, emphasis) runs
         self._link_stack: list = []
         # Open emphasis/position entries, (tag, kind): kind is
-        # em/strong/sub/sup from a tag, vsup/vsub/baseline from a
-        # stated CSS vertical-align, or em-on/em-off/strong-on/
-        # strong-off from stated font-style/font-weight.
+        # em/strong/sub/sup/code/small/s from a tag,
+        # vsup/vsub/baseline from a stated CSS vertical-align, or
+        # em-on/em-off/strong-on/strong-off/s-on/s-off from stated
+        # font-style/font-weight/text-decoration.
         self._emphasis_stack: list = []
         self._skip_depth = 0
         self._in_title = False
@@ -1626,7 +1660,8 @@ class _TextHTMLParser(HTMLParser):
         """The emphasis/position open elements state, in order:
         a CSS-raised/lowered run replaces any inherited position
         and ``baseline`` returns to the line, a stated
-        font-style/font-weight switches its emphasis on or off
+        font-style/font-weight/text-decoration switches its
+        emphasis on or off
         over the tag and inheritance, while nested
         ``<sub>``/``<sup>`` tags keep both, as in the XML path."""
         result: frozenset = frozenset()
@@ -1659,7 +1694,7 @@ class _TextHTMLParser(HTMLParser):
                                self._css_rules, tag,
                                values.get("class"),
                                values.get("id")),
-                ("em", "strong")):
+                ("em", "strong", "s")):
             if state:
                 self._emphasis_stack.append(
                     (tag, f"{word}-{state}"))
