@@ -61,7 +61,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .catalog import CatalogRecord, Collection
-from .doctor import MAX_STATE_FILE_BYTES
+from .statefile import MAX_STATE_FILE_BYTES, read_state_json
 from .holders import HolderStatement
 from .identity import Identity
 from .keystatements import KeyStatement
@@ -308,7 +308,7 @@ class _Repair:
                        "by syncing, where sync can rebuild it)")
             return None, None
         try:
-            data = json.loads(file.read_text(encoding="utf-8"))
+            data = read_state_json(file)
         except (OSError, ValueError) as error:
             if filename in _FAIL_CLOSED:
                 remedy = (

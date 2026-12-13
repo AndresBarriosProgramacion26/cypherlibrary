@@ -25,7 +25,6 @@ whatever they happen to be.
 from __future__ import annotations
 
 import json
-import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,6 +33,7 @@ from .catalog import CatalogRecord
 from .epub_text import EpubTextError, extract_epub_text
 from .pdf_text import PdfTextError, extract_pdf_text
 from .search import _fold, _tokens
+from .statefile import read_state_json, write_state_text
 from .work import is_valid_work_id
 
 MAX_QUERY_TOKENS = 16
@@ -197,11 +197,11 @@ class FullTextIndex:
 
     def _load(self) -> None:
         try:
-            if self._file().stat().st_size > MAX_INDEX_FILE_BYTES:
-                return  # oversized: ignore it whole, re-extract instead
-            data = json.loads(self._file().read_text(encoding="utf-8"))
+            data = read_state_json(self._file(), MAX_INDEX_FILE_BYTES)
         except (OSError, ValueError):
-            return  # absent or corrupt: start empty, books unaffected
+            # Absent, oversized, corrupt, or nested past the parser:
+            # start empty and re-extract, books unaffected.
+            return
         if not isinstance(data, dict) or data.get("format") != INDEX_FORMAT:
             return
         raw_entries = data.get("entries")
@@ -278,10 +278,10 @@ class FullTextIndex:
                 for work_id, (fmt, segments) in self.entries.items()
             ],
         }, ensure_ascii=False)
-        # Write-then-replace, like reading state: a crash mid-save
-        # loses at most the cache, never truncates it into nonsense
-        # that a later load would have to guess at.
-        tmp = self._file().with_suffix(".json.tmp")
-        tmp.write_text(payload, encoding="utf-8")
-        os.replace(tmp, self._file())
+        # Write-then-replace through an exclusively created
+        # temporary file (statefile.py): a crash mid-save loses at
+        # most the cache, never truncates it into nonsense a later
+        # load would have to guess at, and a symlink planted at a
+        # predictable temporary name is never followed.
+        write_state_text(self._file(), payload)
         self._dirty = False

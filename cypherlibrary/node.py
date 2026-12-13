@@ -20,7 +20,9 @@ import contextlib
 import json
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import math
+import os
 import ssl
+import stat
 import threading
 import time
 import urllib.error
@@ -61,6 +63,7 @@ from .ratelimit import CHUNK as RATE_CHUNK
 from .ratelimit import RateLimiter
 from .reputation import ReputationBook, sanitize_reputation
 from .search import SearchFilters, search_records
+from .statefile import read_state_json, write_state_bytes, write_state_text
 from .socks import ProxyConfig, make_proxy_opener, parse_proxy
 from .tls import client_context, server_context
 from .trust import TrustList, normalize_curator_key
@@ -533,8 +536,12 @@ class Node:
         """Load persisted state, refusing anything that no longer
         verifies. A corrupt or tampered file must not crash the node
         or poison its shelf: bad entries are skipped, good ones load.
-        Chunk files are re-hashed, so bytes that do not match their
-        file name are never served as that chunk."""
+        Every state file is read under the shared size cap and
+        nested JSON is refused, never a crash (see statefile.py);
+        the fail-closed files turn that refusal into a startup
+        error naming the file. Chunk files are re-hashed, so bytes
+        that do not match their file name are never served as that
+        chunk."""
         assert self.path is not None
 
         def load_list(filename: str) -> list:
@@ -542,7 +549,7 @@ class Node:
             if not file.exists():
                 return []
             try:
-                data = json.loads(file.read_text(encoding="utf-8"))
+                data = read_state_json(file)
             except (OSError, ValueError):
                 return []
             return data if isinstance(data, list) else []
@@ -554,7 +561,7 @@ class Node:
         if not self._trust_list_given and trust_file.exists():
             try:
                 self.trust_list = TrustList.from_dict(
-                    json.loads(trust_file.read_text(encoding="utf-8"))
+                    read_state_json(trust_file)
                 )
             except (OSError, ValueError) as error:
                 raise ValueError(
@@ -570,8 +577,7 @@ class Node:
         statements_file = self.path / "key_statements.json"
         if statements_file.exists():
             try:
-                raw_statements = json.loads(
-                    statements_file.read_text(encoding="utf-8"))
+                raw_statements = read_state_json(statements_file)
                 if not isinstance(raw_statements, list):
                     raise ValueError("key statements must be a JSON list")
                 if len(raw_statements) > MAX_KNOWN_KEY_STATEMENTS:
@@ -648,7 +654,21 @@ class Node:
                 except (TypeError, ValueError, AttributeError):
                     continue
                 if verified and announcement.is_fresh():
-                    self.peers[announcement.node_key] = announcement
+                    held = self.peers.get(announcement.node_key)
+                    # Newest wins, as in gossip: an older copy later
+                    # in the file must not roll a peer back to a
+                    # stale address.
+                    if held is None or \
+                            announcement.created_at > held.created_at:
+                        self.peers[announcement.node_key] = announcement
+        if len(self.peers) > MAX_KNOWN_PEERS:
+            # The known-peer cap gossip enforces applies to a loaded
+            # file too; the newest announcements are the ones kept.
+            newest = sorted(
+                self.peers.values(),
+                key=lambda a: a.created_at, reverse=True,
+            )[:MAX_KNOWN_PEERS]
+            self.peers = {a.node_key: a for a in newest}
         for data in load_list("holder_statements.json")[:MAX_KNOWN_HOLDER_STATEMENTS]:
             if isinstance(data, dict):
                 try:
@@ -663,8 +683,7 @@ class Node:
         holdings_file = self.path / "holdings.json"
         if holdings_file.exists():
             try:
-                raw_holdings = json.loads(
-                    holdings_file.read_text(encoding="utf-8"))
+                raw_holdings = read_state_json(holdings_file)
             except (OSError, ValueError):
                 raw_holdings = None
             self.holdings = sanitize_holdings(raw_holdings, int(time.time()))
@@ -674,8 +693,7 @@ class Node:
         reputation_file = self.path / "reputation.json"
         if reputation_file.exists():
             try:
-                raw_reputation = json.loads(
-                    reputation_file.read_text(encoding="utf-8"))
+                raw_reputation = read_state_json(reputation_file)
             except (OSError, ValueError):
                 raw_reputation = None
             self.reputation = ReputationBook(
@@ -683,13 +701,26 @@ class Node:
         chunk_dir = self.path / "chunks"
         if chunk_dir.exists():
             for chunk_file in chunk_dir.iterdir():
-                if not is_hex(chunk_file.name, 64) or not chunk_file.is_file():
+                if not is_hex(chunk_file.name, 64):
                     continue
                 try:
-                    data = chunk_file.read_bytes()
+                    # lstat, not stat: a chunk is a regular file in
+                    # this directory, never a link to somewhere else
+                    # whose bytes this shelf would then serve (and
+                    # whose target a later prune might be blamed
+                    # for). A file larger than any chunk this
+                    # protocol writes is refused unread, and the
+                    # read itself is capped in case it grows.
+                    info = chunk_file.lstat()
+                    if not stat.S_ISREG(info.st_mode) or \
+                            info.st_size > MAX_CHUNK_SIZE:
+                        continue
+                    with chunk_file.open("rb") as handle:
+                        data = handle.read(MAX_CHUNK_SIZE + 1)
                 except OSError:
                     continue
-                if chunk_id_for(data) == chunk_file.name:
+                if len(data) <= MAX_CHUNK_SIZE and \
+                        chunk_id_for(data) == chunk_file.name:
                     self.chunks[chunk_file.name] = data
         # Operator choices fail closed: a corrupt policy or declined
         # list must stop the node, never silently widen what it pins
@@ -698,7 +729,7 @@ class Node:
         if self.pin_policy is None and policy_file.exists():
             try:
                 self.pin_policy = PinPolicy.from_dict(
-                    json.loads(policy_file.read_text(encoding="utf-8"))
+                    read_state_json(policy_file)
                 )
             except (OSError, ValueError) as error:
                 raise ValueError(
@@ -709,7 +740,7 @@ class Node:
         declined_file = self.path / "declined.json"
         if declined_file.exists():
             try:
-                declined = json.loads(declined_file.read_text(encoding="utf-8"))
+                declined = read_state_json(declined_file)
             except (OSError, ValueError) as error:
                 raise ValueError(
                     f"refusing to start with an unreadable declined "
@@ -728,8 +759,7 @@ class Node:
         pledges_file = self.path / "pledges.json"
         if pledges_file.exists():
             try:
-                raw_pledges = json.loads(
-                    pledges_file.read_text(encoding="utf-8"))
+                raw_pledges = read_state_json(pledges_file)
                 if not isinstance(raw_pledges, list):
                     raise ValueError("pledges must be a JSON list")
                 if len(raw_pledges) > MAX_PLEDGES:
@@ -758,104 +788,78 @@ class Node:
     def _save(self) -> None:
         if not self.path:
             return
-        (self.path / "records.json").write_text(
-            json.dumps([r.to_dict() for r in self.records.values()], ensure_ascii=False, indent=1),
-            encoding="utf-8",
-        )
-        (self.path / "collections.json").write_text(
-            json.dumps([c.to_dict() for c in self.collections.values()], ensure_ascii=False, indent=1),
-            encoding="utf-8",
-        )
-        (self.path / "manifests.json").write_text(
-            json.dumps([m.to_dict() for m in self.manifests.values()], indent=1),
-            encoding="utf-8",
-        )
-        (self.path / "pending.json").write_text(
-            json.dumps([m.to_dict() for m in self.pending.values()], indent=1),
-            encoding="utf-8",
-        )
-        (self.path / "pinned.json").write_text(
-            json.dumps(sorted(self.pinned), indent=1), encoding="utf-8"
-        )
-        (self.path / "declined.json").write_text(
-            json.dumps(sorted(self.declined), indent=1), encoding="utf-8"
-        )
-        policy_file = self.path / "policy.json"
+        # Every state file is replaced atomically (see statefile.py):
+        # a crash mid-save leaves the previous file whole, and a
+        # symlink planted at a state file's name is replaced itself
+        # rather than followed onto whatever it points at.
+        def write_json(filename: str, payload: object,
+                       ensure_ascii: bool = True) -> None:
+            write_state_text(
+                self.path / filename,
+                json.dumps(payload, ensure_ascii=ensure_ascii, indent=1),
+            )
+
+        def write_or_remove(filename: str, payload: object,
+                            ensure_ascii: bool = True) -> None:
+            if payload:
+                write_json(filename, payload, ensure_ascii)
+            else:
+                (self.path / filename).unlink(missing_ok=True)
+
+        write_json("records.json",
+                   [r.to_dict() for r in self.records.values()], False)
+        write_json("collections.json",
+                   [c.to_dict() for c in self.collections.values()], False)
+        write_json("manifests.json",
+                   [m.to_dict() for m in self.manifests.values()])
+        write_json("pending.json",
+                   [m.to_dict() for m in self.pending.values()])
+        write_json("pinned.json", sorted(self.pinned))
+        write_json("declined.json", sorted(self.declined))
         if self.pin_policy is None or self.pin_policy.is_unrestricted:
-            policy_file.unlink(missing_ok=True)
+            (self.path / "policy.json").unlink(missing_ok=True)
         else:
-            policy_file.write_text(
-                json.dumps(self.pin_policy.to_dict(), indent=1),
-                encoding="utf-8",
-            )
-        trust_file = self.path / "trust.json"
-        if self.trust_list.blocked:
-            trust_file.write_text(
-                json.dumps(self.trust_list.to_dict(), indent=1),
-                encoding="utf-8",
-            )
-        else:
-            trust_file.unlink(missing_ok=True)
-        statements_file = self.path / "key_statements.json"
-        if self.key_statements:
-            statements_file.write_text(
-                json.dumps(
-                    [s.to_dict() for s in sorted(
-                        self.key_statements.values(), key=lambda s: s.curator)],
-                    ensure_ascii=False, indent=1,
-                ),
-                encoding="utf-8",
-            )
-        else:
-            statements_file.unlink(missing_ok=True)
-        pledges_file = self.path / "pledges.json"
-        if self.pledges:
-            pledges_file.write_text(
-                json.dumps(
-                    [p.to_dict() for p in sorted(
-                        self.pledges.values(), key=lambda p: p.target)],
-                    ensure_ascii=False, indent=1,
-                ),
-                encoding="utf-8",
-            )
-        else:
-            pledges_file.unlink(missing_ok=True)
-        (self.path / "peers.json").write_text(
-            json.dumps([p.to_dict() for p in self.peers.values()], ensure_ascii=False, indent=1),
-            encoding="utf-8",
-        )
-        statements_file = self.path / "holder_statements.json"
-        if self.holder_statements:
-            statements_file.write_text(
-                json.dumps(
-                    [s.to_dict() for s in sorted(
-                        self.holder_statements.values(),
-                        key=lambda s: s.node_key)],
-                    ensure_ascii=False, indent=1,
-                ),
-                encoding="utf-8",
-            )
-        else:
-            statements_file.unlink(missing_ok=True)
-        (self.path / "holdings.json").write_text(
-            json.dumps(self.holdings, ensure_ascii=False, indent=1),
-            encoding="utf-8",
-        )
-        reputation_file = self.path / "reputation.json"
-        if len(self.reputation):
-            reputation_file.write_text(
-                json.dumps(self.reputation.to_list(), indent=1),
-                encoding="utf-8",
-            )
-        else:
-            reputation_file.unlink(missing_ok=True)
+            write_json("policy.json", self.pin_policy.to_dict())
+        write_or_remove("trust.json",
+                        self.trust_list.to_dict()
+                        if self.trust_list.blocked else None)
+        write_or_remove(
+            "key_statements.json",
+            [s.to_dict() for s in sorted(
+                self.key_statements.values(), key=lambda s: s.curator)],
+            False)
+        write_or_remove(
+            "pledges.json",
+            [p.to_dict() for p in sorted(
+                self.pledges.values(), key=lambda p: p.target)],
+            False)
+        write_json("peers.json",
+                   [p.to_dict() for p in self.peers.values()], False)
+        write_or_remove(
+            "holder_statements.json",
+            [s.to_dict() for s in sorted(
+                self.holder_statements.values(), key=lambda s: s.node_key)],
+            False)
+        write_json("holdings.json", self.holdings, False)
+        write_or_remove(
+            "reputation.json",
+            self.reputation.to_list() if len(self.reputation) else None)
         self.fulltext_index.save_if_dirty()
         chunk_dir = self.path / "chunks"
         chunk_dir.mkdir(exist_ok=True)
         for cid, data in self.chunks.items():
             chunk_file = chunk_dir / cid
-            if not chunk_file.exists():
-                chunk_file.write_bytes(data)
+            try:
+                info = chunk_file.lstat()
+            except OSError:
+                info = None
+            if info is None or not stat.S_ISREG(info.st_mode):
+                # Missing, or a symlink/device planted at the chunk's
+                # name: write the verified bytes over the name itself
+                # (atomic replace), never through a link onto its
+                # target. A regular file already there is left as
+                # it is, as before; loading re-hashes it.
+                write_state_bytes(chunk_file, data)
         # Chunks dropped from memory (a pending work that proved to
         # be manifest poisoning) must not resurrect from disk on the
         # next load: the in-memory set is the shelf's truth.

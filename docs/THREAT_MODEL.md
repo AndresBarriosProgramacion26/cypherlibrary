@@ -238,6 +238,17 @@ says plainly which is which.
   the shelf directory can still replace `reading.json` outright —
   they can also replace the shelf — so the file is trusted exactly
   as far as the directory is.
+- **Shelf state files.** A shelf directory travels (backups,
+  copied folders), so its JSON state and chunk files are loaded as
+  hostile input: size-capped before parsing under the same limit
+  the audit tools apply, deeply nested JSON refused instead of
+  crashing the shelf, fail-closed files refusing startup by name.
+  Saving replaces each file atomically through an exclusively
+  created temporary file, so a symlink planted at a state or chunk
+  file's name is replaced itself rather than followed onto another
+  file, and a crash mid-save leaves the previous file whole. The
+  residual risk is the directory itself: anyone who can write it
+  can replace the shelf wholesale.
 - **Full-text search over hostile works.** Searching inside held
   works parses every held TXT/MD/EPUB/PDF, so it reuses the
   reader's bounded text extraction (caps on chapters, pages,

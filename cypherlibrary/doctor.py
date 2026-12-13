@@ -40,7 +40,6 @@ that is the price of actually checking, and the help text says so.
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import time
 from dataclasses import dataclass, field
@@ -53,15 +52,16 @@ from .keystatements import KeyStatement
 from .peers import PeerAnnouncement
 from .pledges import Pledge
 from .policy import PinPolicy
+from .statefile import MAX_STATE_FILE_BYTES, read_state_json
 from .trust import TrustList
 from .work import IntegrityError, Manifest, is_hex, is_valid_work_id
 
 PROBLEM = "problem"
 WARNING = "warning"
 
-# State files are JSON the shelf wrote itself; a file far beyond any
-# size the caps elsewhere allow is not parsed into memory unbounded.
-MAX_STATE_FILE_BYTES = 256 * 1024**2
+# MAX_STATE_FILE_BYTES comes from statefile.py: doctor, repair, and
+# the node itself apply the same cap, so an audit never blesses a
+# file the shelf would refuse (or the reverse).
 # Individual findings are listed up to a cap per check, then counted:
 # a shelf with ten thousand broken works needs the count and a few
 # examples, not ten thousand lines.
@@ -218,7 +218,7 @@ class _Audit:
                      "let the shelf rebuild it by syncing")
             return None
         try:
-            return json.loads(file.read_text(encoding="utf-8"))
+            return read_state_json(file)
         except (OSError, ValueError) as error:
             if filename in _FAIL_CLOSED:
                 suggestion = (

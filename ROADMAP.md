@@ -1109,7 +1109,16 @@ whether the world uses it is the next goal, not this one.
   in-process rehearsal on one machine — it proves the mechanisms
   compose, not that a living network of independent shelves
   exists; health counts sources seen serving, so a lost shelf
-  keeps counting until its sighting expires.
+  keeps counting until its sighting expires. Shelf-state hardening
+  (2026-12-13): the node's own state files and chunk files are
+  loaded as hostile input under the same 256 MiB cap doctor/repair
+  apply (nested JSON refused, never a crash; fail-closed files
+  refuse startup by name), every state file is saved by atomic
+  replace through an exclusively created temporary file so a
+  planted symlink is replaced rather than followed and a crash
+  mid-save leaves the previous file whole, chunk files must be
+  regular and within the maximum chunk size, and loaded peer
+  announcements obey newest-wins under the known-peer cap.
 - [ ] Starter-commons tooling: import and curate a public-domain /
   open-license starter collection with provenance, ready for
   shelves to pin (the collection existing is software; enough

@@ -156,6 +156,28 @@ audit — that remains a v1.0 roadmap item.
   temporary file renamed over, rollback on save failure.
   Remaining limit: whoever can write the shelf directory can
   replace the file outright, as they can the shelf itself.
+- **Shelf-state poisoning.** The same pass then turned on the node's
+  own state (`tests/test_statefile_hardening.py`), reproduced
+  first: deeply nested JSON in any state file crashed startup with
+  RecursionError — the fail-closed files included, instead of their
+  named refusal — an oversized state file was parsed whole, saving
+  followed a symlink planted at `records.json` and overwrote its
+  target, an oversized chunk file was read whole before rejection,
+  a chunk symlink to a file outside the shelf loaded and served, a
+  dangling chunk symlink would have been written through on save,
+  an older peer announcement later in `peers.json` rolled a peer
+  back to a stale address, the known-peer cap did not apply to a
+  loaded file, and doctor/repair/full-text-index crashed the same
+  nested way (the index also saved through a predictable temporary
+  name). All fixed through one shared helper (`statefile.py`):
+  256 MiB cap before and during the read, nested JSON refused as a
+  plain error, atomic replace through an exclusively created
+  temporary file, chunk files regular and size-bounded, newest
+  announcement wins under the known-peer cap. Remaining limit:
+  whoever can write the shelf directory can replace a state file
+  outright, as they can the shelf itself; a state file at the cap
+  is still parsed into memory, so the cap is a bound, not a
+  streaming parser.
 - **Sync and serving abuse.** `/catalog` and `/chunk/` are public by
   design (a shelf anyone may copy). Serving rate limits added
   2026-12-12: per-client and global token buckets (catalog small,

@@ -98,7 +98,19 @@ signed payload and still verify as legacy, unversioned lists.
 - A **node** is a volunteer's shelf. It stores catalog records,
   collections, manifests, and chunks, in memory or on disk
   (`records.json`, `collections.json`, `manifests.json`, `pinned.json`,
-  `chunks/<chunk-id>`).
+  `chunks/<chunk-id>`). Shelf state files are hostile input on load
+  (a shelf travels in backups and copied folders): each is read
+  under a shared 256 MiB cap — the same cap `doctor` and `repair`
+  apply — deeply nested JSON is refused rather than crashing the
+  shelf, and the fail-closed files turn that refusal into a startup
+  error naming the file. Saving replaces each state file atomically
+  through an exclusively created temporary file renamed over it, so
+  a crash mid-save leaves the previous file whole and a symlink
+  planted at a state file's name is replaced itself, never followed
+  onto its target. A chunk file must be a regular file no larger
+  than the protocol's maximum chunk size, refused unread otherwise,
+  and a symlink planted at a chunk's name is likewise replaced,
+  never written through.
 - **Pinning policy**: catalog records and collections are always
   replicated (they are small). Chunks are fetched and kept only for
   works the node's policy accepts (`accept_work` predicate; default:
