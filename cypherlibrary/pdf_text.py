@@ -1280,7 +1280,7 @@ def _tokenize(data: bytes):
 # that pattern itself, so a candidate end is believed only when
 # the bytes up to it actually decode as the dictionary claims
 # (the same check serving performs). An image this module cannot
-# decode at all (an unsupported codec, a mask, over the caps) is
+# decode at all (an unsupported codec, over the caps) is
 # skipped to the first candidate end and not listed; a decodable
 # claim whose bytes never validate is likewise not listed.
 _INLINE_KEYS = {
@@ -1585,9 +1585,15 @@ def _page_flow(content: bytes, fonts: dict[str, dict[bytes, str]],
 # (Group 3 1D/2D and Group 4, the usual scanned-page encoding), and
 # raw or Flate or LZW samples (gray / RGB / CMYK / indexed, 1–16
 # bits per component, PNG/TIFF predictors undone, an SMask kept as
-# alpha) re-encoded as PNG here. Everything else — JPEG 2000,
-# JBIG2, image masks, images inside form XObjects —
-# is not listed rather than shown broken. Listing reads only the
+# alpha) re-encoded as PNG here. A painted image mask (the
+# one-bit stencil a scanned page is often stored as) is served
+# the same way, black where the stencil paints and transparent
+# where it does not, and an explicit /Mask stencil on a picture
+# becomes its alpha; the fill colour a stencil was painted with
+# is not recovered, so the marks are black. Everything else —
+# JPEG 2000, JBIG2, colour-key masks, images inside form
+# XObjects — is not listed rather than shown broken. Listing
+# reads only the
 # image dictionary; the stream is decoded on request, under caps
 # derived from the declared dimensions, so a hostile header cannot
 # demand more work than the pixel cap allows.
@@ -1621,6 +1627,7 @@ class _ImageSpec:
     ccitt_black_is_1: bool = False
     ccitt_end_of_line: bool = False
     ccitt_byte_align: bool = False
+    mask: bool = False  # an ImageMask stencil, not a picture
 
 
 def _int_after(body: bytes, *keys: bytes) -> int | None:
@@ -1791,7 +1798,8 @@ def _bool_after(body: bytes, key: bytes, default: bool) -> bool | None:
 
 def _ccitt_spec(objects: dict[int, _PdfObject], body: bytes,
                 width: int, height: int, filters: list[str],
-                stream_bytes: int) -> _ImageSpec | None:
+                stream_bytes: int,
+                mask: bool = False) -> _ImageSpec | None:
     """A CCITTFaxDecode image's spec from its DecodeParms, or None
     when the header claims something this module does not decode:
     not bilevel, a colour space other than gray (or none stated),
@@ -1840,7 +1848,7 @@ def _ccitt_spec(objects: dict[int, _PdfObject], body: bytes,
                       ccitt_columns=columns,
                       ccitt_black_is_1=bool(black_is_1),
                       ccitt_end_of_line=bool(end_of_line),
-                      ccitt_byte_align=bool(byte_align))
+                      ccitt_byte_align=bool(byte_align), mask=mask)
 
 
 def _image_spec(objects: dict[int, _PdfObject],
@@ -1852,8 +1860,12 @@ def _image_spec(objects: dict[int, _PdfObject],
         return None
     if not re.search(rb"/Subtype\s*/Image\b", body):
         return None
-    if re.search(rb"/(?:ImageMask|IM)\s+true\b", body):
-        return None  # a stencil, not a picture
+    if re.search(rb"/ImageMask(?![A-Za-z0-9])\s", body):
+        mask = _bool_after(body, b"ImageMask", False)
+    else:
+        mask = _bool_after(body, b"IM", False)
+    if mask is None:
+        return None  # stated, but not a boolean: refuse the image
     width = _int_after(body, b"Width", b"W")
     height = _int_after(body, b"Height", b"H")
     if not width or not height:
@@ -1872,6 +1884,8 @@ def _image_spec(objects: dict[int, _PdfObject],
             continue
         return None  # JPX/JBIG2/…: not decoded here
     if filters and filters[-1] in _JPEG_FILTERS:
+        if mask:
+            return None  # a stencil is one bit, never a JPEG
         if len(obj.stream) > MAX_IMAGE_BYTES:
             return None
         if len(filters) == 1 and not obj.stream.startswith(b"\xff\xd8"):
@@ -1882,14 +1896,26 @@ def _image_spec(objects: dict[int, _PdfObject],
                           filters=filters)
     if filters and filters[-1] in _CCITT_FILTERS:
         return _ccitt_spec(objects, body, width, height, filters,
-                           len(obj.stream))
+                           len(obj.stream), mask=mask)
     space = _color_space(objects, body)
-    if space is None:
-        return None
-    kind, components, palette = space
-    bits = _int_after(body, b"BitsPerComponent", b"BPC")
-    if bits not in (1, 2, 4, 8, 16):
-        return None
+    if mask:
+        # A stencil states no colour space (gray, when a
+        # generator states one anyway, is the same one bit) and
+        # one bit per sample, stated or not.
+        if space is not None and space[0] != "gray":
+            return None
+        kind, components, palette = "gray", 1, b""
+        bits = _int_after(body, b"BitsPerComponent", b"BPC")
+        if bits not in (None, 1):
+            return None
+        bits = 1
+    else:
+        if space is None:
+            return None
+        kind, components, palette = space
+        bits = _int_after(body, b"BitsPerComponent", b"BPC")
+        if bits not in (1, 2, 4, 8, 16):
+            return None
     if bits != 8 and kind in ("rgb", "cmyk"):
         return None
     predictor = 1
@@ -1920,7 +1946,8 @@ def _image_spec(objects: dict[int, _PdfObject],
             invert = True
     return _ImageSpec(width, height, bits, components, kind,
                       palette=palette, invert=invert, filters=filters,
-                      predictor=predictor, early_change=early_change)
+                      predictor=predictor, early_change=early_change,
+                      mask=mask)
 
 
 def _apply_simple_filter(name: str, data: bytes, cap: int) -> bytes:
@@ -2130,6 +2157,20 @@ def _serve_image(objects: dict[int, _PdfObject],
         samples = _image_rows(objects, obj, spec)
     except _StreamProblem:
         return None
+    if spec.mask:
+        # A stencil paints the current colour where its decoded
+        # sample is 0 (the default /Decode [0 1]: zero bits paint,
+        # one bits are transparent; [1 0] reverses it, which the
+        # invert flag already folded into the samples). The fill
+        # colour is not recovered, so the marks are black on
+        # transparency — a scanned page's text stays readable.
+        merged = bytearray()
+        for sample in samples:
+            merged += bytes((0, 255 - sample))
+        png = _png(spec.width, spec.height, 4, bytes(merged))
+        if len(png) > MAX_IMAGE_BYTES:
+            return None
+        return png, "image/png"
     # An SMask of matching size becomes the alpha channel; a broken
     # one is ignored rather than taking the picture down with it.
     alpha = b""
@@ -2137,13 +2178,38 @@ def _serve_image(objects: dict[int, _PdfObject],
     if smask_ref is not None and smask_ref in objects:
         mask_obj = objects[smask_ref]
         mask_spec = _image_spec(objects, mask_obj)
-        if mask_spec is not None and mask_spec.color_space == "gray" \
+        if mask_spec is not None and not mask_spec.mask \
+                and mask_spec.color_space == "gray" \
                 and mask_spec.width == spec.width \
                 and mask_spec.height == spec.height:
             try:
                 alpha = _image_rows(objects, mask_obj, mask_spec)
             except _StreamProblem:
                 alpha = b""
+    if not alpha:
+        # An explicit /Mask stencil: the picture shows only where
+        # the stencil paints. Both are mapped to the same square
+        # on the page, so a differently sized stencil is sampled
+        # nearest-neighbour onto the picture. A colour-key /Mask
+        # array is not read. A broken stencil is ignored rather
+        # than taking the picture down with it.
+        mask_ref = _ref_after(obj.body, b"Mask")
+        if mask_ref is not None and mask_ref in objects:
+            mask_obj = objects[mask_ref]
+            mask_spec = _image_spec(objects, mask_obj)
+            if mask_spec is not None and mask_spec.mask:
+                try:
+                    stencil = _image_rows(objects, mask_obj, mask_spec)
+                except _StreamProblem:
+                    stencil = b""
+                if len(stencil) == mask_spec.width * mask_spec.height:
+                    alpha = bytes(
+                        255 - stencil[
+                            (y * mask_spec.height // spec.height)
+                            * mask_spec.width
+                            + x * mask_spec.width // spec.width]
+                        for y in range(spec.height)
+                        for x in range(spec.width))
     if spec.color_space == "indexed":
         palette = spec.palette
         rgb = bytearray()

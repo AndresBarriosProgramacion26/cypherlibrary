@@ -236,8 +236,10 @@ def test_hostile_headers_not_listed_and_bad_streams_not_served():
             # Dimension/pixel caps refuse the header outright.
             31: image_obj(20000, 20000, b"/DeviceRGB", 8, b"tiny",
                           filter_name=b"FlateDecode"),
-            # An image mask is a stencil, not a picture.
-            32: image_obj(8, 8, b"/DeviceGray", 1, b"\xff" * 8,
+            # An eight-bit image mask claims a stencil it cannot
+            # be (a real one-bit stencil is served; see
+            # test_pdf_image_mask.py).
+            32: image_obj(8, 8, b"/DeviceGray", 8, b"\xff" * 64,
                           extra=b"/ImageMask true"),
             # Listed on its header, but the data is shorter than
             # the header promises: serving refuses.

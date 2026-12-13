@@ -98,8 +98,9 @@ metadata/reader extraction — both fixed, with regression tests in
   with its secret.
 - The reader extracts EPUB/PDF text and raster images under caps;
   it is not a layout engine, and PDF JPEG 2000/JBIG2
-  images are not decoded (CCITT fax scanned pages are, under
-  the same caps).
+  images are not decoded (CCITT fax scanned pages and
+  one-bit image-mask stencils are, under the same caps; a
+  stencil's fill colour is not recovered).
 - Backups are unencrypted; a backup containing keys is as sensitive
   as the keys. Manifest hashes prove consistency, not authenticity.
 - Record dates are signer-asserted, so rotation cannot stop a

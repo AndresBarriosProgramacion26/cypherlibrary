@@ -704,9 +704,18 @@ an SMask of matching size kept as alpha; an inverted `/Decode`
 range flipped) are re-encoded as PNG by the reader itself, under
 dimension (20,000), pixel (16M), and served-size (8 MiB) caps
 derived from the declared header before any stream is decoded.
-JPEG 2000 and JBIG2 images, image masks, and images
-inside form XObjects are not listed rather than
-shown broken; a stream that does not decode as its header claims
+A painted image mask (the one-bit stencil a scanned page is
+often stored as; raw, Flate/LZW, or CCITT samples, `/Decode`
+`[0 1]` painting on zero bits and `[1 0]` reversing it) is
+served as black where the stencil paints and transparent
+where it does not — the fill colour it was painted with is
+not recovered — and an explicit `/Mask` stencil on a picture
+becomes its alpha, sampled nearest-neighbour onto the
+picture's size; a colour-key `/Mask` array is not read, and
+a header claiming a stencil it cannot be (more than one bit,
+a colour space, a JPEG) is refused. JPEG 2000 and JBIG2
+images and images inside form XObjects are not listed rather
+than shown broken; a stream that does not decode as its header claims
 is refused at serve time. Images are addressed by index
 (`GET /image/<work-id>/<index>`, shared with EPUB) with `nosniff`
 and a sandbox policy, shown where the page paints them: the page

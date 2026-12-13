@@ -171,9 +171,11 @@ def test_image_bytes_containing_ei_and_operators_do_not_leak():
     assert png_pixels(served[0]) == (20, 1, 0, [data])
 
 
-def test_unsupported_mask_and_oversized_inline_images_skipped():
+def test_unsupported_and_oversized_inline_images_skipped():
     ccitt = inline(b"/W 8 /H 1 /CS /G /BPC 1 /F /CCF", b"\xaa")
-    mask = inline(b"/W 8 /H 1 /IM true /BPC 1", b"\xaa")
+    # An eight-bit stencil claims a mask it cannot be (a real
+    # one-bit inline stencil is served; see test_pdf_image_mask.py).
+    mask = inline(b"/W 8 /H 1 /IM true /BPC 8", b"\xaa")
     huge = inline(b"/W 20001 /H 1 /CS /G /BPC 8", b"\xaa")
     content = (ccitt + b" " + mask + b" " + huge
                + b" BT (sobrevive) Tj ET")

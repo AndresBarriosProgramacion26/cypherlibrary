@@ -21,7 +21,7 @@ command and a single-file app (`cypherlibrary.pyz`), a read-only shelf integrity
 backup/restore, safe shelf repair (`repair`), bad-days drills (`drill`), local peer reputation, and self-signed
 `--tls-auto` encrypted serving, starter-commons packages
 (`commons build/verify/adopt`), EPUB/PDF raster images in
-the reader (CCITT fax scanned pages included), a first security-review package slice with a
+the reader (CCITT fax scanned pages and one-bit image-mask stencils included), a first security-review package slice with a
 deterministic parser fuzzer, EPUB internal links, PDF
 internal links with the document outline, PDF inline
 images, parallel chunk fetching, and speed-aware chunk
@@ -585,7 +585,11 @@ that a work they care about has enough copies. Those are the product.
   predictors undone, output capped like Flate; inline images
   `BI`/`ID`/`EI` read since 2026-12-13 under the same caps, their
   undeclared-length data end accepted only where the bytes decode
-  as claimed), and a
+  as claimed; painted one-bit image-mask stencils decode
+  since 2026-12-13 — black where the stencil paints,
+  transparent where it does not, `/Decode` honoured, fill
+  colour not recovered, an explicit `/Mask` stencil kept as
+  the picture's alpha and a colour-key mask not read), and a
   signed installer / package-index release a non-technical person
   uses without Python. Reproducible release archive done
   (2026-12-12): `scripts/build_release.py` builds a byte-identical

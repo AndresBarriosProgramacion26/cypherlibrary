@@ -479,9 +479,11 @@ says plainly which is which.
   remains is the content itself — a hostile book can still *say*
   and *show* anything — plus honest gaps: JPEG 2000/JBIG2
   images and images inside form XObjects are not shown
-  (CCITT fax scanned pages decode under the same caps, runs
-  bounded by the stated width, a stream that does not decode
-  as claimed refused),
+  (CCITT fax scanned pages and one-bit image-mask stencils
+  decode under the same caps, runs bounded by the stated
+  width, a stream that does not decode as claimed refused;
+  a stencil's marks are shown black, its fill colour not
+  recovered, and a colour-key mask is not read),
   subset fonts without a ToUnicode map may decode as noise,
   image position follows the page rather than the layout, and
   links are listed by target page (an annotation carries no
