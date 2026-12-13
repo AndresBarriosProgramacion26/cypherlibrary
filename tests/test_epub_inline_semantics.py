@@ -5,7 +5,7 @@ flattened into plain text, as did CSS ``text-decoration:
 line-through`` stated by a class. They now ride the emphasis
 allowlist as ``code``/``small``/``s``; ``text-decoration: none``
 switches the strikethrough off over a tag or inheritance, while
-underline/overline and every other property state nothing, and
+every other property states nothing, and
 no CSS or attribute text reaches the page. Plain text for
 search is unchanged."""
 
@@ -81,14 +81,15 @@ def test_css_line_through_inline_and_stylesheet():
     block = book.chapters[0].blocks[0]
     assert ("EpubEmphasis", "1", frozenset({"s"})) in shapes(block)
     assert ("EpubEmphasis", "2", frozenset({"s"})) in shapes(block)
-    assert ("EpubEmphasis", "3", frozenset({"s"})) in shapes(block)
-    # Underline/overline alone state nothing this reader renders.
-    assert "4" in str(block) and "5" in str(block)
-    assert not [shape for shape in shapes(block)
-                if shape[1] in ("4", "5")
-                and shape[0] == "EpubEmphasis"]
+    assert ("EpubEmphasis", "3",
+            frozenset({"s", "u"})) in shapes(block)
+    # Underline/overline keep their lines too (see
+    # tests/test_epub_underline.py).
+    assert ("EpubEmphasis", "4", frozenset({"u"})) in shapes(block)
+    assert ("EpubEmphasis", "5",
+            frozenset({"overline"})) in shapes(block)
     html = _segments_html(block.segments)
-    assert "text-decoration" not in html
+    assert "<u>4</u>" in html
 
 
 def test_none_switches_off_and_longhand_wins():

@@ -433,7 +433,8 @@ says plainly which is which.
   ``<var>``/``<ins>``/``<samp>`` tags (``cite``/``title``/
   ``datetime`` attributes are never read),
   ``vertical-align: super``/``sub``/``baseline``,
-  ``text-decoration: line-through``/``none``,
+  ``text-decoration`` lines (``line-through``/``underline``/
+  ``overline``/``none``; style/colour/thickness never kept),
   ``font-style``/``font-weight`` declarations reduced to
   on/off states, ``text-transform`` declarations reduced
   to one of three fixed showings, and ``font-variant``/

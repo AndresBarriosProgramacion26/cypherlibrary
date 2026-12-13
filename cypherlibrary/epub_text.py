@@ -66,6 +66,7 @@ import re
 import zipfile
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
+from itertools import permutations as _permutations
 from urllib.parse import unquote
 from xml.etree import ElementTree
 
@@ -220,7 +221,8 @@ class EpubEmphasis:
     ``<strong>``/``<b>``, ``sub``/``sup`` for ``<sub>``/``<sup>``
     (a footnote marker, a formula's exponent), ``code``/``small``/
     ``s``/``mark``/``q``/``abbr``/``dfn``/``cite``/``kbd``/``var``/
-    ``ins``/``samp`` for their tags, ``upper``/``lower``/
+    ``ins``/``samp``/``u`` for their tags, ``overline`` for a
+    stated CSS ``text-decoration: overline``, ``upper``/``lower``/
     ``capitalize`` for a stated CSS ``text-transform``, and
     ``small-caps``/``all-small-caps`` for a stated CSS
     ``font-variant``/``font-variant-caps``, ``spaced`` for a
@@ -380,15 +382,15 @@ def _segment_text(segment) -> str:
 _EMPHASIS_KINDS = frozenset(
     {"em", "strong", "sub", "sup", "code", "small", "s",
      "mark", "q", "abbr", "dfn", "cite", "kbd", "var",
-     "ins", "samp", "upper", "lower", "capitalize",
-     "small-caps", "all-small-caps", "spaced", "word-spaced",
-     "large", "mono", "rtl", "ltr", "ruby", "rt"})
+     "ins", "samp", "u", "overline", "upper", "lower",
+     "capitalize", "small-caps", "all-small-caps", "spaced",
+     "word-spaced", "large", "mono", "rtl", "ltr", "ruby", "rt"})
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
     "sub": "sub", "sup": "sup", "code": "code", "small": "small",
     "s": "s", "del": "s", "strike": "s", "mark": "mark", "q": "q",
     "abbr": "abbr", "dfn": "dfn", "cite": "cite", "kbd": "kbd",
-    "var": "var", "ins": "ins", "samp": "samp",
+    "var": "var", "ins": "ins", "samp": "samp", "u": "u",
     "ruby": "ruby", "rb": "ruby", "rt": "rt", "rtc": "rt",
 }
 
@@ -401,7 +403,7 @@ def _clean_emphasis(emphasis) -> frozenset:
 
 def _emphasis_for(tag: str, current: frozenset,
                   vertical: str = "",
-                  font: tuple = ("", "", ""),
+                  font: tuple = ("", "", "", "", ""),
                   transform: str = "",
                   caps: str = "",
                   spacing: str = "",
@@ -419,7 +421,7 @@ def _emphasis_for(tag: str, current: frozenset,
     style="font-style: normal">`` is not italic; a ``.bold`` span
     inside plain text is strong, a ``font-weight: normal`` span
     inside ``<strong>`` is not), and stated CSS
-    ``text-decoration`` switches strikethrough the same way,
+    ``text-decoration`` switches its lines the same way,
     and a stated CSS ``text-transform`` replaces any inherited
     one (``none`` returns the words to their own casing), and a
     stated CSS ``font-variant`` small caps replaces any
@@ -441,7 +443,7 @@ def _emphasis_for(tag: str, current: frozenset,
     ``initial`` — takes monospace away over inheritance and
     over a ``<code>``/``<kbd>``/``<samp>`` tag).
     ``vertical`` is "", "sup", "sub", or "baseline", ``font``
-    is (em, strong, s) states of "", "on", or "off",
+    is (em, strong, s, u, overline) states of "", "on", or "off",
     ``transform`` is "", "upper", "lower", "capitalize", or
     "none", ``caps`` is "", "small-caps", "all-small-caps",
     or "normal", ``spacing``/``word_spacing`` are "",
@@ -459,7 +461,8 @@ def _emphasis_for(tag: str, current: frozenset,
         result = result - {"sub", "sup"}
     elif vertical in ("sub", "sup"):
         result = (result - {"sub", "sup"}) | {vertical}
-    for state, word in zip(font, ("em", "strong", "s")):
+    for state, word in zip(
+            font, ("em", "strong", "s", "u", "overline")):
         if state == "on":
             result = result | {word}
         elif state == "off":
@@ -601,14 +604,24 @@ _FONT_WEIGHTS = {"bold", "bolder", "normal",
                  "100", "200", "300", "400", "500",
                  "600", "700", "800", "900"}
 
-# The only text decorations a run may carry: ``line-through``
-# states the strikethrough ``<s>`` states (alone or beside an
-# underline, which this reader does not render — an underlined
-# run would read as a link) and ``none`` takes it away. Overline,
-# blink, and decoration style/colour/thickness are not read.
-_TEXT_DECORATIONS = {"line-through", "none",
-                     "underline line-through",
-                     "line-through underline"}
+# The only text decorations a run may carry: ``underline``
+# states the underline ``<u>`` states (a name or term set apart
+# in the book; the reader's own links are anchors in its link
+# colour, so an underlined run is not one), ``overline`` the
+# rule above the words, and ``line-through`` the strikethrough
+# ``<s>`` states — alone or combined in any order — and ``none``
+# takes every line away. A stated decoration names lines to add:
+# a run stating only ``underline`` inside struck text keeps the
+# inherited strike, as in a browser, where an ancestor's line
+# propagates; only ``none`` switches all three off over
+# inheritance, as it already did for the strike. Blink and
+# decoration style/colour/thickness are not read: a value
+# naming them (``underline dotted``) states nothing.
+_TEXT_DECORATION_LINES = ("underline", "overline", "line-through")
+_TEXT_DECORATIONS = {"none"} | {
+    " ".join(combo)
+    for count in (1, 2, 3)
+    for combo in _permutations(_TEXT_DECORATION_LINES, count)}
 
 # The only text transforms a run may carry: ``uppercase``/
 # ``lowercase``/``capitalize`` state how the words are shown (a
@@ -1591,15 +1604,18 @@ def _font_emphasis(style: str | None,
                    rules: list | None = None, tag: str = "",
                    class_attr: str | None = None,
                    element_id: str | None = None) -> tuple:
-    """An element's stated CSS emphasis as (em, strong, s)
-    states, each "", "on", or "off": ``font-style:
+    """An element's stated CSS emphasis as (em, strong, s, u,
+    overline) states, each "", "on", or "off": ``font-style:
     italic``/``oblique`` is "on" and ``normal`` is "off";
     ``font-weight: bold``/``bolder``/600-900 is "on" and
-    ``normal``/100-500 is "off"; ``text-decoration:
-    line-through`` is "on" and ``none`` is "off" (the
-    ``text-decoration-line`` longhand, when stated, wins over
-    the shorthand), all under the same cascade as alignment.
-    "" states nothing, so the tag and inheritance hold."""
+    ``normal``/100-500 is "off"; a stated ``text-decoration``
+    switches each named line (``line-through``/``underline``/
+    ``overline``) "on" and ``none`` switches all three "off"
+    (the ``text-decoration-line`` longhand, when stated, wins
+    over the shorthand), all under the same cascade as
+    alignment. "" states nothing, so the tag and inheritance
+    hold — a stated line adds to an inherited one, as in a
+    browser."""
     font_style = _cascaded(style, "font-style", _FONT_STYLES,
                            rules, tag, class_attr, element_id)
     font_weight = _cascaded(style, "font-weight", _FONT_WEIGHTS,
@@ -1614,9 +1630,11 @@ def _font_emphasis(style: str | None,
                            class_attr, element_id) or _cascaded(
         style, "text-decoration", _TEXT_DECORATIONS, rules, tag,
         class_attr, element_id)
-    struck = ("on" if "line-through" in decoration
-              else "off" if decoration == "none" else "")
-    return (em, strong, struck)
+    lines = tuple(
+        "on" if line in decoration.split()
+        else "off" if decoration == "none" else ""
+        for line in ("line-through", "underline", "overline"))
+    return (em, strong) + lines
 
 
 def _text_transform(style: str | None,
@@ -4939,7 +4957,7 @@ class _TextHTMLParser(HTMLParser):
                                self._css_rules, tag,
                                values.get("class"),
                                values.get("id")),
-                ("em", "strong", "s")):
+                ("em", "strong", "s", "u", "overline")):
             if state:
                 self._emphasis_stack.append(
                     (tag, f"{word}-{state}"))

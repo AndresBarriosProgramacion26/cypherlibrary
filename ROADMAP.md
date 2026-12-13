@@ -395,8 +395,14 @@ that a work they care about has enough copies. Those are the product.
   ``text-decoration: line-through`` (or the
   ``text-decoration-line`` longhand, which wins over the
   shorthand) states the strikethrough under the same cascade
-  and ``none`` switches it off over a tag or inheritance,
-  while underline/overline are not read. ``<mark>``
+  and ``none`` switches it off over a tag or inheritance.
+  Underline/overline done (2026-12-13): ``<u>`` and CSS
+  ``text-decoration: underline``/``overline`` keep the lines
+  the book drew as the allowlisted words ``u``/``overline``,
+  alone or combined with the strike in any order; a stated
+  line adds to an inherited one, ``none`` switches all three
+  off, and blink / decoration style, colour, and thickness
+  state nothing. ``<mark>``
   (highlighted text) and ``<q>`` (an inline quotation) keep
   their meaning the same way, as the allowlisted words
   ``mark``/``q``; a ``cite`` attribute is never read, and the

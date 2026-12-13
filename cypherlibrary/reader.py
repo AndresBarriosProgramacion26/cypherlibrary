@@ -126,7 +126,7 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     stated. Extraction already reduces it to a subset of
     {"em", "strong", "sub", "sup", "code", "small", "s",
     "mark", "q", "abbr", "dfn", "cite", "kbd", "var",
-    "ins", "samp", "upper", "lower", "capitalize",
+    "ins", "samp", "u", "overline", "upper", "lower", "capitalize",
     "small-caps", "all-small-caps", "spaced",
     "word-spaced", "large", "mono", "rtl", "ltr"}; this
     checks again so the tags
@@ -138,6 +138,7 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     kinds = (set(emphasis) & {"em", "strong", "sub", "sup",
                               "code", "small", "s", "mark", "q",
                               "abbr", "dfn", "cite", "kbd", "var", "ins", "samp",
+                              "u", "overline",
                               "upper", "lower", "capitalize",
                               "small-caps", "all-small-caps",
                               "spaced", "word-spaced",
@@ -154,6 +155,14 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
         escaped = f"<small>{escaped}</small>"
     if "s" in kinds:
         escaped = f"<s>{escaped}</s>"
+    if "u" in kinds:
+        escaped = f"<u>{escaped}</u>"
+    # A stated overline is shown from one fixed style; the
+    # book's decoration style/colour/thickness never reach
+    # the page.
+    if "overline" in kinds:
+        escaped = (f'<span style="text-decoration: overline">'
+                   f"{escaped}</span>")
     if "mark" in kinds:
         escaped = f"<mark>{escaped}</mark>"
     if "q" in kinds:

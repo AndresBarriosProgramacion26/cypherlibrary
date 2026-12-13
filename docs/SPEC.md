@@ -444,9 +444,11 @@ work's title), ``<kbd>`` (a key to press exactly), ``<var>``
 (a variable), ``<ins>`` (text inserted into the work; its
 ``cite``/``datetime`` attributes are never read), ``<samp>``
 (sample program output), a
-stated CSS ``text-decoration``/``text-decoration-line`` of
-``line-through`` (``none`` switches ``s`` off; underline and
-overline are not read), and a stated CSS
+stated CSS ``text-decoration``/``text-decoration-line`` naming
+``line-through``/``underline``/``overline`` alone or combined
+in any order, and ``<u>`` (``none`` switches all three lines
+off; a stated line adds to an inherited one; blink and
+decoration style/colour/thickness are not read), and a stated CSS
 ``vertical-align`` of ``super``/``sub``/``baseline`` (inline or
 stylesheet class, same cascade as alignment; lengths,
 percentages, and table-cell values are not read; a stated
