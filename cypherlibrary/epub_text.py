@@ -12,7 +12,8 @@ foreign content, animation, and every external reference are
 stripped and the document is rebuilt from vetted elements, since
 raw SVG can carry script; never anything outside the book), and the
 book's internal links (footnotes, cross-references) resolved to
-the chapter they point at. It is
+the chapter they point at, and its scene breaks (``<hr>``) kept
+as their own block between the scenes they separate. It is
 deliberately *not* an EPUB renderer: no layout, no scripts, no
 external resources — a link that points outside the book, or at a
 file the reading order does not include, is kept as plain text and
@@ -125,6 +126,12 @@ _HEADING_TAGS = {"h1", "h2"}
 # turns it into ``\n`` between cleaned lines; it never reaches
 # the page as itself.
 _LINE_BREAK = "\u2028"
+# An ``<hr>`` in a run, before the blocks are built: the
+# author's scene break, which splits the block it sits in
+# and stands between the parts as its own ``hr`` block
+# (see ``_scene_break``). A sentinel object, never text, so
+# no words a book states can be mistaken for one.
+_SCENE_BREAK = object()
 
 
 class EpubTextError(ValueError):
@@ -381,7 +388,7 @@ def _emphasis_for(tag: str, current: frozenset,
 
 _PARAGRAPH_KINDS = {
     "p", "h1", "h2", "h3", "h4", "h5", "h6",
-    "li", "blockquote", "pre", "tr", "dt", "dd",
+    "li", "blockquote", "pre", "tr", "dt", "dd", "hr",
 }
 
 # The only alignments a block may carry into the reader. The book
@@ -2262,7 +2269,8 @@ class EpubParagraph(str):
     order, for the reader to render internal links and emphasis
     where the book places them, and ``kind``: the
     block the book placed it in (``p``, a heading level, ``li``,
-    ``blockquote``, ``pre``, ``tr``, ``dt``/``dd``), so the reader
+    ``blockquote``, ``pre``, ``tr``, ``dt``/``dd``, or ``hr`` for
+    a scene break), so the reader
     can show the
     book's own structure — headings, lists, quotations, tables —
     instead of flattening every block into the same paragraph.
@@ -2373,6 +2381,43 @@ class EpubParagraph(str):
             list_style if paragraph.list_kind
             and list_style in _LIST_STYLES else "")
         return paragraph
+
+
+# A scene break's plain text: the conventional asterism, so
+# the extracted text, full-text search, and the reader all
+# agree on what stands between the scenes. The reader shows
+# the block itself as a bare ``<hr>``; no attribute of the
+# book's element (class, style, a stated width or colour) is
+# read, so nothing of its markup reaches the page.
+_SCENE_BREAK_TEXT = "* * *"
+
+
+def _scene_break() -> EpubParagraph:
+    return EpubParagraph(
+        _SCENE_BREAK_TEXT, [_SCENE_BREAK_TEXT], "hr")
+
+
+def _is_scene_break(block: object) -> bool:
+    return getattr(block, "kind", "") == "hr"
+
+
+def _normalize_scene_breaks(blocks: list) -> list:
+    """Scene breaks bounded, as edge ``<br>`` breaks are: a run
+    of consecutive breaks is one break (a hostile chapter of
+    nothing but ``<hr>`` cannot flood the flow), and a break
+    at a chapter's edge — before its first block or after its
+    last — is dropped, ornament separating nothing from
+    nothing; a break between two blocks (an image counts) is
+    the author's and stays."""
+    kept: list = []
+    for block in blocks:
+        if _is_scene_break(block) and (
+                not kept or _is_scene_break(kept[-1])):
+            continue
+        kept.append(block)
+    while kept and _is_scene_break(kept[-1]):
+        kept.pop()
+    return kept
 
 
 @dataclass
@@ -2629,6 +2674,7 @@ def _raw_inline_svg(element: ElementTree.Element) -> EpubImage | None:
 # (<span>, …) never splits a paragraph; only an image, a link or
 # emphasis boundary, or a block boundary does.
 _FlowBuffer = list  # str | EpubLink | EpubEmphasis | EpubImage
+#                     | _SCENE_BREAK
 
 
 def _append_text(
@@ -2651,7 +2697,7 @@ def _append_text(
             last.text += raw
         else:
             buffer.append(EpubEmphasis(raw, emphasis))
-    elif isinstance(last, str):
+    elif type(last) is str:
         buffer[-1] += raw
     else:
         buffer.append(raw)
@@ -2997,7 +3043,10 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
         runs.clear()
 
     for item in buffer:
-        if isinstance(item, str):
+        if item is _SCENE_BREAK:
+            flush_runs()
+            out.append(_scene_break())
+        elif isinstance(item, str):
             runs.append((item, None, frozenset()))
         elif isinstance(item, EpubLink):
             runs.append((item.text, item.href, item.emphasis))
@@ -3051,6 +3100,13 @@ def _inline_flow(
         # attributes state nothing this reader honours.
         _append_text(buffer, _LINE_BREAK, href, emphasis)
         return
+    if tag == "hr":
+        # The author's scene break inside a block: it splits
+        # the block where it sits, as an image does. Its
+        # attributes state nothing this reader honours.
+        if visible:
+            buffer.append(_SCENE_BREAK)
+        return
     emphasis = _emphasis_for(
         tag, emphasis,
         _vertical_align(element.get("style"), rules, tag,
@@ -3086,6 +3142,9 @@ def _inline_flow(
             _element_visibility(child, rules), visible)
         if tag in _SKIP_TAGS:
             pass
+        elif tag == "hr":
+            if child_visible and not _element_hidden(child, rules):
+                buffer.append(_SCENE_BREAK)
         elif tag in ("img", "image"):
             image = (None if _element_hidden(child, rules)
                      or not child_visible
@@ -3644,6 +3703,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                 direction=_stated_direction(emphasis),
                 inset=inset, shaded=shaded, bordered=bordered)
             return ([paragraph] if paragraph is not None else []) + images
+        if tag == "hr":
+            return [_scene_break()] if visible else []
         if tag in _BLOCK_TAGS and not _has_block_descendant(element):
             buffer: _FlowBuffer = []
             _inline_flow(element, buffer, emphasis=emphasis,
@@ -3666,6 +3727,17 @@ def _blocks_from_xml(root: ElementTree.Element,
             child_tag = _local_name(child.tag)
             if child_tag in _SKIP_TAGS:
                 pass
+            elif child_tag == "hr":
+                _flush_flow(buffer, blocks, context, align,
+                            pending if context == "li" else None,
+                            _stated_direction(emphasis), indent,
+                            white_space, line_height, inset,
+                            shaded, bordered)
+                if _effective_visible(
+                        _element_visibility(child, rules),
+                        visible) and not _element_hidden(
+                        child, rules):
+                    blocks.append(_scene_break())
             elif (child_tag in _BLOCK_TAGS
                   or child_tag in ("table", "td", "th")
                   or _has_block_descendant(child)):
@@ -4357,6 +4429,34 @@ class _TextHTMLParser(HTMLParser):
         self.images.append(image)
         self.blocks.append(image)
 
+    def _emit_scene_break(self) -> None:
+        # A scene break where the words around it are going:
+        # inside a table cell or caption it is only a
+        # separator between the words, as in the XML path — a
+        # cell is one place in the grid, not a chapter — and
+        # stray in a table outside any cell it states nothing;
+        # anywhere else it ends the block before it and stands
+        # as its own ``hr`` block.
+        if self._caption_depth:
+            self._buffer.append((" ", None, frozenset()))
+        elif self._tables:
+            context = self._tables[-1]
+            if context["caption_runs"] is not None:
+                context["caption_runs"].append(
+                    (" ", None, frozenset()))
+            elif context["cell"] is not None:
+                context["cell"][1].append((" ", None, frozenset()))
+            elif context["flatten"]:
+                target = self._flatten_target(context)
+                if target is not None:
+                    target.append((" ", None, frozenset()))
+            # else: stray in the table, outside any cell
+        else:
+            self._flush()
+            break_block = _scene_break()
+            self.paragraphs.append(break_block)
+            self.blocks.append(break_block)
+
     def _new_table(self, implicit: bool = False,
                    direction: str = ""):
         outer = self._tables[-1] if self._tables else None
@@ -4695,6 +4795,12 @@ class _TextHTMLParser(HTMLParser):
             self._skip_depth += 1
         elif tag == "title":
             self._in_title = True
+        elif tag == "hr" and not self._skip_depth:
+            values = dict(attrs)
+            if self._is_visible_now(_visibility(
+                    values.get("style"), self._css_rules, tag,
+                    values.get("class"), values.get("id"))):
+                self._emit_scene_break()
         elif tag == "br" and not self._skip_depth:
             values = dict(attrs)
             if self._is_visible_now(_visibility(
@@ -5138,7 +5244,8 @@ def _chapter_from_bytes(data: bytes, fallback_title: str,
         parser.feed(data.decode("utf-8", errors="replace"))
         parser.close()
         title = _clean_text(parser.title)[:MAX_CHAPTER_TITLE]
-        blocks = _drop_title_heading(title, parser.blocks)
+        blocks = _normalize_scene_breaks(
+            _drop_title_heading(title, parser.blocks))
         return EpubChapter(
             title=title or fallback_title,
             paragraphs=[b for b in blocks if isinstance(b, str)],
@@ -5164,9 +5271,9 @@ def _chapter_from_bytes(data: bytes, fallback_title: str,
     # Image references in the flow are still raw here;
     # extract_epub_text resolves and vets them against the archive
     # and manifest, and a dropped one vanishes from the flow.
-    blocks = _drop_title_heading(
+    blocks = _normalize_scene_breaks(_drop_title_heading(
         title,
-        _blocks_from_xml(root, rules))
+        _blocks_from_xml(root, rules)))
     return EpubChapter(
         title=title or fallback_title,
         paragraphs=[b for b in blocks if isinstance(b, str)],
@@ -5392,11 +5499,13 @@ def extract_epub_text(data: bytes) -> EpubText:
                 vetted_by_raw[id(image)] = vetted_image
                 image_count += 1
             chapter.images = vetted
-            chapter.blocks = [
+            chapter.blocks = _normalize_scene_breaks([
                 b if isinstance(b, str) else vetted_by_raw[id(b)]
                 for b in kept
                 if isinstance(b, str) or id(b) in vetted_by_raw
-            ]
+            ])
+            chapter.paragraphs = [
+                b for b in chapter.blocks if isinstance(b, str)]
             result.chapters.append(chapter)
             chapter_paths.append(resolved)
             if result.truncated:

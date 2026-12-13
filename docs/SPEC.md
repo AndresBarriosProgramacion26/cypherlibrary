@@ -591,7 +591,18 @@ links, emphasis, and list items, XHTML and HTML-fallback
 alike, a stray ``</br>`` included as a browser reads it;
 breaks at a block's edges dropped, a run of breaks inside
 it at most one empty line, no attribute of the element
-read)
+read), and the author's ``<hr>`` scene breaks (standing as
+their own ``hr`` block between the scenes they separate, in
+containers and inside paragraphs and list items, XHTML and
+HTML-fallback alike; the block's plain text is ``* * *`` so
+search and the reader agree, and the reader renders a bare
+``<hr>`` with no attribute or style from the book; a run of
+consecutive breaks collapses to one and a break at a
+chapter's edge is dropped; a hidden break — ``display:
+none``, the ``hidden`` attribute, ``visibility: hidden``,
+stated zero opacity — stays hidden, a descendant stating
+``visibility: visible`` shows again, and a break inside a
+table cell or caption is only a separator between its words)
 for footnote
 markers and formula indices, nested,
 around and inside links and table cells, wrapping whole

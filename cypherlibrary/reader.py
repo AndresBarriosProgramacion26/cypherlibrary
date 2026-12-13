@@ -425,11 +425,16 @@ def _dir_attr(block: object) -> str:
 def _block_html(block: object, inner: str) -> str:
     """One extracted block in the book's own structure: a heading
     below the chapter title's level, a quotation, a preformatted
-    block, or a plain paragraph, aligned as the book states.
-    List items are grouped by the caller. The kind, alignment,
-    and direction are extraction's allowlists, never book
-    markup."""
+    block, a scene break, or a plain paragraph, aligned as the
+    book states. List items are grouped by the caller. The kind,
+    alignment, and direction are extraction's allowlists, never
+    book markup."""
     kind = getattr(block, "kind", "p")
+    if kind == "hr":
+        # A scene break is a bare rule: its plain text
+        # ("* * *", for search) is not shown, and no attribute
+        # or style from the book rides along.
+        return "<hr>"
     align = _align_attr(block)
     direction = _dir_attr(block)
     if kind in ("h1", "h2", "h3", "h4", "h5", "h6"):

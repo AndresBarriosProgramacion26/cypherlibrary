@@ -575,7 +575,15 @@ that a work they care about has enough copies. Those are the product.
   ``</br>`` included as a browser reads it; breaks at a
   block's edges are dropped and a run of breaks inside it is
   at most one empty line, and no attribute of the element is
-  read. Font
+  read. A scene break stated with ``<hr>`` stands as its own
+  block between the scenes it separates — in containers and
+  inside paragraphs and list items, XHTML and HTML-fallback
+  alike — with ``* * *`` as its plain text so search agrees,
+  shown in the reader as a bare rule with no attribute or
+  style from the book read; consecutive breaks collapse to
+  one and a break at a chapter's edge is dropped, a hidden
+  break stays hidden, and one inside a table cell is only a
+  separator between its words. Font
   families,
   colours, and sizes from the book are still not read.
   Still
