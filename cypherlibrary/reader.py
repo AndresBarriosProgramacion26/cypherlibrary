@@ -65,6 +65,7 @@ from .epub_text import (
 )
 from .pdf_text import PdfTextError, extract_pdf_image, extract_pdf_text
 from .node import Node
+from .peers import literal_ip_for_host
 from .reading import MAX_NOTE_LENGTH, STATUSES, ReadingState
 from .search import SearchFilters
 from .work import IntegrityError, is_hex, is_valid_work_id
@@ -83,7 +84,6 @@ _CONTENT_TYPES = {
     "txt": "text/plain; charset=utf-8",
     "md": "text/markdown; charset=utf-8",
 }
-_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 _PAGE_CSP = (
     "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; "
     "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
@@ -1694,19 +1694,46 @@ class Reader:
         return _page(pseudonym, "".join(parts))
 
 
+def _is_loopback_name(host: str) -> bool:
+    """True only for a name/address that *is* loopback, judged whole.
+
+    A prefix test is not enough: ``127.evil.example`` and
+    ``127.0.0.1.evil.example`` are public DNS names an attacker can
+    register and rebind to 127.0.0.1, yet both start with ``127.``.
+    The whole host is judged instead — ``localhost`` (trailing dot
+    included, and its special-use subdomains, which no one can
+    register) or a literal address, in every spelling the resolver
+    accepts (``127.1``, ``2130706433``), that lies in loopback space.
+    """
+    name = host.strip().lower().rstrip(".")
+    if name == "localhost" or name.endswith(".localhost"):
+        return True
+    ip = literal_ip_for_host(name)
+    return ip is not None and ip.is_loopback
+
+
 def _is_loopback_bind(host: str) -> bool:
-    return host in _LOOPBACK_HOSTS or host.startswith("127.")
+    return _is_loopback_name(host)
 
 
 def _host_header_is_loopback(header: str | None) -> bool:
     if not header:
         return False
     host = header.strip().lower()
-    if host.startswith("["):  # [::1]:8789
-        host = host[1:].split("]", 1)[0]
-    else:
-        host = host.split(":", 1)[0]
-    return host in _LOOPBACK_HOSTS or host.startswith("127.")
+    if host.startswith("["):  # [::1]:8789 — nothing may follow the ]
+        closing = host.find("]")
+        if closing < 0:
+            return False
+        rest = host[closing + 1:]
+        if rest and not (rest.startswith(":") and rest[1:].isdigit()):
+            return False
+        return _is_loopback_name(host[1:closing])
+    if host.count(":") > 1:  # bare IPv6 without brackets is not a Host
+        return False
+    name, colon, port = host.partition(":")
+    if colon and not port.isdigit():
+        return False
+    return _is_loopback_name(name)
 
 
 def make_reader_server(

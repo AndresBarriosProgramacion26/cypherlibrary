@@ -693,6 +693,22 @@ says plainly which is which.
   design goal is preservation without a central kill switch — it is
   not a legal opinion and not a shield.
 
+- **A `127.`-prefixed public name passed the reader's rebinding
+  guard (reader host-guard slice, 2026-12-13).** The loopback
+  reader judged its `Host` header by prefix
+  (`host.startswith("127.")`), so `127.evil.example` and
+  `127.0.0.1.evil.example` — public DNS names anyone can register
+  and rebind to 127.0.0.1 — were answered 200 with the whole shelf,
+  exactly the attack the guard exists to stop; junk after a
+  bracketed IPv6 host (`[::1]evil`) and a non-numeric port also
+  passed, and binding `127.evil.example` counted as a loopback
+  bind. Fix: the whole host is judged — `localhost` (trailing dot
+  and special-use subdomains included) or a literal address, in
+  every spelling the resolver accepts, inside loopback space —
+  reusing the shared address judgement; the bind check uses the
+  same whole-host test. Remaining: binding beyond loopback still
+  publishes the shelf unauthenticated by the operator's choice.
+
 ## Design stance
 
 Every limit above is stated in the open because a preservation tool
@@ -700,3 +716,4 @@ that overclaims will eventually be trusted with something irreplaceable
 and fail silently. The honest promise is narrower and stronger: *no
 single removal works, every copy can be verified, and keeping a work
 alive is as simple as one volunteer deciding to.*
+

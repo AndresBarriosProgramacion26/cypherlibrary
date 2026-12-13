@@ -885,9 +885,11 @@ operator's explicit action. Catalog metadata is untrusted input:
 fields are HTML-escaped, downloads are attachments with `nosniff`
 and a sandbox policy, and pages carry a no-script
 Content-Security-Policy. The reader binds loopback by default and,
-when so bound, refuses non-loopback `Host` headers so a public
-hostname rebound to 127.0.0.1 cannot read the shelf through the
-operator's browser. Binding beyond loopback publishes every held
+when so bound, refuses non-loopback `Host` headers — the whole
+host is judged (`localhost` or a literal loopback address in any
+resolver spelling), never a prefix, so a public name like
+`127.evil.example` rebound to 127.0.0.1 cannot read the shelf
+through the operator's browser. Binding beyond loopback publishes every held
 work to whoever can reach the port; serving peers is `serve`.
 
 Reading progress (want/reading/finished, percent, bookmark note) is

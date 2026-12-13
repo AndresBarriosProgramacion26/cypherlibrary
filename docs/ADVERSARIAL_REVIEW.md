@@ -507,3 +507,16 @@ audit — that remains a v1.0 roadmap item.
   operator's network is still not detected (validation does not
   resolve), and an explicitly typed `sync <url>` / `check-address`
   still dials exactly what the operator named.
+
+- **Reader Host guard was a prefix test.** Reproduced over HTTP:
+  the loopback reader answered 200 to `Host: 127.evil.example` and
+  `Host: 127.0.0.1.evil.example`, public names an attacker can
+  register and rebind to 127.0.0.1 — the DNS-rebinding attack the
+  guard exists to stop, reading the whole shelf through the
+  operator's browser. `[::1]evil`, a non-numeric port, and a
+  `127.evil.example` bind also passed as "loopback". The whole host
+  is now judged with the shared address parser: `localhost`
+  (trailing dot, special-use subdomains) or a literal loopback
+  address in any resolver spelling; bind and header share the test.
+  Remaining: binding beyond loopback publishes the shelf
+  unauthenticated, by the operator's explicit choice.
