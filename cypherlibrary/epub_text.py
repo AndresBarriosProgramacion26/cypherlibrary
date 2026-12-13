@@ -171,8 +171,9 @@ class EpubEmphasis:
     ``<strong>``/``<b>``, ``sub``/``sup`` for ``<sub>``/``<sup>``
     (a footnote marker, a formula's exponent), ``code``/``small``/
     ``s``/``mark``/``q``/``abbr``/``dfn``/``cite``/``kbd``/``var``/
-    ``ins``/``samp`` for their tags, combined when
-    nested. Only the allowlisted words can ride here — the book's
+    ``ins``/``samp`` for their tags, and ``upper``/``lower``/
+    ``capitalize`` for a stated CSS ``text-transform``, combined
+    when nested. Only the allowlisted words can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
 
@@ -209,13 +210,18 @@ class EpubEmphasis:
 # whose ``<del>`` half already reads as struck through; its
 # ``cite``/``datetime`` attributes are never read), and
 # ``<samp>`` (sample output from a program, not words the
-# author wrote); everything else
+# author wrote); a stated CSS ``text-transform`` (the chapter
+# heading set in capitals by class, the small-caps opening line)
+# states how the words are shown the same way, as ``upper``/
+# ``lower``/``capitalize`` — shown, not rewritten: the extracted
+# plain text keeps the author's own casing for search; everything
+# else
 # about the book's inline markup (font families, colours, sizes)
 # stays unread.
 _EMPHASIS_KINDS = frozenset(
     {"em", "strong", "sub", "sup", "code", "small", "s",
      "mark", "q", "abbr", "dfn", "cite", "kbd", "var",
-     "ins", "samp"})
+     "ins", "samp", "upper", "lower", "capitalize"})
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
     "sub": "sub", "sup": "sup", "code": "code", "small": "small",
@@ -233,7 +239,8 @@ def _clean_emphasis(emphasis) -> frozenset:
 
 def _emphasis_for(tag: str, current: frozenset,
                   vertical: str = "",
-                  font: tuple = ("", "", "")) -> frozenset:
+                  font: tuple = ("", "", ""),
+                  transform: str = "") -> frozenset:
     """The emphasis/position inside one element: its tag's kind,
     with a stated CSS ``vertical-align`` winning over both the
     tag's default position and any inherited one, as in a
@@ -244,11 +251,14 @@ def _emphasis_for(tag: str, current: frozenset,
     style="font-style: normal">`` is not italic; a ``.bold`` span
     inside plain text is strong, a ``font-weight: normal`` span
     inside ``<strong>`` is not), and stated CSS
-    ``text-decoration`` switches strikethrough the same way.
-    ``vertical`` is "", "sup", "sub", or "baseline" and ``font``
-    is (em, strong, s) states of "", "on", or "off" — already
-    reduced from the book's CSS by
-    ``_vertical_align``/``_font_emphasis``."""
+    ``text-decoration`` switches strikethrough the same way,
+    and a stated CSS ``text-transform`` replaces any inherited
+    one (``none`` returns the words to their own casing).
+    ``vertical`` is "", "sup", "sub", or "baseline", ``font``
+    is (em, strong, s) states of "", "on", or "off", and
+    ``transform`` is "", "upper", "lower", "capitalize", or
+    "none" — already reduced from the book's CSS by
+    ``_vertical_align``/``_font_emphasis``/``_text_transform``."""
     kind = _EMPHASIS_TAGS.get(tag)
     result = current | {kind} if kind else current
     if vertical == "baseline":
@@ -260,6 +270,10 @@ def _emphasis_for(tag: str, current: frozenset,
             result = result | {word}
         elif state == "off":
             result = result - {word}
+    if transform:
+        result = result - {"upper", "lower", "capitalize"}
+        if transform != "none":
+            result = result | {transform}
     return result
 
 
@@ -373,6 +387,16 @@ _TEXT_DECORATIONS = {"line-through", "none",
                      "underline line-through",
                      "line-through underline"}
 
+# The only text transforms a run may carry: ``uppercase``/
+# ``lowercase``/``capitalize`` state how the words are shown (a
+# heading set in capitals by class) and ``none`` returns them to
+# their own casing. ``full-width``/``full-size-kana`` state a
+# glyph substitution this reader does not render and are not
+# read. The extracted plain text is never rewritten — search
+# keeps the author's casing; only the showing changes.
+_TEXT_TRANSFORMS = {"uppercase": "upper", "lowercase": "lower",
+                    "capitalize": "capitalize", "none": "none"}
+
 
 @dataclass(frozen=True)
 class _CssAlignRule:
@@ -381,8 +405,9 @@ class _CssAlignRule:
     combinators, pseudo-classes, or attribute selectors; a rule
     using those is not read), the property it states
     (``text-align``, ``vertical-align``, ``list-style-type``,
-    ``font-style``, ``font-weight``, ``text-decoration``, or
-    ``text-decoration-line``) and its allowlisted
+    ``font-style``, ``font-weight``, ``text-decoration``,
+    ``text-decoration-line``, or ``text-transform``) and its
+    allowlisted
     value, and its place in the cascade. Nothing else of the
     stylesheet is kept."""
 
@@ -454,7 +479,9 @@ def _parse_css_rules(text: str, order: int) -> list:
                               ("text-decoration",
                                _TEXT_DECORATIONS),
                               ("text-decoration-line",
-                               _TEXT_DECORATIONS)):
+                               _TEXT_DECORATIONS),
+                              ("text-transform",
+                               _TEXT_TRANSFORMS)):
             value, important = _css_declaration(
                 declarations, prop, allowed)
             if value:
@@ -611,6 +638,20 @@ def _font_emphasis(style: str | None,
     struck = ("on" if "line-through" in decoration
               else "off" if decoration == "none" else "")
     return (em, strong, struck)
+
+
+def _text_transform(style: str | None,
+                    rules: list | None = None, tag: str = "",
+                    class_attr: str | None = None,
+                    element_id: str | None = None) -> str:
+    """An element's stated CSS ``text-transform``, reduced to
+    "upper", "lower", "capitalize", "none", or "" when it
+    states none this reader honours, under the same cascade as
+    alignment. ``none`` is stated, not absent: it returns words
+    an enclosing element transformed to their own casing."""
+    value = _cascaded(style, "text-transform", _TEXT_TRANSFORMS,
+                      rules, tag, class_attr, element_id)
+    return _TEXT_TRANSFORMS.get(value, "")
 
 
 def _list_style(style: str | None, type_attr: str | None,
@@ -1175,7 +1216,9 @@ def _inline_flow(
         _vertical_align(element.get("style"), rules, tag,
                         element.get("class"), element.get("id")),
         _font_emphasis(element.get("style"), rules, tag,
-                       element.get("class"), element.get("id")))
+                       element.get("class"), element.get("id")),
+        _text_transform(element.get("style"), rules, tag,
+                        element.get("class"), element.get("id")))
     _append_text(buffer, element.text or "", href, emphasis)
     for child in element:
         tag = _local_name(child.tag)
@@ -1226,7 +1269,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             _vertical_align(node.get("style"), rules, node_tag,
                             node.get("class"), node.get("id")),
             _font_emphasis(node.get("style"), rules, node_tag,
-                           node.get("class"), node.get("id")))
+                           node.get("class"), node.get("id")),
+            _text_transform(node.get("style"), rules, node_tag,
+                            node.get("class"), node.get("id")))
         if node.text:
             runs.append((node.text, href, emphasis))
         for child in node:
@@ -1442,7 +1487,10 @@ def _blocks_from_xml(root: ElementTree.Element,
                             element.get("id")),
             _font_emphasis(element.get("style"), rules, tag,
                            element.get("class"),
-                           element.get("id")))
+                           element.get("id")),
+            _text_transform(element.get("style"), rules, tag,
+                            element.get("class"),
+                            element.get("id")))
         # Alignment inherits: a centred container centres the
         # blocks inside it unless a block states its own.
         align = _alignment(element.get("style"),
@@ -1642,7 +1690,9 @@ class _TextHTMLParser(HTMLParser):
         # em/strong/sub/sup/code/small/s from a tag,
         # vsup/vsub/baseline from a stated CSS vertical-align, or
         # em-on/em-off/strong-on/strong-off/s-on/s-off from stated
-        # font-style/font-weight/text-decoration.
+        # font-style/font-weight/text-decoration, or
+        # tt-upper/tt-lower/tt-capitalize/tt-none from a stated
+        # text-transform.
         self._emphasis_stack: list = []
         self._skip_depth = 0
         self._in_title = False
@@ -1681,7 +1731,9 @@ class _TextHTMLParser(HTMLParser):
         and ``baseline`` returns to the line, a stated
         font-style/font-weight/text-decoration switches its
         emphasis on or off
-        over the tag and inheritance, while nested
+        over the tag and inheritance, a stated text-transform
+        replaces any inherited one (tt-none returns the words to
+        their own casing), while nested
         ``<sub>``/``<sup>`` tags keep both, as in the XML path."""
         result: frozenset = frozenset()
         for _tag, kind in self._emphasis_stack:
@@ -1689,15 +1741,25 @@ class _TextHTMLParser(HTMLParser):
                 result = result - {"sub", "sup"}
             elif kind in ("vsup", "vsub"):
                 result = (result - {"sub", "sup"}) | {kind[1:]}
+            elif kind.startswith("tt-"):
+                result = result - {"upper", "lower", "capitalize"}
+                if kind != "tt-none":
+                    result = result | {kind[3:]}
             elif kind.endswith("-on"):
                 result = result | {kind[:-3]}
             elif kind.endswith("-off"):
                 result = result - {kind[:-4]}
-            else:
+            elif kind:
                 result = result | {kind}
         return result
 
     def _push_emphasis(self, tag, values: dict) -> None:
+        # A sentinel opens each element's entries, so closing
+        # an inner element removes only its own — nested spans
+        # stating opposite emphasis (a plain span inside an
+        # italic one) must not take the outer span's entries
+        # with them when they close.
+        self._emphasis_stack.append((tag, ""))
         kind = _EMPHASIS_TAGS.get(tag)
         if kind:
             self._emphasis_stack.append((tag, kind))
@@ -1717,18 +1779,28 @@ class _TextHTMLParser(HTMLParser):
             if state:
                 self._emphasis_stack.append(
                     (tag, f"{word}-{state}"))
+        transform = _text_transform(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if transform:
+            self._emphasis_stack.append((tag, f"tt-{transform}"))
 
     def _pop_emphasis(self, tag) -> None:
-        # Remove the innermost element's entries (its tag kind
-        # and/or vertical marker, pushed together).
+        # Remove only the innermost open element of this tag:
+        # from its sentinel to the next element's sentinel.
+        # Entries pushed inside it stay — a misnested
+        # ``<em><strong></em> depois</strong>`` keeps the strong
+        # for "depois", as a browser reads it — and an outer
+        # element of the same tag keeps its own entries when an
+        # inner one closes.
         for position in range(
                 len(self._emphasis_stack) - 1, -1, -1):
-            if self._emphasis_stack[position][0] == tag:
-                start = position
-                while (start > 0 and self._emphasis_stack[
-                        start - 1][0] == tag):
-                    start -= 1
-                del self._emphasis_stack[start:position + 1]
+            if self._emphasis_stack[position] == (tag, ""):
+                end = position + 1
+                while (end < len(self._emphasis_stack)
+                       and self._emphasis_stack[end][1] != ""):
+                    end += 1
+                del self._emphasis_stack[position:end]
                 return
 
     def _flush(self, kind: str | None = None) -> None:

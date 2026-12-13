@@ -351,7 +351,13 @@ that a work they care about has enough copies. Those are the product.
   ``var``. ``<ins>`` (text inserted into the work, the other
   half of an edit whose ``<del>`` half reads as struck
   through; ``cite``/``datetime`` never read) and ``<samp>``
-  (sample program output) do too, as ``ins``/``samp``. Font families,
+  (sample program output) do too, as ``ins``/``samp``. A stated
+  CSS ``text-transform`` (``uppercase``/``lowercase``/
+  ``capitalize``, inline or stylesheet class, same cascade;
+  ``none`` returns words to their own casing over inheritance,
+  ``full-width`` not read) is shown, not rewritten — the plain
+  text keeps the author's casing for search — as
+  ``upper``/``lower``/``capitalize``. Font families,
   colours, and sizes from the book are still not read.
   Still
   missing: EPUB/PDF layout (CSS layout/positioning, visual

@@ -366,7 +366,8 @@ inherits from a container unless the block states its own;
 emphasis/position survives only as a subset of {``em``,
 ``strong``, ``sub``, ``sup``, ``code``, ``small``, ``s``,
 ``mark``, ``q``, ``abbr``, ``dfn``, ``cite``, ``kbd``,
-``var``, ``ins``, ``samp``} —
+``var``, ``ins``, ``samp``, ``upper``, ``lower``,
+``capitalize``} —
 ``<em>``/``<i>``, ``<strong>``/``<b>``, ``<sub>``/``<sup>``,
 ``<code>``, ``<small>``, ``<s>``/``<del>``/``<strike>``,
 ``<mark>`` (highlighted text), ``<q>`` (an inline quotation;
@@ -390,7 +391,11 @@ position wins over the tag's default and any inherited one,
 ``bold``/``bolder``/600-900 switch ``em``/``strong`` on,
 ``normal`` and numeric weights below 600 switch them off over
 a tag or inheritance, same cascade; ``lighter``, an
-``oblique`` angle, and a variable-font weight are not read)
+``oblique`` angle, and a variable-font weight are not read),
+and a stated CSS ``text-transform`` of ``uppercase``/
+``lowercase``/``capitalize`` (``none`` returns words to their
+own casing over inheritance; ``full-width`` is not read; shown,
+not rewritten, so plain text keeps the author's casing)
 for footnote
 markers and formula indices, nested,
 around and inside links and table cells, wrapping whole

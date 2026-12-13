@@ -118,7 +118,7 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     stated. Extraction already reduces it to a subset of
     {"em", "strong", "sub", "sup", "code", "small", "s",
     "mark", "q", "abbr", "dfn", "cite", "kbd", "var",
-    "ins", "samp"}; this
+    "ins", "samp", "upper", "lower", "capitalize"}; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -127,7 +127,8 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     keeps both, stacked as the book nested them in effect."""
     kinds = (set(emphasis) & {"em", "strong", "sub", "sup",
                               "code", "small", "s", "mark", "q",
-                              "abbr", "dfn", "cite", "kbd", "var", "ins", "samp"}
+                              "abbr", "dfn", "cite", "kbd", "var", "ins", "samp",
+                              "upper", "lower", "capitalize"}
              if isinstance(emphasis, (set, frozenset, list, tuple))
              else set())
     if "em" in kinds:
@@ -148,6 +149,19 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
                  "samp"):
         if word in kinds:
             escaped = f"<{word}>{escaped}</{word}>"
+    # A stated text-transform is shown, not rewritten: the words
+    # keep the author's casing in the page source (and in search)
+    # and the browser shows them transformed, from a fixed style
+    # per allowlisted word. Extraction states at most one; a
+    # hand-built run carrying several gets the first in this
+    # fixed order.
+    for word, shown in (("upper", "uppercase"),
+                        ("lower", "lowercase"),
+                        ("capitalize", "capitalize")):
+        if word in kinds:
+            escaped = (f'<span style="text-transform: {shown}">'
+                       f"{escaped}</span>")
+            break
     if "sub" in kinds:
         escaped = f"<sub>{escaped}</sub>"
     if "sup" in kinds:
