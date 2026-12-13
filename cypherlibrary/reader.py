@@ -56,6 +56,7 @@ from .epub_text import (
     EpubEmphasis,
     EpubLink,
     EpubParagraph,
+    EpubRuby,
     EpubTextError,
     extract_epub_image,
     extract_epub_text,
@@ -219,15 +220,53 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     return escaped
 
 
-def _segments_html(segments: list) -> str:
+def _segments_html(segments: list, _depth: int = 0) -> str:
     """Segments as HTML: every word escaped, emphasis rebuilt
-    from its allowlist, and a link run clickable only when
-    extraction vetted its target as a chapter of this book — the
-    anchor is built from that chapter index, never from anything
-    the book wrote."""
+    from its allowlist, a ruby group rebuilt as a bare
+    ``<ruby>`` with its annotation parts in bare ``<rt>``
+    elements (no attribute or style from the book; the
+    browser sets the annotation over the base at its own
+    default position and size, and the plain text's
+    parentheses are not shown), and a link run clickable only
+    when extraction vetted its target as a chapter of this
+    book — the anchor is built from that chapter index, never
+    from anything the book wrote."""
     parts = []
     for segment in segments:
-        if isinstance(segment, EpubLink) and segment.chapter is not None:
+        if isinstance(segment, EpubRuby):
+            if _depth >= 8 or not isinstance(
+                    segment.parts, (list, tuple)):
+                # Extraction never nests a ruby group; a
+                # hand-built one past a sane depth (or carrying
+                # junk) reads as its plain text, escaped.
+                parts.append(_esc(segment.text))
+                continue
+            inner = []
+            annotating = False
+            for part in segment.parts:
+                if not (isinstance(part, (list, tuple))
+                        and len(part) == 2):
+                    continue
+                role, run = part
+                rendered = _segments_html([run], _depth + 1)
+                if role == "annotation":
+                    # Consecutive annotation parts (an emphasized
+                    # syllable inside one reading) are one
+                    # annotation over the base, as the plain
+                    # text's one pair of parentheses states.
+                    if not annotating:
+                        inner.append("<rt>")
+                        annotating = True
+                    inner.append(rendered)
+                else:
+                    if annotating:
+                        inner.append("</rt>")
+                        annotating = False
+                    inner.append(rendered)
+            if annotating:
+                inner.append("</rt>")
+            parts.append(f"<ruby>{''.join(inner)}</ruby>")
+        elif isinstance(segment, EpubLink) and segment.chapter is not None:
             parts.append(
                 f'<a href="#chapter-{segment.chapter}">'
                 f"{_emphasized_html(_esc(segment.text), segment.emphasis)}"

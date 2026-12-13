@@ -602,7 +602,23 @@ chapter's edge is dropped; a hidden break — ``display:
 none``, the ``hidden`` attribute, ``visibility: hidden``,
 stated zero opacity — stays hidden, a descendant stating
 ``visibility: visible`` shows again, and a break inside a
-table cell or caption is only a separator between its words)
+table cell or caption is only a separator between its words),
+and ruby annotations (``<ruby>``/``<rt>`` kept as one
+``EpubRuby`` group of base/annotation parts — ``<rb>`` is
+base, ``<rtc>`` groups annotations, the ``<rp>`` fallback
+parentheses are never read — the reader rebuilding a bare
+``<ruby>``/``<rt>`` around the escaped parts with no
+attribute or style from the book, the browser setting the
+annotation over the base at its own default position, while
+the plain text states ``base(annotation)`` so search agrees;
+emphasis and vetted internal links inside or around the base
+or the annotation survive and are vetted like any other, in
+table cells, XHTML and HTML-fallback alike, sloppy HTML
+closing a base/annotation by implication and an unclosed
+ruby ending with its block; a hidden ruby or annotation
+stays hidden, a stray ``<rt>`` is an annotation with no
+base, and complex double-sided ``<rtc>`` grouping and
+nested ruby flatten to annotations in order)
 for footnote
 markers and formula indices, nested,
 around and inside links and table cells, wrapping whole

@@ -12,8 +12,12 @@ foreign content, animation, and every external reference are
 stripped and the document is rebuilt from vetted elements, since
 raw SVG can carry script; never anything outside the book), and the
 book's internal links (footnotes, cross-references) resolved to
-the chapter they point at, and its scene breaks (``<hr>``) kept
-as their own block between the scenes they separate. It is
+the chapter they point at, its scene breaks (``<hr>``) kept
+as their own block between the scenes they separate, and its
+ruby annotations (``<ruby>``/``<rt>`` — furigana, pinyin, a
+gloss over a word) kept as base text with its annotation, so
+the reader can show the annotation over the base while the
+plain text reads ``base(annotation)``. It is
 deliberately *not* an EPUB renderer: no layout, no scripts, no
 external resources — a link that points outside the book, or at a
 file the reading order does not include, is kept as plain text and
@@ -110,7 +114,13 @@ _READABLE_MEDIA_TYPES = {
     "application/x-dtbook+xml",
 }
 _READABLE_EXTENSIONS = (".xhtml", ".html", ".htm")
-_SKIP_TAGS = {"script", "style", "head", "nav", "noscript", "template"}
+# ``rp`` is the ruby fallback punctuation a book states for
+# readers without ruby support (the parentheses around an
+# annotation): this reader has ruby, and the plain text states
+# its own parentheses, so the book's fallback is never read —
+# keeping it would double them in one showing or the other.
+_SKIP_TAGS = {"script", "style", "head", "nav", "noscript",
+              "template", "rp"}
 _BLOCK_TAGS = {
     "p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote",
     "pre", "dt", "dd", "figcaption", "caption", "tr", "address",
@@ -212,6 +222,73 @@ class EpubEmphasis:
         self.emphasis = _clean_emphasis(self.emphasis)
 
 
+@dataclass
+class EpubRuby:
+    """One ruby annotation group inside a paragraph: ``parts``
+    is a list of ``(role, segment)`` pairs in document order,
+    role ``"base"`` for the words being annotated (the text
+    directly in ``<ruby>``, or in ``<rb>``) and
+    ``"annotation"`` for the pronunciation or gloss over them
+    (``<rt>``, including one grouped in ``<rtc>``), each segment
+    a plain run, an :class:`EpubEmphasis`, or an
+    :class:`EpubLink` exactly as elsewhere in a paragraph — so
+    emphasis and a vetted internal link inside or around the
+    base or the annotation survive. Flattened onto the line,
+    base and annotation run together indistinguishably (a
+    furigana reading becomes part of the word), so the plain
+    ``text`` states the annotation in parentheses after its
+    base — ``base(annotation)`` per pair, consecutive
+    annotation parts sharing one pair of parentheses — and
+    full-text search reads that; the reader instead rebuilds
+    a bare ``<ruby>``/``<rt>`` around the escaped parts and
+    the browser sets the annotation over the base, so the
+    parentheses show only where no ruby rendering exists.
+    The book's own ``<rp>`` fallback parentheses are never
+    read (see ``_SKIP_TAGS``), and no attribute or style of
+    the ruby markup is kept. A stray ``<rt>`` with no base is
+    an annotation-only group — ``(annotation)`` in plain
+    text — rather than a crash or a silent flattening."""
+
+    parts: list = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        cleaned = []
+        if isinstance(self.parts, (list, tuple)):
+            for part in self.parts:
+                if (isinstance(part, (list, tuple))
+                        and len(part) == 2):
+                    role, segment = part
+                    cleaned.append((
+                        role if role in ("base", "annotation")
+                        else "base", segment))
+        self.parts = cleaned
+
+    @property
+    def text(self) -> str:
+        pieces: list = []
+        annotating = False
+        for role, segment in self.parts:
+            if role == "annotation" and not annotating:
+                pieces.append("(")
+                annotating = True
+            elif role != "annotation" and annotating:
+                pieces.append(")")
+                annotating = False
+            pieces.append(_segment_text(segment))
+        if annotating:
+            pieces.append(")")
+        return "".join(pieces)
+
+
+def _segment_text(segment) -> str:
+    """One segment's plain text: a link/emphasis/ruby run's own
+    ``text`` (a ruby's already states its parentheses), a plain
+    run itself."""
+    if isinstance(segment, (EpubLink, EpubEmphasis, EpubRuby)):
+        return segment.text
+    return segment if isinstance(segment, str) else str(segment)
+
+
 # The only emphasis/position a run may carry into the reader,
 # and the tags that state it. Italics carry meaning in a book — a
 # title, a thought, a foreign word — and a raised footnote marker
@@ -267,7 +344,14 @@ class EpubEmphasis:
 # ``direction: rtl`` by class, and ``ltr`` where a nested
 # passage switches back — as ``rtl``/``ltr``, so the reader
 # can set the run (and its block) in the direction the book
-# states instead of flattening it left-to-right; everything
+# states instead of flattening it left-to-right; and ruby —
+# ``ruby`` for words inside ``<ruby>``/``<rb>`` (the base) and
+# ``rt`` for words inside ``<rt>``/``<rtc>`` (the annotation
+# over it) — rides the same run machinery only until the
+# paragraph is built, where consecutive ruby runs coalesce
+# into one :class:`EpubRuby` and the two words are stripped
+# from its parts' emphasis, so they never render as emphasis
+# of their own; everything
 # else
 # about the book's inline markup (named font families,
 # colours) stays unread.
@@ -276,13 +360,14 @@ _EMPHASIS_KINDS = frozenset(
      "mark", "q", "abbr", "dfn", "cite", "kbd", "var",
      "ins", "samp", "upper", "lower", "capitalize",
      "small-caps", "all-small-caps", "spaced", "word-spaced",
-     "large", "mono", "rtl", "ltr"})
+     "large", "mono", "rtl", "ltr", "ruby", "rt"})
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
     "sub": "sub", "sup": "sup", "code": "code", "small": "small",
     "s": "s", "del": "s", "strike": "s", "mark": "mark", "q": "q",
     "abbr": "abbr", "dfn": "dfn", "cite": "cite", "kbd": "kbd",
     "var": "var", "ins": "ins", "samp": "samp",
+    "ruby": "ruby", "rb": "ruby", "rt": "rt", "rtc": "rt",
 }
 
 
@@ -2265,8 +2350,11 @@ class EpubParagraph(str):
     """A paragraph's plain text — a real ``str``, so search, the
     text cap, and equality with plain text work as before — carrying
     ``segments``: the same text split into plain runs,
-    :class:`EpubLink` runs, and :class:`EpubEmphasis` runs, in
-    order, for the reader to render internal links and emphasis
+    :class:`EpubLink` runs, :class:`EpubEmphasis` runs, and
+    :class:`EpubRuby` groups (whose plain text states
+    ``base(annotation)``), in
+    order, for the reader to render internal links, emphasis,
+    and ruby annotations
     where the book places them, and ``kind``: the
     block the book placed it in (``p``, a heading level, ``li``,
     ``blockquote``, ``pre``, ``tr``, ``dt``/``dd``, or ``hr`` for
@@ -2571,7 +2659,14 @@ def _inline_text(element: ElementTree.Element) -> str:
         if _local_name(child.tag) == "br":
             parts.append(" ")  # a break separates, never glues
         elif _local_name(child.tag) not in _SKIP_TAGS:
-            parts.append(_inline_text(child))
+            # A ruby annotation states itself in parentheses
+            # after its base, as in a paragraph's plain text,
+            # so a heading that is the chapter title reads the
+            # same in both places; ``rp`` is skipped above.
+            inner = _inline_text(child)
+            if _local_name(child.tag) == "rt" and inner:
+                inner = f"({inner})"
+            parts.append(inner)
         parts.append(child.tail or "")
     return "".join(parts)
 
@@ -2594,7 +2689,10 @@ def _visible_inline_text(element: ElementTree.Element,
             if visible:
                 parts.append(" ")
         elif _local_name(child.tag) not in _SKIP_TAGS:
-            parts.append(_visible_inline_text(child, rules, visible))
+            inner = _visible_inline_text(child, rules, visible)
+            if _local_name(child.tag) == "rt" and inner:
+                inner = f"({inner})"
+            parts.append(inner)
         if visible:
             parts.append(child.tail or "")
     return "".join(parts)
@@ -2703,6 +2801,78 @@ def _append_text(
         buffer.append(raw)
 
 
+def _ruby_role(emphasis: frozenset) -> str:
+    """The ruby role a raw run states: ``"annotation"`` inside
+    ``<rt>``/``<rtc>``, ``"base"`` inside ``<ruby>``/``<rb>``
+    but outside an annotation, ``""`` outside ruby entirely.
+    A stray ``<rt>`` states an annotation with no base."""
+    if "rt" in emphasis:
+        return "annotation"
+    return "base" if "ruby" in emphasis else ""
+
+
+def _append_segment(segments: list, cleaned: str,
+                    href: str | None,
+                    emphasis: frozenset) -> None:
+    """Append one cleaned run to a paragraph's segments,
+    merging with the previous segment where they are the same
+    kind. Consecutive ruby runs coalesce into one
+    :class:`EpubRuby` — base and annotation parts in order,
+    the ``ruby``/``rt`` words stripped from each part's own
+    emphasis — so the reader rebuilds one ``<ruby>`` around
+    them and the plain text states ``base(annotation)``; a
+    non-ruby run (a word, a separating space) ends the group,
+    as a second ``<ruby>`` element after a space is a second
+    group in the book too."""
+    emphasis = _clean_emphasis(emphasis)
+    role = _ruby_role(emphasis)
+    part_emphasis = emphasis - {"ruby", "rt"}
+    if href is not None:
+        segment: object = EpubLink(
+            cleaned, href, emphasis=part_emphasis)
+    elif part_emphasis:
+        segment = EpubEmphasis(cleaned, part_emphasis)
+    else:
+        segment = cleaned
+    if role:
+        last = segments[-1] if segments else None
+        if not isinstance(last, EpubRuby):
+            last = EpubRuby()
+            segments.append(last)
+        if last.parts and last.parts[-1][0] == role:
+            previous = last.parts[-1][1]
+            if (isinstance(previous, EpubLink)
+                    and isinstance(segment, EpubLink)
+                    and previous.href == segment.href
+                    and previous.emphasis == segment.emphasis):
+                previous.text += cleaned
+                return
+            if (isinstance(previous, EpubEmphasis)
+                    and isinstance(segment, EpubEmphasis)
+                    and previous.emphasis == segment.emphasis):
+                previous.text += cleaned
+                return
+            if type(previous) is str and type(segment) is str:
+                last.parts[-1] = (role, previous + cleaned)
+                return
+        last.parts.append((role, segment))
+        return
+    last = segments[-1] if segments else None
+    if (isinstance(last, EpubLink)
+            and isinstance(segment, EpubLink)
+            and last.href == segment.href
+            and last.emphasis == segment.emphasis):
+        last.text += cleaned
+    elif (isinstance(last, EpubEmphasis)
+            and isinstance(segment, EpubEmphasis)
+            and last.emphasis == segment.emphasis):
+        last.text += cleaned
+    elif type(last) is str and type(segment) is str:
+        segments[-1] += cleaned
+    else:
+        segments.append(segment)
+
+
 def _preserved_paragraph(runs: list, kind: str, align: str,
                          list_info: tuple, direction: str,
                          indent: str,
@@ -2748,9 +2918,7 @@ def _preserved_paragraph(runs: list, kind: str, align: str,
         if segments:
             # A break run split across run boundaries is
             # still at most one empty line.
-            previous = segments[-1]
-            previous_text = (previous.text if isinstance(
-                previous, (EpubLink, EpubEmphasis)) else previous)
+            previous_text = _segment_text(segments[-1])
             excess = (len(previous_text)
                       - len(previous_text.rstrip("\n"))
                       + len(cleaned) - len(cleaned.lstrip("\n"))
@@ -2759,28 +2927,8 @@ def _preserved_paragraph(runs: list, kind: str, align: str,
                 cleaned = cleaned[excess:]
                 if not cleaned:
                     continue
-        last = segments[-1] if segments else None
-        if href is not None:
-            if (isinstance(last, EpubLink) and last.href == href
-                    and last.emphasis == emphasis):
-                last.text += cleaned
-            else:
-                segments.append(
-                    EpubLink(cleaned, href, emphasis=emphasis))
-        elif emphasis:
-            if (isinstance(last, EpubEmphasis)
-                    and last.emphasis == emphasis):
-                last.text += cleaned
-            else:
-                segments.append(EpubEmphasis(cleaned, emphasis))
-        elif isinstance(last, str):
-            segments[-1] += cleaned
-        else:
-            segments.append(cleaned)
-    text = "".join(
-        segment.text if isinstance(
-            segment, (EpubLink, EpubEmphasis)) else segment
-        for segment in segments)
+        _append_segment(segments, cleaned, href, emphasis)
+    text = "".join(_segment_text(segment) for segment in segments)
     if not text.strip():
         return None
     return EpubParagraph(
@@ -2807,10 +2955,13 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
     """One paragraph from raw (text, href-or-None, emphasis) runs,
     or None when the runs hold no words. The paragraph's plain
     text is the runs cleaned together, exactly as before links
-    existed; the segments are the same words split at link and
-    emphasis boundaries, with the separating space as its own
+    existed — except a ruby annotation, whose plain text
+    states ``base(annotation)`` so base and annotation never
+    run together; the segments are the same words split at
+    link, emphasis, and ruby boundaries, with the separating
+    space as its own
     plain run (so a run's own text never carries the spaces
-    around it).
+    around it, an authored space inside a ruby group aside).
 
     A block whose stated ``white_space`` preserves breaks (or
     a ``pre`` block stating none, which a browser's own
@@ -2876,43 +3027,67 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
             list_style=list_info[3] if len(list_info) > 3 else "",
             direction=direction, indent=indent,
             line_height=line_height, inset=inset, shaded=shaded, bordered=bordered)
-    text = _clean_text("".join(raw for raw, _, _ in runs))
-    if not text:
-        return None
     segments = []
-    previous_raw = ""
+    # The whitespace between one cleaned run and the next, so a
+    # separating space is stated once — and so source formatting
+    # inside a ruby group (the newline and indent a pretty-
+    # printed chapter puts between base and annotation) can be
+    # told from an authored space between two annotated words.
+    gap = ""
+    gap_in_ruby = False
+    previous_trailing = ""
+    previous_in_ruby = False
     for raw, href, emphasis in runs:
         cleaned = _clean_text(raw)
         if not cleaned:
-            previous_raw = raw or previous_raw
+            gap += raw
+            gap_in_ruby = gap_in_ruby or bool(
+                raw.strip() == "" and raw
+                and _ruby_role(_clean_emphasis(emphasis)))
             continue
-        if segments and (raw[:1].isspace()
-                         or previous_raw[-1:].isspace()):
-            last = segments[-1]
-            last_text = (last.text if isinstance(
-                last, (EpubLink, EpubEmphasis)) else last)
-            if not last_text.endswith(" "):
+        leading = raw[:len(raw) - len(raw.lstrip())]
+        between = previous_trailing + gap + leading
+        role = _ruby_role(_clean_emphasis(emphasis))
+        # Whether the whitespace between the runs sits inside
+        # the ruby group (a space between two annotated words
+        # of one group) or outside it (the space between two
+        # groups, which ends the first).
+        between_in_ruby = (
+            gap_in_ruby
+            or (previous_trailing and previous_in_ruby)
+            or (leading and role))
+        prefix = ""
+        if segments and between:
+            continuing_ruby = (
+                role and isinstance(segments[-1], EpubRuby)
+                and between_in_ruby)
+            if continuing_ruby:
+                # An annotation attaches to its base, never a
+                # space away from it in the plain text, and
+                # formatting whitespace inside the group (a
+                # newline and indent between base and
+                # annotation, or between pairs) separates
+                # nothing. An authored space inside the group —
+                # between two annotated words, or inside a
+                # multi-word base or annotation — still
+                # separates, as part of the run it precedes, so
+                # the group stays one group.
+                last_role = (segments[-1].parts[-1][0]
+                             if segments[-1].parts else "")
+                if ("\n" not in between and "\r" not in between
+                        and not (role == "annotation"
+                                 and last_role == "base")):
+                    prefix = " "
+            elif not _segment_text(segments[-1]).endswith(" "):
                 segments.append(" ")
-        emphasis = _clean_emphasis(emphasis)
-        last = segments[-1] if segments else None
-        if href is not None:
-            if (isinstance(last, EpubLink) and last.href == href
-                    and last.emphasis == emphasis):
-                last.text += cleaned
-            else:
-                segments.append(
-                    EpubLink(cleaned, href, emphasis=emphasis))
-        elif emphasis:
-            if (isinstance(last, EpubEmphasis)
-                    and last.emphasis == emphasis):
-                last.text += cleaned
-            else:
-                segments.append(EpubEmphasis(cleaned, emphasis))
-        elif isinstance(last, str):
-            segments[-1] += cleaned
-        else:
-            segments.append(cleaned)
-        previous_raw = raw
+        _append_segment(segments, prefix + cleaned, href, emphasis)
+        gap = ""
+        gap_in_ruby = False
+        previous_trailing = raw[len(raw.rstrip()):]
+        previous_in_ruby = bool(role)
+    text = "".join(_segment_text(segment) for segment in segments)
+    if not text:
+        return None
     return EpubParagraph(
         text, segments, kind, align=align,
         list_kind=list_info[0] if list_info else "",
@@ -4324,6 +4499,21 @@ class _TextHTMLParser(HTMLParser):
                 del self._emphasis_stack[position:end]
                 return
 
+    def _pop_ruby_parts(self, parts=("rt", "rb", "rtc")) -> None:
+        # Sloppy HTML closes a ruby base/annotation by
+        # implication: a new ``<rt>``/``<rb>``/``<rtc>`` ends
+        # the open one (so the next base is not read as part
+        # of the previous annotation; a new ``<rt>`` inside an
+        # ``<rtc>`` keeps the container), and ``</ruby>`` ends
+        # whatever part it left open, so the words after the
+        # group are not read as annotation. An unclosed ruby
+        # itself ends with its block, whose start/end clears
+        # the emphasis stack, as an unclosed ``<sup>`` does.
+        for part in parts:
+            while any(tag == part
+                      for tag, _kind in self._emphasis_stack):
+                self._pop_emphasis(part)
+
     def _flush(self, kind: str | None = None,
                direction: str | None = None) -> None:
         effective = kind or self._effective_kind()
@@ -4744,6 +4934,10 @@ class _TextHTMLParser(HTMLParser):
                 and tag not in ("tr", "td", "th", "thead", "tbody",
                                 "tfoot")):
             self._tables.pop()  # the implied table is over
+        if tag in ("rt", "rb", "rtc") and not self._skip_depth:
+            self._pop_ruby_parts(
+                ("rt", "rb") if tag == "rt"
+                else ("rt", "rb", "rtc"))
         if tag in ("html", "body"):
             # Kept for a direction stated there; the blocks
             # inside inherit it (see _document_direction).
@@ -5053,6 +5247,9 @@ class _TextHTMLParser(HTMLParser):
         elif tag == "a":
             if self._link_stack:
                 self._link_stack.pop()
+            self._pop_emphasis(tag)
+        elif tag in ("ruby", "rtc"):
+            self._pop_ruby_parts()
             self._pop_emphasis(tag)
         elif tag in _EMPHASIS_TAGS:
             self._pop_emphasis(tag)
@@ -5537,7 +5734,19 @@ def extract_epub_text(data: bytes) -> EpubText:
             runs = list(block.segments)
             for cell in block.cells:
                 runs.extend(cell.segments)
+            # A link inside a ruby base or annotation (or
+            # around the whole group, which extraction states
+            # as a link part on each side) is vetted like any
+            # other; the row/cell sharing above still counts
+            # it once, by identity.
+            expanded: list = []
             for segment in runs:
+                if isinstance(segment, EpubRuby):
+                    expanded.extend(
+                        part for _role, part in segment.parts)
+                else:
+                    expanded.append(segment)
+            for segment in expanded:
                 if id(segment) in seen:
                     continue
                 seen.add(id(segment))

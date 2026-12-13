@@ -583,7 +583,24 @@ that a work they care about has enough copies. Those are the product.
   style from the book read; consecutive breaks collapse to
   one and a break at a chapter's edge is dropped, a hidden
   break stays hidden, and one inside a table cell is only a
-  separator between its words. Font
+  separator between its words. Ruby annotations
+  (``<ruby>``/``<rt>`` — furigana, pinyin, a gloss over a
+  word) keep base and annotation apart instead of running
+  together on the line: ``<rb>`` is base, ``<rtc>`` groups
+  annotations, the ``<rp>`` fallback parentheses are never
+  read, and the reader rebuilds a bare ``<ruby>``/``<rt>``
+  around the escaped parts with no attribute or style from
+  the book read, the browser setting the annotation over
+  the base at its own default position and size, while the
+  extracted plain text reads ``base(annotation)`` so search
+  agrees. Emphasis and vetted internal links inside or
+  around the base or the annotation survive, in table
+  cells, XHTML and HTML-fallback alike (sloppy HTML closing
+  a base/annotation by implication, an unclosed ruby ending
+  with its block); a hidden ruby or annotation stays
+  hidden, and a stray ``<rt>`` reads as an annotation with
+  no base. Complex double-sided ``<rtc>`` grouping and
+  nested ruby are flattened to annotations in order. Font
   families,
   colours, and sizes from the book are still not read.
   Still
