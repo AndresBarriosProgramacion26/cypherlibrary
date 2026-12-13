@@ -64,9 +64,12 @@ class TrustList:
     blocked: set = field(default_factory=set)
 
     def __post_init__(self) -> None:
-        self.blocked = {normalize_curator_key(key) for key in self.blocked}
+        # The cap is checked on the raw input, before normalizing:
+        # a file with millions of duplicate entries must be refused
+        # without scanning them all first.
         if len(self.blocked) > MAX_BLOCKED_CURATORS:
             raise ValueError("too many blocked curators")
+        self.blocked = {normalize_curator_key(key) for key in self.blocked}
 
     def is_blocked(self, curator: object) -> bool:
         return isinstance(curator, str) and curator.lower() in self.blocked
@@ -104,7 +107,13 @@ class TrustList:
         blocked = data.get("blocked", [])
         if not isinstance(blocked, list):
             raise ValueError("trust list 'blocked' must be a list")
-        return cls(blocked=set(blocked))
+        if len(blocked) > MAX_BLOCKED_CURATORS:
+            raise ValueError("too many blocked curators")
+        # Iterate the list itself, never set(blocked) first: an
+        # unhashable entry (a nested list from a damaged file) must
+        # be a named ValueError the fail-closed loader reports, not
+        # a TypeError traceback at startup.
+        return cls(blocked=blocked)
 
 
 # -- shared signed blocklists ---------------------------------------------

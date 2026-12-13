@@ -49,6 +49,11 @@ MAX_POLICY_ENTRY_LENGTH = 200
 
 
 def _normalise(values, *, strip_dot: bool = False) -> frozenset:
+    # The cap is checked on the raw input, before scanning: a file
+    # with millions of duplicate entries must be refused without
+    # normalizing them all first.
+    if values is not None and len(values) > MAX_POLICY_ENTRIES:
+        raise ValueError("too many policy entries")
     cleaned = set()
     for value in values or ():
         if not isinstance(value, str):
@@ -60,9 +65,12 @@ def _normalise(values, *, strip_dot: bool = False) -> frozenset:
             continue
         if len(entry) > MAX_POLICY_ENTRY_LENGTH:
             raise ValueError("policy entry too long")
+        # Entries reach the terminal in describe() ('policy show'):
+        # escape sequences or bidi controls in a copied policy file
+        # must not repaint the operator's screen.
+        if any(not char.isprintable() for char in entry):
+            raise ValueError("policy entries must be printable text")
         cleaned.add(entry)
-    if len(cleaned) > MAX_POLICY_ENTRIES:
-        raise ValueError("too many policy entries")
     return frozenset(cleaned)
 
 

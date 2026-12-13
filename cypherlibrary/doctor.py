@@ -50,7 +50,7 @@ from .holders import HolderStatement
 from .identity import load_identity_file
 from .keystatements import KeyStatement
 from .peers import PeerAnnouncement
-from .pledges import Pledge
+from .pledges import MAX_PLEDGE_FUTURE_SKEW, Pledge
 from .policy import PinPolicy
 from .statefile import MAX_STATE_FILE_BYTES, read_state_json
 from .trust import TrustList
@@ -291,18 +291,23 @@ class _Audit:
                 bad = sum(1 for item in declined
                           if not is_valid_work_id(item))
                 if bad:
-                    self.add(WARNING, "state-file",
+                    self.add(PROBLEM, "state-file",
                              f"declined.json holds {bad} entr"
                              f"{'y' if bad == 1 else 'ies'} that are "
-                             f"not work IDs; they are ignored",
-                             "no action needed; the next save rewrites "
-                             "the file without them")
+                             f"not work IDs; the shelf refuses to "
+                             f"start rather than silently drop an "
+                             f"unpin decision",
+                             "fix it, restore a backup, or delete it "
+                             "(deleting it means sync may re-pin works "
+                             "you unpinned)")
         pledges = self.read_list("pledges.json")
         expired_pledges = 0
         bad_pledges = 0
         for item in pledges:
             try:
                 pledge = Pledge.from_dict(item)
+                if pledge.pledged_at > self.now + MAX_PLEDGE_FUTURE_SKEW:
+                    raise ValueError("pledge is dated in the future")
             except (ValueError, TypeError):
                 bad_pledges += 1
                 continue
@@ -324,6 +329,8 @@ class _Audit:
                 statement = KeyStatement.from_dict(item)
                 if not statement.verify():
                     raise ValueError("signature does not verify")
+                if not statement.is_timely(self.now):
+                    raise ValueError("statement is future-dated")
             except (ValueError, TypeError, AttributeError):
                 bad_statements += 1
                 continue
@@ -331,7 +338,7 @@ class _Audit:
         if bad_statements:
             self.add(PROBLEM, "state-file",
                      f"key_statements.json holds {bad_statements} "
-                     f"statement(s) that do not verify; the shelf "
+                     f"statement(s) that do not verify or are future-dated; the shelf "
                      f"refuses to start",
                      "restore a backup; deleting the file means no "
                      "curator is treated as revoked or rotated until "

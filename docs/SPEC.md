@@ -938,7 +938,19 @@ disk.
   decline.
 - A corrupt policy or declined file fails closed: the node refuses
   to start rather than silently widening back to pin-everything.
-  Unknown policy fields are refused for the same reason.
+  Unknown policy fields are refused for the same reason, as are
+  policy entries carrying terminal control characters (they reach
+  the terminal in `policy show`), a declined list holding entries
+  that are not work IDs (silently dropping one could drop an unpin
+  decision and let sync re-pin the work) or more than 100,000
+  works, a future-dated key statement or pledge in their files
+  (ingest would refuse to learn the statement; a pledge dated in
+  the future is not a commitment the operator made yet), and a
+  trust list whose raw entry count passes its cap. Peer
+  announcements load under a bounded scan (10,000 entries; the
+  shelf never writes more than the 1,000 known-peer cap), and an
+  announcement whose signed name carries terminal control or bidi
+  characters never verifies, wherever it arrives from.
 - The disk budget (`max_storage_bytes`, CLI `--max-storage-mb`)
   bounds stored chunks overall; the pending cap bounds incomplete
   works separately.

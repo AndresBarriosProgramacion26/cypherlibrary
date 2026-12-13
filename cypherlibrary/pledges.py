@@ -47,6 +47,12 @@ MAX_PLEDGES = 1_000
 MAX_PLEDGE_NOTE = 200
 # Pledge timestamps share the catalog's sanity ceiling (2100-01-01).
 MAX_PLEDGE_TIME = 4_102_444_800
+# A pledge is made when the operator makes it: one dated far in the
+# future in a copied pledges.json is not a commitment this shelf's
+# operator made, yet it would bind the shelf immediately (activity
+# is judged by 'until' alone). Loaders refuse it past this clock
+# skew, the same allowance key statements take.
+MAX_PLEDGE_FUTURE_SKEW = 86_400
 
 
 def is_valid_pledge_target(value: object) -> bool:

@@ -56,7 +56,7 @@ from .holders import HolderStatement
 from .identity import Identity
 from .keystatements import KIND_REVOKE, KeyStatement, supersedes
 from .peers import PeerAnnouncement, PeerDirectory, is_public_address
-from .pledges import MAX_PLEDGES, Pledge
+from .pledges import MAX_PLEDGE_FUTURE_SKEW, MAX_PLEDGES, Pledge
 from .policy import PinPolicy
 from .ratelimit import CATALOG as RATE_CATALOG
 from .ratelimit import CHUNK as RATE_CHUNK
@@ -119,6 +119,16 @@ MAX_MANIFESTS_PER_WORK = 4
 # validate an unbounded list; entries past them are not read.
 MAX_PENDING_SCANNED = 10_000
 MAX_HOLDER_STATEMENTS_SCANNED = 10_000
+# Peer announcements are signed, so validating one costs a signature
+# check; a copied peers.json must not make startup verify an
+# unbounded list of them (the shelf itself never writes more than
+# MAX_KNOWN_PEERS). Same scan bound as pending/holder state.
+MAX_PEERS_SCANNED = 10_000
+# Declined works are operator choices (unpin decisions), one per
+# work the operator refused; the cap is generous and refusal is
+# fail-closed, never truncation — silently dropping an entry would
+# let sync re-pin a work the operator unpinned.
+MAX_DECLINED_WORKS = 100_000
 DEFAULT_MAX_PENDING_BYTES = 512 * 1024**2
 MAX_CATALOG_BYTES = 64 * 1024**2
 MAX_PEERS_BYTES = 4 * 1024**2
@@ -603,6 +613,15 @@ class Node:
                         raise ValueError(
                             "key statement does not verify: "
                             f"{statement.curator!r}")
+                    if not statement.is_timely():
+                        # Ingest refuses to learn a future-dated
+                        # statement (it would win every newest-wins
+                        # comparison for years, so no later honest
+                        # rotation could supersede it); a copied
+                        # file must not smuggle one past that rule.
+                        raise ValueError(
+                            "key statement is future-dated: "
+                            f"{statement.curator!r}")
                     held = self.key_statements.get(statement.curator)
                     if supersedes(statement, held):
                         self.key_statements[statement.curator] = statement
@@ -664,7 +683,7 @@ class Node:
             work_id for work_id in load_list("pinned.json")
             if is_valid_work_id(work_id)
         }
-        for data in load_list("peers.json"):
+        for data in load_list("peers.json")[:MAX_PEERS_SCANNED]:
             if isinstance(data, dict):
                 try:
                     announcement = PeerAnnouncement.from_dict(data)
@@ -776,9 +795,24 @@ class Node:
                 raise ValueError(
                     f"declined list in {declined_file} must be a JSON list"
                 )
-            self.declined = {
-                work_id for work_id in declined if is_valid_work_id(work_id)
-            }
+            if len(declined) > MAX_DECLINED_WORKS:
+                raise ValueError(
+                    f"declined list in {declined_file} holds too many "
+                    f"works; refusing to start rather than truncate it"
+                )
+            # Fail closed on any malformed entry, like the policy:
+            # silently dropping one could be dropping the operator's
+            # unpin decision for a real work, and sync would re-pin
+            # it. The operator fixes or deletes the file explicitly.
+            if not all(is_valid_work_id(work_id) for work_id in declined):
+                raise ValueError(
+                    f"declined list in {declined_file} holds entries "
+                    f"that are not work IDs; refusing to start rather "
+                    f"than silently drop an unpin decision. Fix or "
+                    f"delete the file; deleting it means sync may "
+                    f"re-pin works you unpinned."
+                )
+            self.declined = set(declined)
         # Pledges fail closed like the policy: a corrupt file must
         # stop the node, never silently drop a commitment the
         # operator made to keep a collection alive.
@@ -792,6 +826,11 @@ class Node:
                     raise ValueError("too many pledges")
                 for data in raw_pledges:
                     pledge = Pledge.from_dict(data)
+                    if pledge.pledged_at > \
+                            int(time.time()) + MAX_PLEDGE_FUTURE_SKEW:
+                        raise ValueError(
+                            "pledge is dated in the future: "
+                            f"{pledge.target}")
                     if pledge.target in self.pledges:
                         raise ValueError(
                             f"duplicate pledge target {pledge.target}")

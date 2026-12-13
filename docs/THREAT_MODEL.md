@@ -254,6 +254,16 @@ says plainly which is which.
   hostile input: size-capped before parsing under the same limit
   the audit tools apply, deeply nested JSON refused instead of
   crashing the shelf, fail-closed files refusing startup by name.
+  That refusal covers malformed entries inside them, not only
+  unparseable files: a declined entry that is not a work ID, an
+  unhashable trust entry, a future-dated key statement or pledge,
+  and raw entry counts past each file's cap are all named startup
+  refusals rather than silent drops, truncations, or tracebacks,
+  and derived files load under bounded scans (`peers.json`
+  included) so a planted file cannot make startup verify an
+  unbounded list. Signed peer names and policy entries carrying
+  terminal control or bidi characters are refused before they can
+  reach the operator's screen.
   Saving replaces each file atomically through an exclusively
   created temporary file, so a symlink planted at a state or chunk
   file's name is replaced itself rather than followed onto another

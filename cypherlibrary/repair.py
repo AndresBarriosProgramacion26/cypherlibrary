@@ -66,7 +66,7 @@ from .holders import HolderStatement
 from .identity import load_identity_file
 from .keystatements import KeyStatement
 from .peers import PeerAnnouncement
-from .pledges import Pledge
+from .pledges import MAX_PLEDGE_FUTURE_SKEW, Pledge
 from .policy import PinPolicy
 from .trust import TrustList
 from .work import IntegrityError, Manifest, is_hex, is_valid_work_id
@@ -437,12 +437,16 @@ class _Repair:
             bad = sum(1 for item in declined
                       if not is_valid_work_id(item))
             if bad:
-                self.skip("declined.json",
-                          f"holds {bad} entr"
-                          f"{'y' if bad == 1 else 'ies'} that are "
-                          f"not work IDs; they are ignored when the "
-                          f"shelf loads and repair never rewrites "
-                          f"this file")
+                self.issue("state-file",
+                           f"declined.json holds {bad} entr"
+                           f"{'y' if bad == 1 else 'ies'} that are "
+                           f"not work IDs; the shelf refuses to "
+                           f"start rather than silently drop an "
+                           f"unpin decision, and repair never "
+                           f"rewrites this file",
+                           "fix the file, restore a backup, or "
+                           "delete it yourself (deleting it means "
+                           "sync may re-pin works you unpinned)")
         pledges, _ = self.read_list("pledges.json")
         if pledges is not None:
             bad = 0
@@ -450,6 +454,9 @@ class _Repair:
             for item in pledges:
                 try:
                     pledge = Pledge.from_dict(item)
+                    if pledge.pledged_at > \
+                            self.now + MAX_PLEDGE_FUTURE_SKEW:
+                        raise ValueError("pledge is dated in the future")
                 except Exception:
                     bad += 1
                     continue
@@ -474,12 +481,14 @@ class _Repair:
                     statement = KeyStatement.from_dict(item)
                     if not statement.verify():
                         raise ValueError("signature does not verify")
+                    if not statement.is_timely(self.now):
+                        raise ValueError("statement is future-dated")
                 except Exception:
                     bad += 1
             if bad:
                 self.issue("state-file",
                            f"key_statements.json holds {bad} "
-                           f"statement(s) that do not verify; the "
+                           f"statement(s) that do not verify or are future-dated; the "
                            f"shelf refuses to start and repair "
                            f"never rewrites it",
                            "restore a backup; deleting the file "

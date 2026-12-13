@@ -406,3 +406,28 @@ audit — that remains a v1.0 roadmap item.
   read the key and forge entries, as they can replace any state
   file — the MAC stops an index arriving without this shelf's key
   from attributing words to its books.
+- **The remaining operator state files failed open or unbounded
+  (operator-state slice, 2026-12-13).** Reviewing the load paths of
+  `peers.json`, `trust.json`, `policy.json`, `pledges.json`,
+  `declined.json`, and `key_statements.json` reproduced: an
+  unhashable trust entry crashing startup with `TypeError` instead
+  of the named fail-closed refusal; `declined.json` silently
+  dropping malformed entries (an unpin decision could vanish and
+  sync would re-pin the work) and loading an unbounded list;
+  `peers.json` scanned and signature-verified without bound, and a
+  peer name carrying escape sequences or bidi controls verifying
+  and printing raw in the `peers` listing; a future-dated key
+  statement — which ingest refuses to learn because it would win
+  every newest-wins comparison for years — loading from disk, so
+  no later honest rotation could supersede it; a policy entry
+  carrying escape sequences reaching the terminal in
+  `policy show`; trust and policy caps checked only after scanning
+  millions of duplicate entries; and a pledge dated years in the
+  future binding the shelf immediately. Fix: each is now a named
+  fail-closed refusal or a bounded scan, peer names with terminal
+  controls never verify, and doctor/repair report the same
+  conditions the loader refuses. Remaining: entries past the peer
+  scan bound are not read, a shelf whose clock is set back more
+  than a day after learning a statement will refuse to start
+  until the clock or the file is fixed, and whoever can write the
+  shelf directory can still replace a state file outright.

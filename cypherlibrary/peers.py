@@ -152,6 +152,13 @@ class PeerAnnouncement:
             return False
         if len(self.name) > MAX_PEER_NAME:
             return False
+        # The name reaches terminals (the 'peers' listing) and is
+        # signed, so it cannot be sanitized without breaking the
+        # signature: a name carrying escape sequences or bidi
+        # controls that could repaint the operator's screen makes
+        # the whole announcement invalid, wherever it arrives from.
+        if any(not char.isprintable() for char in self.name):
+            return False
         if not isinstance(self.addresses, list):
             return False
         if not 1 <= len(self.addresses) <= MAX_ADDRESSES:

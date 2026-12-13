@@ -2118,7 +2118,8 @@ def main(argv: list[str] | None = None) -> int:
             print("No known peers yet. Sync from a peer or read a directory to learn some.")
             return 0
         for peer in peers:
-            print(f"{peer.name} ({peer.pseudonym}) -> {', '.join(peer.addresses)}")
+            print(f"{_printable(peer.name)} ({peer.pseudonym}) -> "
+                  f"{', '.join(peer.addresses)}")
         return 0
 
     if args.command == "reputation":
