@@ -152,6 +152,49 @@ class EpubLink:
     text: str
     href: str = ""
     chapter: int | None = None
+    # Emphasis the book states around the link text: a subset of
+    # {"em", "strong"}, never markup copied from the book.
+    emphasis: frozenset = frozenset()
+
+    def __post_init__(self) -> None:
+        self.emphasis = _clean_emphasis(self.emphasis)
+
+
+@dataclass
+class EpubEmphasis:
+    """One run of emphasized words inside a paragraph: ``em`` for
+    ``<em>``/``<i>``, ``strong`` for ``<strong>``/``<b>``, both
+    when nested. Only those two words can ride here — the book's
+    markup itself never reaches the reader, which rebuilds the
+    emphasis from this allowlist around escaped text."""
+
+    text: str
+    emphasis: frozenset = frozenset()
+
+    def __post_init__(self) -> None:
+        self.emphasis = _clean_emphasis(self.emphasis)
+
+
+# The only emphasis a run may carry into the reader, and the tags
+# that state it. Italics carry meaning in a book — a title, a
+# thought, a foreign word — so flattening them loses information
+# a screen reader also announces; everything else about the
+# book's inline markup (fonts, colours, sizes) stays unread.
+_EMPHASIS_KINDS = frozenset({"em", "strong"})
+_EMPHASIS_TAGS = {
+    "em": "em", "i": "em", "strong": "strong", "b": "strong",
+}
+
+
+def _clean_emphasis(emphasis) -> frozenset:
+    if isinstance(emphasis, str) or emphasis is None:
+        return frozenset()
+    return frozenset(emphasis) & _EMPHASIS_KINDS
+
+
+def _emphasis_for(tag: str, current: frozenset) -> frozenset:
+    kind = _EMPHASIS_TAGS.get(tag)
+    return current | {kind} if kind else current
 
 
 _PARAGRAPH_KINDS = {
@@ -350,9 +393,10 @@ class EpubCell:
 class EpubParagraph(str):
     """A paragraph's plain text — a real ``str``, so search, the
     text cap, and equality with plain text work as before — carrying
-    ``segments``: the same text split into plain runs and
-    :class:`EpubLink` runs, in order, for the reader to render
-    internal links where the book places them, and ``kind``: the
+    ``segments``: the same text split into plain runs,
+    :class:`EpubLink` runs, and :class:`EpubEmphasis` runs, in
+    order, for the reader to render internal links and emphasis
+    where the book places them, and ``kind``: the
     block the book placed it in (``p``, a heading level, ``li``,
     ``blockquote``, ``pre``, ``tr``), so the reader can show the
     book's own structure — headings, lists, quotations, tables —
@@ -582,44 +626,54 @@ def _raw_inline_svg(element: ElementTree.Element) -> EpubImage | None:
 
 
 # A chapter flow under construction: raw (uncleaned) text runs, raw
-# link runs, and raw image references, in document order. Adjacent
-# runs of the same kind merge so inline markup (<em>, <span>, …)
-# never splits a paragraph; only an image, a link boundary, or a
-# block boundary does.
-_FlowBuffer = list  # list[str | EpubLink | EpubImage], text uncleaned
+# link and emphasis runs, and raw image references, in document
+# order. Adjacent runs of the same kind merge so inline markup
+# (<span>, …) never splits a paragraph; only an image, a link or
+# emphasis boundary, or a block boundary does.
+_FlowBuffer = list  # str | EpubLink | EpubEmphasis | EpubImage
 
 
 def _append_text(
-    buffer: _FlowBuffer, raw: str, href: str | None = None
+    buffer: _FlowBuffer, raw: str, href: str | None = None,
+    emphasis: frozenset = frozenset(),
 ) -> None:
     if not raw:
         return
-    if href is None:
-        if buffer and isinstance(buffer[-1], str):
-            buffer[-1] += raw
+    emphasis = _clean_emphasis(emphasis)
+    last = buffer[-1] if buffer else None
+    if href is not None:
+        if (isinstance(last, EpubLink) and last.href == href
+                and last.emphasis == emphasis):
+            last.text += raw
         else:
-            buffer.append(raw)
-    elif (buffer and isinstance(buffer[-1], EpubLink)
-          and buffer[-1].href == href):
-        buffer[-1].text += raw
+            buffer.append(EpubLink(raw, href, emphasis=emphasis))
+    elif emphasis:
+        if (isinstance(last, EpubEmphasis)
+                and last.emphasis == emphasis):
+            last.text += raw
+        else:
+            buffer.append(EpubEmphasis(raw, emphasis))
+    elif isinstance(last, str):
+        buffer[-1] += raw
     else:
-        buffer.append(EpubLink(raw, href))
+        buffer.append(raw)
 
 
 def _paragraph_from_runs(runs: list, kind: str = "p",
                          align: str = "") -> EpubParagraph | None:
-    """One paragraph from raw (text, href-or-None) runs, or None
-    when the runs hold no words. The paragraph's plain text is the
-    runs cleaned together, exactly as before links existed; the
-    segments are the same words split at link boundaries, with the
-    separating space as its own plain run (so a link's own text
-    never carries the spaces around it)."""
-    text = _clean_text("".join(raw for raw, _ in runs))
+    """One paragraph from raw (text, href-or-None, emphasis) runs,
+    or None when the runs hold no words. The paragraph's plain
+    text is the runs cleaned together, exactly as before links
+    existed; the segments are the same words split at link and
+    emphasis boundaries, with the separating space as its own
+    plain run (so a run's own text never carries the spaces
+    around it)."""
+    text = _clean_text("".join(raw for raw, _, _ in runs))
     if not text:
         return None
     segments: list = []
     previous_raw = ""
-    for raw, href in runs:
+    for raw, href, emphasis in runs:
         cleaned = _clean_text(raw)
         if not cleaned:
             previous_raw = raw or previous_raw
@@ -627,16 +681,29 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
         if segments and (raw[:1].isspace()
                          or previous_raw[-1:].isspace()):
             last = segments[-1]
-            last_text = last.text if isinstance(last, EpubLink) else last
+            last_text = (last.text if isinstance(
+                last, (EpubLink, EpubEmphasis)) else last)
             if not last_text.endswith(" "):
                 segments.append(" ")
-        if href is None:
-            if segments and isinstance(segments[-1], str):
-                segments[-1] += cleaned
+        emphasis = _clean_emphasis(emphasis)
+        last = segments[-1] if segments else None
+        if href is not None:
+            if (isinstance(last, EpubLink) and last.href == href
+                    and last.emphasis == emphasis):
+                last.text += cleaned
             else:
-                segments.append(cleaned)
+                segments.append(
+                    EpubLink(cleaned, href, emphasis=emphasis))
+        elif emphasis:
+            if (isinstance(last, EpubEmphasis)
+                    and last.emphasis == emphasis):
+                last.text += cleaned
+            else:
+                segments.append(EpubEmphasis(cleaned, emphasis))
+        elif isinstance(last, str):
+            segments[-1] += cleaned
         else:
-            segments.append(EpubLink(cleaned, href))
+            segments.append(cleaned)
         previous_raw = raw
     return EpubParagraph(text, segments, kind, align=align)
 
@@ -677,7 +744,7 @@ def _row_blocks(raw_cells: list, images: list) -> list:
         merged_runs: list = []
         for position, (_, runs, _, _) in enumerate(excess):
             if position:
-                merged_runs.append((" | ", None))
+                merged_runs.append((" | ", None, frozenset()))
             merged_runs.extend(runs)
         raw_cells = head + [(
             excess[0][0], merged_runs,
@@ -738,9 +805,11 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
 
     for item in buffer:
         if isinstance(item, str):
-            runs.append((item, None))
+            runs.append((item, None, frozenset()))
         elif isinstance(item, EpubLink):
-            runs.append((item.text, item.href))
+            runs.append((item.text, item.href, item.emphasis))
+        elif isinstance(item, EpubEmphasis):
+            runs.append((item.text, None, item.emphasis))
         else:
             flush_runs()
             out.append(item)
@@ -762,6 +831,7 @@ def _inline_flow(
     element: ElementTree.Element,
     buffer: _FlowBuffer,
     href: str | None = None,
+    emphasis: frozenset = frozenset(),
 ) -> None:
     """Append an inline element's text, links, and images to
     ``buffer`` in document order. The element has no block
@@ -773,7 +843,8 @@ def _inline_flow(
     paragraph there as any image does."""
     if _local_name(element.tag) == "a":
         href = _link_href(element) or href
-    _append_text(buffer, element.text or "", href)
+    emphasis = _emphasis_for(_local_name(element.tag), emphasis)
+    _append_text(buffer, element.text or "", href, emphasis)
     for child in element:
         tag = _local_name(child.tag)
         if tag in _SKIP_TAGS:
@@ -788,11 +859,11 @@ def _inline_flow(
                 buffer.append(image)
             elif any(_local_name(d.tag) == "image"
                      for d in child.iter()):
-                _inline_flow(child, buffer, href)  # cover wrapper
+                _inline_flow(child, buffer, href, emphasis)
             # else: a refused/empty drawing shows nothing
         else:
-            _inline_flow(child, buffer, href)
-        _append_text(buffer, child.tail or "", href)
+            _inline_flow(child, buffer, href, emphasis)
+        _append_text(buffer, child.tail or "", href, emphasis)
 
 
 _CELL_BLOCK_TAGS = _BLOCK_TAGS | {
@@ -801,8 +872,9 @@ _CELL_BLOCK_TAGS = _BLOCK_TAGS | {
 }
 
 
-def _cell_runs(element, images: list, href: str | None = None) -> list:
-    """A cell's words as raw (text, href) runs. Blocks inside a
+def _cell_runs(element, images: list, href: str | None = None,
+               emphasis: frozenset = frozenset()) -> list:
+    """A cell's words as raw (text, href, emphasis) runs. Blocks inside a
     cell (paragraphs, list items, quotations) flatten into the
     cell separated by spaces — a cell is one place in the grid,
     not a chapter — links keep their runs, images are collected
@@ -812,11 +884,12 @@ def _cell_runs(element, images: list, href: str | None = None) -> list:
     corrupt the outer row's columns."""
     runs: list = []
 
-    def walk(node, href) -> None:
+    def walk(node, href, emphasis) -> None:
         if _local_name(node.tag) == "a":
             href = _link_href(node) or href
+        emphasis = _emphasis_for(_local_name(node.tag), emphasis)
         if node.text:
-            runs.append((node.text, href))
+            runs.append((node.text, href, emphasis))
         for child in node:
             tag = _local_name(child.tag)
             if tag in _SKIP_TAGS:
@@ -831,25 +904,27 @@ def _cell_runs(element, images: list, href: str | None = None) -> list:
                     images.append(image)
                 elif any(_local_name(d.tag) == "image"
                          for d in child.iter()):
-                    walk(child, href)  # cover wrapper
+                    walk(child, href, emphasis)  # cover wrapper
             elif tag == "table":
-                runs.append((" ", href))
-                runs.extend(_nested_table_runs(child, images, href))
-                runs.append((" ", href))
+                runs.append((" ", href, emphasis))
+                runs.extend(_nested_table_runs(
+                    child, images, href, emphasis))
+                runs.append((" ", href, emphasis))
             elif tag in _CELL_BLOCK_TAGS:
-                runs.append((" ", href))
-                walk(child, href)
-                runs.append((" ", href))
+                runs.append((" ", href, emphasis))
+                walk(child, href, emphasis)
+                runs.append((" ", href, emphasis))
             else:
-                walk(child, href)
+                walk(child, href, emphasis)
             if child.tail:
-                runs.append((child.tail, href))
+                runs.append((child.tail, href, emphasis))
 
-    walk(element, href)
+    walk(element, href, emphasis)
     return runs
 
 
-def _row_cells_xml(tr, images: list) -> list:
+def _row_cells_xml(tr, images: list,
+                   emphasis: frozenset = frozenset()) -> list:
     """A ``tr`` element's ``(header, runs, colspan, rowspan)``
     cells. Words sitting
     in the row outside any cell become a plain cell of their own
@@ -859,22 +934,26 @@ def _row_cells_xml(tr, images: list) -> list:
     stray: list = []
 
     def flush_stray() -> None:
-        if _clean_text("".join(raw for raw, _ in stray)):
+        if _clean_text("".join(raw for raw, _, _ in stray)):
             cells.append((False, list(stray), 1, 1))
         stray.clear()
 
     if tr.text:
-        stray.append((tr.text, None))
+        stray.append((tr.text, None, emphasis))
     for child in tr:
         tag = _local_name(child.tag)
         if tag in ("td", "th"):
             flush_stray()
-            cells.append((tag == "th", _cell_runs(child, images),
+            cells.append((tag == "th",
+                          _cell_runs(child, images,
+                                     emphasis=emphasis),
                           _span(child.get("colspan"), MAX_COLSPAN),
                           _span(child.get("rowspan"), MAX_ROWSPAN)))
         elif tag == "table":
             flush_stray()
-            cells.append((False, _nested_table_runs(child, images, None),
+            cells.append((False,
+                          _nested_table_runs(child, images, None,
+                                             emphasis),
                           1, 1))
         elif tag in _SKIP_TAGS:
             pass
@@ -887,14 +966,16 @@ def _row_cells_xml(tr, images: list) -> list:
             if image is not None:
                 images.append(image)
         else:
-            stray.extend(_cell_runs(child, images))
+            stray.extend(_cell_runs(child, images,
+                                    emphasis=emphasis))
         if child.tail:
-            stray.append((child.tail, None))
+            stray.append((child.tail, None, emphasis))
     flush_stray()
     return cells
 
 
-def _table_parts_xml(table) -> list:
+def _table_parts_xml(table,
+                     emphasis: frozenset = frozenset()) -> list:
     """A table's parts in order: ``("caption", runs, images)`` and
     ``("row", raw_cells, images)``. Sections (thead/tbody/tfoot)
     are transparent, a caption stays a paragraph of its own, a
@@ -903,32 +984,37 @@ def _table_parts_xml(table) -> list:
     parts: list = []
 
     def stray_part(runs, images) -> None:
-        if _clean_text("".join(raw for raw, _ in runs)):
+        if _clean_text("".join(raw for raw, _, _ in runs)):
             parts.append(("caption", runs, images))
         else:
             parts.extend(("caption", [], [image]) for image in images)
 
     def walk(element) -> None:
         if element.text and element.text.strip():
-            stray_part([(element.text, None)], [])
+            stray_part([(element.text, None, emphasis)], [])
         for child in element:
             tag = _local_name(child.tag)
             if tag in _SKIP_TAGS or tag in ("col", "colgroup"):
                 pass
             elif tag == "caption":
                 images: list = []
-                parts.append(
-                    ("caption", _cell_runs(child, images), images))
+                parts.append(("caption",
+                              _cell_runs(child, images,
+                                         emphasis=emphasis),
+                              images))
             elif tag in ("thead", "tbody", "tfoot", "table"):
                 walk(child)
             elif tag == "tr":
                 images = []
-                parts.append(
-                    ("row", _row_cells_xml(child, images), images))
+                parts.append(("row",
+                              _row_cells_xml(child, images, emphasis),
+                              images))
             elif tag in ("td", "th"):
                 images = []
                 parts.append(("row", [(tag == "th",
-                                        _cell_runs(child, images),
+                                        _cell_runs(
+                                            child, images,
+                                            emphasis=emphasis),
                                         _span(child.get("colspan"),
                                               MAX_COLSPAN),
                                         _span(child.get("rowspan"),
@@ -940,47 +1026,53 @@ def _table_parts_xml(table) -> list:
                 walk(child)  # a wrapper around rows: look inside it
             else:
                 images = []
-                stray_part(_cell_runs(child, images), images)
+                stray_part(_cell_runs(child, images,
+                                      emphasis=emphasis), images)
             if child.tail and child.tail.strip():
-                stray_part([(child.tail, None)], [])
+                stray_part([(child.tail, None, emphasis)], [])
 
     walk(table)
     return parts
 
 
-def _nested_table_runs(table, images: list, href) -> list:
+def _nested_table_runs(table, images: list, href,
+                       emphasis: frozenset = frozenset()) -> list:
     """A table inside a cell, flattened to runs for that cell:
     caption and rows separated with ``"; "``, cells with
     ``" | "``, empty rows skipped, images handed to the outer
     row. The outer row keeps its own columns; the inner grid
     reads as text, which is the honest limit here."""
     runs: list = []
-    for kind, payload, part_images in _table_parts_xml(table):
+    for kind, payload, part_images in _table_parts_xml(
+            table, emphasis):
         images.extend(part_images)
         if kind == "caption":
             part_runs = list(payload)
         else:
-            if not any(_clean_text("".join(raw for raw, _ in cell_runs))
+            if not any(_clean_text(
+                    "".join(raw for raw, _, _ in cell_runs))
                        for _, cell_runs, _, _ in payload):
                 continue  # an all-empty inner row says nothing
             part_runs = []
             for position, (_, cell_runs, _, _) in enumerate(payload):
                 if position:
-                    part_runs.append((" | ", href))
+                    part_runs.append((" | ", href, emphasis))
                 part_runs.extend(cell_runs)
-        if not _clean_text("".join(raw for raw, _ in part_runs)):
+        if not _clean_text("".join(raw for raw, _, _ in part_runs)):
             continue
         if runs:
-            runs.append(("; ", href))
+            runs.append(("; ", href, emphasis))
         runs.extend(
-            (raw, run_href if run_href is not None else href)
-            for raw, run_href in part_runs)
+            (raw, run_href if run_href is not None else href,
+             run_emphasis | emphasis)
+            for raw, run_href, run_emphasis in part_runs)
     return runs
 
 
-def _table_blocks_xml(table) -> list:
+def _table_blocks_xml(table,
+                      emphasis: frozenset = frozenset()) -> list:
     blocks: list = []
-    for kind, payload, images in _table_parts_xml(table):
+    for kind, payload, images in _table_parts_xml(table, emphasis):
         if kind == "caption":
             paragraph = _paragraph_from_runs(payload)
             if paragraph is not None:
@@ -994,8 +1086,10 @@ def _table_blocks_xml(table) -> list:
 def _blocks_from_xml(root: ElementTree.Element,
                      rules: list | None = None) -> list:
     def collect(element: ElementTree.Element, context: str = "p",
-                align: str = "") -> list:
+                align: str = "",
+                emphasis: frozenset = frozenset()) -> list:
         tag = _local_name(element.tag)
+        emphasis = _emphasis_for(tag, emphasis)
         # Alignment inherits: a centred container centres the
         # blocks inside it unless a block states its own.
         align = _alignment(element.get("style"),
@@ -1005,20 +1099,21 @@ def _blocks_from_xml(root: ElementTree.Element,
         if tag in _SKIP_TAGS:
             return []
         if tag == "table":
-            return _table_blocks_xml(element)
+            return _table_blocks_xml(element, emphasis)
         if tag == "tr":
             images: list = []
-            return _row_blocks(_row_cells_xml(element, images), images)
+            return _row_blocks(
+                _row_cells_xml(element, images, emphasis), images)
         if tag in ("td", "th"):
             # A cell with no row around it reads as a paragraph.
             images = []
             paragraph = _paragraph_from_runs(
-                _cell_runs(element, images), _resolve_kind("p", context),
-                align)
+                _cell_runs(element, images, emphasis=emphasis),
+                _resolve_kind("p", context), align)
             return ([paragraph] if paragraph is not None else []) + images
         if tag in _BLOCK_TAGS and not _has_block_descendant(element):
             buffer: _FlowBuffer = []
-            _inline_flow(element, buffer)
+            _inline_flow(element, buffer, emphasis=emphasis)
             blocks: list = []
             _flush_flow(buffer, blocks, _resolve_kind(tag, context),
                         align)
@@ -1028,7 +1123,7 @@ def _blocks_from_xml(root: ElementTree.Element,
         context = _resolve_kind(tag, context)
         blocks = []
         buffer = []
-        _append_text(buffer, element.text or "")
+        _append_text(buffer, element.text or "", emphasis=emphasis)
         for child in element:
             child_tag = _local_name(child.tag)
             if child_tag in _SKIP_TAGS:
@@ -1037,7 +1132,7 @@ def _blocks_from_xml(root: ElementTree.Element,
                   or child_tag in ("table", "td", "th")
                   or _has_block_descendant(child)):
                 _flush_flow(buffer, blocks, context, align)
-                blocks.extend(collect(child, context, align))
+                blocks.extend(collect(child, context, align, emphasis))
             elif child_tag in ("img", "image"):
                 image = _raw_image(child)
                 if image is not None:
@@ -1048,10 +1143,10 @@ def _blocks_from_xml(root: ElementTree.Element,
                     buffer.append(image)
                 elif any(_local_name(d.tag) == "image"
                          for d in child.iter()):
-                    _inline_flow(child, buffer)  # cover wrapper
+                    _inline_flow(child, buffer, emphasis=emphasis)
             else:
-                _inline_flow(child, buffer)
-            _append_text(buffer, child.tail or "")
+                _inline_flow(child, buffer, emphasis=emphasis)
+            _append_text(buffer, child.tail or "", emphasis=emphasis)
         _flush_flow(buffer, blocks, context, align)
         return blocks
 
@@ -1148,8 +1243,9 @@ class _TextHTMLParser(HTMLParser):
         self.images: list[EpubImage] = []
         self.blocks: list = []
         self.title = ""
-        self._buffer: list = []  # raw (text, href-or-None) runs
+        self._buffer: list = []  # raw (text, href, emphasis) runs
         self._link_stack: list = []
+        self._emphasis_stack: list = []  # open em/strong kinds
         self._skip_depth = 0
         self._in_title = False
         self._svg_stack: list = []  # elements of the drawing being read
@@ -1223,13 +1319,14 @@ class _TextHTMLParser(HTMLParser):
         if context["flatten"]:
             target = self._flatten_target(context)
             if target is not None:
-                if any(_clean_text("".join(raw for raw, _ in runs))
+                if any(_clean_text(
+                        "".join(raw for raw, _, _ in runs))
                        for _, runs, _, _ in cells):
                     if context["flattened"]:
-                        target.append(("; ", None))
+                        target.append(("; ", None, frozenset()))
                     for position, (_, runs, _, _) in enumerate(cells):
                         if position:
-                            target.append((" | ", None))
+                            target.append((" | ", None, frozenset()))
                         target.extend(runs)
                     context["flattened"] = True
                 if context["outer"] is not None:
@@ -1281,8 +1378,8 @@ class _TextHTMLParser(HTMLParser):
             target = self._flatten_target(context)
             if target is not None:
                 if _clean_text("".join(
-                        raw for raw, _ in target)):
-                    target.append(("; ", None))
+                        raw for raw, _, _ in target)):
+                    target.append(("; ", None, frozenset()))
                 target.extend(context["caption_runs"])
         if context["flatten"] and context["outer"] is not None:
             context["outer"]["images"].extend(context["images"])
@@ -1379,9 +1476,10 @@ class _TextHTMLParser(HTMLParser):
                     context["caption_runs"], None)
                 target = self._flatten_target(context)
                 if target is not None and _clean_text(
-                        "".join(raw for raw, _ in runs)):
-                    if _clean_text("".join(raw for raw, _ in target)):
-                        target.append(("; ", None))
+                        "".join(raw for raw, _, _ in runs)):
+                    if _clean_text("".join(
+                            raw for raw, _, _ in target)):
+                        target.append(("; ", None, frozenset()))
                     target.extend(runs)
             elif self._caption_depth:
                 self._caption_depth -= 1
@@ -1457,20 +1555,26 @@ class _TextHTMLParser(HTMLParser):
             self._skip_depth += 1
         elif tag == "title":
             self._in_title = True
+        elif tag in _EMPHASIS_TAGS and not self._skip_depth:
+            self._emphasis_stack.append(_EMPHASIS_TAGS[tag])
         elif (tag in ("table", "tr", "td", "th", "caption", "thead",
                       "tbody", "tfoot", "col", "colgroup")
               and not self._skip_depth):
+            if tag in ("td", "th", "tr", "caption"):
+                self._emphasis_stack = []
             self._table_start(tag, attrs)
         elif (self._in_cell() and not self._skip_depth
               and tag in _CELL_BLOCK_TAGS):
             # A block inside a cell flattens into it, separated
             # by a space, as in the XML path.
-            self._tables[-1]["cell"][1].append((" ", None))
+            self._tables[-1]["cell"][1].append(
+                (" ", None, frozenset()))
         elif (self._tables and not self._skip_depth
               and tag in _BLOCK_TAGS | {"div", "section", "article",
                                          "ul", "ol", "br"}):
             pass  # stray block boundary inside a table, outside a cell
         elif tag in _BLOCK_TAGS and not self._skip_depth:
+            self._emphasis_stack = []
             # A new item or paragraph closes an unclosed one of the
             # same kind, as browsers read sloppy HTML lists.
             if (tag in ("li", "p") and self._block_stack
@@ -1484,6 +1588,7 @@ class _TextHTMLParser(HTMLParser):
                 self._css_rules, tag, values.get("class"),
                 values.get("id"))))
         elif tag in ("div", "section", "article") and not self._skip_depth:
+            self._emphasis_stack = []
             # A container: flush what precedes it, then lend its
             # stated alignment to the blocks inside it.
             self._flush()
@@ -1514,6 +1619,13 @@ class _TextHTMLParser(HTMLParser):
         if tag == "a":
             if self._link_stack:
                 self._link_stack.pop()
+        elif tag in _EMPHASIS_TAGS:
+            kind = _EMPHASIS_TAGS[tag]
+            for position in range(
+                    len(self._emphasis_stack) - 1, -1, -1):
+                if self._emphasis_stack[position] == kind:
+                    del self._emphasis_stack[position]
+                    break
         elif tag == "style" and self._style_capture is not None:
             self._add_stylesheet("".join(self._style_capture))
             self._style_capture = None
@@ -1525,15 +1637,19 @@ class _TextHTMLParser(HTMLParser):
         elif (tag in ("table", "tr", "td", "th", "caption", "thead",
                       "tbody", "tfoot")
               and not self._skip_depth):
+            if tag in ("td", "th", "tr", "caption"):
+                self._emphasis_stack = []
             self._table_end(tag)
         elif (self._in_cell() and not self._skip_depth
               and tag in _CELL_BLOCK_TAGS):
-            self._tables[-1]["cell"][1].append((" ", None))
+            self._tables[-1]["cell"][1].append(
+                (" ", None, frozenset()))
         elif (self._tables and not self._skip_depth
               and tag in _BLOCK_TAGS | {"div", "section", "article",
                                          "ul", "ol"}):
             pass  # stray block boundary inside a table, outside a cell
         elif tag in _BLOCK_TAGS and not self._skip_depth:
+            self._emphasis_stack = []
             self._flush()
             for position in range(len(self._block_stack) - 1, -1, -1):
                 if self._block_stack[position][0] == tag:
@@ -1570,31 +1686,32 @@ class _TextHTMLParser(HTMLParser):
             self.title += data  # <title> lives inside the skipped <head>
         elif not self._skip_depth:
             href = self._link_stack[-1] if self._link_stack else None
+            emphasis = frozenset(self._emphasis_stack)
             if (self._tables and self._tables[-1]["implicit"]
                     and self._tables[-1]["row"] is None
                     and self._tables[-1]["cell"] is None):
                 self._tables.pop()
             if self._caption_depth:
-                self._buffer.append((data, href))
+                self._buffer.append((data, href, emphasis))
             elif self._tables:
                 context = self._tables[-1]
                 if context["caption_runs"] is not None:
-                    context["caption_runs"].append((data, href))
+                    context["caption_runs"].append((data, href, emphasis))
                 elif context["cell"] is not None:
-                    context["cell"][1].append((data, href))
+                    context["cell"][1].append((data, href, emphasis))
                 elif context["row"] is not None:
                     # Words in a row outside any cell become a
                     # plain cell where they sit, as in XML.
                     if data.strip():
-                        context["cell"] = [False, [(data, href)], 1, 1]
+                        context["cell"] = [False, [(data, href, emphasis)], 1, 1]
                 elif context["flatten"]:
                     target = self._flatten_target(context)
                     if target is not None:
-                        target.append((data, href))
+                        target.append((data, href, emphasis))
                 else:
-                    self._buffer.append((data, href))
+                    self._buffer.append((data, href, emphasis))
             else:
-                self._buffer.append((data, href))
+                self._buffer.append((data, href, emphasis))
 
     def close(self):
         super().close()

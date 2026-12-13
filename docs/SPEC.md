@@ -362,7 +362,13 @@ reduced to simple element/class/id selectors under the browser
 cascade (specificity, source order, ``!important``; the ``align``
 attribute is a hint any rule beats) — at-rules, combinators,
 pseudo-classes, and every other property are not read, alignment
-inherits from a container unless the block states its own — under
+inherits from a container unless the block states its own;
+emphasis survives only as a subset of {``em``, ``strong``} —
+``<em>``/``<i>`` and ``<strong>``/``<b>``, nested, around and
+inside links and table cells, wrapping whole blocks, in XHTML
+and HTML-fallback chapters alike (an unclosed emphasis ends
+with its block or cell) — and the reader rebuilds it around
+escaped text, plain text for search unchanged — under
 chapter/byte/text caps, with hrefs confined to the archive, entity
 declarations refused per chapter, and bad chapters skipped with a
 note; each chapter's embedded PNG/JPEG/GIF/WebP/SVG images are shown

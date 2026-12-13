@@ -260,7 +260,16 @@ that a work they care about has enough copies. Those are the product.
   ``@import``), combinators, pseudo-classes, attribute
   selectors, and every property but ``text-align`` are not read,
   so no book CSS text reaches the page and no sheet can make the
-  reader fetch anything. Still
+  reader fetch anything. EPUB emphasis done (2026-12-13):
+  ``<em>``/``<i>`` and ``<strong>``/``<b>`` keep their emphasis
+  in the reader — nested, around and inside links, in table
+  cells, wrapping whole blocks — in XHTML and HTML-fallback
+  chapters alike (an unclosed emphasis ends with its block or
+  cell, so one sloppy tag cannot italicize a chapter), reduced
+  to the two allowlisted words ``em``/``strong`` and rebuilt
+  around escaped text; plain text for search is unchanged.
+  Fonts, colours, and sizes from the book are still not read.
+  Still
   missing: EPUB/PDF layout (CSS layout/positioning, visual
   positioning), PDF JPEG 2000/JBIG2/
   CCITT images (not listed rather than shown broken; LZW content

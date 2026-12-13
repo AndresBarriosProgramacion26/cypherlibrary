@@ -53,6 +53,7 @@ from urllib.parse import parse_qs, quote, urlparse
 
 from .catalog import CatalogRecord, Collection
 from .epub_text import (
+    EpubEmphasis,
     EpubLink,
     EpubParagraph,
     EpubTextError,
@@ -110,19 +111,38 @@ def _esc(value: object) -> str:
 
 
 
+def _emphasized_html(escaped: str, emphasis: object) -> str:
+    """Escaped words wrapped in the emphasis the book stated.
+    Extraction already reduces emphasis to a subset of
+    {"em", "strong"}; this checks again so the tags are
+    uninjectable by construction, whatever a hand-built segment
+    carries."""
+    kinds = (set(emphasis) & {"em", "strong"}
+             if isinstance(emphasis, (set, frozenset, list, tuple))
+             else set())
+    if "em" in kinds:
+        escaped = f"<em>{escaped}</em>"
+    if "strong" in kinds:
+        escaped = f"<strong>{escaped}</strong>"
+    return escaped
+
+
 def _segments_html(segments: list) -> str:
-    """Segments as HTML: every word escaped, and a link run
-    clickable only when extraction vetted its target as a chapter
-    of this book — the anchor is built from that chapter index,
-    never from anything the book wrote."""
+    """Segments as HTML: every word escaped, emphasis rebuilt
+    from its allowlist, and a link run clickable only when
+    extraction vetted its target as a chapter of this book — the
+    anchor is built from that chapter index, never from anything
+    the book wrote."""
     parts = []
     for segment in segments:
         if isinstance(segment, EpubLink) and segment.chapter is not None:
             parts.append(
                 f'<a href="#chapter-{segment.chapter}">'
-                f"{_esc(segment.text)}</a>")
-        elif isinstance(segment, EpubLink):
-            parts.append(_esc(segment.text))
+                f"{_emphasized_html(_esc(segment.text), segment.emphasis)}"
+                "</a>")
+        elif isinstance(segment, (EpubLink, EpubEmphasis)):
+            parts.append(_emphasized_html(
+                _esc(segment.text), segment.emphasis))
         else:
             parts.append(_esc(segment))
     return "".join(parts)

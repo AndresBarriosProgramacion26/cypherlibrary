@@ -47,6 +47,7 @@ from .holders import HolderStatement
 from .epub_text import (
     EpubCell,
     EpubChapter,
+    EpubEmphasis,
     EpubImage,
     EpubLink,
     EpubParagraph,
@@ -145,6 +146,7 @@ __all__ = [
     "CommonsError",
     "EpubCell",
     "EpubChapter",
+    "EpubEmphasis",
     "EpubImage",
     "EpubLink",
     "EpubParagraph",
