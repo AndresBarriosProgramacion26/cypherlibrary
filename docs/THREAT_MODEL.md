@@ -27,15 +27,29 @@ says plainly which is which.
 - **Universal deletion.** If every node that pinned a work deletes it
   or goes offline, the work is gone. "Uncensorable" means no single
   actor can erase a work that volunteers keep copying — not that
-  copies exist by magic. Preservation still requires people.
+  copies exist by magic. Preservation still requires people. The
+  `drill` command rehearses exactly this boundary (mass node loss,
+  including a total-loss sub-case where the catalog record survives
+  and the bytes honestly do not), but a rehearsal on one machine
+  is not a network: it proves the mechanisms compose, not that
+  independent copies exist.
 - **A determined censor with local power.** A state can block peer
   traffic, seize a volunteer's machine, or punish hosting within its
   reach. Distribution across many jurisdictions raises the cost; it
   does not repeal physics or law where a volunteer lives.
-- **Traffic observation.** Direct sync is plain HTTP between known
-  peers: an observer can see which nodes talk and, on an unencrypted
-  link, what they fetch. `sync --proxy socks5://host:port` routes
-  outgoing sync through a local SOCKS5 proxy instead — hostnames
+- **Traffic observation.** Direct sync between known peers is plain
+  HTTP unless the serving shelf presents a certificate
+  (`serve --tls-cert/--tls-key`, or `serve --tls-auto` generating
+  and reusing a self-signed pair kept owner-only in the data
+  directory, peers verifying against the system trust store or a
+  pinned self-signed certificate via `sync --tls-ca`; verification
+  is never skipped, and half/expired/uncovered-name material or a
+  missing `openssl` refuses to serve instead of falling back). On an unencrypted
+  link an observer can see which nodes talk and what they fetch;
+  TLS hides the content, not that two addresses talked, and plain
+  HTTP serving beyond loopback warns but remains possible. `sync --proxy socks5://host:port` (likewise `fetch-list` and
+  `check-address`) routes outgoing connections through a local
+  SOCKS5 proxy instead — hostnames
   resolved by the proxy (`.onion` shelves reachable, peer names out
   of local DNS), redirects kept inside the proxy, environment proxy
   variables ignored, and proxy failure closed (never a direct
@@ -43,7 +57,10 @@ says plainly which is which.
   it: the proxy network sees the traffic, plain HTTP is readable at
   a proxy exit unless the peer is `.onion` or HTTPS, announcing a
   clearnet address still publishes where a shelf lives, and
-  `fetch-list`/`check-address` do not use the proxy yet. Treat the
+  `fetch-list --proxy ...` and `check-address --proxy ...` take
+  the same proxy under the same fail-closed rules (fetch-list's
+  private-address refusal applies inside it, so a shared list
+  cannot use the proxy to probe private space either). Treat the
   anonymity as exactly what the proxy network provides, no more.
 - **Metadata lies.** Signatures prove who signed a record, not that
   its claims are true. A curator can mislabel a work's author, year,
@@ -55,8 +72,13 @@ says plainly which is which.
   and a node can set a disk budget (`max_storage_bytes`, CLI
   `--max-storage-mb`) and a persisted pinning policy (`policy set`
   by language/tag/format/curator/collection/size — see
-  `OPERATOR.md`) — see `ADVERSARIAL_REVIEW.md`. But there is still
-  no reputation: a peer can offer many individually
+  `OPERATOR.md`) — see `ADVERSARIAL_REVIEW.md`. Local peer
+  reputation (`reputation list`) remembers what this shelf itself
+  observed at each address and orders dialing by it, backing off
+  repeatedly failing addresses; it is never shared, because a
+  gossiped score would be a Sybil and defamation machine, and it
+  never substitutes for verification. But a peer can still offer
+  many individually
   valid records, the default policy pins everything offered, and
   language/tag/format filters check curator-asserted metadata a
   spammer can fake — only curator/collection filters cannot be
@@ -100,7 +122,12 @@ says plainly which is which.
   rotation, is the compromise tool. A shelf that never syncs with
   one that learned the statement never learns it, and there is no
   pre-committed successor or recovery key yet: lose the key before
-  revoking it and the pseudonym is simply gone.
+  revoking it and the pseudonym is simply gone. `drill
+  key-compromise` rehearses the whole sequence — junk pinning,
+  revocation by sync and bundle, purge, refusal thereafter,
+  successor publishing, dead-key signing refused — in temporary
+  shelves; it cannot rehearse the race against a real thief or a
+  shelf that never syncs.
 - **Serving abuse.** `/catalog` and `/chunk/` are public by design
   (a shelf anyone may copy), so a reachable shelf paces clients:
   per-IP and global token buckets (catalog requests small, chunks
@@ -131,7 +158,9 @@ says plainly which is which.
   the cap, and exporting a directory that includes your own
   announcement links your curator key to your shelf's address —
   which is why export excludes it unless you ask.
-- **Port mapping exposure.** `map-port` (UPnP) is an explicit
+- **Port mapping exposure.** `map-port` (UPnP, NAT-PMP with
+  `--protocol nat-pmp`, or PCP with `--protocol pcp`) is an
+  explicit
   operator action that publishes the shelf's sync port to the
   internet for a bounded lease; nothing maps a port on its own,
   permanent leases and privileged ports are refused, and an
@@ -141,11 +170,25 @@ says plainly which is which.
   device can race the real gateway's SSDP reply (replies are
   believed only from the address they claim, on literal LAN
   space, with capped, DTD-free parsing — that bounds the damage
-  to the LAN, it does not authenticate the router). While a
+  to the LAN, it does not authenticate the router). NAT-PMP is
+  the same shape: unauthenticated UDP to the gateway, replies
+  believed only from the gateway's address/port echoing the port
+  asked about, the gateway restricted to a literal local address
+  so the command cannot poke an arbitrary public host, and a
+  granted lease/port beyond what was asked for is deleted again
+  rather than accepted. PCP is the same shape again: replies
+  believed only from the gateway's address/port echoing the
+  mapping nonce, protocol, and internal port, options bounded,
+  result codes reported by name; the nonce that names a mapping
+  for renewal/deletion is kept owner-only in
+  `pcp-mapping.json` (a corrupt record fails closed instead of
+  being overwritten), and it stops accidental or guessed
+  deletion of another client's mapping, not a LAN device
+  asking the gateway for its own. While a
   mapping lasts, anyone can reach the sync port and learn the
   catalog and fetch pinned works — that is what being a reachable
   shelf means; do not map a port for a shelf whose holdings must
-  stay unlisted, and disable UPnP on the router (forwarding by
+  stay unlisted, and disable UPnP/NAT-PMP/PCP on the router (forwarding by
   hand instead) if LAN devices opening ports is not acceptable.
 - **Reader exposure.** The local reader serves full held works, not
   just the catalog. It binds loopback by default and refuses
@@ -188,6 +231,22 @@ says plainly which is which.
   its peer announcements say where shelves live, like any
   announcement. Import bundles from people whose judgement you mean
   to take, and read the import report's rejected count.
+- **Hostile starter-commons packages.** A commons package
+  (`commons verify/adopt`) is untrusted input with a persuasive
+  shape — a named collection, a works list, totals — so verify
+  caps its size before parsing, refuses unknown fields instead of
+  ignoring them, signature-verifies every embedded record and
+  collection, matches the header and works list against the
+  signed collection and each work's signed record (license and
+  provenance included), recomputes the totals, and refuses a
+  bundle smuggling peer announcements, holder statements, key
+  statements, or material from other collections. Adopt refuses
+  a problem package whole — nothing imported or pledged — and
+  dials nothing. What verify cannot do is make the claims true:
+  a curator can sign a false "public domain" line, and the package
+  then proves exactly who claimed it. Adopting is a pledge, so it
+  also commits disk on the next sync; read the verified totals
+  and licenses before adopting, as with a blocklist.
 - **Hostile EPUB/PDF metadata.** `--use-epub-metadata` /
   `--use-pdf-metadata` parse a file that may come from anywhere,
   so they read only the container and package documents (EPUB) or
@@ -201,26 +260,50 @@ says plainly which is which.
   fields before signing.
 - **Hostile EPUB content in the reader.** Opening an EPUB in place
   parses chapter markup from a stranger's shelf, so extraction
-  recovers text only: scripts, styles, images, and links never
-  reach the page (nothing external is loaded), extracted words are
-  escaped like catalog metadata, chapter/byte/text caps bound
-  decompression, spine hrefs may not escape the archive or point
-  outside it, and entity declarations refuse that chapter while
-  the rest of the book reads. What remains is the text itself: a
-  hostile book can still *say* anything, and a chapter that is
-  mostly images reads as almost nothing here — the verified
-  download in a full reader app is the complete book.
+  recovers text, raster-image references, and internal link
+  targets only: scripts and styles never reach the page, nothing
+  external is loaded, and a link is clickable only when it
+  resolves inside the archive to a chapter of the reading order
+  (the anchor is built from that chapter index; the book's href
+  is cleared after vetting, so a hostile book cannot turn the
+  reader into a signpost to an external address, a scheme, or a
+  file outside the reading order),
+  extracted words and image alt text are escaped like catalog
+  metadata, chapter/byte/text caps bound decompression, spine and
+  image hrefs may not escape the archive or point outside it, and
+  entity declarations refuse that chapter while the rest of the
+  book reads. An embedded image is shown only when it is a
+  PNG/JPEG/GIF/WebP member of the archive, the manifest does not
+  contradict its type, and its magic bytes match the claimed type
+  (200 images / 8 MiB each at most, served `nosniff` under a sandbox
+  policy, addressed by index so a request cannot name an arbitrary
+  member); SVG is never shown inline, because it can carry script.
+  What remains is the content itself: a hostile book can still *say*
+  and *show* anything, images sit where the chapter markup places
+  them in reading order rather than in CSS layout or positioning,
+  and a chapter built from SVG or CSS-positioned images still reads
+  as almost nothing here — the verified download
+  in a full reader app is the complete book.
 - **Hostile PDF content in the reader.** Opening a PDF in place
   parses page content streams from a stranger's shelf, so
-  extraction reads only text-showing operators: JavaScript,
-  actions, annotations, links, and images never reach the page,
-  shown strings are escaped like catalog metadata, and
+  extraction reads only text-showing and image-painting operators:
+  JavaScript, actions, annotations, and links never reach the
+  page, shown strings are escaped like catalog metadata, and
   object/page/per-stream/total-decompressed/text caps bound
   decompression bombs (a capped page is noted, the rest reads).
-  Encrypted PDFs are refused rather than guessed at. What remains
-  is the text itself, plus honest gaps: a scanned PDF extracts to
-  no text, subset fonts without a ToUnicode map may decode as
-  noise, and text inside form XObjects is not followed — the
+  Painted images are listed only when servable (invoked by the
+  page, supported codec, header within dimension/pixel/count
+  caps); JPEG bytes must agree with their magic before serving,
+  raw/Flate samples are decoded under a cap derived from the
+  declared dimensions and re-encoded as PNG here, and served
+  images carry `nosniff` and a sandbox policy, addressed by index
+  — no object number or name from the book or the request selects
+  bytes. Encrypted PDFs are refused rather than guessed at. What
+  remains is the content itself — a hostile book can still *say*
+  and *show* anything — plus honest gaps: JPEG 2000/JBIG2/CCITT/
+  LZW images and images inside form XObjects are not shown,
+  subset fonts without a ToUnicode map may decode as noise, and
+  image position follows the page rather than the layout — the
   verified download in a full reader app is the complete book.
 - **Bulk import signing what you did not check.** `add-many` signs
   many records with one flag, so it is a dry run by default: the
@@ -248,9 +331,18 @@ says plainly which is which.
   One operator behind many addresses can inflate a work's count,
   and a source that served some chunks may not hold the whole work.
   Manifest claims are never counted and cannot refresh a stale
-  served sighting, sightings expire after 30 days, and shelves never
-  met are invisible — so read the number as "sources seen lately",
-  a prompt to adopt orphans, not as proof of independent copies.
+  served sighting, and sightings expire after 30 days — so read the
+  number as "sources seen lately", a prompt to adopt orphans, not
+  as proof of independent copies. Signed holder statements
+  (`holders publish`) relay claims from shelves never met, and the
+  same rule holds harder there: a statement proves who claimed,
+  not that chunks exist, fresh keys are free, so statement claims
+  are shown as claimed holders and never counted, capped (256
+  statements, 1,000 works each, 30-day expiry, replay of an older
+  statement refused). Publishing is opt-in because the statement
+  tells everyone gossip reaches what your shelf holds; a shelf that
+  never publishes is simply not claimed for. A claim is a lead to
+  sync from, not evidence a copy survives.
   Preservation pledges (`pledge add`) bind only the pledging shelf
   — local, unsigned, never gossiped — so a pledge is not evidence
   to anyone else that a copy exists; and because an active pledge
@@ -260,7 +352,46 @@ says plainly which is which.
   refused.
 - **Key loss and key theft.** Lose a curator key and the pseudonym is
   unrecoverable. Steal it and the thief publishes as that curator.
-  Guard `curator.key` like a diary key.
+  Guard `curator.key` like a diary key. `doctor` warns when a key
+  file is readable by other users on the machine, but it cannot
+  tell whether a copy was already taken.
+- **Silent local corruption.** Bit rot, a torn write, or a bad
+  restore can damage chunks or state files while `stats` and
+  `list` keep looking fine — a chunk that no longer hashes to its
+  name is dropped at load without a word. `doctor` is the
+  countermeasure: a read-only audit that reassembles and
+  hash-verifies every held work, checks catalog signatures, and
+  names unreadable state files, changing nothing. `repair` is
+  the narrow fix after it: dry run by default, deleting only
+  orphan chunks and chunks whose bytes no longer hash to their
+  name, dropping only malformed/forged/expired state entries,
+  and reporting — never touching — key files, the fail-closed
+  operator-choice files, manifests, unknown files, symlinks,
+  and unparseable state files, so the fix cannot silently widen
+  what the shelf pins or unblock a curator. It only helps if
+  run, neither tool can recover what no peer still holds
+  (deleting a corrupt chunk leaves the work incomplete until a
+  sync or a backup restores it), and a shelf that is never
+  audited can still lose a work silently between the corruption
+  and the discovery.
+- **Hostile or careless backups.** A backup archive is a file
+  someone hands you, so `restore` treats it as hostile: caps on
+  entries and declared size before extraction, only shelf state
+  files, admitted key files, and `chunks/<64-hex>` paths may be
+  written, traversal/symlink/encrypted entries refuse the whole
+  archive, every file's size and SHA-256 must match the manifest
+  in a staging directory before anything moves into a fresh or
+  empty target, and restored keys are owner-only. What that does
+  not give: the manifest is unsigned, so an archive whose files
+  and manifest were rewritten together verifies perfectly — it
+  restores someone else's shelf, or a doctored one, and only
+  `doctor`'s signature checks and the operator's judgement about
+  the source stand in the way. And the archive is not encrypted:
+  `backup --include-keys` makes a file as sensitive as the keys
+  themselves, readable by anyone who copies it, with no way to
+  tell the copy happened. Guard it like `curator.key`, encrypt it
+  before it leaves the machine, and remember a backup on the
+  shelf's own disk shares the shelf's fate.
 - **Copyright and other law.** The protocol carries a rights field
   and lets each node choose what it hosts, but it does not decide what
   anyone may lawfully copy or distribute. Volunteers are responsible

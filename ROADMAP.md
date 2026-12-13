@@ -6,15 +6,23 @@ shelf and a reader needs to read, built and tested. A *living
 network* — many independent volunteers, an independent security
 review, a starter commons preserved by enough shelves — is the
 post-1.0 goal below; software alone cannot produce it, so it no
-longer sets the percentage. Current estimate: **~56%** (seed,
+longer sets the percentage. Current estimate: **~73%** (seed,
 adversarial ingest hardening, discovery with peer directory files,
 reader with local progress/bookmarks, resumable multi-peer fetching,
 catalog bundles, operator policy, EPUB/PDF metadata prefill, bulk
 folder import, fetch lists, in-place EPUB/PDF text reading,
-reachability diagnosis, UPnP port mapping, replication health,
+reachability diagnosis, UPnP/NAT-PMP/PCP port mapping, replication health,
 curator blocklist with shared signed lists, serving rate limits, full-text search, faceted
 catalog search, curator key revocation/rotation, signed
-collection updates, preservation pledges, SOCKS5 proxy sync and a persistent full-text index).
+collection updates, preservation pledges, signed holder
+statements, SOCKS5 proxy sync/fetch/check, a persistent full-text
+index, TLS encrypted peer links, an installable `cypherlibrary`
+command, a read-only shelf integrity audit (`doctor`), full shelf
+backup/restore, safe shelf repair (`repair`), bad-days drills (`drill`), local peer reputation, and self-signed
+`--tls-auto` encrypted serving, starter-commons packages
+(`commons build/verify/adopt`), EPUB/PDF raster images in
+the reader, and a first security-review package slice with a
+deterministic parser fuzzer).
 
 ## v0.1 — The seed (done; ~20% of the way to software v1.0)
 
@@ -80,9 +88,30 @@ that a work they care about has enough copies. Those are the product.
   DTDs refused, the control URL must stay on the gateway's host.
   When the gateway's external address is itself carrier-grade NAT
   or private (double NAT), the result warns instead of claiming
-  the shelf is reachable. Still missing: hole punching, relays,
-  NAT-PMP/PCP — one home router is traversed, carrier-grade NAT
-  still wins; and a probe from the same LAN cannot prove the
+  the shelf is reachable. NAT-PMP done (2026-12-12):
+  `map-port --protocol nat-pmp` asks the default gateway (or
+  `--gateway`) over UDP 5351, for routers that offer NAT-PMP
+  instead of UPnP, under the same bounded lease and
+  unprivileged-port rules; replies are believed only from the
+  gateway's own address/port echoing the internal port asked
+  about, retransmitted on the RFC schedule, a granted port/lease
+  different from the request is reported as granted, and an
+  overlong lease or privileged granted port is deleted again and
+  refused. `unmap-port --protocol nat-pmp` deletes by internal
+  port. PCP done (2026-12-12): `map-port --protocol pcp`
+  (RFC 6887 MAP, UDP 5351) asks the same gateway under the same
+  bounds for routers/CGNAT gateways that offer PCP instead; the
+  mapping nonce is recorded owner-only in `pcp-mapping.json`
+  (re-running renews the same mapping, the nonce is printed for
+  `--nonce` recovery, a corrupt record fails closed), replies
+  are believed only from the gateway echoing nonce/protocol/
+  internal port with options parsed within bounds, result codes
+  are reported by RFC name, retransmission follows the RFC
+  schedule, an epoch going backwards reports a gateway reboot,
+  and `unmap-port --protocol pcp` deletes by nonce and requires
+  the gateway to confirm. Still missing: hole punching and
+  relays — one NAT is traversed, carrier-grade NAT
+  still wins unless its gateway itself grants a public mapping; and a probe from the same LAN cannot prove the
   internet path (hairpin), so the honest check is from another
   network.
 - [~] A reader: browse/search the local catalog, follow curators and
@@ -113,8 +142,53 @@ that a work they care about has enough copies. Those are the product.
   caps bound decompression, pages in compressed object streams are
   read, one bad page is noted while the rest reads, encrypted PDFs
   are refused, and a scanned PDF honestly extracts to no text.
-  Still missing: EPUB/PDF layout/images, an installable app a
-  non-technical person uses.
+  Installable command done (2026-12-12): installing the package
+  (`pip install .`) provides a `cypherlibrary` command (and
+  `python -m cypherlibrary`), `--version`, and `read --open` to
+  open the local reader in the default browser. EPUB raster images
+  done (2026-12-12): the PNG/JPEG/GIF/WebP images a chapter embeds
+  show where the chapter places them in reading order (an image
+  inside a paragraph splits it there; figure/div/SVG-cover shapes
+  keep their place; dropped or over-cap images vanish from the
+  flow), with their alt text, addressed by index and served
+  only when the reference resolves inside the archive, the manifest
+  does not contradict the member's type, and the magic bytes match
+  the claimed type (200 / 8 MiB caps, `nosniff`, sandbox policy);
+  SVG is never inline, since it can carry script. EPUB internal
+  links done (2026-12-13): footnote markers and cross-references
+  that resolve inside the book to a chapter of the reading order
+  jump to that chapter in the reader (which also gains a contents
+  list and chapter anchors); a link pointing outside the book, at
+  a scheme, or at a file outside the reading order keeps its
+  words and is never clickable, and the raw href never survives
+  vetting. Jumps land on the chapter, not the exact footnote.
+  PDF raster
+  images done (2026-12-12): the images each page paints show
+  where the page paints them, interleaved with its lines in
+  content-stream (drawing) order — not visual position — one
+  index per image object however many pages paint it, a second
+  painting on the same page keeping its first place, an
+  unservable painting vanishing from the flow, and a shown string
+  merely mentioning ``/Name Do`` painting nothing —
+  JPEG streams served as they are once their magic bytes agree,
+  raw/Flate samples (gray/RGB/CMYK/indexed, 1–16 bits per
+  component, PNG/TIFF predictors undone, SMask kept as alpha,
+  inverted `/Decode` flipped) re-encoded as PNG under
+  count/dimension/pixel/size caps, so a scanned PDF reads as its
+  page images instead of reporting no text. Still missing:
+  EPUB/PDF layout (CSS layout/positioning; PDF links), PDF JPEG 2000/JBIG2/
+  CCITT/LZW images (not listed rather than shown broken), and a
+  signed installer / package-index release a non-technical person
+  uses without Python. Reproducible release archive done
+  (2026-12-12): `scripts/build_release.py` builds a byte-identical
+  source archive from an allowlist (shelf data, keys, and caches
+  cannot enter it; symlinks refuse the build) with a `SHA256SUMS`
+  manifest inside and a checksum file beside it, and verifies a
+  downloaded archive as hostile input (caps, regular files under one
+  prefix, every file listed and matching — extras fail). Signing the
+  checksum is a documented operator step with a key kept outside the
+  tree (docs/RELEASE.md); an unsigned checksum proves integrity
+  against the manifest, not who built it.
 - [x] Resumable, chunk-level fetching from multiple peers
   (2026-12-12): a work no peer completes stays *pending* — verified
   chunks and manifest kept under their own caps, never pinned or
@@ -202,9 +276,42 @@ that a work they care about has enough copies. Those are the product.
   address are refused), and the port must be stated. Serving side:
   a shelf served on loopback behind an anonymity network's
   forwarding can be announced by its `.onion` address today (see
-  OPERATOR.md); nothing built-in manages that forwarding. Still
-  missing: encrypted peer links by default, proxy support in
-  `fetch-list`/`check-address`, and any anonymity guarantee beyond
+  OPERATOR.md); nothing built-in manages that forwarding.
+  Encrypted peer links done (2026-12-12): `serve --tls-cert
+  cert.pem --tls-key key.pem` serves the shelf over HTTPS
+  (TLS 1.2+), so catalog and chunks are not readable on the path;
+  peers sync to the `https://` address verified against the system
+  trust store, or pin a home shelf's self-signed certificate with
+  `sync --tls-ca cert.pem` / `sync-known --tls-ca ...` (only that
+  anchor is trusted, also inside the SOCKS5 tunnel; verification is
+  never skipped and there is no unverified mode). Unusable
+  certificate material fails closed instead of serving plain HTTP,
+  and serving plain HTTP beyond loopback warns. Proxy in the
+  other dialing commands done (2026-12-12): `fetch-list --proxy
+  ...` routes every download and redirect through the same SOCKS5
+  proxy under the same checked-redirect and private-address rules
+  (the proxy is not a LAN-probe bypass), and `check-address
+  --proxy ...` probes through it — the only way to check a
+  `.onion` shelf, which `check-address`/`announce` now classify
+  as `onion` with a proxy-only warning; both fail closed on a
+  dead proxy, and environment proxy variables cannot reroute even
+  the direct forms of these commands. Self-signed serving without
+  hand-minting done (2026-12-12): `serve --tls-auto
+  [--tls-name <name-or-ip>]` generates a self-signed certificate
+  once (via the `openssl` command; missing openssl fails closed),
+  keeps the key owner-only under the data directory, reuses the
+  pair on later serves so peers pin one stable file, covers
+  localhost/loopback plus the names peers will dial (hostile or
+  wildcard names refused), and prints the SHA-256 fingerprint for
+  checking over a trusted channel. Half a pair, an expired
+  certificate, a symlinked tls folder, or a requested name the
+  existing certificate does not cover all refuse to serve with the
+  remedy named, and the plain-HTTP warning now points at
+  `--tls-auto`. Still missing: encryption
+  by default for every shelf (plain HTTP remains an explicit
+  operator choice — it is not silently switched, because peers
+  must dial `https://` and hold the pin), and any anonymity
+  guarantee beyond
   what the proxy network itself provides — plain HTTP through a
   proxy is readable at its exit unless the address is `.onion` or
   HTTPS.
@@ -270,9 +377,20 @@ that a work they care about has enough copies. Those are the product.
   with the fewest known copies among the listed works. Persisted
   fail-closed in `pledges.json`. Honest limit: local and unsigned
   — not gossiped, proof to nobody; disk budget, blocklist, and key
-  revocation still apply. Still missing: any way to see holders
-  beyond sync partners.
-- [~] Spam resistance: local curator trust lists, record filtering,
+  revocation still apply. Holder statements done (2026-12-12):
+  `holders publish` signs the works a shelf holds complete under
+  its node key (valid 7 days, explicit opt-in only — the statement
+  reveals what the shelf holds to everyone gossip reaches), and
+  statements relay on sync (`GET /holders`) and in catalog
+  bundles, so `health` shows claimed holders from shelves never
+  met. A claim is never counted as a copy — the signature proves
+  who claimed, fresh keys are free — forged/expired/future-dated
+  statements and replay of an older statement are refused, and
+  storage is capped (256 statements, 1,000 works each). Honest
+  limit: a claim is a lead to sync from, not evidence a copy
+  survives; a shelf that never publishes stays invisible beyond
+  its sync partners.
+- [x] Spam resistance: local curator trust lists, record filtering,
   rate limits for sync peers. First slice done (2026-12-12): a local
   curator blocklist (`trust block <key>`, persisted fail-closed in
   `trust.json`) — a blocked curator's records and collections are
@@ -310,7 +428,19 @@ that a work they care about has enough copies. Those are the product.
   list, not that its entries deserve blocking, so adoption is a
   previewed operator choice and nothing auto-applies, gossips, or
   updates itself; rate limits bound request rate, not a day's
-  total. Still missing reputation.
+  total. Local peer reputation done (2026-12-12): per-address
+  catalog/chunk outcomes this shelf itself observed
+  (`reputation.json`, derived state) order `sync-known` (better
+  peers first, each at its best-known address) and chunk
+  fetching, and an address failing three or more times in a row
+  is skipped for a bounded backoff (a minute doubling to at most
+  an hour; `--force` dials anyway, an explicit `sync <url>` is
+  never skipped). `reputation list`/`reset` inspect and forget
+  it. Deliberately never gossiped, bundled, or exported — a
+  shared score would be a Sybil and defamation machine — and a
+  good score buys only being asked first, never weaker
+  verification. A missing chunk counts for nothing and a catalog
+  failure through a proxy is not blamed on the peer.
 - [x] Curator key revocation and rotation (2026-12-12): a signed
   key statement (`key revoke [--successor <key>]` / `key rotate
   <successor-key>`, persisted fail-closed in `key_statements.json`)
@@ -364,16 +494,122 @@ whether the world uses it is the next goal, not this one.
 - [ ] A reader a non-technical person can install and use to find,
   read, and preserve works (installable app, reading progress,
   bookmarks, in-place PDF/EPUB).
-- [ ] Documented, tested behaviour for the bad days: hostile peers,
-  poisoned catalogs, mass node loss, key compromise.
+- [x] Documented, tested behaviour for the bad days: hostile peers,
+  poisoned catalogs, mass node loss, key compromise. First slice
+  done: `doctor`, a read-only integrity audit of a volunteer's
+  shelf — every held work reassembled and hash-verified (missing /
+  corrupt / wrong-size chunks and non-assembling manifests
+  distinguished), catalog signatures checked, pending partials and
+  orphan chunks counted, unreadable state files (including the
+  fail-closed ones) reported by name with a suggested next step,
+  exit code 1 on problems and 0 when healthy (warnings alone exit
+  0), `--json` for scheduled checks. It audits the directory
+  directly, never loading a node, so it changes nothing and cannot
+  silently drop the corruption it is looking for. Second slice
+  done: full shelf backup/restore — `backup <file>` writes the
+  state files and chunks into one archive with a size/SHA-256
+  manifest (read-only on the shelf, never overwrites, unknown
+  files and symlinks skipped and reported, derived index left
+  out, keys only with `--include-keys`), and `restore <file>`
+  treats the archive as hostile (caps before extraction, path
+  allowlist, traversal/symlink/encrypted entries refused, every
+  file verified in staging before anything moves into a fresh or
+  empty target, restored keys owner-only, `doctor` audits the
+  result). Honest limits: the archive is not
+  encrypted (with keys inside it is as sensitive as the keys), and
+  the manifest is unsigned, so rewriting file and manifest
+  together is not detected. Third slice done: safe shelf repair
+  — `repair` is the narrow fix after `doctor`, directly on the
+  data directory and never loading a node, dry run by default
+  (reports exactly what would change, changes nothing; only
+  `--apply` mutates, state files by write-then-replace). It
+  deletes only provably unusable data: orphan chunks no held or
+  pending manifest references, and referenced chunks whose bytes
+  no longer hash to their name (manifest, pin, and catalog record
+  stay, so a later sync re-fetches the missing chunks). It
+  rewrites `records.json` / `collections.json` / `peers.json` /
+  `holder_statements.json` dropping only entries that fail
+  structural parsing or signature verification, plus expired
+  announcements/statements, keeping every valid entry as parsed,
+  and drops malformed `pinned.json` entries while keeping valid
+  pins even when their manifest is missing (never silently
+  unpinning). Key files, the fail-closed operator-choice files,
+  manifests, unknown files, and symlinks are reported, never
+  touched or followed; an unparseable state file is left exactly
+  as it is with the remedy named, and orphan cleanup is refused
+  while any manifest is unreadable, because then "referenced by
+  nothing" cannot be proven. Exit code 1 when unrepairable
+  problems remain (missing chunks, unreadable files), 0 when
+  there is nothing to repair or the repairs applied cleanly;
+  `--json` for scripts. It suggests `backup` first and `doctor`
+  after and creates no backup itself. Honest limit: repair
+  cannot recover lost bytes — a work whose corrupt chunk was
+  deleted stays incomplete until a sync from a peer that holds
+  it, or a backup restore, and if no peer holds it that copy is
+  lost. Fourth slice done: bad-days drills — `drill [--json]
+  [mass-node-loss|key-compromise]` rehearses both network-shaped
+  bad days end to end in temporary directories with synthetic
+  works and in-process sync only (nothing dials the network, the
+  operator's `--data` shelf is never opened, read, or created;
+  dispatched before Node construction like `doctor`). Mass node
+  loss: an origin publishes works and a collection, four shelves
+  replicate, the origin and three shelves are deleted, and a fresh
+  reader syncing only from the survivor must retrieve
+  byte-identical verified works while replication health flags
+  them at-risk on survivor and reader; a total-loss sub-case (a
+  work only the origin held, its record reaching a witness by
+  bundle) asserts the bytes stay honestly unavailable — `get`
+  fails, health says orphan, syncing from shelves that lack it
+  conjures nothing. Key compromise: junk signed with a leaked
+  curator key reaches and pins on a shelf, the owner's signed
+  revocation naming a successor propagates by sync and by catalog
+  bundle, purges the junk (and everything else that key signed,
+  as documented), is refused thereafter, leaves other curators'
+  records and already-pinned bytes exactly as documented, lets
+  the successor publish material that syncs, refuses signing with
+  the dead key, and cannot be rotated back to life. Structured
+  step results, temporary shelves cleaned up even on failure,
+  exit code 0 only when every step passes. Honest limit: an
+  in-process rehearsal on one machine — it proves the mechanisms
+  compose, not that a living network of independent shelves
+  exists; health counts sources seen serving, so a lost shelf
+  keeps counting until its sighting expires.
 - [ ] Starter-commons tooling: import and curate a public-domain /
   open-license starter collection with provenance, ready for
   shelves to pin (the collection existing is software; enough
-  shelves preserving it is adoption).
-- [ ] A security-review package: protocol spec, threat model, and
+  shelves preserving it is adoption). Tooling done (2026-12-12):
+  `commons build <collection> <file>` packages one collection as
+  `cypherlibrary-starter-commons/1` — signed identity, works with
+  license/provenance copied from their records (build refuses a
+  blank license or provenance, an unknown/forked/superseded/empty
+  collection, or a work with no verified record; not-held works
+  warn), totals, and an embedded catalog bundle filtered to that
+  collection (all its versions, one chosen record per work,
+  vouched manifests; no bytes, keys, peers, holders, or key
+  statements). `commons verify` checks a hostile package without
+  touching a shelf (cap before parsing, unknown fields are
+  problems, signatures/header/works/totals cross-checked);
+  `commons adopt [--until]` refuses a problem package whole, else
+  imports the catalog and pledges the collection, dialing
+  nothing. Still missing: an actual curated starter collection —
+  no collection is bundled, and curating one (choosing the works,
+  checking their rights) is the remaining work, so this item
+  stays open.
+- [~] A security-review package: protocol spec, threat model, and
   adversarial tests packaged so an independent reviewer can audit
   without reverse-engineering intent. (The independent review
-  itself is post-1.0: only someone else can do it.)
+  itself is post-1.0: only someone else can do it.) First slice
+  done (2026-12-12): `docs/SECURITY_REVIEW.md` states the scope,
+  the invariants claimed with the test file proving each, how to
+  reproduce the checks, and the known limits; a deterministic
+  mutation fuzzer (`cypherlibrary/fuzzing.py`,
+  `scripts/fuzz_parsers.py`) attacks every hostile-input parser and
+  signed-object verification, and its first run found and fixed two
+  real crashes (non-string key-statement `kind` raising out of
+  bundle import; unsupported ZIP version raising out of EPUB
+  metadata/reader extraction). Still missing: coverage-guided
+  fuzzing and a reviewer's pass over the package itself — the
+  package existing is not an audit.
 
 ## Post-1.0 — A living library
 

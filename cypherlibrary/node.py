@@ -48,6 +48,7 @@ from .fulltext import (
     match_segments,
 )
 from .health import prune_holdings, record_observation, sanitize_holdings
+from .holders import HolderStatement
 from .identity import Identity
 from .keystatements import KIND_REVOKE, KeyStatement, supersedes
 from .peers import PeerAnnouncement, PeerDirectory, is_public_address
@@ -56,6 +57,7 @@ from .policy import PinPolicy
 from .ratelimit import CATALOG as RATE_CATALOG
 from .ratelimit import CHUNK as RATE_CHUNK
 from .ratelimit import RateLimiter
+from .reputation import ReputationBook, sanitize_reputation
 from .search import SearchFilters, search_records
 from .socks import ProxyConfig, make_proxy_opener, parse_proxy
 from .tls import client_context, server_context
@@ -78,6 +80,12 @@ MAX_RECORDS_PER_SYNC = 100_000
 MAX_COLLECTIONS_PER_SYNC = 10_000
 MAX_PEERS_PER_SYNC = 1_000
 MAX_KNOWN_PEERS = 1_000
+# Holder statements are cheap to mint for fresh keys and each lists
+# up to 1,000 work IDs, so stored statements are capped tighter than
+# announcements: 256 statements is a bounded ~18 MB worst case, and
+# claims beyond that are refused rather than crowding the disk.
+MAX_HOLDERS_PER_SYNC = 64
+MAX_KNOWN_HOLDER_STATEMENTS = 256
 # Key statements (revocation/rotation) are cheap to mint for fresh
 # keys nobody follows, so stored statements are capped like blocked
 # curators. A statement about a curator this shelf holds material
@@ -96,6 +104,7 @@ MAX_MANIFESTS_PER_WORK = 4
 DEFAULT_MAX_PENDING_BYTES = 512 * 1024**2
 MAX_CATALOG_BYTES = 64 * 1024**2
 MAX_PEERS_BYTES = 4 * 1024**2
+MAX_HOLDERS_BYTES = 4 * 1024**2
 # A chunk is at most MAX_CHUNK_SIZE bytes; base64 inflates by 4/3.
 MAX_CHUNK_RESPONSE_BYTES = MAX_CHUNK_SIZE * 4 // 3 + 4096
 # Serving: how many HTTP requests one shelf answers at once. Each
@@ -217,6 +226,15 @@ class Node:
         # during sync: work ID -> source label -> served/claimed
         # timestamps (see health.py for why they stay separate).
         self.holdings: dict = {}
+        # Local peer reputation: outcomes this shelf observed at
+        # each peer address (catalog ok/failed, verified/corrupt
+        # chunks), used only to order dialing and back off dead
+        # addresses. Never gossiped or bundled — see reputation.py.
+        self.reputation = ReputationBook()
+        # Signed holder statements learned so far, by node key: at
+        # most one per key, the newest. Claims only — see holders.py
+        # for why they never count as copies.
+        self.holder_statements: dict[str, HolderStatement] = {}
         # Preservation pledges by target (follow ID or version ID).
         self.pledges: dict[str, Pledge] = {}
         # Extracted-text cache for full-text search: derived, local,
@@ -293,17 +311,30 @@ class Node:
                     f"file; deleting it means no curator is treated as "
                     f"revoked or rotated until statements gossip back."
                 ) from error
+        # Malformed entries (missing fields, wrong types) are skipped
+        # like unverifiable ones: from_dict raises TypeError on a
+        # record without work_id/title, and one corrupt entry must
+        # not crash the node with a traceback. 'doctor' reports what
+        # was skipped and why.
         for data in load_list("records.json"):
             if isinstance(data, dict):
-                record = CatalogRecord.from_dict(data)
-                if record.verify() and not self.trust_list.is_blocked(
+                try:
+                    record = CatalogRecord.from_dict(data)
+                    verified = record.verify()
+                except (TypeError, ValueError, AttributeError):
+                    continue
+                if verified and not self.trust_list.is_blocked(
                     record.curator
                 ) and self._statement_accepts(record.curator, record.created_at):
                     self.records[record.record_id] = record
         for data in load_list("collections.json"):
             if isinstance(data, dict):
-                collection = Collection.from_dict(data)
-                if collection.verify() and not self.trust_list.is_blocked(
+                try:
+                    collection = Collection.from_dict(data)
+                    verified = collection.verify()
+                except (TypeError, ValueError, AttributeError):
+                    continue
+                if verified and not self.trust_list.is_blocked(
                     collection.curator
                 ) and self._statement_accepts(
                     collection.curator, collection.created_at
@@ -328,9 +359,24 @@ class Node:
         }
         for data in load_list("peers.json"):
             if isinstance(data, dict):
-                announcement = PeerAnnouncement.from_dict(data)
-                if announcement.verify() and announcement.is_fresh():
+                try:
+                    announcement = PeerAnnouncement.from_dict(data)
+                    verified = announcement.verify()
+                except (TypeError, ValueError, AttributeError):
+                    continue
+                if verified and announcement.is_fresh():
                     self.peers[announcement.node_key] = announcement
+        for data in load_list("holder_statements.json")[:MAX_KNOWN_HOLDER_STATEMENTS]:
+            if isinstance(data, dict):
+                try:
+                    statement = HolderStatement.from_dict(data)
+                    verified = statement.verify()
+                except (TypeError, ValueError, AttributeError):
+                    continue
+                if verified and statement.is_fresh():
+                    held = self.holder_statements.get(statement.node_key)
+                    if held is None or statement.created_at > held.created_at:
+                        self.holder_statements[statement.node_key] = statement
         holdings_file = self.path / "holdings.json"
         if holdings_file.exists():
             try:
@@ -339,6 +385,18 @@ class Node:
             except (OSError, ValueError):
                 raw_holdings = None
             self.holdings = sanitize_holdings(raw_holdings, int(time.time()))
+        # Reputation is derived local state like holdings: a corrupt
+        # file loads empty (ordering is lost, books are not), and
+        # hostile entries drop one by one in sanitize_reputation.
+        reputation_file = self.path / "reputation.json"
+        if reputation_file.exists():
+            try:
+                raw_reputation = json.loads(
+                    reputation_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                raw_reputation = None
+            self.reputation = ReputationBook(
+                sanitize_reputation(raw_reputation, int(time.time())))
         chunk_dir = self.path / "chunks"
         if chunk_dir.exists():
             for chunk_file in chunk_dir.iterdir():
@@ -483,10 +541,31 @@ class Node:
             json.dumps([p.to_dict() for p in self.peers.values()], ensure_ascii=False, indent=1),
             encoding="utf-8",
         )
+        statements_file = self.path / "holder_statements.json"
+        if self.holder_statements:
+            statements_file.write_text(
+                json.dumps(
+                    [s.to_dict() for s in sorted(
+                        self.holder_statements.values(),
+                        key=lambda s: s.node_key)],
+                    ensure_ascii=False, indent=1,
+                ),
+                encoding="utf-8",
+            )
+        else:
+            statements_file.unlink(missing_ok=True)
         (self.path / "holdings.json").write_text(
             json.dumps(self.holdings, ensure_ascii=False, indent=1),
             encoding="utf-8",
         )
+        reputation_file = self.path / "reputation.json"
+        if len(self.reputation):
+            reputation_file.write_text(
+                json.dumps(self.reputation.to_list(), indent=1),
+                encoding="utf-8",
+            )
+        else:
+            reputation_file.unlink(missing_ok=True)
         self.fulltext_index.save_if_dirty()
         chunk_dir = self.path / "chunks"
         chunk_dir.mkdir(exist_ok=True)
@@ -1224,10 +1303,95 @@ class Node:
             self._save()
         return sorted(self.peers.values(), key=lambda peer: peer.created_at)
 
+    # -- holder statements ------------------------------------------------
+    def add_holder_statement(
+        self, statement: HolderStatement, now: int | None = None,
+        save: bool = True,
+    ) -> bool:
+        """Learn a shelf's signed claim about what it holds. Returns
+        True if stored. Refused: unverifiable, expired or
+        future-dated, older than the statement already held for that
+        key (replay cannot resurrect works the shelf has dropped),
+        or beyond the known-statement cap (statements are cheap to
+        mint; storage is not). A stored statement is a claim only:
+        it feeds ``claimed_holders`` in replication health and never
+        raises ``known_copies``."""
+        if not isinstance(statement, HolderStatement):
+            return False
+        if not statement.verify() or not statement.is_fresh(now):
+            return False
+        held = self.holder_statements.get(statement.node_key)
+        if held is not None and statement.created_at <= held.created_at:
+            return False
+        if held is None and len(self.holder_statements) >= MAX_KNOWN_HOLDER_STATEMENTS:
+            # Expired statements must not hold their slots forever.
+            self.known_holder_statements(now=now)
+            if len(self.holder_statements) >= MAX_KNOWN_HOLDER_STATEMENTS:
+                return False
+        self.holder_statements[statement.node_key] = statement
+        if save:
+            self._save()
+        return True
+
+    def known_holder_statements(
+        self, now: int | None = None
+    ) -> list[HolderStatement]:
+        """Fresh holder statements this node has learned, oldest
+        first. Expired ones are pruned, not merely hidden."""
+        expired = [
+            key for key, statement in self.holder_statements.items()
+            if not statement.is_fresh(now)
+        ]
+        for key in expired:
+            del self.holder_statements[key]
+        if expired:
+            self._save()
+        return sorted(
+            self.holder_statements.values(),
+            key=lambda statement: statement.created_at,
+        )
+
+    def publish_holder_statement(
+        self, identity: Identity, lifetime: int | None = None,
+        now: int | None = None,
+    ) -> HolderStatement:
+        """Sign and store this shelf's own holder statement, listing
+        the works it currently holds complete, so sync partners can
+        relay the claim to shelves this one never meets.
+
+        Explicit operator action only: nothing calls this on serve,
+        announce, or sync, because the statement publishes what this
+        shelf holds to everyone gossip reaches. Sign with the node
+        key, never the curator key, so the claim does not link the
+        curator identity to this shelf. At most
+        ``MAX_WORKS_PER_STATEMENT`` works are listed (sorted order);
+        a larger shelf's statement is a partial claim, and health
+        elsewhere understates it rather than overstating."""
+        from .holders import DEFAULT_STATEMENT_LIFETIME
+
+        statement = HolderStatement(
+            work_ids=sorted(
+                work_id for work_id in self.manifests
+                if self.has_work(work_id)
+            ),
+        )
+        if now is not None:
+            statement.created_at = now
+        statement.sign_with(
+            identity,
+            lifetime=DEFAULT_STATEMENT_LIFETIME if lifetime is None else lifetime,
+        )
+        # Replace any older statement of ours even at the cap: the
+        # operator publishing is not gossip ingest.
+        self.holder_statements[statement.node_key] = statement
+        self._save()
+        return statement
+
     def sync_from_known_peers(
         self, allow_private: bool = False, timeout: float = 10.0,
         proxy: str | ProxyConfig | None = None,
         tls_ca: str | Path | None = None,
+        force: bool = False,
     ) -> dict:
         """Sync from every known peer, one address each. This is the
         explicit operator action discovery feeds: learning an
@@ -1240,20 +1404,47 @@ class Node:
         dial goes through that SOCKS5 proxy or not at all (see
         socks.py); the private-address skip still applies, because a
         hostile announcement must not probe the proxy's network
-        either."""
+        either.
+
+        Local reputation (reputation.py) orders the round: each
+        peer's best-known eligible address is dialed, better peers
+        first, and an address that has failed repeatedly is skipped
+        for a bounded backoff (counted in ``peers_skipped_backoff``)
+        instead of costing a full timeout every round. ``force``
+        ignores backoff. Ordering is all reputation buys: every
+        byte is verified exactly as for an unknown peer."""
         if proxy is not None:
             proxy = parse_proxy(proxy)  # refuse a bad proxy before any dial
         if tls_ca is not None:
             client_context(tls_ca)  # refuse a bad CA file before any dial
         report = {"peers_tried": 0, "peers_synced": 0, "peers_failed": 0,
-                  "peers_skipped_private": 0, "records": 0, "works": 0}
+                  "peers_skipped_private": 0, "peers_skipped_backoff": 0,
+                  "records": 0, "works": 0}
+        now = int(time.time())
+        candidates = []
         for peer in self.known_peers():
-            address = next(
-                (a for a in peer.addresses if allow_private or is_public_address(a)),
-                None,
-            )
-            if address is None:
+            eligible = [a for a in peer.addresses
+                        if allow_private or is_public_address(a)]
+            if not eligible:
                 report["peers_skipped_private"] += 1
+                continue
+            # Best-known address first, but an address in backoff
+            # loses to any address that is not: a peer that moved
+            # house should be reached at its new address, not
+            # skipped for its old one's failures.
+            address = min(
+                eligible,
+                key=lambda a: (self.reputation.in_backoff(a, now),
+                               -self.reputation.score(a)),
+            )
+            candidates.append((address, peer))
+        # Stable sort: equal scores keep announcement order, so an
+        # unknown peer is neither favoured nor punished.
+        candidates.sort(key=lambda item: -self.reputation.score(item[0]))
+        for address, _peer in candidates:
+            if not force and self.reputation.in_backoff(
+                    address, int(time.time())):
+                report["peers_skipped_backoff"] += 1
                 continue
             report["peers_tried"] += 1
             try:
@@ -1386,6 +1577,8 @@ class Node:
             "fulltext_indexed_works": len(self.fulltext_index),
             "holding_observations": sum(
                 len(holders) for holders in self.holdings.values()),
+            "holder_statements": len(self.known_holder_statements()),
+            "peers_with_reputation": len(self.reputation),
             "pin_policy": (
                 self.pin_policy.describe() if self.pin_policy
                 else "pin everything offered (no policy set)"
@@ -1415,9 +1608,11 @@ class Node:
 
         ``known_copies`` counts this shelf (when it holds the work)
         plus distinct sources seen *serving* verified chunks within
-        the freshness window. Manifest claims are reported as
-        ``claimed_holders`` but never counted: listing a manifest
-        proves nothing about holding its chunks. ``status`` is
+        the freshness window. Claims — a manifest offered in a
+        catalog, or a signed holder statement relayed from a shelf
+        this one never met — are reported as ``claimed_holders``
+        but never counted: claiming proves nothing about holding
+        chunks. ``status`` is
         ``orphan`` (no known copy anywhere, including here),
         ``at-risk`` (below ``min_copies``), or ``ok``. The count is
         of sources this shelf has seen, not proven independent
@@ -1432,6 +1627,15 @@ class Node:
         work_ids |= set(self.manifests) | set(self.pending)
         work_ids |= set(self.holdings)
         pledged = self._pledged_works(now=when)
+        # Holder-statement claims are derived from the statements
+        # themselves, not copied into holdings: expiry, a newer
+        # statement dropping a work, and a statement learned before
+        # the work's record arrived all take effect without any
+        # sighting bookkeeping going stale.
+        statement_claims: dict[str, set[str]] = {}
+        for statement in self.known_holder_statements(now=when):
+            for work_id in statement.work_ids:
+                statement_claims.setdefault(work_id, set()).add(statement.label)
         report = []
         for work_id in work_ids:
             holders = self.holdings.get(work_id, {})
@@ -1439,9 +1643,10 @@ class Node:
                 label for label, entry in holders.items()
                 if entry.get("served_at") is not None)
             claimed = sorted(
-                label for label, entry in holders.items()
-                if entry.get("claimed_at") is not None
-                and entry.get("served_at") is None)
+                {label for label, entry in holders.items()
+                 if entry.get("claimed_at") is not None
+                 and entry.get("served_at") is None}
+                | statement_claims.get(work_id, set()))
             held_here = self.has_work(work_id)
             known = len(served) + (1 if held_here else 0)
             records = self.records_for(work_id)
@@ -1793,6 +1998,19 @@ class Node:
             1 for announcement in announcements
             if self.add_peer_announcement(announcement)
         )
+        # Holder-statement gossip, same terms as announcements:
+        # each shelf you sync with can relay claims from shelves
+        # you have never met, and every claim still has to verify
+        # under its own key and stay a claim.
+        statements = [
+            statement
+            for other in others
+            for statement in list(other.holder_statements.values())
+        ][:MAX_HOLDERS_PER_SYNC]
+        report["holders"] = sum(
+            1 for statement in statements
+            if self.add_holder_statement(statement)
+        )
         return report
 
     def sync_with(self, other: "Node") -> tuple[dict, dict]:
@@ -1878,6 +2096,10 @@ class Node:
                 elif self.path == "/peers":
                     self._json({
                         "peers": [p.to_dict() for p in node.known_peers() if p.validate()],
+                    })
+                elif self.path == "/holders":
+                    self._json({
+                        "holders": [s.to_dict() for s in node.known_holder_statements() if s.validate()],
                     })
                 elif self.path == "/catalog":
                     # Never serve structurally invalid state: a bad
@@ -2022,9 +2244,16 @@ class Node:
                     raise IntegrityError("peer catalog is not an object")
             except Exception as error:
                 peers_failed += 1
+                # Reputation blames the peer only for a direct dial:
+                # through a proxy the failure may be the proxy's,
+                # and a dead proxy must not ruin every peer's name.
+                if proxy is None:
+                    self.reputation.record_catalog_failed(
+                        base, int(time.time()))
                 if first_error is None:
                     first_error = error
                 continue
+            self.reputation.record_catalog_ok(base, int(time.time()))
             bases.append(base)
 
             def parse_list(key, factory, catalog=catalog):
@@ -2055,6 +2284,9 @@ class Node:
                 if manifest.validate():
                     claimed.setdefault(manifest.work_id, []).append(base)
         if not bases:
+            # Persist the failures just recorded: backoff must
+            # survive the process that observed them.
+            self._save()
             raise first_error if first_error is not None else IntegrityError(
                 "no peer URLs given"
             )
@@ -2063,16 +2295,27 @@ class Node:
             def chunk_source(cid: str):
                 try:
                     payload = fetch_json(f"{base}/chunk/{cid}", MAX_CHUNK_RESPONSE_BYTES)
-                    return base64.b64decode(payload["data_b64"], validate=True)
+                    data = base64.b64decode(payload["data_b64"], validate=True)
                 except Exception:
+                    # Absence is not dishonesty: in multi-peer
+                    # fetching most peers lack most chunks, so a
+                    # missing chunk records nothing.
                     return None
+                self.reputation.record_chunk(
+                    base, chunk_id_for(data) == cid, int(time.time()))
+                return data
 
             return chunk_source
 
+        # Ask better-known peers for chunks first (stable for equal
+        # scores); labels follow the same order so holdings
+        # sightings still name the shelf that served each chunk.
+        ordered_bases = sorted(
+            bases, key=lambda b: -self.reputation.score(b))
         report = self._ingest(
             records, collections, manifests,
-            [make_chunk_source(base) for base in bases],
-            source_labels=list(bases),
+            [make_chunk_source(base) for base in ordered_bases],
+            source_labels=list(ordered_bases),
             claimed_holders=claimed,
             key_statements=statements,
         )
@@ -2093,6 +2336,23 @@ class Node:
                             PeerAnnouncement.from_dict(data)
                         ):
                             report["peers"] += 1
+            except Exception:
+                pass
+        # Holder-statement gossip, best-effort on the same terms:
+        # an older peer without /holders, or a hostile one serving
+        # garbage there, must not fail a sync that already
+        # succeeded, and a learned claim is never counted as a copy.
+        report["holders"] = 0
+        for base in bases:
+            try:
+                payload = fetch_json(f"{base}/holders", MAX_HOLDERS_BYTES)
+                entries = payload.get("holders", []) if isinstance(payload, dict) else []
+                if isinstance(entries, list):
+                    for data in entries[:MAX_HOLDERS_PER_SYNC]:
+                        if isinstance(data, dict) and self.add_holder_statement(
+                            HolderStatement.from_dict(data)
+                        ):
+                            report["holders"] += 1
             except Exception:
                 pass
         return report

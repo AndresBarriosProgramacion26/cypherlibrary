@@ -4,13 +4,23 @@ The reader could open TXT/MD in place but handed every EPUB to a
 download, even though EPUB is one of the two focus formats. This
 module extracts the book's reading order (the OPF spine) as chapters
 of plain-text paragraphs, so the local reader can show the book
-itself. It is deliberately *not* an EPUB renderer: no layout, no
-images, no links, no scripts, no external resources — the chapter
-markup is parsed only to recover its text, and the reader escapes
-that text like any other untrusted field. A hostile book therefore
-gets no more power than a hostile title: its words are displayed,
-never executed. The verified download remains the way to get the
-real file for a full reader app.
+itself, plus references to the raster images its chapters embed,
+kept in the chapter flow where the markup places them
+(PNG/JPEG/GIF/WebP members of the archive only — never SVG, which
+can carry script, and never anything outside the book), and the
+book's internal links (footnotes, cross-references) resolved to
+the chapter they point at. It is
+deliberately *not* an EPUB renderer: no layout, no scripts, no
+external resources — a link that points outside the book, or at a
+file the reading order does not include, is kept as plain text and
+never becomes clickable. The chapter markup is parsed only
+to recover its text, image references, and internal link targets,
+the reader escapes that
+text like any other untrusted field, and image bytes are served
+only after their magic bytes match the type the book claims. A
+hostile book therefore gets no more power than a hostile title:
+its words and pictures are displayed, never executed. The verified
+download remains the way to get the real file for a full reader app.
 
 The file is untrusted input, so extraction is bounded at every step:
 member-count, per-chapter and total decompressed-byte caps (read
@@ -53,6 +63,23 @@ MAX_CHAPTER_BYTES = 2 * 1024 * 1024
 MAX_TOTAL_CHAPTER_BYTES = 32 * 1024 * 1024
 MAX_TEXT_CHARS = 2_000_000
 MAX_CHAPTER_TITLE = 500
+MAX_IMAGES = 200
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
+MAX_IMAGE_ALT = 500
+MAX_LINKS = 5_000
+MAX_LINK_HREF = 2_048
+
+# Raster types the reader will show. SVG is absent on purpose: it is
+# XML that can carry script and external references, so a book's SVG
+# stays in the verified download, never inline. Extension, manifest
+# media type, and the bytes' own magic must all agree before serving.
+_IMAGE_MEDIA_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+}
 
 _READABLE_MEDIA_TYPES = {
     "application/xhtml+xml",
@@ -73,21 +100,90 @@ class EpubTextError(ValueError):
 
 
 @dataclass
+class EpubImage:
+    """One raster image a chapter embeds, resolved inside the
+    archive. ``index`` is its position in the book (the reader's
+    ``/image/<work>/<index>`` address — an index, never a path, so
+    a request cannot name an arbitrary archive member). ``alt`` is
+    the book's own alternative text, untrusted like its title."""
+
+    index: int
+    path: str
+    alt: str = ""
+    media_type: str = ""
+
+
+@dataclass
+class EpubLink:
+    """One run of link text inside a paragraph. ``chapter`` is the
+    index of the chapter the link points at, resolved and vetted by
+    ``extract_epub_text`` — the only target the reader may render
+    as clickable. It is None when the link points outside the book
+    (an external address, a scheme, an escaping path) or at a file
+    the reading order does not include; such a link reads as plain
+    text. ``href`` is the raw reference during parsing and is
+    cleared once vetted, so nothing downstream can render it."""
+
+    text: str
+    href: str = ""
+    chapter: int | None = None
+
+
+class EpubParagraph(str):
+    """A paragraph's plain text — a real ``str``, so search, the
+    text cap, and equality with plain text work as before — carrying
+    ``segments``: the same text split into plain runs and
+    :class:`EpubLink` runs, in order, for the reader to render
+    internal links where the book places them."""
+
+    segments: list
+
+    def __new__(cls, text: str, segments: list | None = None):
+        paragraph = super().__new__(cls, text)
+        paragraph.segments = segments if segments is not None else [text]
+        return paragraph
+
+
+@dataclass
 class EpubChapter:
     """One spine document as plain text. ``note`` explains a chapter
     that was skipped (oversized, unparseable, escaping href, …);
     such a chapter has no paragraphs, and the rest of the book
-    still reads."""
+    still reads.
+
+    ``blocks`` is the chapter in reading order: paragraph strings
+    and :class:`EpubImage` objects interleaved where the chapter
+    markup places them (an image inside a paragraph splits that
+    paragraph at that point). ``paragraphs`` and ``images`` are the
+    same content split by kind, for full-text search and image
+    addressing; the images in ``blocks`` are the very objects in
+    ``images``, with the same indexes. Only images placed in the
+    reading flow are listed — one inside skipped markup (a script,
+    a nav, the head) is neither shown nor counted."""
 
     title: str
     paragraphs: list[str] = field(default_factory=list)
     note: str = ""
+    images: list[EpubImage] = field(default_factory=list)
+    blocks: list[str | EpubImage] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if not self.blocks and (self.paragraphs or self.images):
+            # Constructed by hand from the split fields: the flow
+            # is the paragraphs, then the images, as chapters read
+            # before blocks existed.
+            self.blocks = [*self.paragraphs, *self.images]
 
 
 @dataclass
 class EpubText:
     chapters: list[EpubChapter] = field(default_factory=list)
     truncated: bool = False
+
+    @property
+    def images(self) -> list[EpubImage]:
+        return [image for chapter in self.chapters
+                for image in chapter.images]
 
     @property
     def skipped(self) -> int:
@@ -99,21 +195,26 @@ def _clean_text(value: str) -> str:
     return " ".join(cleaned.split())
 
 
-def _resolve_href(package: str, href: str) -> str | None:
-    """Resolve a manifest href against the package document, inside
-    the archive only. Returns None for anything escaping, absolute,
-    or pointing outside (a scheme, a network path): a spine entry
-    must never make the reader fetch or read beyond the book."""
+def _resolve_relative(base_dir: str, href: str) -> str | None:
+    """Resolve ``href`` against a directory inside the archive.
+    Returns None for anything escaping, absolute, or pointing
+    outside (a scheme, a network path): a spine entry or an image
+    reference must never make the reader fetch or read beyond the
+    book."""
     href = unquote(href.split("#", 1)[0].strip())
     if not href or "\\" in href or href.startswith("/"):
         return None
     if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", href):
         return None  # http:, file:, data:, … — not inside the book
-    base = posixpath.dirname(package)
-    resolved = posixpath.normpath(posixpath.join(base, href))
+    resolved = posixpath.normpath(posixpath.join(base_dir, href))
     if resolved in (".", "..") or resolved.startswith("../"):
         return None
     return resolved
+
+
+def _resolve_href(package: str, href: str) -> str | None:
+    """Resolve a manifest href against the package document."""
+    return _resolve_relative(posixpath.dirname(package), href)
 
 
 def _read_chapter(archive: zipfile.ZipFile, name: str) -> bytes | None:
@@ -122,7 +223,8 @@ def _read_chapter(archive: zipfile.ZipFile, name: str) -> bytes | None:
     try:
         with archive.open(name) as handle:
             data = handle.read(MAX_CHAPTER_BYTES + 1)
-    except (KeyError, zipfile.BadZipFile, RuntimeError, OSError):
+    except (KeyError, zipfile.BadZipFile, zipfile.LargeZipFile,
+                RuntimeError, OSError, EOFError, NotImplementedError):
         return None
     return data if len(data) <= MAX_CHAPTER_BYTES else None
 
@@ -180,33 +282,176 @@ def _has_block_descendant(element: ElementTree.Element) -> bool:
     )
 
 
-def _paragraphs_from_xml(root: ElementTree.Element) -> list[str]:
-    def collect(element: ElementTree.Element) -> list[str]:
+def _raw_image(element: ElementTree.Element) -> EpubImage | None:
+    """The unvetted image reference an ``img``/SVG ``image`` element
+    carries, or None when it names nothing. An SVG ``image`` pointing
+    at a raster member (the usual cover shape) counts; the SVG
+    document itself never does. ``extract_epub_text`` resolves and
+    vets the reference against the archive and manifest."""
+    tag = _local_name(element.tag)
+    if tag == "img":
+        src = element.get("src") or ""
+    elif tag == "image":
+        src = (element.get("href")
+               or element.get("{http://www.w3.org/1999/xlink}href")
+               or "")
+    else:
+        return None
+    if not src:
+        return None
+    alt = element.get("alt") or element.get("title") or ""
+    return EpubImage(-1, src, _clean_text(alt)[:MAX_IMAGE_ALT])
+
+
+# A chapter flow under construction: raw (uncleaned) text runs, raw
+# link runs, and raw image references, in document order. Adjacent
+# runs of the same kind merge so inline markup (<em>, <span>, …)
+# never splits a paragraph; only an image, a link boundary, or a
+# block boundary does.
+_FlowBuffer = list  # list[str | EpubLink | EpubImage], text uncleaned
+
+
+def _append_text(
+    buffer: _FlowBuffer, raw: str, href: str | None = None
+) -> None:
+    if not raw:
+        return
+    if href is None:
+        if buffer and isinstance(buffer[-1], str):
+            buffer[-1] += raw
+        else:
+            buffer.append(raw)
+    elif (buffer and isinstance(buffer[-1], EpubLink)
+          and buffer[-1].href == href):
+        buffer[-1].text += raw
+    else:
+        buffer.append(EpubLink(raw, href))
+
+
+def _paragraph_from_runs(runs: list) -> EpubParagraph | None:
+    """One paragraph from raw (text, href-or-None) runs, or None
+    when the runs hold no words. The paragraph's plain text is the
+    runs cleaned together, exactly as before links existed; the
+    segments are the same words split at link boundaries, with the
+    separating space as its own plain run (so a link's own text
+    never carries the spaces around it)."""
+    text = _clean_text("".join(raw for raw, _ in runs))
+    if not text:
+        return None
+    segments: list = []
+    previous_raw = ""
+    for raw, href in runs:
+        cleaned = _clean_text(raw)
+        if not cleaned:
+            previous_raw = raw or previous_raw
+            continue
+        if segments and (raw[:1].isspace()
+                         or previous_raw[-1:].isspace()):
+            last = segments[-1]
+            last_text = last.text if isinstance(last, EpubLink) else last
+            if not last_text.endswith(" "):
+                segments.append(" ")
+        if href is None:
+            if segments and isinstance(segments[-1], str):
+                segments[-1] += cleaned
+            else:
+                segments.append(cleaned)
+        else:
+            segments.append(EpubLink(cleaned, href))
+        previous_raw = raw
+    return EpubParagraph(text, segments)
+
+
+def _flush_flow(buffer: _FlowBuffer, out: list) -> None:
+    runs: list = []
+
+    def flush_runs() -> None:
+        paragraph = _paragraph_from_runs(runs)
+        if paragraph is not None:
+            out.append(paragraph)
+        runs.clear()
+
+    for item in buffer:
+        if isinstance(item, str):
+            runs.append((item, None))
+        elif isinstance(item, EpubLink):
+            runs.append((item.text, item.href))
+        else:
+            flush_runs()
+            out.append(item)
+    flush_runs()
+    buffer.clear()
+
+
+def _link_href(element: ElementTree.Element) -> str | None:
+    """The raw reference an ``a`` element carries, or None. Length
+    is capped here; where it points is vetted later, against the
+    whole reading order, in ``extract_epub_text``."""
+    href = (element.get("href") or "").strip()
+    if not href or len(href) > MAX_LINK_HREF:
+        return None
+    return href
+
+
+def _inline_flow(
+    element: ElementTree.Element,
+    buffer: _FlowBuffer,
+    href: str | None = None,
+) -> None:
+    """Append an inline element's text, links, and images to
+    ``buffer`` in document order. The element has no block
+    descendant (the caller checked), so everything inside is
+    inline: words, emphasis, links, and images wherever they sit —
+    directly, in a link, in a figure/div, or in an SVG cover
+    wrapper. Text inside an ``a`` element is recorded as a link
+    run; an image inside a link stays an image, splitting the
+    paragraph there as any image does."""
+    if _local_name(element.tag) == "a":
+        href = _link_href(element) or href
+    _append_text(buffer, element.text or "", href)
+    for child in element:
+        tag = _local_name(child.tag)
+        if tag in _SKIP_TAGS:
+            pass
+        elif tag in ("img", "image"):
+            image = _raw_image(child)
+            if image is not None:
+                buffer.append(image)
+        else:
+            _inline_flow(child, buffer, href)
+        _append_text(buffer, child.tail or "", href)
+
+
+def _blocks_from_xml(root: ElementTree.Element) -> list:
+    def collect(element: ElementTree.Element) -> list:
         tag = _local_name(element.tag)
         if tag in _SKIP_TAGS:
             return []
         if tag in _BLOCK_TAGS and not _has_block_descendant(element):
-            text = _clean_text(_inline_text(element))
-            return [text] if text else []
-        paragraphs: list[str] = []
-        stray = element.text or ""
+            buffer: _FlowBuffer = []
+            _inline_flow(element, buffer)
+            blocks: list = []
+            _flush_flow(buffer, blocks)
+            return blocks
+        blocks = []
+        buffer = []
+        _append_text(buffer, element.text or "")
         for child in element:
             child_tag = _local_name(child.tag)
             if child_tag in _SKIP_TAGS:
                 pass
             elif child_tag in _BLOCK_TAGS or _has_block_descendant(child):
-                text = _clean_text(stray)
-                if text:
-                    paragraphs.append(text)
-                stray = ""
-                paragraphs.extend(collect(child))
+                _flush_flow(buffer, blocks)
+                blocks.extend(collect(child))
+            elif child_tag in ("img", "image"):
+                image = _raw_image(child)
+                if image is not None:
+                    buffer.append(image)
             else:
-                stray += _inline_text(child)
-            stray += child.tail or ""
-        text = _clean_text(stray)
-        if text:
-            paragraphs.append(text)
-        return paragraphs
+                _inline_flow(child, buffer)
+            _append_text(buffer, child.tail or "")
+        _flush_flow(buffer, blocks)
+        return blocks
 
     body = next(
         (el for el in root.iter() if _local_name(el.tag) == "body"), root
@@ -214,26 +459,63 @@ def _paragraphs_from_xml(root: ElementTree.Element) -> list[str]:
     return collect(body)
 
 
+def _drop_title_heading(
+    title: str, blocks: list
+) -> list:
+    """The heading that became the chapter title is not repeated as
+    the first paragraph: drop the first text block when it is the
+    title. An image placed before or inside that heading stays."""
+    if not title:
+        return blocks
+    for position, block in enumerate(blocks):
+        if isinstance(block, str):
+            if block == title:
+                return blocks[:position] + blocks[position + 1:]
+            return blocks
+    return blocks
+
+
 class _TextHTMLParser(HTMLParser):
-    """Text-only fallback for chapters that are HTML, not XHTML.
-    Collects block text; markup, links, and images are dropped."""
+    """Text fallback for chapters that are HTML, not XHTML.
+    Collects block text, link runs, and raw image references in
+    document order (``blocks``: an image inside a paragraph splits
+    it there, as in the XML path); other markup is dropped."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.paragraphs: list[str] = []
+        self.images: list[EpubImage] = []
+        self.blocks: list = []
         self.title = ""
-        self._buffer: list[str] = []
+        self._buffer: list = []  # raw (text, href-or-None) runs
+        self._link_stack: list = []
         self._skip_depth = 0
         self._in_title = False
 
     def _flush(self) -> None:
-        text = _clean_text("".join(self._buffer))
+        paragraph = _paragraph_from_runs(self._buffer)
         self._buffer = []
-        if text:
-            self.paragraphs.append(text)
+        if paragraph is not None:
+            self.paragraphs.append(paragraph)
+            self.blocks.append(paragraph)
 
     def handle_starttag(self, tag, attrs):
-        if tag in _SKIP_TAGS:
+        if tag == "a" and not self._skip_depth:
+            href = (dict(attrs).get("href") or "").strip()
+            self._link_stack.append(
+                href if href and len(href) <= MAX_LINK_HREF else None)
+        elif tag in ("img", "image") and not self._skip_depth:
+            values = dict(attrs)
+            src = (values.get("src") or values.get("href")
+                   or values.get("xlink:href") or "")
+            if src:
+                self._flush()
+                alt = values.get("alt") or values.get("title") or ""
+                image = EpubImage(
+                    -1, src, _clean_text(alt)[:MAX_IMAGE_ALT])
+                self.images.append(image)
+                self.blocks.append(image)
+        elif tag in _SKIP_TAGS:
             self._skip_depth += 1
         elif tag == "title":
             self._in_title = True
@@ -241,7 +523,10 @@ class _TextHTMLParser(HTMLParser):
             self._flush()
 
     def handle_endtag(self, tag):
-        if tag in _SKIP_TAGS:
+        if tag == "a":
+            if self._link_stack:
+                self._link_stack.pop()
+        elif tag in _SKIP_TAGS:
             self._skip_depth = max(0, self._skip_depth - 1)
         elif tag == "title":
             self._in_title = False
@@ -252,7 +537,8 @@ class _TextHTMLParser(HTMLParser):
         if self._in_title:
             self.title += data  # <title> lives inside the skipped <head>
         elif not self._skip_depth:
-            self._buffer.append(data)
+            href = self._link_stack[-1] if self._link_stack else None
+            self._buffer.append((data, href))
 
     def close(self):
         super().close()
@@ -274,10 +560,13 @@ def _chapter_from_bytes(data: bytes, fallback_title: str) -> EpubChapter:
         parser.feed(data.decode("utf-8", errors="replace"))
         parser.close()
         title = _clean_text(parser.title)[:MAX_CHAPTER_TITLE]
-        paragraphs = parser.paragraphs
-        if paragraphs and title and paragraphs[0] == title:
-            paragraphs = paragraphs[1:]
-        return EpubChapter(title=title or fallback_title, paragraphs=paragraphs)
+        blocks = _drop_title_heading(title, parser.blocks)
+        return EpubChapter(
+            title=title or fallback_title,
+            paragraphs=[b for b in blocks if isinstance(b, str)],
+            images=[b for b in blocks if isinstance(b, EpubImage)],
+            blocks=blocks,
+        )
     title = ""
     for element in root.iter():
         if _local_name(element.tag) in _HEADING_TAGS:
@@ -289,11 +578,17 @@ def _chapter_from_bytes(data: bytes, fallback_title: str) -> EpubChapter:
             if _local_name(element.tag) == "title":
                 title = _clean_text(_inline_text(element))
                 break
-    paragraphs = _paragraphs_from_xml(root)
     title = title[:MAX_CHAPTER_TITLE]
-    if paragraphs and title and paragraphs[0] == title:
-        paragraphs = paragraphs[1:]  # the heading becomes the title
-    return EpubChapter(title=title or fallback_title, paragraphs=paragraphs)
+    # The heading becomes the title, so it leaves the flow too.
+    # Image references in the flow are still raw here;
+    # extract_epub_text resolves and vets them against the archive
+    # and manifest, and a dropped one vanishes from the flow.
+    blocks = _drop_title_heading(title, _blocks_from_xml(root))
+    return EpubChapter(
+        title=title or fallback_title,
+        paragraphs=[b for b in blocks if isinstance(b, str)],
+        images=[b for b in blocks if isinstance(b, EpubImage)],
+        blocks=blocks)
 
 
 def extract_epub_text(data: bytes) -> EpubText:
@@ -306,7 +601,8 @@ def extract_epub_text(data: bytes) -> EpubText:
     when it was truncated."""
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
-    except zipfile.BadZipFile as error:
+    except (zipfile.BadZipFile, zipfile.LargeZipFile,
+                EOFError, NotImplementedError) as error:
         raise EpubTextError("not an EPUB (not a ZIP archive)") from error
     result = EpubText()
     total_bytes = 0
@@ -346,6 +642,17 @@ def extract_epub_text(data: bytes) -> EpubText:
         if not spine:
             raise EpubTextError("EPUB states no reading order (empty spine)")
 
+        # Archive path -> manifest media type, for vetting the images
+        # chapters embed: the manifest must not call a member one
+        # type while its name claims another.
+        manifest_media: dict[str, str] = {}
+        for href, media_type in manifest.values():
+            resolved = _resolve_href(package, href)
+            if resolved is not None:
+                manifest_media.setdefault(resolved, media_type)
+        image_count = 0
+        chapter_paths: list = []  # archive path per chapter, or None
+
         for index, idref in enumerate(spine):
             fallback = f"Chapter {index + 1}"
             if len(result.chapters) >= MAX_CHAPTERS:
@@ -358,6 +665,7 @@ def extract_epub_text(data: bytes) -> EpubText:
                     note="chapter skipped: the spine names an item the "
                          "manifest does not list",
                 ))
+                chapter_paths.append(None)
                 continue
             href, media_type = entry
             if media_type and media_type not in _READABLE_MEDIA_TYPES:
@@ -373,6 +681,7 @@ def extract_epub_text(data: bytes) -> EpubText:
                     note="chapter skipped: its address does not point "
                          "inside this EPUB",
                 ))
+                chapter_paths.append(None)
                 continue
             if total_bytes > MAX_TOTAL_CHAPTER_BYTES:
                 result.truncated = True
@@ -384,26 +693,157 @@ def extract_epub_text(data: bytes) -> EpubText:
                     note="chapter skipped: unreadable or larger than "
                          f"{MAX_CHAPTER_BYTES} bytes",
                 ))
+                chapter_paths.append(resolved)
                 continue
             total_bytes += len(raw)
             chapter = _chapter_from_bytes(raw, fallback)
-            kept: list[str] = []
-            for paragraph in chapter.paragraphs:
+            # The text cap cuts the flow, not just the paragraph
+            # list: no text beyond the cap stays, and an image
+            # placed after the first text that does not fit goes
+            # with it (it belongs to the part of the book that was
+            # cut). An image before that text is kept even when the
+            # cap is already exactly full — images cost no
+            # characters, and it sits inside the part that reads.
+            kept: list = []
+            for block in chapter.blocks:
+                if not isinstance(block, str):
+                    kept.append(block)
+                    continue
                 room = MAX_TEXT_CHARS - total_chars
                 if room <= 0:
                     result.truncated = True
                     break
-                if len(paragraph) > room:
-                    kept.append(paragraph[:room])
+                if len(block) > room:
+                    kept.append(block[:room])
                     total_chars += room
                     result.truncated = True
                     break
-                kept.append(paragraph)
-                total_chars += len(paragraph)
-            chapter.paragraphs = kept
+                kept.append(block)
+                total_chars += len(block)
+            chapter.blocks = kept
+            chapter.paragraphs = [
+                b for b in kept if isinstance(b, str)]
+            # Vet the flow's raw image references: inside the
+            # archive, a member that exists, a raster extension the
+            # manifest does not contradict. Anything else — external
+            # address, SVG, escaping path, missing member, or past
+            # the image cap — is dropped from the flow and the image
+            # list alike, never fetched and never shown; the text
+            # around it keeps its order. A vetted image in the flow
+            # is the same object, with the same index, as in
+            # ``chapter.images``.
+            vetted: list[EpubImage] = []
+            vetted_by_raw: dict[int, EpubImage] = {}
+            chapter_dir = posixpath.dirname(resolved)
+            for image in (b for b in kept if isinstance(b, EpubImage)):
+                if image_count >= MAX_IMAGES:
+                    result.truncated = True
+                    break
+                target = _resolve_relative(chapter_dir, image.path)
+                if target is None or target not in name_set:
+                    continue
+                media_type = _IMAGE_MEDIA_TYPES.get(
+                    posixpath.splitext(target)[1].lower())
+                if media_type is None:
+                    continue
+                declared = manifest_media.get(target, "")
+                if declared and declared != media_type:
+                    continue
+                vetted_image = EpubImage(
+                    image_count, target, image.alt, media_type)
+                vetted.append(vetted_image)
+                vetted_by_raw[id(image)] = vetted_image
+                image_count += 1
+            chapter.images = vetted
+            chapter.blocks = [
+                b if isinstance(b, str) else vetted_by_raw[id(b)]
+                for b in kept
+                if isinstance(b, str) or id(b) in vetted_by_raw
+            ]
             result.chapters.append(chapter)
+            chapter_paths.append(resolved)
             if result.truncated:
                 break
+    # Vet the chapters' raw link references against the whole
+    # reading order, now that every chapter's place in it is known
+    # (a footnote in chapter 1 may point at chapter 9). A link
+    # becomes clickable only when it resolves, inside the archive,
+    # to a file that is itself a chapter here — a fragment-only
+    # reference points at its own chapter. Anything else (external
+    # address, scheme, escaping path, a file outside the reading
+    # order, past the link cap) keeps its words and loses its
+    # click. The raw href is cleared either way.
+    chapter_by_path: dict = {}
+    for position, path in enumerate(chapter_paths):
+        if path is not None:
+            chapter_by_path.setdefault(path, position)
+    link_count = 0
+    for position, chapter in enumerate(result.chapters):
+        path = chapter_paths[position]
+        for block in chapter.blocks:
+            if not isinstance(block, EpubParagraph):
+                continue
+            for segment in block.segments:
+                if not isinstance(segment, EpubLink):
+                    continue
+                href, segment.href = segment.href, ""
+                if link_count >= MAX_LINKS:
+                    result.truncated = True
+                    continue
+                link_count += 1
+                if href.startswith("#"):
+                    segment.chapter = position
+                elif path is not None:
+                    target = _resolve_relative(
+                        posixpath.dirname(path), href)
+                    if target is not None:
+                        segment.chapter = chapter_by_path.get(target)
     if not result.chapters:
         raise EpubTextError("EPUB reading order lists no readable chapters")
     return result
+
+
+def _sniff_image(data: bytes) -> str:
+    """The raster type ``data``'s magic bytes prove, or "". The book
+    claims a type three ways (extension, manifest, chapter); the
+    bytes get the deciding vote before anything is served."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return ""
+
+
+def extract_epub_image(
+    data: bytes, index: int
+) -> tuple[bytes, str] | None:
+    """The book's ``index``-th embedded raster image as
+    ``(bytes, media_type)``, or None. The index names an image the
+    chapters actually embed (``extract_epub_text`` vetted it inside
+    the archive), never an arbitrary member; the member is read
+    under ``MAX_IMAGE_BYTES`` streaming, and served only when its
+    magic bytes match the claimed type — a member named ``.png``
+    holding HTML or script is refused, not relabelled."""
+    if not isinstance(index, int) or isinstance(index, bool) or index < 0:
+        return None
+    try:
+        book = extract_epub_text(data)
+    except EpubTextError:
+        return None
+    image = next((i for i in book.images if i.index == index), None)
+    if image is None:
+        return None
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            with archive.open(image.path) as handle:
+                raw = handle.read(MAX_IMAGE_BYTES + 1)
+    except (KeyError, zipfile.BadZipFile, zipfile.LargeZipFile,
+                RuntimeError, OSError, EOFError, NotImplementedError):
+        return None
+    if len(raw) > MAX_IMAGE_BYTES or _sniff_image(raw) != image.media_type:
+        return None
+    return raw, image.media_type

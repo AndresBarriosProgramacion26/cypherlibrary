@@ -12,6 +12,9 @@ dependencies = [
     "pynacl>=1.5",
 ]
 
+[project.scripts]
+cypherlibrary = "cypherlibrary.cli:main"
+
 [project.optional-dependencies]
 dev = [
     "pytest>=8",

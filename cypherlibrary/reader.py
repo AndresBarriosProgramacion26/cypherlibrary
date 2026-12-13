@@ -4,11 +4,19 @@ Discovery lets shelves find each other; the reader is what a person
 actually opens. It serves the node's *local* catalog — search runs on
 this machine, over records this node already holds, so reading works
 offline and no search server sees what you look for. TXT/MD works open
-in place, EPUB works open in place as extracted plain text (see
-``epub_text``: chapters in spine order, markup parsed only to recover
-its words — no scripts, images, links, or layout), and PDF works open
-in place as the text their pages show (see ``pdf_text``: page-tree
-order, ToUnicode-decoded, no layout, images, links, or actions);
+in place, EPUB works open in place as extracted plain text with the
+raster images their chapters embed (see ``epub_text``: chapters in
+spine order, markup parsed only to recover its words, image
+references, and internal link targets — no scripts, layout, or
+SVG, and a link pointing outside the book is plain text, never
+clickable; image bytes are
+served only when their magic bytes match the claimed type), and PDF
+works open
+in place as the text their pages show plus the raster images each
+page paints (see ``pdf_text``: page-tree order, ToUnicode-decoded,
+JPEG served as-is and raw/Flate samples re-encoded as PNG, no
+layout, links, or actions — so a scanned PDF reads as its page
+images);
 anything else downloads as verified bytes for a local reader app. Nothing here fetches from peers: if a work is
 catalog-only on this shelf, the page says so, and syncing is the
 operator's explicit action (``sync`` / ``sync-known``), never a side
@@ -41,8 +49,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
 from .catalog import CatalogRecord, Collection
-from .epub_text import EpubTextError, extract_epub_text
-from .pdf_text import PdfTextError, extract_pdf_text
+from .epub_text import (
+    EpubLink,
+    EpubParagraph,
+    EpubTextError,
+    extract_epub_image,
+    extract_epub_text,
+)
+from .pdf_text import PdfTextError, extract_pdf_image, extract_pdf_text
 from .node import Node
 from .reading import MAX_NOTE_LENGTH, STATUSES, ReadingState
 from .search import SearchFilters
@@ -64,7 +78,7 @@ _CONTENT_TYPES = {
 }
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 _PAGE_CSP = (
-    "default-src 'none'; style-src 'unsafe-inline'; "
+    "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; "
     "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 )
 
@@ -84,6 +98,24 @@ def _esc(value: object) -> str:
     return html.escape(str(value), quote=True)
 
 
+
+
+def _paragraph_html(paragraph: EpubParagraph) -> str:
+    """A paragraph's segments as HTML: every word escaped, and a
+    link run clickable only when extraction vetted its target as a
+    chapter of this book — the anchor is built from that chapter
+    index, never from anything the book wrote."""
+    parts = []
+    for segment in paragraph.segments:
+        if isinstance(segment, EpubLink) and segment.chapter is not None:
+            parts.append(
+                f'<a href="#chapter-{segment.chapter}">'
+                f"{_esc(segment.text)}</a>")
+        elif isinstance(segment, EpubLink):
+            parts.append(_esc(segment.text))
+        else:
+            parts.append(_esc(segment))
+    return "".join(parts)
 def _page(title: str, body: str) -> bytes:
     return (
         "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
@@ -406,9 +438,9 @@ class Reader:
             work_id, return_to="read"
         )
         if any(r.format == "epub" for r in records):
-            return _page(title, header + self._epub_body(data) + footer)
+            return _page(title, header + self._epub_body(data, work_id) + footer)
         if any(r.format == "pdf" for r in records):
-            return _page(title, header + self._pdf_body(data) + footer)
+            return _page(title, header + self._pdf_body(data, work_id) + footer)
         text = data.decode("utf-8", errors="replace")
         truncated = len(text) > MAX_READ_CHARS
         body = (
@@ -420,10 +452,17 @@ class Reader:
         )
         return _page(title, body)
 
-    def _epub_body(self, data: bytes) -> str:
-        """Chapters as escaped plain text. The book's markup was
-        parsed only to recover its words (``epub_text``); nothing in
-        it — script, image, link, style — reaches this page."""
+    def _epub_body(self, data: bytes, work_id: str) -> str:
+        """Chapters as escaped plain text, with the raster images
+        each chapter embeds shown where the chapter places them in
+        reading order, a contents list, and the book's internal
+        links (footnotes, cross-references) jumping between
+        chapters. The book's markup was parsed only to recover its
+        words, image references, and link targets (``epub_text``);
+        script, style, layout, and SVG never reach this page, a
+        link pointing outside the book is plain text here, and an
+        image is addressed by its index in the book, never by a
+        path the book or the requester chooses."""
         try:
             book = extract_epub_text(data)
         except EpubTextError as error:
@@ -435,25 +474,68 @@ class Reader:
             )
         parts = [
             "<p class=\"meta\">Read here as plain text extracted from "
-            "the EPUB: chapters in reading order, without images, "
-            "links, or layout. Download the verified copy for the "
-            "full book.</p>"
+            "the EPUB: chapters in reading order, with the raster "
+            "images each chapter embeds shown where the chapter "
+            "places them. Links inside the book jump between "
+            "chapters; links pointing outside it are shown as text "
+            "only. Download the verified copy for the full book.</p>"
         ]
+        if len(book.chapters) > 1:
+            items = "".join(
+                f'<li><a href="#chapter-{position}">'
+                f"{_esc(chapter.title)}</a></li>"
+                for position, chapter in enumerate(book.chapters)
+            )
+            parts.append(
+                f"<h2>Contents</h2><ol>{items}</ol>")
         budget = MAX_READ_CHARS
         shown_truncated = book.truncated
-        for chapter in book.chapters:
+        for position, chapter in enumerate(book.chapters):
             if budget <= 0:
                 shown_truncated = True
                 break
-            parts.append(f"<h2>{_esc(chapter.title)}</h2>")
+            parts.append(
+                f'<h2 id="chapter-{position}">'
+                f"{_esc(chapter.title)}</h2>")
             if chapter.note:
                 parts.append(f"<p class=\"meta\">{_esc(chapter.note)}</p>")
-            for paragraph in chapter.paragraphs:
-                if budget <= 0:
-                    shown_truncated = True
-                    break
-                parts.append(f"<p>{_esc(paragraph[:budget])}</p>")
-                budget -= len(paragraph)
+            # The flow in order: figures where the chapter places
+            # them. The display budget cuts the flow the same way
+            # the extraction cap does — text past the budget and
+            # everything placed after it stays out.
+            cut = False
+            for block in chapter.blocks:
+                if isinstance(block, str):
+                    if budget <= 0:
+                        shown_truncated = True
+                        cut = True
+                        break
+                    if (isinstance(block, EpubParagraph)
+                            and len(block) <= budget):
+                        parts.append(
+                            f"<p>{_paragraph_html(block)}</p>")
+                    else:
+                        parts.append(f"<p>{_esc(block[:budget])}</p>")
+                    if len(block) > budget:
+                        shown_truncated = True
+                        cut = True
+                        budget = 0
+                        break
+                    budget -= len(block)
+                else:
+                    image = block
+                    caption = (
+                        f"<figcaption>{_esc(image.alt)}</figcaption>"
+                        if image.alt else ""
+                    )
+                    parts.append(
+                        f'<figure><img src="/image/{quote(work_id)}/'
+                        f'{image.index}" alt="{_esc(image.alt)}" '
+                        f'loading="lazy" style="max-width:100%">{caption}'
+                        "</figure>"
+                    )
+            if cut:
+                break
         if shown_truncated:
             parts.append(
                 "<p class=\"meta\">Shown in part; download for the "
@@ -461,11 +543,15 @@ class Reader:
             )
         return "".join(parts)
 
-    def _pdf_body(self, data: bytes) -> str:
-        """Pages as escaped plain text. Only the strings the pages
-        show were recovered (``pdf_text``); layout, images, links,
-        annotations, and actions never reach this page. A scanned
-        PDF has no shown text and says so instead of pretending."""
+    def _pdf_body(self, data: bytes, work_id: str) -> str:
+        """Pages as escaped plain text with the raster images each
+        page paints shown where the page paints them, in
+        content-stream order. Only the strings and pictures the
+        pages show were recovered (``pdf_text``); layout, links,
+        annotations, and actions never reach this page, and an
+        image is addressed by its index in the book. A scanned PDF
+        has no shown text but reads as its page images; one with
+        neither says so instead of pretending."""
         try:
             book = extract_pdf_text(data)
         except PdfTextError as error:
@@ -475,18 +561,30 @@ class Reader:
                 f"({_esc(error)}). Download the verified copy to open "
                 "it in a local reader app.</p>"
             )
-        if not book.has_text:
+        if not book.has_text and not book.images:
             return (
-                "<p>No text could be extracted from this PDF here — "
-                "its pages may be scanned images, or use fonts this "
-                "reader cannot decode. Download the verified copy to "
-                "open it in a local reader app.</p>"
+                "<p>No text or page images could be extracted from "
+                "this PDF here — its pages may be scanned in an image "
+                "codec, or use fonts, this reader cannot decode. "
+                "Download the "
+                "verified copy to open it in a local reader app.</p>"
+            )
+        if book.has_text:
+            intro = (
+                "Read here as plain text extracted from the PDF: "
+                "pages in reading order, with the raster images each "
+                "page paints shown where the page paints them, "
+                "without layout or links."
+            )
+        else:
+            intro = (
+                "No text could be extracted from this PDF — it reads "
+                "here as the page images it paints, without layout "
+                "or links."
             )
         parts = [
-            "<p class=\"meta\">Read here as plain text extracted from "
-            "the PDF: pages in reading order, without layout, "
-            "images, or links. Download the verified copy for the "
-            "full book.</p>"
+            f"<p class=\"meta\">{intro} Download the verified copy "
+            "for the full book.</p>"
         ]
         budget = MAX_READ_CHARS
         shown_truncated = book.truncated
@@ -497,12 +595,36 @@ class Reader:
             parts.append(f"<h2>Page {page.number}</h2>")
             if page.note:
                 parts.append(f"<p class=\"meta\">{_esc(page.note)}</p>")
-            for line in page.lines:
-                if budget <= 0:
-                    shown_truncated = True
-                    break
-                parts.append(f"<p>{_esc(line[:budget])}</p>")
-                budget -= len(line)
+            # The flow in order: figures where the page paints
+            # them. The display budget cuts the flow the same way
+            # the EPUB reader's does — text past the budget and
+            # everything painted after it stays out.
+            cut = False
+            for block in page.blocks:
+                if isinstance(block, str):
+                    if budget <= 0:
+                        shown_truncated = True
+                        cut = True
+                        break
+                    parts.append(f"<p>{_esc(block[:budget])}</p>")
+                    if len(block) > budget:
+                        shown_truncated = True
+                        cut = True
+                        budget = 0
+                        break
+                    budget -= len(block)
+                else:
+                    image = block
+                    alt = (f"Image on page {page.number} "
+                           f"({image.width}×{image.height})")
+                    parts.append(
+                        f'<figure><img src="/image/{quote(work_id)}/'
+                        f'{image.index}" alt="{_esc(alt)}" '
+                        'loading="lazy" style="max-width:100%">'
+                        "</figure>"
+                    )
+            if cut:
+                break
         if shown_truncated:
             parts.append(
                 "<p class=\"meta\">Shown in part; download for the "
@@ -523,6 +645,40 @@ class Reader:
         title = records[0].title if records else "work"
         return data, _CONTENT_TYPES.get(fmt, "application/octet-stream"), \
             f"{_slug(title)}.{fmt or 'bin'}"
+
+    def epub_image(
+        self, work_id: str, index: int
+    ) -> tuple[bytes, str] | None:
+        """One embedded raster image of a held EPUB work, verified
+        like the work itself (``get_work`` re-checks the chunks) and
+        type-checked by magic bytes in ``extract_epub_image``. None
+        when the work is not held, not catalogued as EPUB, or the
+        index names no vetted image."""
+        records = self.node.records_for(work_id)
+        if not any(r.format == "epub" for r in records):
+            return None
+        try:
+            data = self.node.get_work(work_id)
+        except (KeyError, IntegrityError):
+            return None
+        return extract_epub_image(data, index)
+
+    def pdf_image(
+        self, work_id: str, index: int
+    ) -> tuple[bytes, str] | None:
+        """One painted raster image of a held PDF work, verified
+        like the work itself and decoded under dimension/pixel/
+        size caps in ``extract_pdf_image``. None when the work is
+        not held, not catalogued as PDF, or the index names no
+        listed image."""
+        records = self.node.records_for(work_id)
+        if not any(r.format == "pdf" for r in records):
+            return None
+        try:
+            data = self.node.get_work(work_id)
+        except (KeyError, IntegrityError):
+            return None
+        return extract_pdf_image(data, index)
 
     def collections_page(self) -> bytes:
         # Current version of each series only: older versions are
@@ -823,6 +979,24 @@ def make_reader_server(
                         "Content-Disposition": f'attachment; filename="{filename}"',
                         # Even if a viewer ignores the attachment, the
                         # bytes get no origin privileges.
+                        "Content-Security-Policy": "sandbox",
+                    })
+            elif path.startswith("/image/"):
+                # /image/<work-id>/<index>: the index names an image
+                # the book embeds or paints, vetted in epub_text /
+                # pdf_text; no path or object number from the
+                # request ever reaches the book.
+                rest = path.removeprefix("/image/")
+                work_id, _, index_text = rest.partition("/")
+                result = None
+                if is_valid_work_id(work_id) and index_text.isdigit():
+                    result = reader.epub_image(work_id, int(index_text)) \
+                        or reader.pdf_image(work_id, int(index_text))
+                if result is None:
+                    self._html(None)
+                else:
+                    data, content_type = result
+                    self._send(data, content_type, extra={
                         "Content-Security-Policy": "sandbox",
                     })
             elif path.startswith("/collection/"):

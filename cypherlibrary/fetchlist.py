@@ -49,6 +49,14 @@ The posture matches bulk import, adjusted for the network:
   stripped (queries can carry tokens; the signed record is
   gossiped). Duplicates and works already held are skipped, so
   re-running ``--apply`` is idempotent.
+- ``--proxy socks5://host:port`` routes every download (redirects
+  included) through a SOCKS5 proxy with remote name resolution, so
+  a collection sees the proxy network instead of the curator and
+  ``.onion`` collections are reachable; a dead or refusing proxy
+  fails closed and nothing is fetched directly as a fallback. The
+  private-address refusal still applies through a proxy: the proxy
+  must not become a way for a shared list to probe addresses the
+  direct path would refuse.
 """
 
 from __future__ import annotations
@@ -64,6 +72,7 @@ from .bulk import MAX_BULK_FILE_BYTES, _merge_tags
 from .identity import Identity
 from .metadata import MetadataError, extract_epub_metadata, extract_pdf_metadata
 from .peers import is_public_address
+from .socks import make_proxy_opener, parse_proxy
 from .work import work_id_for
 
 FETCH_LIST_FORMAT = "cypherlibrary-fetch-list/1"
@@ -295,8 +304,24 @@ class _CheckedRedirect(urllib.request.HTTPRedirectHandler):
 
 def download_work(entry: FetchEntry, *, allow_http: bool = False,
                   allow_private: bool = False, timeout: float = 30.0,
-                  max_bytes: int = MAX_FETCH_WORK_BYTES, opener=None) -> bytes:
-    """Fetch one entry's bytes under the caps. Raises FetchListError."""
+                  max_bytes: int = MAX_FETCH_WORK_BYTES, opener=None,
+                  proxy=None) -> bytes:
+    """Fetch one entry's bytes under the caps. Raises FetchListError.
+
+    With ``proxy`` (a ``socks5://host:port`` spec or ProxyConfig)
+    every connection, redirects included, goes through that SOCKS5
+    proxy or not at all; the checked-redirect and private-address
+    rules apply unchanged inside it. ``opener`` is a test seam and
+    cannot be combined with ``proxy``.
+    """
+    if opener is not None and proxy is not None:
+        raise FetchListError("pass either opener or proxy, not both")
+    proxy_config = None
+    if proxy is not None:
+        try:
+            proxy_config = parse_proxy(proxy)
+        except ValueError as error:
+            raise FetchListError(f"refused proxy: {error}") from error
     problem = url_problem(entry.url, allow_http=allow_http,
                           allow_private=allow_private)
     if problem:
@@ -306,9 +331,19 @@ def download_work(entry: FetchEntry, *, allow_http: bool = False,
         headers={"User-Agent": "CypherLibrary/0.1 (fetch-list)",
                  "Accept": "application/epub+zip, application/pdf, text/plain, */*"},
     )
-    open_url = opener or urllib.request.build_opener(
-        _CheckedRedirect(allow_http=allow_http,
-                         allow_private=allow_private)).open
+    redirect = _CheckedRedirect(allow_http=allow_http,
+                                allow_private=allow_private)
+    if opener is not None:
+        open_url = opener
+    elif proxy_config is not None:
+        open_url = make_proxy_opener(
+            proxy_config, extra_handlers=[redirect]).open
+    else:
+        # ProxyHandler({}): environment proxy variables must not
+        # silently reroute a download the operator asked to fetch
+        # directly (or, with --proxy above, unroute one).
+        open_url = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}), redirect).open
     try:
         with open_url(request, timeout=timeout) as response:
             final_url = response.geturl() if hasattr(response, "geturl") else ""
@@ -359,15 +394,29 @@ def apply_fetch_list(node, identity: Identity, plan: FetchPlan, *,
                      timeout: float = 30.0,
                      max_work_bytes: int = MAX_FETCH_WORK_BYTES,
                      max_total_bytes: int = MAX_FETCH_TOTAL_BYTES,
-                     downloader=None) -> FetchReport:
-    """Fetch, verify, sign, and pin every ready entry that checks out."""
+                     downloader=None, proxy=None) -> FetchReport:
+    """Fetch, verify, sign, and pin every ready entry that checks out.
+
+    ``proxy`` routes every download through that SOCKS5 proxy (see
+    :func:`download_work`); it is validated before anything dials,
+    so a malformed proxy refuses the whole pass instead of failing
+    entry by entry. A custom ``downloader`` replaces fetching
+    entirely and cannot be combined with ``proxy``.
+    """
+    if downloader is not None and proxy is not None:
+        raise FetchListError("pass either downloader or proxy, not both")
+    if proxy is not None:
+        try:
+            proxy = parse_proxy(proxy)
+        except ValueError as error:
+            raise FetchListError(f"refused proxy: {error}") from error
     if node.key_statement_for(identity.public_key_hex) is not None:
         raise FetchListError(
             f"curator key {identity.pseudonym} is revoked or rotated "
             "away on this shelf; sign with the successor key instead")
     fetch = downloader or (lambda entry: download_work(
         entry, allow_http=allow_http, allow_private=allow_private,
-        timeout=timeout, max_bytes=max_work_bytes))
+        timeout=timeout, max_bytes=max_work_bytes, proxy=proxy))
     report = FetchReport()
     held = {wid for wid in node.pinned if node.has_work(wid)}
     seen: set[str] = set()

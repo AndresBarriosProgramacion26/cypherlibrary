@@ -82,6 +82,19 @@ audit — that remains a v1.0 roadmap item.
   keeping/incomplete/unknown/forked/expired status. Remaining
   limit: it binds only this shelf and proves nothing to anyone
   else; disk budget, blocklist, and revocation still apply.
+  Holder statements done 2026-12-12 (`tests/test_holders.py`):
+  reproduced first (a work held two hops away reported orphan with
+  no claimed holder), then signed, expiring holder statements
+  under the node key, relayed on sync (`GET /holders`) and in
+  bundles, feeding claimed holders only. Forged/expired/
+  future-dated/structurally invalid statements refused, replay of
+  an older statement cannot resurrect dropped works, 20 Sybil
+  claims leave `known_copies` at zero, storage capped (256
+  statements × 1,000 works). Publishing is explicit opt-in — the
+  statement reveals what a shelf holds to everyone gossip
+  reaches. Remaining limit: a claim is a lead, not evidence; a
+  shelf that never publishes stays invisible beyond its partners,
+  and statements list at most 1,000 works.
 - **Curator key revocation and rotation.** Done 2026-12-12
   (`tests/test_keystatements.py`): reproduced first (junk signed
   with a leaked key synced and pinned with no signed way to kill
@@ -100,6 +113,15 @@ audit — that remains a v1.0 roadmap item.
 - **Rights-metadata abuse.** Signatures prove who claimed a license
   or provenance, not that the claim is true. The defence remains
   plural records and followed curators, stated in the threat model.
+  Starter-commons tooling done 2026-12-12 (`tests/test_commons.py`):
+  `commons build` refuses to package a collection whose works
+  state no license or provenance, `commons verify` cross-checks a
+  hostile package (signatures, header, works, totals; unknown
+  fields and smuggled peers/holders/key statements are problems)
+  without touching a shelf, and `commons adopt` refuses a problem
+  package whole before importing and pledging. Remaining limit:
+  presence and signature are verified, truth is not — and no
+  actual starter collection is bundled or curated yet.
 - **Sync and serving abuse.** `/catalog` and `/chunk/` are public by
   design (a shelf anyone may copy). Serving rate limits added
   2026-12-12: per-client and global token buckets (catalog small,
@@ -110,13 +132,124 @@ audit — that remains a v1.0 roadmap item.
   total; a flood can spend the global budget and starve honest
   peers; loopback is exempt by default (a same-machine reverse
   proxy needs `--rate-limit-loopback`); an observer can still see
-  what a node holds and fetches over direct plain HTTP. SOCKS5
+  what a node holds and fetches over direct plain HTTP. Local peer
+  reputation added 2026-12-12: per-address catalog/chunk outcomes
+  this shelf observed order `sync-known` and chunk fetching, with
+  bounded backoff for repeatedly failing addresses — announcement-
+  order dialing previously paid a full timeout for every dead
+  address every round. Deliberately never gossiped (a shared
+  score is a Sybil/defamation machine) and never a substitute for
+  verification; a peer that behaves and then corrupts is caught
+  by the same hashes, asked first once. A catalog failure through
+  a proxy is not blamed on the peer. SOCKS5
   proxy sync added 2026-12-12 (hostnames resolved by the proxy,
   `.onion` reachable, redirects and environment proxies cannot
   step outside it, failure closed with no direct fallback —
-  locked in tests against a fake proxy). Remaining: plain HTTP
-  through a proxy is readable at its exit unless `.onion`/HTTPS,
-  only no-authentication proxies, `fetch-list`/`check-address`
-  not proxied yet, encrypted peer links still a roadmap item.
+  locked in tests against a fake proxy); extended 2026-12-12 to
+  `fetch-list`/`check-address` (checked redirects and the
+  private-address refusal hold inside the proxy, `.onion` shelves
+  checkable, environment proxies cannot reroute even direct
+  downloads/probes). Remaining: plain HTTP through a proxy is
+  readable at its exit unless `.onion`/HTTPS, and only
+  no-authentication proxies are supported.
 - **Catalog growth.** Records are never pruned or superseded in
   storage; a long-lived node accumulates every record it has seen.
+- **Silent local corruption (bad-days slice, 2026-12-12).**
+  Reproduced: flip one byte in a held chunk and `stats` still
+  exits 0 (`works_held: 0`, `chunks: 0`, no warning), `list` looks
+  normal, and only `get` fails — calling the corrupt chunk
+  "missing", because load silently drops chunks that no longer
+  hash to their name. Nothing let an operator check a whole shelf
+  without reading every work. Fix: `doctor`, a strictly read-only
+  audit of the data directory (never loading a Node, which would
+  create/rewrite state and drop the corruption under audit):
+  held works reassembled and hash-verified with missing / corrupt /
+  wrong-size chunks and non-assembling manifests distinguished,
+  catalog signatures checked, pending partials and orphan chunks
+  counted, unreadable state files reported by name including the
+  fail-closed ones, key files checked, storage vs budget, expired
+  announcements counted; problems exit 1, warnings alone exit 0,
+  `--json` for scheduled checks. Found on the way, in published
+  code: a malformed entry in `records.json` / `collections.json` /
+  `peers.json` (missing required fields) crashed node startup with
+  a `TypeError` traceback, because `from_dict` raises and `_load`
+  did not catch it — the sync ingest path already guarded this,
+  local load did not. `_load` now skips malformed entries like
+  unverifiable ones, and doctor reports them. Remaining at the
+  time: audit only, no automatic repair (closed by `repair`,
+  below); mass-node-loss and key-compromise drills were still
+  missing then (closed by `drill`, below).
+- **No backup existed to restore (bad-days slice, 2026-12-12).**
+  Doctor's advice and the operator guide both said "restore a
+  backup", but the only file export was the catalog bundle — no
+  work bytes, no keys — so a dead disk meant the shelf was gone
+  however healthy doctor had last found it. Fix: `backup` /
+  `restore`, working directly on the data directory like doctor.
+  Backup is read-only, refuses to overwrite an archive or write
+  one inside the shelf, archives an allowlist (state files +
+  `chunks/<64-hex>`; keys only with `--include-keys`, derived
+  index never), reports unknown files and symlinks as skipped,
+  and re-hashes while streaming so a shelf changing mid-backup
+  aborts instead of blending two moments. Restore is hostile-
+  input ingest: entry/size/manifest caps before extraction,
+  manifest and archive must agree exactly, path allowlist with
+  key files admitted only when the manifest admits them (a key
+  smuggled under `includes_keys: false` is refused), traversal,
+  symlink, and encrypted entries refused, verify-while-streaming
+  into staging with the target untouched on any failure, fresh-
+  or-empty target only, restored keys 0600, and `doctor` audits
+  the result with its exit code. Remaining: the archive is not
+  encrypted (with keys it is a key), and the manifest is unsigned
+  so a file-and-manifest rewrite is undetectable. (The
+  mass-node-loss and key-compromise drills were still missing
+  then; closed by `drill`, below.)
+- **Doctor reported damage nothing could safely fix (bad-days
+  slice, 2026-12-12).** After `doctor` and `backup`/`restore`, a
+  shelf with corrupt or orphan chunks or malformed state entries
+  still had no supported fix short of restoring a backup: a
+  corrupt chunk file sat in the way of re-fetch bookkeeping, and
+  hand-editing state JSON is how operator choices get silently
+  dropped. Fix: `repair`, directly on the data directory like
+  doctor, dry run by default (tree-hash tested to change
+  nothing) and mutating only with `--apply`. It deletes only
+  provably unusable data — orphan chunks (refused while any
+  manifest is unreadable, since orphanhood is then unprovable)
+  and referenced chunks whose bytes do not hash to their name
+  (manifest, pin, and record stay; a later sync re-fetches,
+  proven end to end) — and rewrites the catalog/peer/holder/
+  pinned state files dropping only malformed, forged, or
+  expired entries, valid entries kept exactly as parsed. An
+  intact chunk of a size a manifest does not imply is kept and
+  the manifest blamed: deleting intact data is not provably
+  safe. Key files, fail-closed operator-choice files,
+  manifests, unknown files, and symlinks are reported, never
+  touched or followed; unparseable state files are left exactly
+  as they are with the remedy named; exit code 1 while
+  unrepairable problems remain. Remaining: repair cannot
+  recover lost bytes (sync or backup does that).
+- **Bad-days behaviour was mechanisms and unit tests, never a
+  rehearsal (bad-days slice, 2026-12-12).** Replication, health,
+  and signed revocation each had tests, but nothing ran the whole
+  story — origin and most shelves gone, a reader surviving on one
+  shelf; a leaked key's junk pinning, then revocation propagating
+  and purging it — and reported step by step whether the composed
+  behaviour matched the docs. Fix: `drill [--json]
+  [mass-node-loss|key-compromise]`, dispatched before Node
+  construction like doctor so the operator's shelf is never
+  opened, read, or created. Both scenarios build temporary
+  shelves with synthetic works and in-process sync only, record
+  structured step results, clean up even on failure, and exit 0
+  only when every step passes. The assertions include the honest
+  negatives: health flags survivor/reader works at-risk rather
+  than safe; a work whose every holder is gone stays unavailable
+  (`get` raises, health orphan, syncing from shelves that lack it
+  conjures nothing); revocation purges everything the dead key
+  signed including its legitimate records, leaves other
+  curators' records and already-pinned bytes exactly as
+  documented, and signing with the dead key is refused.
+  Remaining: a drill is an in-process simulation on one machine —
+  it proves the mechanisms compose, not that a living network of
+  independent shelves exists; health counts sources seen
+  serving, so a lost shelf keeps counting until its sighting
+  expires; drill identities come from public fixed seeds and
+  must never sign anything real.

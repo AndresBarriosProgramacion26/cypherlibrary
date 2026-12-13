@@ -16,7 +16,11 @@ diagnosis, not magic (port mapping followed in ``portmap.py``):
   (the same explicit action as ``sync <url>``) and asks ``GET /info``
   whether a CypherLibrary shelf answers there. Redirects are refused,
   the response is size-capped, and anything that is not a shelf is
-  reported as such, never as success.
+  reported as such, never as success. With ``proxy=`` the probe goes
+  through that SOCKS5 proxy instead — the only way to check a
+  ``.onion`` shelf, and a check of the path readers through that
+  proxy network would actually take; a failing proxy fails closed
+  and the address is never dialed directly as a fallback.
 
 Honest limits, stated wherever the result is shown: probing from the
 same machine or LAN cannot prove the address works from the internet
@@ -39,6 +43,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
 from .peers import is_public_address, is_valid_peer_address
+from .socks import make_proxy_opener, parse_proxy
 
 # /info is a name, a protocol string, and small counters. Anything
 # larger is not a shelf answering; do not read it whole.
@@ -62,7 +67,7 @@ class AddressAssessment:
 
     address: str
     kind: str  # invalid|loopback|private|shared|link_local|reserved|
-    #            local_name|public_ip|dns_name
+    #            local_name|public_ip|dns_name|onion
     # True when sync-known would dial it by default (no --allow-private).
     dialed_by_default: bool
     warnings: tuple[str, ...] = field(default_factory=tuple)
@@ -99,6 +104,14 @@ def assess_address(address: str) -> AddressAssessment:
             ("a local hostname: it means this machine or this LAN only, "
              "so peers elsewhere cannot use it and sync-known skips it "
              "by default",),
+        )
+    if hostname.endswith(".onion"):
+        return AddressAssessment(
+            address, "onion", dialed,
+            ("an anonymity-network (.onion) address: only reachable "
+             "through a SOCKS5 proxy into that network (sync and "
+             "check-address --proxy), never by direct dialing or "
+             "local DNS; no port forwarding is involved",),
         )
     try:
         ip = ipaddress.ip_address(hostname)
@@ -155,15 +168,22 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def probe_address(
-    address: str, timeout: float = 5.0, opener=None
+    address: str, timeout: float = 5.0, opener=None, proxy=None
 ) -> ProbeResult:
     """Ask ``GET <address>/info`` whether a shelf answers there.
 
     Dials only the address given — an explicit operator action, like
     ``sync <url>``; never call this on learned announcements. The
     result says what answered, not what the internet would see: see
-    the module docstring for the hairpin/LAN limits.
+    the module docstring for the hairpin/LAN limits. With ``proxy``
+    the one connection goes through that SOCKS5 proxy (name resolved
+    there, so ``.onion`` works) or not at all; a malformed proxy
+    raises ValueError before anything dials. ``opener`` is a test
+    seam and cannot be combined with ``proxy``.
     """
+    if opener is not None and proxy is not None:
+        raise ValueError("pass either opener or proxy, not both")
+    proxy_config = parse_proxy(proxy) if proxy is not None else None
     assessment = assess_address(address)
     if assessment.kind == "invalid":
         return ProbeResult(assessment, False, False,
@@ -171,7 +191,16 @@ def probe_address(
     url = address.rstrip("/") + "/info"
     request = urllib.request.Request(
         url, headers={"User-Agent": "cypherlibrary-check-address"})
-    open_url = opener or urllib.request.build_opener(_NoRedirect()).open
+    if opener is not None:
+        open_url = opener
+    elif proxy_config is not None:
+        open_url = make_proxy_opener(
+            proxy_config, extra_handlers=[_NoRedirect()]).open
+    else:
+        # ProxyHandler({}): an environment proxy variable must not
+        # bounce a probe that promises to dial only the typed address.
+        open_url = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}), _NoRedirect()).open
     try:
         with open_url(request, timeout=timeout) as response:
             body = response.read(MAX_INFO_BYTES + 1)
@@ -183,6 +212,13 @@ def probe_address(
             "a redirect, which is not followed)")
     except (urllib.error.URLError, TimeoutError, OSError) as error:
         reason = getattr(error, "reason", error)
+        if proxy_config is not None:
+            return ProbeResult(
+                assessment, False, False,
+                f"nothing answered at {address} through proxy "
+                f"{proxy_config} ({reason}); the proxy may be down or "
+                "refusing, or the shelf is not serving there — the "
+                "address was not dialed directly as a fallback")
         return ProbeResult(
             assessment, False, False,
             f"nothing answered at {address} ({reason}); the shelf is "

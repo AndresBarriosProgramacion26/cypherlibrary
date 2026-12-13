@@ -1,7 +1,8 @@
-"""SOCKS5 proxy support for outgoing sync (anonymity transport).
+"""SOCKS5 proxy support for outgoing connections (anonymity transport).
 
 A reader whose network watches or blocks direct connections to
-shelves can route sync through a local SOCKS5 proxy — the interface
+shelves can route sync, fetch-list downloads, and address probes
+through a local SOCKS5 proxy — the interface
 an anonymity network's client typically offers on the same machine.
 Two properties matter more than convenience here:
 
@@ -249,6 +250,7 @@ class _SocksHTTPSHandler(urllib.request.HTTPSHandler):
 def make_proxy_opener(
     proxy: str | ProxyConfig,
     tls_context: ssl.SSLContext | None = None,
+    extra_handlers=(),
 ) -> urllib.request.OpenerDirector:
     """A urllib opener whose http/https connections all go through
     the SOCKS5 proxy. Environment proxy variables are explicitly
@@ -257,10 +259,14 @@ def make_proxy_opener(
     Redirects re-open through the same handlers, so a redirect
     cannot step outside the proxy either. ``tls_context`` pins TLS
     verification (see tls.py); without it the system trust store
-    verifies HTTPS peers inside the tunnel."""
+    verifies HTTPS peers inside the tunnel. ``extra_handlers`` lets
+    a caller keep its own redirect policy (checked redirects for
+    fetch lists, no redirects for address probes) inside the proxy
+    instead of falling back to urllib's default redirect handling."""
     config = parse_proxy(proxy)
     return urllib.request.build_opener(
         urllib.request.ProxyHandler({}),
         _SocksHTTPHandler(config),
         _SocksHTTPSHandler(config, context=tls_context),
+        *extra_handlers,
     )

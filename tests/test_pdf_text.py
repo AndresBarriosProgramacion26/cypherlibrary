@@ -175,7 +175,7 @@ def test_reader_pdf_claimed_html_and_scanned_are_honest():
 
     node, record = _shelf_with(book([b"/Im1 Do"]), "pdf")
     page = Reader(node).read_page(record.work_id).decode()
-    assert "No text could be extracted" in page
+    assert "No text or page images could be extracted" in page
     assert "scanned" in page
 
 

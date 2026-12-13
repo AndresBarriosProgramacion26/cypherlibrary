@@ -131,6 +131,40 @@ and a file stating a different title or rights than the list is
 reported. Only fetch lists from curators you trust: a DNS name can
 resolve inside your network even when the address looks public.
 
+## Hand a starter collection to volunteers: commons
+
+When a collection on your shelf is worth asking other shelves to
+keep, package it as one file instead of handing out a follow ID
+and hoping:
+
+```bash
+# Curator side — refuses if any listed work states no license or
+# provenance; never overwrites an existing file:
+.venv/bin/python -m cypherlibrary.cli --data ./shelf \
+    commons build cl1ser-...@<curator-key> starter.json
+
+# Volunteer side — check first (touches no shelf), then commit:
+.venv/bin/python -m cypherlibrary.cli commons verify starter.json
+.venv/bin/python -m cypherlibrary.cli --data ./shelf \
+    commons adopt starter.json --until 2027-12-31
+.venv/bin/python -m cypherlibrary.cli --data ./shelf \
+    sync https://<a-shelf-that-holds-the-works>
+```
+
+`build` warns about works your shelf does not hold yet — package
+only what you can serve, or say plainly that you cannot. `verify`
+recomputes the totals and cross-checks every work against its
+signed record, so the disk cost and the rights claims a volunteer
+is committing to are the signed ones; it exits 1 on problems and
+0 when only warnings remain. `adopt` imports the catalog and
+pledges the collection (see pledges above): nothing is dialed,
+and the next sync pins the works subject to the blocklist, key
+revocation, and the disk budget. License and provenance in the
+package are the curator's signed claims — verified as present,
+never as true — so adopt collections from curators whose
+judgement you mean to take. No starter collection ships with the
+software; a commons exists when a curator builds one.
+
 ## Be findable, sync, back up
 
 ```bash
@@ -160,8 +194,173 @@ nothing. A publisher can list shelves that do not exist or are not
 honest, so import directories only from publishers whose judgement
 you mean to use. A catalog bundle is a backup
 of records, collections, manifests, and fresh announcements — no
-work bytes, no keys — so back up the data directory itself (chunks
-and keys included) if the shelf matters.
+work bytes, no keys — so use `backup` (below) for the shelf
+itself if it matters.
+
+## Check the shelf itself: doctor
+
+```bash
+.venv/bin/python -m cypherlibrary.cli --data ./shelf doctor
+.venv/bin/python -m cypherlibrary.cli --data ./shelf --max-storage-mb 20000 doctor --json
+```
+
+`doctor` is a read-only integrity audit of the shelf on disk. Run
+it on a schedule (weekly is a sane start), after a crash or power
+cut, after restoring a backup, and whenever a disk starts looking
+unhealthy. Bit rot is quiet: a chunk can flip a byte while `stats`
+and `list` keep looking fine, and the loss surfaces only when a
+reader asks for the work — possibly after every other shelf that
+held it is gone. Doctor reassembles and hash-verifies every held
+work, checks catalog signatures, counts pending partials and
+orphan chunks, and names any state file it cannot read, each
+finding with a suggested next step. It changes nothing: no
+deleting, no repairing, no syncing. It does hash every held byte,
+so a large shelf takes a while.
+
+Reading the output: a **PROBLEM** means something you meant to keep
+is damaged or unreadable — usually fixed by syncing the work again
+from a peer that holds it, or restoring the named file from a
+backup; the exit code is 1, so a scheduled check can alert on it.
+A **warning** means waste or staleness (orphan chunks, expired
+announcements, over the disk budget) and exits 0. `--json` gives
+the same report to scripts. If doctor reports a corrupt chunk and
+`health` says no other copy is known, that work is at risk now:
+sync from anywhere that still has it before doing anything else.
+For the damage doctor names that is safe to fix mechanically,
+there is `repair` (next section).
+
+## Repair the shelf safely: repair
+
+```bash
+.venv/bin/python -m cypherlibrary.cli --data ./shelf doctor
+.venv/bin/python -m cypherlibrary.cli --data ./shelf \
+    backup ./shelf-before-repair.zip
+.venv/bin/python -m cypherlibrary.cli --data ./shelf repair
+.venv/bin/python -m cypherlibrary.cli --data ./shelf repair --apply
+.venv/bin/python -m cypherlibrary.cli --data ./shelf doctor
+```
+
+That order is the whole procedure: `doctor` to see the damage,
+`backup` so the pre-repair shelf survives whatever happens next
+(repair creates no backup itself), `repair` as a dry run to read
+exactly what would change, `repair --apply` to do it, `doctor`
+again to audit the result, and then a sync for any work repair
+left incomplete.
+
+`repair` works directly on the data directory like `doctor`,
+never loading a node, and deletes or rewrites only what is
+provably safe: orphan chunks no held or pending manifest
+references; referenced chunks whose bytes no longer hash to
+their name (already unusable — the manifest, pin, and catalog
+record stay, so the next sync re-fetches the missing chunks and
+the report names the affected works); entries in the
+catalog/peer/holder state files that fail parsing or signature
+verification, plus expired announcements and holder statements,
+with every valid entry kept as it was; and malformed entries in
+`pinned.json`, while valid pins are kept even when their
+manifest is missing — repair never silently unpins. Running it
+twice is safe: the second `--apply` reports nothing to do.
+
+What it will not do matters as much. It cannot recover lost
+bytes: a work whose corrupt chunk was deleted stays incomplete
+until a sync from a peer that holds it (or a backup restore)
+brings the chunk back, and if no peer holds it, that copy is
+lost — check `health` before assuming. Key files, the
+fail-closed operator-choice files (`trust.json`, `policy.json`,
+`declined.json`, `pledges.json`, `key_statements.json`),
+manifests, unknown files, and symlinks are reported, never
+touched or followed; a state file that is not readable JSON at
+all is left exactly as it is, with the remedy named (restore a
+backup, or move it aside yourself and rebuild by syncing), and
+orphan cleanup is refused while any manifest is unreadable,
+because then no chunk can be proven orphan. Exit code 1 means
+unrepairable problems remain (missing chunks, unreadable
+files); 0 means nothing to repair or the repairs applied
+cleanly. `--json` gives the same report to scripts.
+
+## Back up the shelf, and restore it
+
+```bash
+.venv/bin/python -m cypherlibrary.cli --data ./shelf doctor
+.venv/bin/python -m cypherlibrary.cli --data ./shelf \
+    backup ./shelf-2026-12-12.zip
+.venv/bin/python -m cypherlibrary.cli --data ./shelf \
+    backup ./shelf-with-keys.zip --include-keys
+.venv/bin/python -m cypherlibrary.cli --data ./shelf-restored \
+    restore ./shelf-2026-12-12.zip
+```
+
+`backup` writes one archive holding the shelf's state files and
+chunks, with a manifest of sizes and hashes. It reads the data
+directory directly and changes nothing on the shelf, and it
+refuses to overwrite an existing archive — date the file names
+and keep the old ones until the new one is verified. Run
+`doctor` first: a backup of a damaged shelf faithfully backs up
+the damage, and finding that out at restore time is the worst
+moment. Unknown files and symlinks in the data directory are
+skipped and listed in the output, not swept in; the derived
+full-text index is left out and rebuilt after a restore.
+
+Keys are the decision to make on purpose. Without
+`--include-keys`, a restored shelf holds the works and catalog
+but signs as a new pseudonym — fine if the keys live in your own
+password manager or on paper. With `--include-keys`, the archive
+*is* the keys: it is not encrypted, and anyone holding the file
+can sign as you. Store it like a key, encrypt it yourself before
+it leaves the machine, and never put it where you would not put
+`curator.key` itself.
+
+Keep a copy off this machine. A backup on the same disk protects
+against an accidental delete, not against the disk dying, the
+laptop being stolen, or the house flooding — the same bad days
+the shelf exists for. Another disk, another building, or storage
+you control elsewhere; a backup you have never restored is a
+hope, so restore one into a scratch directory now and then and
+let the built-in check speak.
+
+`restore` writes only into a fresh or empty `--data` directory:
+move the old shelf aside yourself first, because restore never
+merges or overwrites. The archive is checked like hostile input
+(paths, sizes, and every file's hash against the manifest)
+before anything lands, and a failed restore leaves the target
+untouched. When it succeeds it runs `doctor` on the restored
+shelf and exits 1 if the audit finds problems — the files stay
+restored, since they are what the backup held, but fix what
+doctor names (usually syncing the damaged works from a peer)
+before relying on the shelf. Restored key files come back
+owner-only; check the output says whether keys were included at
+all, so a missing pseudonym is a known fact, not a surprise.
+
+## Rehearse the bad days: drill
+
+```bash
+.venv/bin/python -m cypherlibrary.cli drill
+.venv/bin/python -m cypherlibrary.cli drill mass-node-loss
+.venv/bin/python -m cypherlibrary.cli drill key-compromise --json
+```
+
+`drill` rehearses the two network-shaped bad days end to end —
+mass node loss (an origin and most shelves deleted; a fresh
+reader must still retrieve verified works from the survivor,
+`health` must flag them at-risk, and a work whose every holder
+is gone must stay honestly unavailable) and curator key
+compromise (junk signed with a leaked key pins, then the owner's
+signed revocation naming a successor propagates by sync and by
+catalog bundle, purges the junk, and signing with the dead key
+is refused). It runs entirely in temporary directories with
+synthetic works and in-process sync: nothing dials the network
+and your shelf is never opened, read, or created, so `--data`
+does not even need to exist. Exit code 0 means every step
+passed; `--json` serves scripts and release checks.
+
+Run it after upgrading, before trusting a new build with a real
+shelf, and any time you want the promises in this guide checked
+rather than believed. A failed step is a finding about the
+software, not about your shelf. What a passing drill does not
+prove: that a living network of independent shelves exists, that
+your peers are reachable, or that enough copies of anything you
+care about are actually out there — that is `health`, pledges,
+and other volunteers, not a rehearsal on one machine.
 
 ## Watch for orphans: replication health
 
@@ -180,8 +379,26 @@ lists a work's manifest is shown as *claiming* and never counted —
 listing proves nothing about holding chunks — and sightings expire,
 so sync regularly to keep the picture current. Counts are of
 sources seen, not proven independent nodes: one operator behind
-many addresses inflates them, and shelves you never met are
-invisible.
+many addresses inflates them.
+
+Shelves you never met can still appear as *claimed* holders, if
+they chose to publish a signed holder statement and gossip relayed
+it to you. Publish your own so other shelves can see your claims
+the same way:
+
+```bash
+.venv/bin/python -m cypherlibrary.cli --data ./shelf holders publish
+.venv/bin/python -m cypherlibrary.cli --data ./shelf holders list
+```
+
+`holders publish` signs the works this shelf holds complete under
+the node key (never the curator key), valid 7 days; re-publish to
+refresh it or to drop works you no longer hold. It is explicit
+only — nothing publishes on serve, announce, or sync — because the
+statement tells everyone gossip reaches what your shelf holds.
+Claims are shown in `health` and never counted as copies: anyone
+can mint a key and claim anything, so a claim is a lead (sync from
+that shelf and see), not evidence.
 
 When a collection matters enough that this shelf should keep it
 whatever the policy says, pledge it:
@@ -209,8 +426,23 @@ will keep saying *incomplete* until it does.
 ## Honest limits
 
 - NAT traversal is one slice deep: `map-port` asks the home
-  router (UPnP) to forward the shelf's port for a bounded lease
-  and prints the address to announce; `unmap-port` removes it.
+  router (UPnP; `--protocol nat-pmp` or `--protocol pcp` for
+  routers that offer NAT-PMP or PCP instead, `--gateway` to
+  name the router when the default gateway cannot be read) to
+  forward the shelf's port for a bounded lease and prints the
+  address to announce; `unmap-port` (same `--protocol`)
+  removes it. PCP identifies a mapping by a random nonce: it
+  is recorded owner-only in `pcp-mapping.json` in the data
+  directory, re-running `map-port --protocol pcp` renews the
+  same mapping, and the printed nonce deletes it later with
+  `unmap-port --protocol pcp --nonce <hex>` if that record is
+  lost; with no recorded or given nonce, unmap refuses rather
+  than claiming a removal it cannot name. PCP retransmits on
+  a slower schedule than NAT-PMP (first retry after about 3
+  seconds), so raise `--timeout` on a slow gateway. If the gateway
+  grants a different external port or a shorter lease than
+  asked, the output says so and the granted address is the one
+  to announce.
   Nothing maps a port on its own. Behind carrier-grade NAT or a
   second router it cannot help — the result warns instead of
   claiming success — and there is no hole punching or relay yet,
@@ -235,11 +467,12 @@ will keep saying *incomplete* until it does.
   local failure does not prove forwarding is broken either. The
   verdict that counts comes from another network. While a mapping
   lasts anyone on the internet can reach the sync port; the lease
-  expires on its own (re-run `map-port` to renew), and UPnP is
-  unauthenticated — any LAN device can ask the router to open
-  ports — so disable UPnP and forward by hand if that is not
+  expires on its own (re-run `map-port` to renew), and UPnP,
+  NAT-PMP, and PCP are unauthenticated — any LAN device can ask the
+  router to open ports — so disable them and forward by hand
+  if that is not
   acceptable on your network.
-- Anonymity transport, first slice: `sync <url> --proxy
+- Anonymity transport: `sync <url> --proxy
   socks5://127.0.0.1:9050` and `sync-known --proxy ...` route every
   connection through a local SOCKS5 proxy (the interface an
   anonymity network's client offers on your machine; the port is
@@ -258,9 +491,39 @@ will keep saying *incomplete* until it does.
   `serve --rate-limit-loopback`. Honest limits: plain HTTP through
   a proxy is readable at the proxy's exit unless the peer address
   is `.onion` or HTTPS, announcing a clearnet address still
-  publishes where the shelf lives, `fetch-list` and
-  `check-address` do not use the proxy yet, and the anonymity is
-  whatever the proxy network itself provides.
+  publishes where the shelf lives, and the anonymity is whatever
+  the proxy network itself provides. The same `--proxy` flag on
+  `fetch-list` builds a starter shelf without telling every
+  collection your address (`.onion` collections included; the
+  private-address refusal still applies), and on `check-address`
+  it is how a `.onion` shelf is checked at all.
+- Encrypted serving: `serve --host 0.0.0.0 --tls-cert cert.pem
+  --tls-key key.pem` serves over HTTPS (TLS 1.2+), so the catalog
+  and chunks are not readable on the path; announce the `https://`
+  address. With a certificate for your name from a public
+  authority, peers need nothing extra. A home shelf can use a
+  self-signed certificate instead: share the certificate file with
+  the peers who should trust it (through a channel you already
+  trust — the pin is only as good as that handoff) and they sync
+  with `sync https://host:8788 --tls-ca cert.pem`, trusting only
+  that anchor. The private key stays on your machine; bad
+  certificate material refuses to serve rather than falling back
+  to plain HTTP, and plain HTTP beyond loopback warns. TLS hides
+  content, not that two addresses talked. No certificate at all?
+  `serve --host 0.0.0.0 --tls-auto --tls-name <the name or public
+  IP peers will dial>` generates a self-signed one for you (needs
+  the `openssl` command), keeps it in `tls/` inside the data
+  directory with the key owner-only, reuses it on every later
+  serve, and prints the certificate path plus its SHA-256
+  fingerprint. Send peers the certificate file (`tls/cert.pem`)
+  through a channel you already trust — or read them the
+  fingerprint to check the file they received — and they sync
+  with `--tls-ca`. If the certificate expires (about 27 months) or
+  your public name changes, serve refuses and says so: delete the
+  `tls/` folder, serve with `--tls-auto` again, and share the new
+  certificate file so peers can re-pin. The `tls/` folder is not
+  part of a shelf backup, so a restored shelf generates a fresh
+  certificate and peers re-pin it.
 - Policy filters asserted metadata except for curator/collection
   filters, as above. A known spammer can be blocked with
   `trust block <curator-key>` (the full 64-hex key `search` and the
@@ -274,8 +537,18 @@ will keep saying *incomplete* until it does.
   key and the publisher's. Adopt only lists from publishers whose
   judgement you trust — the signature proves who published it, not
   that its entries deserve blocking. Blocking is per-key — a
-  spammer can mint a new key — and reputation is still roadmap
-  work.
+  spammer can mint a new key.
+- `sync-known` orders peers by local reputation: what this shelf
+  itself observed at each address (catalog ok/failed, verified
+  and corrupt chunks). Better peers are dialed first, each peer
+  at its best-known address, and an address that has failed three
+  or more times in a row is skipped for a bounded backoff (a
+  minute doubling to at most an hour) instead of costing a full
+  timeout every round. `reputation list` shows the scores,
+  `reputation reset [address]` forgets them, and
+  `sync-known --force` dials through backoff. Reputation is
+  never shared with anyone and never replaces verification — a
+  good score only means being asked first.
 - If **your own curator key leaks**, revoke it:
   `key revoke --successor <new-key> --reason "key leaked"`. The
   signed statement gossips on sync and travels in catalog bundles;

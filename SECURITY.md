@@ -5,8 +5,14 @@ verified by hash, catalog records and collections are verified by
 signature, and no single node is load-bearing. The threat model in
 [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) states what is *not*
 protected — read it before trusting this software with anything
-sensitive. In particular, v0.1 sync is plain HTTP between known peers
-and is **not** an anonymity tool.
+sensitive. Sync is plain HTTP between known peers unless the serving
+shelf presents a certificate (`serve --tls-cert/--tls-key` or
+`serve --tls-auto`) or the dialing side routes through a SOCKS5
+proxy; neither makes this an anonymity tool by itself.
+[docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) packages the
+invariants claimed, where each is tested, and how to reproduce the
+checks, including the deterministic parser fuzzer
+(`scripts/fuzz_parsers.py`).
 
 ## Reporting a vulnerability
 

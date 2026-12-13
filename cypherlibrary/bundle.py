@@ -2,8 +2,10 @@
 
 A bundle is one JSON file carrying signed catalog records, signed
 collections, the manifests that match those records, fresh peer
-announcements, and the curator key statements (revocations and
-rotations) the exporting shelf has learned. It is the sneakernet
+announcements, fresh signed holder statements (claims about which
+shelves hold which works — reported, never counted as copies), and
+the curator key statements (revocations and rotations) the
+exporting shelf has learned. It is the sneakernet
 path: a new shelf can learn what
 exists (and where shelves announced themselves) from a file carried
 by hand, a backup can restore a catalog, and a starter collection can
@@ -32,6 +34,7 @@ import time
 from typing import TYPE_CHECKING
 
 from .catalog import CatalogRecord, Collection
+from .holders import HolderStatement
 from .keystatements import KeyStatement
 from .peers import PeerAnnouncement
 from .work import IntegrityError, Manifest
@@ -49,6 +52,7 @@ MAX_BUNDLE_COLLECTIONS = 10_000
 MAX_BUNDLE_MANIFESTS = 100_000
 MAX_BUNDLE_PEERS = 1_000
 MAX_BUNDLE_KEY_STATEMENTS = 10_000
+MAX_BUNDLE_HOLDERS = 256
 
 
 class BundleError(ValueError):
@@ -87,6 +91,7 @@ def export_bundle(node: "Node", *, exported_at: int | None = None) -> bytes:
             seen.add(manifest.work_id)
             manifests.append(manifest)
     peers = [p for p in node.known_peers() if p.verify()]
+    holders = [h for h in node.known_holder_statements() if h.verify()]
     statements = [s for s in node.key_statements.values() if s.verify()]
     payload = {
         "format": BUNDLE_FORMAT,
@@ -96,6 +101,7 @@ def export_bundle(node: "Node", *, exported_at: int | None = None) -> bytes:
         "manifests": [m.to_dict() for m in sorted(manifests, key=lambda m: m.work_id)],
         "peers": [p.to_dict() for p in sorted(peers, key=lambda p: p.node_key)],
         "key_statements": [s.to_dict() for s in sorted(statements, key=lambda s: s.curator)],
+        "holders": [h.to_dict() for h in sorted(holders, key=lambda h: h.node_key)],
     }
     return json.dumps(payload, ensure_ascii=False, indent=1).encode("utf-8") + b"\n"
 
@@ -132,7 +138,7 @@ def import_bundle(node: "Node", data: bytes, *, now: int | None = None) -> dict:
         raise BundleError(f"not a {BUNDLE_FORMAT} bundle")
 
     report = {"records": 0, "collections": 0, "manifests": 0, "peers": 0,
-              "key_statements": 0,
+              "key_statements": 0, "holders": 0,
               "duplicates": 0, "rejected": 0, "skipped": 0}
 
     # Key statements before records: a bundle carrying both a
@@ -251,6 +257,29 @@ def import_bundle(node: "Node", data: bytes, *, now: int | None = None) -> dict:
             report["duplicates"] += 1
         elif node.add_peer_announcement(announcement, now=now, save=False):
             report["peers"] += 1
+        else:
+            report["rejected"] += 1
+
+    # Holder statements last: they are claims about works, useful
+    # only once the records they name are in, and they pin, fetch,
+    # and dial nothing. Bundles exported before statements existed
+    # simply have no such section.
+    for entry in _section(payload, "holders", MAX_BUNDLE_HOLDERS, report):
+        if not isinstance(entry, dict):
+            report["rejected"] += 1
+            continue
+        try:
+            statement = HolderStatement.from_dict(entry)
+        except TypeError:
+            report["rejected"] += 1
+            continue
+        held = node.holder_statements.get(statement.node_key) \
+            if isinstance(statement.node_key, str) else None
+        if held is not None and statement.created_at == held.created_at \
+                and statement.verify():
+            report["duplicates"] += 1
+        elif node.add_holder_statement(statement, now=now, save=False):
+            report["holders"] += 1
         else:
             report["rejected"] += 1
 

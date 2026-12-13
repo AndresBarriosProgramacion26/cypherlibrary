@@ -105,7 +105,9 @@ class KeyStatement:
     def validate(self) -> bool:
         """Structural sanity of an untrusted statement (types/bounds),
         checked before the signature, like records and collections."""
-        if self.kind not in KNOWN_KINDS:
+        # isinstance first: an unhashable kind (list/dict from hostile
+        # JSON) must be refused, not raise TypeError on the set lookup.
+        if not isinstance(self.kind, str) or self.kind not in KNOWN_KINDS:
             return False
         if not is_hex(self.curator, 64) or not is_hex(self.signature, 128):
             return False

@@ -20,9 +20,16 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import os
+import tempfile
 import sys
+import threading
+import time
+import webbrowser
 from pathlib import Path
 
+from . import __version__
+from .backup import BackupError, create_backup, restore_backup
 from .bulk import BulkError, apply_bulk_import, plan_bulk_import
 from .fetchlist import (
     MAX_LIST_BYTES,
@@ -31,6 +38,15 @@ from .fetchlist import (
     parse_fetch_list,
 )
 from .bundle import MAX_BUNDLE_BYTES, BundleError, export_bundle, import_bundle
+from .commons import (
+    MAX_COMMONS_BYTES,
+    CommonsError,
+    adopt_commons,
+    build_commons,
+    verify_commons,
+)
+from .doctor import audit_shelf, format_report
+from .drill import KNOWN_SCENARIOS, format_drill_report, run_drills
 from .identity import Identity, pseudonym_for
 from .keystatements import (
     KIND_REVOKE,
@@ -54,12 +70,22 @@ from .portmap import (
     PortMapError,
     gateway_from_description,
     map_port,
+    map_port_natpmp,
+    map_port_pcp,
     unmap_port,
+    unmap_port_natpmp,
+    unmap_port_pcp,
 )
 from .ratelimit import RateLimiter
 from .reader import serve_reader
 from .search import SearchFilters
 from .socks import parse_proxy
+from .tls import (
+    TlsConfigError,
+    certificate_fingerprint,
+    client_context,
+    ensure_self_signed,
+)
 from .trust import (
     MAX_BLOCKLIST_BYTES,
     BlocklistError,
@@ -68,6 +94,7 @@ from .trust import (
     sign_blocklist,
 )
 from .reachability import assess_address, probe_address
+from .repair import format_repair_report, repair_shelf
 from .work import IntegrityError
 
 
@@ -122,8 +149,48 @@ def _checked_proxy(spec):
         return False
 
 
+def _add_proxy_argument(parser, what: str) -> None:
+    """The shared --proxy flag: same wording everywhere it appears,
+    so the fail-closed promise reads identically for sync,
+    fetch-list, and check-address."""
+    parser.add_argument(
+        "--proxy", default=None, metavar="socks5://HOST:PORT",
+        help=f"route every {what} connection through this SOCKS5 "
+             "proxy (e.g. an anonymity network's local client) "
+             "instead of dialing directly; hostnames are resolved "
+             "by the proxy, so .onion addresses work, and if the "
+             "proxy fails nothing is dialed directly",
+    )
+
+
+def _checked_tls_ca(spec):
+    """None for system trust, the CA path, or False after printing why
+    the operator's --tls-ca value is refused (before anything dials)."""
+    if spec is None:
+        return None
+    try:
+        client_context(spec)
+    except TlsConfigError as error:
+        print(f"Refused --tls-ca: {error}", file=sys.stderr)
+        return False
+    return spec
+
+
+def _reader_url(host: str, port: int) -> str:
+    """The address to show/open for a reader bound to ``host``.
+
+    A wildcard bind is reached locally through loopback; an IPv6
+    literal needs brackets in a URL.
+    """
+    shown = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
+    if ":" in shown and not shown.startswith("["):
+        shown = f"[{shown}]"
+    return f"http://{shown}:{port}"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="cypherlibrary", description="CypherLibrary — a library no one can burn.")
+    parser.add_argument("--version", action="version", version=f"cypherlibrary {__version__}")
     parser.add_argument("--data", default="./cypherlibrary-data", help="node data directory")
     parser.add_argument("--name", default="my-shelf", help="node name")
     parser.add_argument(
@@ -211,6 +278,7 @@ def main(argv: list[str] | None = None) -> int:
                             help="comma-separated tags added to every work")
     fetch_list.add_argument("--timeout", type=float, default=30.0,
                             help="seconds to wait per download (default 30)")
+    _add_proxy_argument(fetch_list, "download")
 
     search = sub.add_parser(
         "search",
@@ -413,12 +481,111 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("list", help="list catalog records on this node")
     sub.add_parser("stats", help="show node statistics")
 
+    doctor = sub.add_parser(
+        "doctor",
+        help="read-only integrity audit of this shelf: every held "
+        "work is reassembled and hash-verified, catalog signatures "
+        "checked, corrupt/missing/orphan chunks and unreadable state "
+        "files reported with a suggested next step. Changes nothing, "
+        "deletes nothing, dials nobody; it does hash every held "
+        "byte, so a large shelf takes a while. Exit code 1 when "
+        "problems are found, 0 when healthy (warnings alone exit 0)",
+    )
+    doctor.add_argument(
+        "--json", action="store_true",
+        help="print the report as JSON (for scripts and scheduled "
+        "checks); the exit code means the same")
+
+    repair = sub.add_parser(
+        "repair",
+        help="safe repair of this shelf, directly on disk like "
+        "doctor and never loading a node: delete orphan chunks and "
+        "corrupt chunks whose bytes no longer hash to their name "
+        "(manifest, pin, and catalog record stay, so a later sync "
+        "re-fetches them), and drop malformed, forged, or expired "
+        "entries from the catalog/peer/holder/pinned state files, "
+        "keeping every valid entry. Dry run by default — it "
+        "reports exactly what would change and changes nothing; "
+        "only --apply mutates. Key files, the fail-closed "
+        "operator-choice files (trust/policy/declined/pledges/key "
+        "statements), manifests, unknown files, and symlinks are "
+        "reported, never touched, and an unreadable state file is "
+        "left exactly as it is. Repair cannot recover lost bytes: "
+        "run backup first, doctor after, and sync any work left "
+        "incomplete. Exit code 1 when unrepairable problems remain, "
+        "0 when there is nothing to repair or the repairs applied "
+        "cleanly",
+    )
+    repair.add_argument(
+        "--apply", action="store_true",
+        help="actually delete/rewrite what the dry run lists "
+        "(run backup first; repair creates no backup itself)")
+    repair.add_argument(
+        "--json", action="store_true",
+        help="print the report as JSON (for scripts); the exit "
+        "code means the same")
+
+    drill = sub.add_parser(
+        "drill",
+        help="rehearse the bad days end to end in temporary "
+        "directories: mass node loss (origin and most shelves "
+        "deleted; a fresh reader must still retrieve verified "
+        "works from the survivor, health must flag them at-risk, "
+        "and a work whose every holder is gone must be honestly "
+        "unavailable) and curator key compromise (junk signed "
+        "with a leaked key pins, the owner's signed revocation "
+        "propagates by sync and bundle and purges it, the "
+        "successor publishes, signing with the dead key is "
+        "refused). Synthetic works, in-process sync only, "
+        "nothing dials the network, and your shelf (--data) is "
+        "never opened, read, or created. Exit code 0 only when "
+        "every step passes, 1 otherwise. It is a rehearsal on "
+        "this machine, not proof of a living network",
+    )
+    drill.add_argument(
+        "scenario", nargs="?", choices=list(KNOWN_SCENARIOS),
+        default=None,
+        help="run only this scenario (default: both)")
+    drill.add_argument(
+        "--json", action="store_true",
+        help="print the report as JSON (for scripts and release "
+        "checks); the exit code means the same")
+
+    backup = sub.add_parser(
+        "backup",
+        help="write a full backup archive of this shelf (state "
+        "files and chunks, with a size/SHA-256 manifest) without "
+        "loading a node or changing the shelf; refuses to overwrite "
+        "an existing file. Keys are left out unless --include-keys. "
+        "Run doctor first: a backup of a damaged shelf faithfully "
+        "backs up the damage",
+    )
+    backup.add_argument("file", help="archive file to write")
+    backup.add_argument(
+        "--include-keys", action="store_true",
+        help="also carry curator.key/node.key. The archive is not "
+        "encrypted, so with keys inside anyone holding the file "
+        "can sign as you — store it like a key itself")
+
+    restore = sub.add_parser(
+        "restore",
+        help="restore a backup archive into --data, which must not "
+        "exist yet or be an empty directory (move the old shelf "
+        "aside; restore never merges or overwrites). Every file is "
+        "verified against the archive manifest before anything is "
+        "moved into place, then doctor audits the restored shelf; "
+        "exit code 1 when the archive is refused or the audit "
+        "finds problems",
+    )
+    restore.add_argument("file", help="backup archive to restore")
+
     health = sub.add_parser(
         "health",
         help="replication health: works with the fewest known copies "
         "first, so orphans can be adopted before they vanish. Counts "
         "this shelf plus sources seen serving verified chunks in the "
-        "last 30 days; manifest claims are shown but never counted",
+        "last 30 days; claims (manifests, holder statements) are "
+        "shown but never counted",
     )
     health.add_argument(
         "--min-copies", type=int, default=3,
@@ -426,6 +593,24 @@ def main(argv: list[str] | None = None) -> int:
     health.add_argument(
         "--all", action="store_true",
         help="list every known work, not only orphans and at-risk ones")
+
+    holders = sub.add_parser(
+        "holders",
+        help="signed holder statements: claims about which shelves "
+        "hold which works, relayed by gossip so health can see "
+        "beyond your sync partners. Claims are shown, never counted "
+        "as copies",
+    )
+    holders_sub = holders.add_subparsers(dest="holders_command", required=True)
+    holders_sub.add_parser(
+        "publish",
+        help="sign and store this shelf's own holder statement "
+        "(works held complete, under the node key, valid 7 days) so "
+        "sync partners relay it. Explicit only: it publishes what "
+        "this shelf holds to everyone gossip reaches")
+    holders_sub.add_parser(
+        "list",
+        help="list fresh holder statements this shelf has learned")
 
     pledge = sub.add_parser(
         "pledge",
@@ -464,6 +649,48 @@ def main(argv: list[str] | None = None) -> int:
         "policy governs future syncs and unpin prunes)")
     pledge_remove.add_argument("target")
 
+    commons = sub.add_parser(
+        "commons",
+        help="starter-commons packages: build, verify, or adopt one "
+        "curated collection as a single file a volunteer can check "
+        "before committing a shelf to it. The package carries the "
+        "signed collection, one record per work (license and "
+        "provenance stated, or the build refuses), and a catalog "
+        "bundle filtered to that collection — no work bytes, no "
+        "keys, no peer addresses",
+    )
+    commons_sub = commons.add_subparsers(
+        dest="commons_command", required=True)
+    commons_build = commons_sub.add_parser(
+        "build",
+        help="package a collection on this shelf (follow ID, series "
+        "ID, or current version ID) for volunteers; refuses when "
+        "any listed work states no license or provenance, and "
+        "never overwrites an existing file")
+    commons_build.add_argument("collection")
+    commons_build.add_argument("file")
+    commons_verify = commons_sub.add_parser(
+        "verify",
+        help="check a commons package without touching this shelf: "
+        "signatures, header against signed collection, every work "
+        "against its record, totals recomputed. Exit 1 on "
+        "problems; warnings alone exit 0. Nothing is dialed, "
+        "pinned, or imported")
+    commons_verify.add_argument("file")
+    commons_verify.add_argument(
+        "--json", action="store_true",
+        help="print the verification report as JSON")
+    commons_adopt = commons_sub.add_parser(
+        "adopt",
+        help="verify a commons package, import its catalog "
+        "(catalog-only), and pledge the collection so the next "
+        "sync pins its works. Refuses a problem package whole; "
+        "nothing is dialed")
+    commons_adopt.add_argument("file")
+    commons_adopt.add_argument(
+        "--until", default=None, metavar="YYYY-MM-DD",
+        help="pledge expiry date (default: no expiry)")
+
     sync = sub.add_parser(
         "sync",
         help="pull catalog and pinned works from peer node URLs "
@@ -471,16 +698,29 @@ def main(argv: list[str] | None = None) -> int:
         "works no peer completes stay pending and resume next sync)",
     )
     sync.add_argument("url", nargs="+")
+    _add_proxy_argument(sync, "sync")
     sync.add_argument(
-        "--proxy", default=None, metavar="socks5://HOST:PORT",
-        help="route every connection through this SOCKS5 proxy "
-             "(e.g. an anonymity network's local client) instead of "
-             "dialing peers directly; hostnames are resolved by the "
-             "proxy, so .onion shelf addresses work, and if the "
-             "proxy fails nothing is dialed directly",
+        "--tls-ca", default=None, metavar="FILE",
+        help="for https:// peers, trust only this certificate file "
+             "(pin a shelf's self-signed certificate) instead of the "
+             "system trust store; verification is never skipped",
     )
 
     sub.add_parser("peers", help="list peer announcements this node has learned")
+
+    reputation_cmd = sub.add_parser(
+        "reputation",
+        help="local peer reputation: what this shelf itself observed "
+        "at each peer address (catalog ok/failed, verified/corrupt "
+        "chunks), used to order sync-known and back off dead "
+        "addresses; never shared with anyone",
+    )
+    reputation_sub = reputation_cmd.add_subparsers(dest="reputation_command")
+    reputation_sub.add_parser(
+        "list", help="list peer addresses by local reputation score")
+    reputation_reset = reputation_sub.add_parser(
+        "reset", help="forget reputation (one address, or all)")
+    reputation_reset.add_argument("address", nargs="?", default=None)
 
     export_directory = sub.add_parser(
         "export-directory",
@@ -517,12 +757,17 @@ def main(argv: list[str] | None = None) -> int:
         help="also dial loopback/private addresses (LAN volunteers)",
     )
     sync_known.add_argument(
-        "--proxy", default=None, metavar="socks5://HOST:PORT",
-        help="route every connection through this SOCKS5 proxy "
-             "(e.g. an anonymity network's local client) instead of "
-             "dialing peers directly; hostnames are resolved by the "
-             "proxy, so .onion shelf addresses work, and if the "
-             "proxy fails nothing is dialed directly",
+        "--force",
+        action="store_true",
+        help="dial even addresses in reputation backoff after "
+        "repeated failures (backoff is at most one hour)",
+    )
+    _add_proxy_argument(sync_known, "sync")
+    sync_known.add_argument(
+        "--tls-ca", default=None, metavar="FILE",
+        help="for https:// peers, trust only this certificate file "
+             "(pin a shelf's self-signed certificate) instead of the "
+             "system trust store; verification is never skipped",
     )
 
     announce_cmd = sub.add_parser(
@@ -534,17 +779,20 @@ def main(argv: list[str] | None = None) -> int:
     check = sub.add_parser(
         "check-address",
         help="diagnose whether an address can reach a shelf: classify "
-        "it (loopback/private/carrier-NAT/public/DNS) and probe its "
-        "/info. Dials only the address you type; check from another "
-        "network for a verdict about the internet",
+        "it (loopback/private/carrier-NAT/public/DNS/.onion) and probe "
+        "its /info. Dials only the address you type (through --proxy "
+        "when given, which is how a .onion shelf is checked); check "
+        "from another network for a verdict about the internet",
     )
     check.add_argument("address", help="base URL to check, e.g. http://host:8788")
     check.add_argument("--timeout", type=float, default=5.0,
                        help="seconds to wait for an answer (default 5)")
+    _add_proxy_argument(check, "probe")
 
     map_cmd = sub.add_parser(
         "map-port",
-        help="ask the home router (UPnP) to forward a port to this "
+        help="ask the home router (UPnP, or NAT-PMP/PCP with "
+        "--protocol nat-pmp/pcp) to forward a port to this "
         "shelf for a bounded lease, so peers can reach it; prints "
         "the address to announce. Explicit action only: nothing "
         "maps a port on its own",
@@ -558,19 +806,52 @@ def main(argv: list[str] | None = None) -> int:
                          "minutes (default 60); re-run to renew")
     map_cmd.add_argument("--description-url", default="",
                          help="gateway device-description URL, if SSDP "
-                         "discovery is blocked on your LAN")
+                         "discovery is blocked on your LAN (UPnP only)")
+    map_cmd.add_argument("--protocol",
+                         choices=("upnp", "nat-pmp", "pcp"),
+                         default="upnp",
+                         help="how to ask the router (default upnp; "
+                         "nat-pmp or pcp for routers that offer "
+                         "those instead)")
+    map_cmd.add_argument("--gateway", default="",
+                         help="router address for NAT-PMP/PCP "
+                         "(default: this machine's default "
+                         "gateway)")
+    map_cmd.add_argument("--nonce", default="",
+                         help="PCP mapping nonce (24 hex "
+                         "characters) to reuse; default: the one "
+                         "recorded in the data directory, or a "
+                         "fresh one (PCP only)")
     map_cmd.add_argument("--timeout", type=float, default=5.0,
                          help="seconds to wait for the gateway (default 5)")
 
     unmap_cmd = sub.add_parser(
         "unmap-port",
-        help="remove the router (UPnP) forwarding for a port",
+        help="remove the router (UPnP, NAT-PMP, or PCP) "
+        "forwarding for a port",
     )
     unmap_cmd.add_argument("--external-port", type=int, default=8788,
                            help="external port to unmap (default 8788)")
+    unmap_cmd.add_argument("--port", type=int, default=8788,
+                           help="internal port the shelf serves on "
+                           "(NAT-PMP and PCP identify a mapping "
+                           "by it; default 8788)")
     unmap_cmd.add_argument("--description-url", default="",
                            help="gateway device-description URL, if SSDP "
-                           "discovery is blocked on your LAN")
+                           "discovery is blocked on your LAN (UPnP only)")
+    unmap_cmd.add_argument("--protocol",
+                           choices=("upnp", "nat-pmp", "pcp"),
+                           default="upnp",
+                           help="how the mapping was made (default upnp)")
+    unmap_cmd.add_argument("--gateway", default="",
+                           help="router address for NAT-PMP/PCP "
+                           "(default: this machine's default "
+                           "gateway)")
+    unmap_cmd.add_argument("--nonce", default="",
+                           help="PCP mapping nonce (24 hex "
+                           "characters) printed by map-port; "
+                           "default: the one recorded in the data "
+                           "directory (PCP only)")
     unmap_cmd.add_argument("--timeout", type=float, default=5.0,
                            help="seconds to wait for the gateway (default 5)")
 
@@ -581,10 +862,40 @@ def main(argv: list[str] | None = None) -> int:
     read.add_argument("--host", default="127.0.0.1",
                       help="bind address (loopback by default; beyond loopback publishes held works)")
     read.add_argument("--port", type=int, default=8789)
+    read.add_argument("--open", action="store_true", dest="open_browser",
+                      help="also open the reader in your default browser")
 
-    serve = sub.add_parser("serve", help="serve this node over HTTP for peers")
+    serve = sub.add_parser(
+        "serve", help="serve this node over HTTP (or HTTPS with "
+        "--tls-cert/--tls-key) for peers")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8788)
+    serve.add_argument(
+        "--tls-cert", default=None, metavar="FILE",
+        help="certificate chain file: serve over HTTPS so catalog "
+             "and chunks are not readable on the path (needs "
+             "--tls-key too; peers verify against the system trust "
+             "store, or pin this certificate with sync --tls-ca)",
+    )
+    serve.add_argument(
+        "--tls-key", default=None, metavar="FILE",
+        help="private key file for --tls-cert; it stays on this "
+             "machine and is never copied or synced",
+    )
+    serve.add_argument(
+        "--tls-auto", action="store_true",
+        help="serve over HTTPS with a self-signed certificate kept "
+             "in the data directory (generated once, then reused, "
+             "so peers pin one stable file with sync --tls-ca); "
+             "for a home shelf with no public certificate. Cannot "
+             "be combined with --tls-cert/--tls-key",
+    )
+    serve.add_argument(
+        "--tls-name", action="append", default=[], metavar="NAME",
+        help="public DNS name or IP address peers will dial, to "
+             "cover in the --tls-auto certificate (repeatable; "
+             "localhost/loopback are always covered)",
+    )
     serve.add_argument(
         "--no-rate-limit", action="store_true",
         help="serve without per-client/global request rate limits "
@@ -603,6 +914,172 @@ def main(argv: list[str] | None = None) -> int:
     if args.max_storage_mb is not None and args.max_storage_mb <= 0:
         print("--max-storage-mb must be positive", file=sys.stderr)
         return 1
+    if args.command == "drill":
+        # Dispatched before any Node is constructed, like doctor:
+        # a drill rehearses on temporary shelves of its own and
+        # must never open, read, or create the operator's shelf —
+        # a nonexistent --data directory stays nonexistent.
+        report = run_drills(
+            [args.scenario] if args.scenario else None)
+        if args.json:
+            print(json.dumps(report.to_dict(), ensure_ascii=False,
+                             indent=1))
+        else:
+            print(format_drill_report(report))
+        return report.exit_code
+    if args.command == "commons" and args.commons_command == "verify":
+        # No shelf is opened, read, or created: verifying a package
+        # a stranger handed you must not touch your node, and must
+        # work before you have one. Read at most cap+1 bytes, like
+        # import-catalog, so the size check runs before parsing.
+        try:
+            with Path(args.file).open("rb") as handle:
+                data = handle.read(MAX_COMMONS_BYTES + 1)
+        except OSError as error:
+            print(f"Cannot read {args.file}: {error}", file=sys.stderr)
+            return 1
+        report = verify_commons(data)
+        if args.json:
+            print(json.dumps(report, ensure_ascii=False, indent=1))
+        else:
+            summary = report["summary"]
+            if summary.get("name"):
+                print(f"{_printable(summary['name'])} — "
+                      f"{summary['works']} work(s), "
+                      f"{summary['total_bytes']} bytes, version "
+                      f"{summary['version']}")
+                print(f"  {summary['follow_id'] or summary['collection_id']}")
+                if summary["licenses"]:
+                    print("  licenses stated: " + "; ".join(
+                        _printable(license_text)
+                        for license_text in summary["licenses"]))
+            for warning in report["warnings"]:
+                print(f"warning: {_printable(warning)}")
+            for problem in report["problems"]:
+                print(f"problem: {_printable(problem)}",
+                      file=sys.stderr)
+            if report["ok"]:
+                print("Package verifies: signatures, identity, "
+                      "works, and totals agree. License and "
+                      "provenance are the curator's signed claims, "
+                      "checked as present — not as true. Adopt it "
+                      "with 'commons adopt <file>'; nothing was "
+                      "dialed, pinned, or imported.")
+            else:
+                print("Package refused: fix the problems above, or "
+                      "ask the curator for a corrected package. "
+                      "Nothing was dialed, pinned, or imported.",
+                      file=sys.stderr)
+        return 0 if report["ok"] else 1
+    if args.command == "doctor":
+        # Audited directly on disk, before any Node is constructed:
+        # loading a node creates the directory, rewrites derived
+        # state, silently drops corrupt chunks, and refuses to
+        # start on some corrupt files — exactly what an audit must
+        # instead report, unchanged.
+        report = audit_shelf(
+            data_dir,
+            max_storage_bytes=(
+                int(args.max_storage_mb * 1024**2)
+                if args.max_storage_mb is not None else None
+            ),
+        )
+        if args.json:
+            print(json.dumps(report.to_dict(), ensure_ascii=False,
+                             indent=1))
+        else:
+            print(format_report(report))
+        return report.exit_code
+    if args.command == "repair":
+        # Like doctor, directly on disk before any Node exists:
+        # loading a node would silently drop the corrupt chunks
+        # and refuse to start on the corrupt state files that
+        # repair is here to report and, where provably safe, fix.
+        report = repair_shelf(data_dir, apply=args.apply)
+        if args.json:
+            print(json.dumps(report.to_dict(), ensure_ascii=False,
+                             indent=1))
+        elif report.shelf_missing:
+            print(f"Cannot repair: no shelf directory at {data_dir}; "
+                  f"check --data (repair never creates a shelf).",
+                  file=sys.stderr)
+        else:
+            print(format_repair_report(report))
+        return report.exit_code
+    if args.command == "backup":
+        # Like doctor, directly on disk before any Node exists:
+        # loading a node would rewrite derived state and refuse to
+        # start on corrupt files, and backing up a damaged shelf
+        # must stay possible.
+        try:
+            report = create_backup(
+                data_dir, Path(args.file),
+                include_keys=args.include_keys)
+        except BackupError as error:
+            print(f"Refused backup: {error}", file=sys.stderr)
+            return 1
+        print(f"Backup written to {args.file}: {report.files} "
+              f"file(s), {report.total_bytes} bytes of shelf.")
+        for skipped in report.skipped:
+            print(f"  skipped {_printable(skipped.path)}: "
+                  f"{skipped.reason}")
+        if report.includes_keys:
+            print("WARNING: this backup includes your key files "
+                  "and is not encrypted — anyone holding it can "
+                  "sign as you. Store it like a key, and encrypt "
+                  "it yourself if it leaves this machine.")
+        elif args.include_keys:
+            print("No key files were found on this shelf, so none "
+                  "are in the backup.")
+        else:
+            print("Key files were not included: a shelf restored "
+                  "from this backup starts as a new pseudonym. "
+                  "Back the keys up separately, or re-run with "
+                  "--include-keys and guard the archive like a "
+                  "key.")
+        print("Keep a copy off this machine — a backup on the "
+              "same disk protects against neither disk failure "
+              "nor theft — and run doctor on the shelf now and "
+              "after any restore.")
+        return 0
+    if args.command == "restore":
+        try:
+            report = restore_backup(Path(args.file), data_dir)
+        except BackupError as error:
+            print(f"Refused restore: {error}", file=sys.stderr)
+            return 1
+        print(f"Restored {report.files} file(s), "
+              f"{report.total_bytes} bytes, into {data_dir} "
+              f"(backup made {_date_of(report.created_at)}).")
+        if report.includes_keys:
+            print("Key files were restored with owner-only "
+                  "permissions; this shelf signs as the same "
+                  "pseudonym as the backed-up one.")
+        else:
+            print("No key files were in this backup: the restored "
+                  "shelf holds the works and catalog, and signs "
+                  "as a new pseudonym unless you restore the "
+                  "keys separately.")
+        # The manifest proves the archive is internally
+        # consistent, not that the shelf inside it is healthy —
+        # that is doctor's question, asked now while the operator
+        # is watching. Files stay restored either way: they are
+        # what the backup held.
+        audit = audit_shelf(
+            data_dir,
+            max_storage_bytes=(
+                int(args.max_storage_mb * 1024**2)
+                if args.max_storage_mb is not None else None
+            ),
+        )
+        print(format_report(audit))
+        if audit.problems:
+            print("The restored files stay as they are — they are "
+                  "what the backup held. Fix the problems above "
+                  "(usually: sync the damaged works from a peer) "
+                  "before relying on this shelf.",
+                  file=sys.stderr)
+        return audit.exit_code
     try:
         node = Node(
             name=args.name, path=data_dir,
@@ -725,6 +1202,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.timeout <= 0:
             print("--timeout must be positive", file=sys.stderr)
             return 1
+        proxy = _checked_proxy(args.proxy)
+        if proxy is False:
+            return 1
         # Read at most cap+1 bytes, like import-catalog: the size
         # check must run before a giant file is loaded whole.
         with Path(args.file).open("rb") as handle:
@@ -752,18 +1232,31 @@ def main(argv: list[str] | None = None) -> int:
                   "the URLs and licenses above, then re-run with "
                   "--apply. Only fetch lists from curators you trust: "
                   "a DNS name can resolve inside your network even "
-                  "when the address looks public.")
+                  "when the address looks public."
+                  + (f" With --apply, downloads would go through "
+                     f"SOCKS5 proxy {proxy} and nowhere else."
+                     if proxy is not None else ""))
             return 0
         if not plan.ready:
             print("Nothing to fetch.", file=sys.stderr)
             return 1
         identity = _load_or_create_identity(data_dir)
-        report = apply_fetch_list(
-            node, identity, plan, language=args.language,
-            license=args.license, provenance=args.provenance,
-            tags=[t.strip() for t in args.tags.split(",") if t.strip()],
-            allow_http=args.allow_http,
-            allow_private=args.allow_private, timeout=args.timeout)
+        if proxy is not None:
+            print(f"Fetching through SOCKS5 proxy {proxy}; "
+                  "collections see the proxy's network, not this "
+                  "address, and a proxy failure fetches nothing "
+                  "directly.")
+        try:
+            report = apply_fetch_list(
+                node, identity, plan, language=args.language,
+                license=args.license, provenance=args.provenance,
+                tags=[t.strip() for t in args.tags.split(",") if t.strip()],
+                allow_http=args.allow_http,
+                allow_private=args.allow_private, timeout=args.timeout,
+                proxy=proxy)
+        except FetchListError as error:
+            print(f"Refused fetch list: {error}", file=sys.stderr)
+            return 1
         for title, work_id in report.added:
             print(f"  added {title!r} {work_id}")
         for url, reason in report.skipped:
@@ -850,8 +1343,9 @@ def main(argv: list[str] | None = None) -> int:
         data = export_bundle(node)
         Path(args.file).write_bytes(data)
         print(f"Wrote catalog bundle ({len(data)} bytes) to {args.file}")
-        print("It carries records, collections, manifests, and fresh peer "
-              "announcements — no work bytes and no keys.")
+        print("It carries records, collections, manifests, fresh peer "
+              "announcements, and fresh holder statements — no work "
+              "bytes and no keys.")
         return 0
 
     if args.command == "import-catalog":
@@ -1318,6 +1812,101 @@ def main(argv: list[str] | None = None) -> int:
                       "pledge again to renew")
         return 0
 
+    if args.command == "commons":
+        if args.commons_command == "build":
+            dest = Path(args.file)
+            if dest.exists():
+                print(f"Refusing to overwrite {args.file}; choose a "
+                      "new file name.", file=sys.stderr)
+                return 1
+            try:
+                data, report = build_commons(node, args.collection)
+            except CommonsError as error:
+                for problem in error.problems:
+                    print(f"Refused: {_printable(problem)}",
+                          file=sys.stderr)
+                return 1
+            # Write-then-link: the package appears whole or not at
+            # all, and linking (unlike replacing) cannot overwrite
+            # a file that arrived while we were building.
+            try:
+                handle, temp_name = tempfile.mkstemp(
+                    dir=dest.parent if str(dest.parent) else ".",
+                    prefix=dest.name + ".", suffix=".tmp")
+                try:
+                    with os.fdopen(handle, "wb") as temp:
+                        temp.write(data)
+                    os.link(temp_name, dest)
+                finally:
+                    os.unlink(temp_name)
+            except FileExistsError:
+                print(f"Refusing to overwrite {args.file}; choose a "
+                      "new file name.", file=sys.stderr)
+                return 1
+            except OSError as error:
+                print(f"Cannot write {args.file}: {error}",
+                      file=sys.stderr)
+                return 1
+            print(f"Wrote starter commons "
+                  f"{_printable(report['name'])!r} "
+                  f"({report['works']} work(s), "
+                  f"{report['total_bytes']} bytes, "
+                  f"{report['held']} held here) to {args.file}")
+            for warning in report["warnings"]:
+                print(f"warning: {_printable(warning)}")
+            print(f"  {report['follow_id'] or report['collection_id']}")
+            print("Volunteers check it with 'commons verify "
+                  f"{args.file}' and commit a shelf with 'commons "
+                  f"adopt {args.file}', then sync from a shelf that "
+                  "holds the works. The package carries no work "
+                  "bytes, no keys, and no peer addresses; license "
+                  "and provenance are your signed claims, so check "
+                  "them before you hand it out.")
+            return 0
+        # adopt
+        until = None
+        if args.until is not None:
+            try:
+                until = _until_timestamp(args.until)
+            except ValueError:
+                print("--until must be a date like 2027-01-01",
+                      file=sys.stderr)
+                return 1
+        try:
+            with Path(args.file).open("rb") as handle:
+                data = handle.read(MAX_COMMONS_BYTES + 1)
+        except OSError as error:
+            print(f"Cannot read {args.file}: {error}", file=sys.stderr)
+            return 1
+        try:
+            report = adopt_commons(node, data, until=until)
+        except CommonsError as error:
+            for problem in error.problems:
+                print(f"Refused: {_printable(problem)}",
+                      file=sys.stderr)
+            print("Nothing was imported or pledged.",
+                  file=sys.stderr)
+            return 1
+        summary = report["summary"]
+        verb = "Renewed pledge" if report["pledge_renewed"] else "Pledged"
+        expiry = (f"until {_date_of(report['pledge_until'])}"
+                  if report["pledge_until"] else "with no expiry")
+        print(f"Adopted {_printable(summary['name'])!r}: "
+              f"{summary['works']} work(s), "
+              f"{summary['total_bytes']} bytes; catalog import "
+              f"{report['import']}.")
+        for warning in report["warnings"]:
+            print(f"warning: {_printable(warning)}")
+        print(f"{verb}: this shelf will keep {report['pledge_target']} "
+              f"{expiry} ({report['held']} held, "
+              f"{report['pending']} pending, "
+              f"{report['missing']} missing).")
+        print("Nothing was dialed. The next sync from a shelf that "
+              "holds the works pins them, subject to the curator "
+              "blocklist, key revocation, and the disk budget. "
+              "'pledge list' shows whether the pledge is being kept.")
+        return 0
+
     if args.command == "health":
         if args.min_copies < 1:
             print("--min-copies must be at least 1", file=sys.stderr)
@@ -1356,8 +1945,39 @@ def main(argv: list[str] | None = None) -> int:
                   "— see 'pledge list'.")
         print("Counts are sources this shelf has seen serving verified "
               "chunks in the last 30 days, plus itself — not proven "
-              "independent nodes, and shelves never met are invisible. "
-              "Syncing refreshes what this shelf knows.")
+              "independent nodes. Claimed holders include signed "
+              "holder statements relayed from shelves never met; "
+              "claims are never counted. Syncing refreshes what this "
+              "shelf knows.")
+        return 0
+
+    if args.command == "holders":
+        if args.holders_command == "publish":
+            # Node key, never the curator key: the statement links a
+            # key to what this shelf holds, and that must not also
+            # link it to everything the curator has published.
+            identity = _load_or_create_identity(data_dir, "node.key", "node")
+            statement = node.publish_holder_statement(identity)
+            print(f"Published holder statement ({statement.pseudonym}): "
+                  f"{len(statement.work_ids)} work(s) held complete, "
+                  f"valid until {statement.expires_at} (epoch).")
+            print("Peers that sync with you will learn it and pass it on; "
+                  "health elsewhere will show this shelf as a claimed "
+                  "holder — a claim, never a counted copy. Re-publish "
+                  "to refresh it or to drop works you no longer hold.")
+            return 0
+        statements = node.known_holder_statements()
+        if not statements:
+            print("No holder statements learned yet. Sync from a peer, "
+                  "or publish your own with 'holders publish'.")
+            return 0
+        for statement in statements:
+            print(f"{statement.label} ({statement.pseudonym}): "
+                  f"claims {len(statement.work_ids)} work(s), "
+                  f"stated {statement.created_at}, "
+                  f"expires {statement.expires_at} (epoch)")
+        print("Claims are reported in 'health' but never counted as "
+              "copies: only serving verified chunks counts.")
         return 0
 
     if args.command == "sync":
@@ -1368,7 +1988,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Syncing through SOCKS5 proxy {proxy}; peers see "
                   "the proxy's network, not this address, and a proxy "
                   "failure dials nothing directly.")
-        report = node.sync_from_urls(args.url, proxy=proxy)
+        tls_ca = _checked_tls_ca(args.tls_ca)
+        if tls_ca is False:
+            return 1
+        report = node.sync_from_urls(args.url, proxy=proxy, tls_ca=tls_ca)
         print(f"Sync from {', '.join(args.url)}: {report}")
         return 0
 
@@ -1379,6 +2002,38 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         for peer in peers:
             print(f"{peer.name} ({peer.pseudonym}) -> {', '.join(peer.addresses)}")
+        return 0
+
+    if args.command == "reputation":
+        if args.reputation_command == "reset":
+            dropped = node.reputation.reset(args.address)
+            node._save()
+            if args.address and not dropped:
+                print(f"No reputation recorded for {args.address}")
+                return 1
+            print(f"Forgot reputation for {dropped} peer address(es). "
+                  "Ordering starts neutral again; nothing else changes.")
+            return 0
+        entries = node.reputation.sorted_entries()
+        if not entries:
+            print("No peer reputation yet. Sync from a peer and this "
+                  "shelf will remember what it observed.")
+            return 0
+        now = int(time.time())
+        for entry in entries:
+            backoff = ""
+            if entry.in_backoff(now):
+                backoff = (f" backoff_until={entry.backoff_until()} "
+                           "(sync-known skips it; --force dials anyway)")
+            print(f"{entry.address} score={entry.score} "
+                  f"catalog_ok={entry.catalog_ok} "
+                  f"catalog_failed={entry.catalog_failed} "
+                  f"consecutive_failures={entry.consecutive_failures} "
+                  f"good_chunks={entry.good_chunks} "
+                  f"bad_chunks={entry.bad_chunks}{backoff}")
+        print("Local observations only: reputation is never shared, "
+              "and a good score only means being asked first — every "
+              "byte is still verified.")
         return 0
 
     if args.command == "export-directory":
@@ -1462,8 +2117,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Syncing through SOCKS5 proxy {proxy}; peers see "
                   "the proxy's network, not this address, and a proxy "
                   "failure dials nothing directly.")
+        tls_ca = _checked_tls_ca(args.tls_ca)
+        if tls_ca is False:
+            return 1
         report = node.sync_from_known_peers(
-            allow_private=args.allow_private, proxy=proxy)
+            allow_private=args.allow_private, proxy=proxy, tls_ca=tls_ca,
+            force=args.force)
         print(f"Sync from known peers: {report}")
         return 0
 
@@ -1494,27 +2153,81 @@ def main(argv: list[str] | None = None) -> int:
         if args.timeout <= 0:
             print("--timeout must be positive", file=sys.stderr)
             return 1
-        result = probe_address(args.address, timeout=args.timeout)
+        proxy = _checked_proxy(args.proxy)
+        if proxy is False:
+            return 1
+        if proxy is not None:
+            print(f"Probing through SOCKS5 proxy {proxy}; the "
+                  "address is not dialed directly.")
+        result = probe_address(args.address, timeout=args.timeout,
+                               proxy=proxy)
         print(f"{args.address}: {result.assessment.kind}")
         for warning in result.assessment.warnings:
             print(f"  warning: {warning}")
         print(f"  probe: {result.detail}"
               f"{f' ({result.shelf_name!r}, {result.protocol})' if result.is_shelf else ''}")
-        print("  note: probing from this machine or LAN cannot prove "
-              "the address works from the internet (a LAN route may "
-              "answer where the internet cannot, and routers often "
-              "refuse to hairpin a public address back inside). "
-              "Check from another network for that verdict. Behind "
-              "a home router, 'map-port' asks it (UPnP) to forward "
-              "the port; an unreachable shelf can still pull from "
-              "reachable peers.")
+        if proxy is not None:
+            print("  note: this verdict is for the path through "
+                  "that proxy's network — for a .onion address that "
+                  "is the only path there is; for a public address "
+                  "it does not prove direct reachability.")
+        else:
+            print("  note: probing from this machine or LAN cannot "
+                  "prove the address works from the internet (a LAN "
+                  "route may answer where the internet cannot, and "
+                  "routers often refuse to hairpin a public address "
+                  "back inside). Check from another network for that "
+                  "verdict. Behind a home router, 'map-port' asks it "
+                  "(UPnP, NAT-PMP, or PCP) to forward the port; an "
+                  "unreachable shelf "
+                  "can still pull from reachable peers.")
         return 0 if result.is_shelf else 1
 
     if args.command in ("map-port", "unmap-port"):
         if args.timeout <= 0:
             print("--timeout must be positive", file=sys.stderr)
             return 1
+        if args.protocol in ("nat-pmp", "pcp") \
+                and args.description_url:
+            print("--description-url is UPnP only; NAT-PMP and "
+                  "PCP take --gateway", file=sys.stderr)
+            return 1
+        if args.protocol == "upnp" and args.gateway:
+            print("--gateway is NAT-PMP only or PCP only; UPnP "
+                  "discovery takes --description-url",
+                  file=sys.stderr)
+            return 1
+        if args.protocol != "pcp" and args.nonce:
+            print("--nonce is PCP only; UPnP and NAT-PMP "
+                  "mappings have no nonce", file=sys.stderr)
+            return 1
         try:
+            if args.command == "unmap-port" \
+                    and args.protocol == "nat-pmp":
+                gateway_host, removed = unmap_port_natpmp(
+                    internal_port=args.port,
+                    gateway=args.gateway or None,
+                    timeout=args.timeout)
+                print(f"Removed the NAT-PMP TCP mapping for "
+                      f"internal port {args.port} (external port "
+                      f"{removed}) on gateway {gateway_host}. "
+                      "Peers can no longer reach this shelf "
+                      "through it.")
+                return 0
+            if args.command == "unmap-port" \
+                    and args.protocol == "pcp":
+                gateway_host, removed = unmap_port_pcp(
+                    internal_port=args.port,
+                    gateway=args.gateway or None,
+                    timeout=args.timeout,
+                    nonce=args.nonce or None,
+                    state_path=data_dir / "pcp-mapping.json")
+                print(f"Removed the PCP TCP mapping for "
+                      f"internal port {args.port} (external port "
+                      f"{removed}) on gateway {gateway_host}. "
+                      "Peers can no longer reach this shelf "
+                      "through it.")
+                return 0
             gateway = (
                 gateway_from_description(args.description_url,
                                          timeout=args.timeout)
@@ -1526,18 +2239,43 @@ def main(argv: list[str] | None = None) -> int:
                       f"{args.external_port} on gateway {gateway.host}. "
                       "Peers can no longer reach this shelf through it.")
                 return 0
-            mapping = map_port(
-                internal_port=args.port,
-                external_port=args.external_port,
-                lease_seconds=args.lease_minutes * 60,
-                gateway=gateway, timeout=args.timeout)
+            if args.protocol == "pcp":
+                mapping = map_port_pcp(
+                    internal_port=args.port,
+                    external_port=args.external_port,
+                    lease_seconds=args.lease_minutes * 60,
+                    gateway=args.gateway or None,
+                    timeout=args.timeout,
+                    nonce=args.nonce or None,
+                    state_path=data_dir / "pcp-mapping.json")
+            elif args.protocol == "nat-pmp":
+                mapping = map_port_natpmp(
+                    internal_port=args.port,
+                    external_port=args.external_port,
+                    lease_seconds=args.lease_minutes * 60,
+                    gateway=args.gateway or None,
+                    timeout=args.timeout)
+            else:
+                mapping = map_port(
+                    internal_port=args.port,
+                    external_port=args.external_port,
+                    lease_seconds=args.lease_minutes * 60,
+                    gateway=gateway, timeout=args.timeout)
         except PortMapError as error:
             print(f"Port mapping refused: {error}", file=sys.stderr)
             return 1
         print(f"Mapped {mapping.announce_address} -> "
               f"{mapping.internal_host}:{mapping.internal_port} "
-              f"on gateway {mapping.gateway_host}, for "
+              f"on gateway {mapping.gateway_host} "
+              f"({mapping.protocol}), for "
               f"{mapping.lease_seconds // 60} minute(s).")
+        if mapping.mapping_nonce:
+            print(f"PCP mapping nonce: {mapping.mapping_nonce} "
+                  "(recorded in the data directory; keep it to "
+                  "delete the mapping with unmap-port --protocol "
+                  "pcp --nonce if that record is lost).")
+        for note in mapping.notes:
+            print(f"Note: {note}.")
         for warning in mapping.warnings:
             print(f"Warning: {warning}. The mapping exists, but "
                   "announcing this address will not make internet "
@@ -1545,7 +2283,10 @@ def main(argv: list[str] | None = None) -> int:
         print("Serve with --host 0.0.0.0 so the forwarded port "
               "reaches the shelf, then announce the address above:")
         print(f"  announce {mapping.announce_address}")
-        print("The mapping expires on its own; re-run map-port to "
+        renew = "map-port" + (
+            f" --protocol {mapping.protocol}"
+            if mapping.protocol != "upnp" else "")
+        print(f"The mapping expires on its own; re-run {renew} to "
               "renew, unmap-port to remove it now. While it lasts, "
               "anyone on the internet can reach the shelf's sync "
               "port — that is what being a reachable shelf means. "
@@ -1553,6 +2294,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "read":
+        if args.open_browser:
+            # Delayed so the server is listening when the browser asks;
+            # opening is a convenience only — a machine with no browser
+            # still gets the printed address from serve_reader.
+            threading.Timer(
+                0.5, webbrowser.open,
+                args=(_reader_url(args.host, args.port),),
+            ).start()
         serve_reader(node, host=args.host, port=args.port)
         return 0
 
@@ -1561,6 +2310,38 @@ def main(argv: list[str] | None = None) -> int:
             print("--no-rate-limit and --rate-limit-loopback conflict",
                   file=sys.stderr)
             return 1
+        if bool(args.tls_cert) != bool(args.tls_key):
+            print("--tls-cert and --tls-key must be given together",
+                  file=sys.stderr)
+            return 1
+        if args.tls_auto and (args.tls_cert or args.tls_key):
+            print("--tls-auto cannot be combined with "
+                  "--tls-cert/--tls-key", file=sys.stderr)
+            return 1
+        if args.tls_name and not args.tls_auto:
+            print("--tls-name only applies with --tls-auto",
+                  file=sys.stderr)
+            return 1
+        tls_cert, tls_key = args.tls_cert, args.tls_key
+        if args.tls_auto:
+            try:
+                cert_path, key_path, generated = ensure_self_signed(
+                    data_dir, args.tls_name)
+                fingerprint = certificate_fingerprint(cert_path)
+            except TlsConfigError as error:
+                print(f"Refused to serve: {error}", file=sys.stderr)
+                return 1
+            tls_cert, tls_key = str(cert_path), str(key_path)
+            print(
+                f"{'Generated' if generated else 'Reusing'} this "
+                f"shelf's self-signed TLS certificate: {cert_path}\n"
+                f"SHA-256 fingerprint: {fingerprint}\n"
+                "Share the certificate file with peers through a "
+                "channel you already trust; they sync to the "
+                "https:// address with sync --tls-ca <that file>, "
+                "trusting only this shelf. The private key stays "
+                "in the data directory and is never shared.",
+                flush=True)
         if args.host in ("127.0.0.1", "localhost", "::1"):
             print("Note: bound to loopback, so only this machine can "
                   "sync from this shelf. For peers elsewhere, serve "
@@ -1568,13 +2349,28 @@ def main(argv: list[str] | None = None) -> int:
                   "(map-port asks the router via UPnP), then verify "
                   "with check-address from another network.",
                   flush=True)
-        node.serve(
-            host=args.host, port=args.port,
-            rate_limiter=(
-                False if args.no_rate_limit
-                else RateLimiter(exempt_loopback=not args.rate_limit_loopback)
-            ),
-        )
+        elif not tls_cert:
+            print("Warning: serving plain HTTP beyond loopback — the "
+                  "catalog and every chunk are readable to anyone on "
+                  "the path, and peers' interest is visible. Serve "
+                  "with --tls-auto (self-signed, peers pin the "
+                  "certificate file) or --tls-cert/--tls-key for "
+                  "HTTPS, or behind an anonymity network's "
+                  "forwarding, if that matters.",
+                  flush=True)
+        try:
+            node.serve(
+                host=args.host, port=args.port,
+                rate_limiter=(
+                    False if args.no_rate_limit
+                    else RateLimiter(
+                        exempt_loopback=not args.rate_limit_loopback)
+                ),
+                tls_cert=tls_cert, tls_key=tls_key,
+            )
+        except TlsConfigError as error:
+            print(f"Refused to serve: {error}", file=sys.stderr)
+            return 1
         return 0
 
     return 2

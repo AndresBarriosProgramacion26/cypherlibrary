@@ -72,7 +72,8 @@ def _read_member(archive: zipfile.ZipFile, name: str) -> bytes:
     try:
         with archive.open(name) as handle:
             data = handle.read(MAX_XML_BYTES + 1)
-    except (KeyError, zipfile.BadZipFile, RuntimeError, OSError) as error:
+    except (KeyError, zipfile.BadZipFile, zipfile.LargeZipFile,
+                RuntimeError, OSError, EOFError, NotImplementedError) as error:
         raise MetadataError(f"cannot read {name} in EPUB: {error}") from error
     if len(data) > MAX_XML_BYTES:
         raise MetadataError(f"{name} in EPUB is larger than {MAX_XML_BYTES} bytes")
@@ -149,7 +150,8 @@ def extract_epub_metadata(data: bytes) -> ExtractedMetadata:
     """
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
-    except zipfile.BadZipFile as error:
+    except (zipfile.BadZipFile, zipfile.LargeZipFile,
+                EOFError, NotImplementedError) as error:
         raise MetadataError("not an EPUB (not a ZIP archive)") from error
     with archive:
         names = archive.namelist()
