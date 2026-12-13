@@ -410,9 +410,15 @@ that a work they care about has enough copies. Those are the product.
   the table grid, a hidden heading does not become the
   chapter title, and a stated display of any other read value
   shows the element again, overriding ``hidden`` as an
-  author's stylesheet does in a browser. ``visibility:
-  hidden`` (it inherits, yet a child may state ``visible``
-  again) and multi-keyword display values are not read.
+  author's stylesheet does in a browser. A stated CSS
+  ``visibility: hidden`` (inline or stylesheet class, same
+  cascade) likewise keeps its words and pictures out,
+  inheriting until a descendant states ``visibility:
+  visible`` again, while keeping its place — a hidden list
+  item still consumes its number and a hidden cell stays in
+  the grid empty; ``visibility: collapse`` removes a table
+  row, row group, or cell from the grid and elsewhere reads
+  as hidden. Multi-keyword display values are not read.
   A stated text direction (``dir="rtl"``/
   ``dir="ltr"`` or CSS ``direction: rtl``/``ltr``, inline or
   stylesheet class, same cascade with CSS beating the

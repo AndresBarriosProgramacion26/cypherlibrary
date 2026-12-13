@@ -328,7 +328,7 @@ says plainly which is which.
   ``text-transform``/``font-variant``/``font-variant-caps``/
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``line-height``/
-  ``display``
+  ``display``/``visibility``
   properties
   are read, so alignment/position/marker/emphasis cannot
   smuggle declarations —
@@ -363,7 +363,12 @@ says plainly which is which.
   ``display`` declarations reduced to hidden or shown (only
   ``none`` and the common one-word values are read, so a
   book cannot smuggle layout through it; hidden subtrees are
-  dropped whole, never rendered), and
+  dropped whole, never rendered), and ``visibility``
+  declarations reduced to shown or withheld (only
+  ``visible``/``hidden``/``collapse`` are read; withheld
+  words and pictures are dropped at extraction, never
+  rendered, and a descendant stating ``visible`` shows only
+  itself), and
   ``dir``/``direction`` reduced to one of two fixed
   direction words, all rebuilt by the reader itself
   (other attributes and values are never read)

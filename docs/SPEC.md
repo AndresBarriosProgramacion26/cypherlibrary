@@ -440,8 +440,15 @@ the element and its whole subtree from the extracted text —
 a hidden list item consumes no number and a hidden cell
 leaves the table grid; a stated display of any other read
 one-word value shows the element, overriding ``hidden``;
-``visibility: hidden`` and multi-keyword display values are
-not read), and a stated text direction (``dir="rtl"``/
+a stated CSS ``visibility: hidden``, inline or stylesheet
+class under the same cascade, withholds the element's own
+words and pictures and inherits until a descendant states
+``visibility: visible`` again, while keeping its place — a
+hidden list item still consumes its number and a hidden
+cell stays in the grid empty; ``visibility: collapse``
+removes a table row, row group, or cell from the grid with
+its subtree and elsewhere reads as hidden; multi-keyword
+display values are not read), and a stated text direction (``dir="rtl"``/
 ``dir="ltr"`` or CSS ``direction: rtl``/``ltr`` inline or
 stylesheet class under the same cascade, CSS beating the
 ``dir`` hint as a presentational hint; inherited from the

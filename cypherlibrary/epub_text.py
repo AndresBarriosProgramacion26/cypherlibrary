@@ -855,7 +855,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                                _FONT_VARIANT_CAPS),
                               ("direction", _DIRECTIONS),
                               ("white-space", _WHITE_SPACES),
-                              ("display", _DISPLAYS)):
+                              ("display", _DISPLAYS),
+                              ("visibility", _VISIBILITIES)):
             value, important = _css_declaration(
                 declarations, prop, allowed)
             if value:
@@ -1178,9 +1179,7 @@ def _line_height(style: str | None,
 # attribute (the browser's own stylesheet hides ``[hidden]``;
 # any author ``display`` beats it). Only the common one-word
 # values are read; a multi-keyword value (``block flow``) or an
-# unknown word states nothing here. ``visibility: hidden`` is
-# not read (documented limit): it inherits yet a child may
-# state ``visible`` again, a state this reader does not track.
+# unknown word states nothing here.
 _DISPLAYS = {
     "none", "block", "inline", "inline-block", "list-item",
     "table", "inline-table", "table-row", "table-cell",
@@ -1215,6 +1214,46 @@ def _element_hidden(element, rules: list | None = None) -> bool:
                       element.get("hidden") is not None,
                       rules, _local_name(element.tag),
                       element.get("class"), element.get("id"))
+
+
+# The only ``visibility`` values read. Unlike ``display:
+# none``, ``visibility: hidden`` keeps the element's place —
+# a hidden list item still consumes its number, a hidden
+# cell stays in the grid empty — and it inherits, yet a
+# descendant may state ``visible`` again and show, as in a
+# browser, so the walk carries the effective state down
+# instead of skipping the subtree. ``collapse`` removes a
+# table row, row group, or cell from the grid (its subtree
+# with it); on anything else it reads as ``hidden``.
+_VISIBILITIES = {"visible", "hidden", "collapse"}
+_COLLAPSE_TAGS = {"tr", "td", "th", "thead", "tbody", "tfoot"}
+
+
+def _visibility(style: str | None, rules: list | None = None,
+                tag: str = "", class_attr: str | None = None,
+                element_id: str | None = None) -> str:
+    """The ``visibility`` an element states (inline or
+    stylesheet, same cascade as alignment), or "" when it
+    states none this reader honours and inherits."""
+    return _cascaded(style, "visibility", _VISIBILITIES,
+                     rules, tag, class_attr, element_id)
+
+
+def _element_visibility(element, rules: list | None = None) -> str:
+    """``_visibility`` for one XML element."""
+    return _visibility(element.get("style"), rules,
+                       _local_name(element.tag),
+                       element.get("class"), element.get("id"))
+
+
+def _effective_visible(stated: str, inherited: bool) -> bool:
+    """Whether an element shows, from its stated visibility
+    and the state it inherits."""
+    if stated == "visible":
+        return True
+    if stated in ("hidden", "collapse"):
+        return False
+    return inherited
 
 
 # The only text directions a block or run may carry. A chapter
@@ -1586,6 +1625,30 @@ def _inline_text(element: ElementTree.Element) -> str:
         elif _local_name(child.tag) not in _SKIP_TAGS:
             parts.append(_inline_text(child))
         parts.append(child.tail or "")
+    return "".join(parts)
+
+
+def _visible_inline_text(element: ElementTree.Element,
+                         rules: list | None = None,
+                         visible: bool = True) -> str:
+    """``_inline_text`` withholding what the book hides: a
+    ``display: none`` descendant contributes nothing, and
+    ``visibility: hidden`` words stay out unless a descendant
+    states ``visible`` again. For the chapter title, which a
+    hidden heading must not supply."""
+    if _element_hidden(element, rules):
+        return ""
+    visible = _effective_visible(
+        _element_visibility(element, rules), visible)
+    parts = [element.text or ""] if visible else []
+    for child in element:
+        if _local_name(child.tag) == "br":
+            if visible:
+                parts.append(" ")
+        elif _local_name(child.tag) not in _SKIP_TAGS:
+            parts.append(_visible_inline_text(child, rules, visible))
+        if visible:
+            parts.append(child.tail or "")
     return "".join(parts)
 
 
@@ -2052,6 +2115,7 @@ def _inline_flow(
     href: str | None = None,
     emphasis: frozenset = frozenset(),
     rules: list | None = None,
+    visible: bool = True,
 ) -> None:
     """Append an inline element's text, links, and images to
     ``buffer`` in document order. The element has no block
@@ -2063,9 +2127,13 @@ def _inline_flow(
     paragraph there as any image does."""
     if _element_hidden(element, rules):
         return
+    visible = _effective_visible(
+        _element_visibility(element, rules), visible)
     if _local_name(element.tag) == "a":
         href = _link_href(element) or href
     tag = _local_name(element.tag)
+    if tag == "br" and not visible:
+        return
     if tag == "br":
         # The author's own line break, carried as the sentinel
         # under whatever link/emphasis surrounds it; its
@@ -2096,28 +2164,36 @@ def _inline_flow(
                    element.get("id")),
         _font_size(element.get("style"), rules, tag,
                    element.get("class"), element.get("id")))
-    _append_text(buffer, element.text or "", href, emphasis)
+    if visible:
+        _append_text(buffer, element.text or "", href, emphasis)
     for child in element:
         tag = _local_name(child.tag)
+        child_visible = _effective_visible(
+            _element_visibility(child, rules), visible)
         if tag in _SKIP_TAGS:
             pass
         elif tag in ("img", "image"):
             image = (None if _element_hidden(child, rules)
+                     or not child_visible
                      else _raw_image(child))
             if image is not None:
                 buffer.append(image)
         elif tag == "svg":
             image = (None if _element_hidden(child, rules)
+                     or not child_visible
                      else _raw_inline_svg(child))
             if image is not None:
                 buffer.append(image)
             elif any(_local_name(d.tag) == "image"
                      for d in child.iter()):
-                _inline_flow(child, buffer, href, emphasis, rules)
+                _inline_flow(child, buffer, href, emphasis, rules,
+                             visible)
             # else: a refused/empty drawing shows nothing
         else:
-            _inline_flow(child, buffer, href, emphasis, rules)
-        _append_text(buffer, child.tail or "", href, emphasis)
+            _inline_flow(child, buffer, href, emphasis, rules,
+                         visible)
+        if visible:
+            _append_text(buffer, child.tail or "", href, emphasis)
 
 
 _CELL_BLOCK_TAGS = _BLOCK_TAGS | {
@@ -2128,7 +2204,8 @@ _CELL_BLOCK_TAGS = _BLOCK_TAGS | {
 
 def _cell_runs(element, images: list, href: str | None = None,
                emphasis: frozenset = frozenset(),
-               rules: list | None = None) -> list:
+               rules: list | None = None,
+               visible: bool = True) -> list:
     """A cell's words as raw (text, href, emphasis) runs. Blocks inside a
     cell (paragraphs, list items, quotations) flatten into the
     cell separated by spaces — a cell is one place in the grid,
@@ -2139,9 +2216,11 @@ def _cell_runs(element, images: list, href: str | None = None,
     corrupt the outer row's columns."""
     runs: list = []
 
-    def walk(node, href, emphasis) -> None:
+    def walk(node, href, emphasis, visible=True) -> None:
         if _element_hidden(node, rules):
             return
+        visible = _effective_visible(
+            _element_visibility(node, rules), visible)
         if _local_name(node.tag) == "a":
             href = _link_href(node) or href
         node_tag = _local_name(node.tag)
@@ -2169,32 +2248,39 @@ def _cell_runs(element, images: list, href: str | None = None,
                        node.get("id")),
             _font_size(node.get("style"), rules, node_tag,
                        node.get("class"), node.get("id")))
-        if node.text:
+        if node.text and visible:
             runs.append((node.text, href, emphasis))
         for child in node:
             tag = _local_name(child.tag)
+            child_visible = _effective_visible(
+                _element_visibility(child, rules), visible)
             if tag in _SKIP_TAGS:
                 pass
             elif tag in ("img", "image"):
                 image = (None if _element_hidden(child, rules)
+                         or not child_visible
                          else _raw_image(child))
                 if image is not None:
                     images.append(image)
             elif tag == "svg":
                 image = (None if _element_hidden(child, rules)
+                         or not child_visible
                          else _raw_inline_svg(child))
                 if image is not None:
                     images.append(image)
                 elif any(_local_name(d.tag) == "image"
                          for d in child.iter()):
-                    walk(child, href, emphasis)  # cover wrapper
+                    # cover wrapper
+                    walk(child, href, emphasis, visible)
             elif tag == "table" and _element_hidden(child, rules):
                 pass
             elif tag == "table":
                 runs.append((" ", href, emphasis))
                 runs.extend(_nested_table_runs(
-                    child, images, href, emphasis, rules))
+                    child, images, href, emphasis, rules, visible))
                 runs.append((" ", href, emphasis))
+            elif tag == "br" and not child_visible:
+                pass
             elif tag == "br":
                 # A break inside a cell is the author's line
                 # there, as in a paragraph — not the space a
@@ -2202,20 +2288,21 @@ def _cell_runs(element, images: list, href: str | None = None,
                 runs.append((_LINE_BREAK, href, emphasis))
             elif tag in _CELL_BLOCK_TAGS:
                 runs.append((" ", href, emphasis))
-                walk(child, href, emphasis)
+                walk(child, href, emphasis, visible)
                 runs.append((" ", href, emphasis))
             else:
-                walk(child, href, emphasis)
-            if child.tail:
+                walk(child, href, emphasis, visible)
+            if child.tail and visible:
                 runs.append((child.tail, href, emphasis))
 
-    walk(element, href, emphasis)
+    walk(element, href, emphasis, visible)
     return runs
 
 
 def _row_cells_xml(tr, images: list,
                    emphasis: frozenset = frozenset(),
-                   rules: list | None = None) -> list:
+                   rules: list | None = None,
+                   visible: bool = True) -> list:
     """A ``tr`` element's ``(header, runs, colspan, rowspan,
     direction)`` cells. Words sitting
     in the row outside any cell become a plain cell of their own
@@ -2226,6 +2313,8 @@ def _row_cells_xml(tr, images: list,
     emphasis = _with_direction(emphasis, _direction(
         tr.get("style"), tr.get("dir"), rules, "tr",
         tr.get("class"), tr.get("id")))
+    visible = _effective_visible(
+        _element_visibility(tr, rules), visible)
     cells: list = []
     stray: list = []
 
@@ -2235,17 +2324,20 @@ def _row_cells_xml(tr, images: list,
                           _stated_direction(emphasis)))
         stray.clear()
 
-    if tr.text:
+    if tr.text and visible:
         stray.append((tr.text, None, emphasis))
     for child in tr:
         tag = _local_name(child.tag)
-        if _element_hidden(child, rules):
-            pass  # a hidden cell leaves the grid, tail stays
+        if _element_hidden(child, rules) or (
+                tag in _COLLAPSE_TAGS
+                and _element_visibility(child, rules) == "collapse"):
+            pass  # a hidden/collapsed cell leaves the grid
         elif tag in ("td", "th"):
             flush_stray()
             cells.append((tag == "th",
                           _cell_runs(child, images,
-                                     emphasis=emphasis, rules=rules),
+                                     emphasis=emphasis, rules=rules,
+                                     visible=visible),
                           _span(child.get("colspan"), MAX_COLSPAN),
                           _span(child.get("rowspan"), MAX_ROWSPAN),
                           _stated_direction(_with_direction(
@@ -2258,22 +2350,27 @@ def _row_cells_xml(tr, images: list,
             flush_stray()
             cells.append((False,
                           _nested_table_runs(child, images, None,
-                                             emphasis, rules),
+                                             emphasis, rules, visible),
                           1, 1, _stated_direction(emphasis)))
         elif tag in _SKIP_TAGS:
             pass
         elif tag in ("img", "image"):
-            image = _raw_image(child)
+            image = (_raw_image(child) if _effective_visible(
+                _element_visibility(child, rules), visible)
+                else None)
             if image is not None:
                 images.append(image)
         elif tag == "svg":
-            image = _raw_inline_svg(child)
+            image = (_raw_inline_svg(child) if _effective_visible(
+                _element_visibility(child, rules), visible)
+                else None)
             if image is not None:
                 images.append(image)
         else:
             stray.extend(_cell_runs(child, images,
-                                    emphasis=emphasis, rules=rules))
-        if child.tail:
+                                    emphasis=emphasis, rules=rules,
+                                    visible=visible))
+        if child.tail and visible:
             stray.append((child.tail, None, emphasis))
     flush_stray()
     return cells
@@ -2281,7 +2378,8 @@ def _row_cells_xml(tr, images: list,
 
 def _table_parts_xml(table,
                      emphasis: frozenset = frozenset(),
-                     rules: list | None = None) -> list:
+                     rules: list | None = None,
+                     visible: bool = True) -> list:
     """A table's parts in order: ``("caption", runs, images,
     direction)`` and ``("row", raw_cells, images)``.
     Sections (thead/tbody/tfoot)
@@ -2297,9 +2395,11 @@ def _table_parts_xml(table,
             parts.extend(("caption", [], [image], direction)
                          for image in images)
 
-    def walk(element, current) -> None:
+    def walk(element, current, visible=True) -> None:
         if _element_hidden(element, rules):
             return
+        visible = _effective_visible(
+            _element_visibility(element, rules), visible)
         # A stated direction on the table, a section, or a
         # wrapper is inherited by the rows and cells inside
         # it, as in a browser.
@@ -2307,20 +2407,24 @@ def _table_parts_xml(table,
         current = _with_direction(current, _direction(
             element.get("style"), element.get("dir"), rules, tag,
             element.get("class"), element.get("id")))
-        if element.text and element.text.strip():
+        if element.text and element.text.strip() and visible:
             stray_part([(element.text, None, current)], [],
                        _stated_direction(current))
         for child in element:
             tag = _local_name(child.tag)
-            if _element_hidden(child, rules):
-                pass  # hidden row/caption/cell: tail stays
+            if _element_hidden(child, rules) or (
+                    tag in _COLLAPSE_TAGS
+                    and _element_visibility(child, rules)
+                    == "collapse"):
+                pass  # hidden/collapsed row/caption/cell
             elif tag in _SKIP_TAGS or tag in ("col", "colgroup"):
                 pass
             elif tag == "caption":
                 images: list = []
                 parts.append(("caption",
                               _cell_runs(child, images,
-                                         emphasis=current, rules=rules),
+                                         emphasis=current, rules=rules,
+                                         visible=visible),
                               images,
                               _stated_direction(_with_direction(
                                   current, _direction(
@@ -2329,18 +2433,20 @@ def _table_parts_xml(table,
                                       child.get("class"),
                                       child.get("id"))))))
             elif tag in ("thead", "tbody", "tfoot", "table"):
-                walk(child, current)
+                walk(child, current, visible)
             elif tag == "tr":
                 images = []
                 parts.append(("row",
-                              _row_cells_xml(child, images, current, rules),
+                              _row_cells_xml(child, images, current,
+                                             rules, visible),
                               images))
             elif tag in ("td", "th"):
                 images = []
                 parts.append(("row", [(tag == "th",
                                         _cell_runs(
                                             child, images,
-                                            emphasis=current, rules=rules),
+                                            emphasis=current, rules=rules,
+                                            visible=visible),
                                         _span(child.get("colspan"),
                                               MAX_COLSPAN),
                                         _span(child.get("rowspan"),
@@ -2357,28 +2463,31 @@ def _table_parts_xml(table,
             elif any(_local_name(d.tag) in ("tr", "caption", "table",
                                              "td", "th")
                      for d in child.iter() if d is not child):
-                walk(child, current)  # a wrapper: look inside it
+                # a wrapper: look inside it
+                walk(child, current, visible)
             else:
                 images = []
                 stray_part(
                     _cell_runs(child, images,
-                               emphasis=current, rules=rules), images,
+                               emphasis=current, rules=rules,
+                               visible=visible), images,
                     _stated_direction(_with_direction(
                         current, _direction(
                             child.get("style"), child.get("dir"),
                             rules, tag, child.get("class"),
                             child.get("id")))))
-            if child.tail and child.tail.strip():
+            if child.tail and child.tail.strip() and visible:
                 stray_part([(child.tail, None, current)], [],
                            _stated_direction(current))
 
-    walk(table, emphasis)
+    walk(table, emphasis, visible)
     return parts
 
 
 def _nested_table_runs(table, images: list, href,
                        emphasis: frozenset = frozenset(),
-                       rules: list | None = None) -> list:
+                       rules: list | None = None,
+                       visible: bool = True) -> list:
     """A table inside a cell, flattened to runs for that cell:
     caption and rows separated with ``"; "``, cells with
     ``" | "``, empty rows skipped, images handed to the outer
@@ -2386,7 +2495,7 @@ def _nested_table_runs(table, images: list, href,
     reads as text, which is the honest limit here."""
     runs: list = []
     for kind, payload, part_images, *_rest in _table_parts_xml(
-            table, emphasis, rules):
+            table, emphasis, rules, visible):
         images.extend(part_images)
         if kind == "caption":
             part_runs = list(payload)
@@ -2422,10 +2531,11 @@ def _nested_table_runs(table, images: list, href,
 
 def _table_blocks_xml(table,
                       emphasis: frozenset = frozenset(),
-                      rules: list | None = None) -> list:
+                      rules: list | None = None,
+                      visible: bool = True) -> list:
     blocks: list = []
     for kind, payload, images, *rest in _table_parts_xml(
-            table, emphasis, rules):
+            table, emphasis, rules, visible):
         if kind == "caption":
             paragraph = _paragraph_from_runs(
                 payload, direction=rest[0] if rest else "")
@@ -2446,12 +2556,22 @@ def _blocks_from_xml(root: ElementTree.Element,
                 pending: list | None = None,
                 indent: str = "",
                 white_space: str = "",
-                line_height: str = "") -> list:
+                line_height: str = "",
+                visible: bool = True) -> list:
         if _element_hidden(element, rules):
             # Hidden from the flow whole: a hidden list item
             # consumes no number, as in a browser.
             return []
         tag = _local_name(element.tag)
+        if (tag in _COLLAPSE_TAGS
+                and _element_visibility(element, rules)
+                == "collapse"):
+            return []  # a collapsed row/cell leaves the grid
+        # Visibility inherits, yet a descendant may state
+        # ``visible`` again, so an invisible element is still
+        # walked; only its own words and pictures are withheld.
+        visible = _effective_visible(
+            _element_visibility(element, rules), visible)
         emphasis = _emphasis_for(
             tag, emphasis,
             _vertical_align(element.get("style"), rules, tag,
@@ -2554,24 +2674,27 @@ def _blocks_from_xml(root: ElementTree.Element,
                            inherited=list_ctx[4])]
             list_ctx[3] = False
         if tag == "table":
-            return _table_blocks_xml(element, emphasis, rules)
+            return _table_blocks_xml(element, emphasis, rules,
+                                     visible)
         if tag == "tr":
             images: list = []
             return _row_blocks(
-                _row_cells_xml(element, images, emphasis, rules),
+                _row_cells_xml(element, images, emphasis, rules,
+                               visible),
                 images)
         if tag in ("td", "th"):
             # A cell with no row around it reads as a paragraph.
             images = []
             paragraph = _paragraph_from_runs(
-                _cell_runs(element, images, emphasis=emphasis, rules=rules),
+                _cell_runs(element, images, emphasis=emphasis,
+                           rules=rules, visible=visible),
                 _resolve_kind("p", context), align,
                 direction=_stated_direction(emphasis))
             return ([paragraph] if paragraph is not None else []) + images
         if tag in _BLOCK_TAGS and not _has_block_descendant(element):
             buffer: _FlowBuffer = []
             _inline_flow(element, buffer, emphasis=emphasis,
-                         rules=rules)
+                         rules=rules, visible=visible)
             blocks: list = []
             _flush_flow(buffer, blocks, _resolve_kind(tag, context),
                         align, pending,
@@ -2583,7 +2706,9 @@ def _blocks_from_xml(root: ElementTree.Element,
         context = _resolve_kind(tag, context)
         blocks = []
         buffer = []
-        _append_text(buffer, element.text or "", emphasis=emphasis)
+        if visible:
+            _append_text(buffer, element.text or "",
+                         emphasis=emphasis)
         for child in element:
             child_tag = _local_name(child.tag)
             if child_tag in _SKIP_TAGS:
@@ -2597,13 +2722,20 @@ def _blocks_from_xml(root: ElementTree.Element,
                             white_space, line_height)
                 blocks.extend(collect(child, context, align, emphasis,
                                       list_ctx, pending, indent,
-                                      white_space, line_height))
+                                      white_space, line_height,
+                                      visible))
             elif child_tag in ("img", "image"):
                 image = (None if _element_hidden(child, rules)
+                         or not _effective_visible(
+                             _element_visibility(child, rules),
+                             visible)
                          else _raw_image(child))
                 if image is not None:
                     buffer.append(image)
-            elif child_tag == "svg" and _element_hidden(child, rules):
+            elif child_tag == "svg" and (
+                    _element_hidden(child, rules)
+                    or not _effective_visible(
+                        _element_visibility(child, rules), visible)):
                 pass
             elif child_tag == "svg":
                 image = _raw_inline_svg(child)
@@ -2612,11 +2744,13 @@ def _blocks_from_xml(root: ElementTree.Element,
                 elif any(_local_name(d.tag) == "image"
                          for d in child.iter()):
                     _inline_flow(child, buffer, emphasis=emphasis,
-                                 rules=rules)
+                                 rules=rules, visible=visible)
             else:
                 _inline_flow(child, buffer, emphasis=emphasis,
-                                 rules=rules)
-            _append_text(buffer, child.tail or "", emphasis=emphasis)
+                                 rules=rules, visible=visible)
+            if visible:
+                _append_text(buffer, child.tail or "",
+                             emphasis=emphasis)
         _flush_flow(buffer, blocks, context, align,
                     pending if context == "li" else None,
                     _stated_direction(emphasis), indent,
@@ -2636,7 +2770,10 @@ def _blocks_from_xml(root: ElementTree.Element,
     seed_indent = ""
     seed_white_space = ""
     seed_line_height = ""
+    seed_visible = True
     if body is not root:
+        seed_visible = _effective_visible(
+            _element_visibility(root, rules), True)
         seed = _with_direction(seed, _direction(
             root.get("style"), root.get("dir"), rules,
             _local_name(root.tag), root.get("class"),
@@ -2657,7 +2794,8 @@ def _blocks_from_xml(root: ElementTree.Element,
         seed_line_height = "" if stated == "normal" else stated
     return collect(body, emphasis=seed, indent=seed_indent,
                    white_space=seed_white_space,
-                   line_height=seed_line_height)
+                   line_height=seed_line_height,
+                   visible=seed_visible)
 
 
 def _drop_title_heading(
@@ -2764,6 +2902,13 @@ class _TextHTMLParser(HTMLParser):
         # is non-empty nothing inside is read, as in the XML
         # path. Void elements never enter it.
         self._hidden_stack: list = []
+        # Open elements with the ``visibility`` each states
+        # ("" inherits), outermost first; the effective state
+        # folds down the stack, so a descendant stating
+        # ``visible`` shows inside a hidden ancestor, as in
+        # the XML path. Void elements never enter it.
+        self._visibility_stack: list = []
+        self._svg_visible = True
         self._in_title = False
         self._svg_stack: list = []  # elements of the drawing being read
         self._svg_root = None
@@ -2791,6 +2936,24 @@ class _TextHTMLParser(HTMLParser):
         # flatten into, as in the XML path.
         self._tables: list = []
         self._caption_depth = 0
+
+    def _is_visible_now(self, stated: str = "") -> bool:
+        """Whether words here show: the html/body stated
+        visibility (read lazily, so a stylesheet met in the
+        head is in force), folded through every open
+        element's stated value, then ``stated`` for an
+        element about to open."""
+        visible = True
+        for attrs, tag in ((self._html_attrs, "html"),
+                           (self._body_attrs, "body")):
+            if attrs is not None:
+                visible = _effective_visible(_visibility(
+                    attrs.get("style"), self._css_rules, tag,
+                    attrs.get("class"), attrs.get("id")), visible)
+        for tag, value in self._visibility_stack:
+            if tag not in ("html", "body"):
+                visible = _effective_visible(value, visible)
+        return _effective_visible(stated, visible)
 
     def _effective_kind(self) -> str:
         kind = "p"
@@ -3209,7 +3372,7 @@ class _TextHTMLParser(HTMLParser):
         root, self._svg_stack, self._svg_root = self._svg_root, [], None
         discard, refused = self._svg_discard, self._svg_refused
         self._svg_discard = self._svg_refused = False
-        if discard or refused:
+        if discard or refused or not self._svg_visible:
             return
         image = _raw_inline_svg(root)
         if image is not None:
@@ -3347,7 +3510,13 @@ class _TextHTMLParser(HTMLParser):
             implied = {"li": {"li"}, "p": {"p"},
                        "dt": {"dt", "dd"}, "dd": {"dt", "dd"},
                        "td": {"td", "th"}, "th": {"td", "th"},
-                       "tr": {"tr", "td", "th"}}
+                       "tr": {"tr", "td", "th"},
+                       "thead": {"thead", "tbody", "tfoot",
+                                 "tr", "td", "th"},
+                       "tbody": {"thead", "tbody", "tfoot",
+                                 "tr", "td", "th"},
+                       "tfoot": {"thead", "tbody", "tfoot",
+                                 "tr", "td", "th"}}
             if self._hidden_stack[-1] in implied.get(tag, set()):
                 self._hidden_stack.pop()
             if self._hidden_stack:
@@ -3372,6 +3541,15 @@ class _TextHTMLParser(HTMLParser):
                 if tag not in self._VOID_TAGS:
                     self._hidden_stack.append(tag)
                 return
+            if (tag in _COLLAPSE_TAGS
+                    and _visibility(values.get("style"),
+                                    self._css_rules, tag,
+                                    values.get("class"),
+                                    values.get("id")) == "collapse"):
+                # A collapsed row/cell/section leaves the grid
+                # with its subtree, as display: none does.
+                self._hidden_stack.append(tag)
+                return
         if self._svg_stack:
             if len(self._svg_stack) > MAX_SVG_DEPTH:
                 self._svg_refused = True
@@ -3383,6 +3561,37 @@ class _TextHTMLParser(HTMLParser):
                 self._svg_stack[-1].append(element)
             self._svg_stack.append(element)
             return
+        # Sloppy HTML closes some elements by implication; a
+        # new item/cell/row (or a block closing a paragraph)
+        # ends the unclosed one, visibility included, so the
+        # new element inherits from its real parent.
+        implied = {"li": {"li", "p"}, "p": {"p"},
+                   "dt": {"dt", "dd", "p"}, "dd": {"dt", "dd", "p"},
+                   "td": {"td", "th", "p"}, "th": {"td", "th", "p"},
+                   "tr": {"tr", "td", "th", "p"},
+                   "thead": {"thead", "tbody", "tfoot", "tr",
+                             "td", "th", "p"},
+                   "tbody": {"thead", "tbody", "tfoot", "tr",
+                             "td", "th", "p"},
+                   "tfoot": {"thead", "tbody", "tfoot", "tr",
+                             "td", "th", "p"}}
+        closes_p = _BLOCK_TAGS | {"div", "section", "article",
+                                  "ul", "ol", "dl", "table",
+                                  "figure", "blockquote", "pre"}
+        while self._visibility_stack and (
+                self._visibility_stack[-1][0]
+                in implied.get(tag, set())
+                or (tag in closes_p
+                    and self._visibility_stack[-1][0] == "p")):
+            self._visibility_stack.pop()
+        if tag not in self._VOID_TAGS:
+            values = dict(attrs)
+            stated = ("" if tag in self._HIDDEN_EXEMPT else
+                      _visibility(values.get("style"),
+                                  self._css_rules, tag,
+                                  values.get("class"),
+                                  values.get("id")))
+            self._visibility_stack.append((tag, stated))
         if (self._tables and self._tables[-1]["implicit"]
                 and self._tables[-1]["row"] is None
                 and self._tables[-1]["cell"] is None
@@ -3397,6 +3606,7 @@ class _TextHTMLParser(HTMLParser):
             else:
                 self._body_attrs = dict(attrs)
         elif tag == "svg":
+            self._svg_visible = self._is_visible_now()
             self._svg_discard = bool(self._skip_depth)
             self._svg_refused = False
             self._svg_count = 1
@@ -3410,6 +3620,10 @@ class _TextHTMLParser(HTMLParser):
             self._push_emphasis(tag, values)
         elif tag in ("img", "image") and not self._skip_depth:
             values = dict(attrs)
+            if not self._is_visible_now(_visibility(
+                    values.get("style"), self._css_rules, tag,
+                    values.get("class"), values.get("id"))):
+                return
             src = (values.get("src") or values.get("href")
                    or values.get("xlink:href") or "")
             if src:
@@ -3436,7 +3650,11 @@ class _TextHTMLParser(HTMLParser):
         elif tag == "title":
             self._in_title = True
         elif tag == "br" and not self._skip_depth:
-            self._add_line_break()
+            values = dict(attrs)
+            if self._is_visible_now(_visibility(
+                    values.get("style"), self._css_rules, tag,
+                    values.get("class"), values.get("id"))):
+                self._add_line_break()
         elif tag in _EMPHASIS_TAGS and not self._skip_depth:
             self._push_emphasis(tag, dict(attrs))
         elif (tag in ("table", "tr", "td", "th", "caption", "thead",
@@ -3641,7 +3859,17 @@ class _TextHTMLParser(HTMLParser):
                     break
             if not self._svg_stack:
                 self._finish_svg()
+                for position in range(
+                        len(self._visibility_stack) - 1, -1, -1):
+                    if self._visibility_stack[position][0] == "svg":
+                        del self._visibility_stack[position:]
+                        break
             return
+        for position in range(len(self._visibility_stack) - 1,
+                              -1, -1):
+            if self._visibility_stack[position][0] == tag:
+                del self._visibility_stack[position:]
+                break
         if (self._tables and self._tables[-1]["implicit"]
                 and self._tables[-1]["row"] is None
                 and self._tables[-1]["cell"] is None
@@ -3650,7 +3878,8 @@ class _TextHTMLParser(HTMLParser):
             self._tables.pop()
         if tag == "br" and not self._skip_depth:
             # A browser reads a stray ``</br>`` as a ``<br>``.
-            self._add_line_break()
+            if self._is_visible_now():
+                self._add_line_break()
         elif tag == "a":
             if self._link_stack:
                 self._link_stack.pop()
@@ -3753,6 +3982,8 @@ class _TextHTMLParser(HTMLParser):
             self.title += data  # <title> lives inside the skipped <head>
         elif self._hidden_stack:
             pass  # words inside a hidden subtree are not read
+        elif not self._is_visible_now():
+            pass  # visibility: hidden words are not read
         elif not self._skip_depth:
             href = self._link_stack[-1] if self._link_stack else None
             emphasis = self._current_emphasis()
@@ -3855,7 +4086,8 @@ def _chapter_from_bytes(data: bytes, fallback_title: str,
     for element in root.iter():
         if (_local_name(element.tag) in _HEADING_TAGS
                 and not _element_hidden(element, rules)):
-            title = _clean_text(_inline_text(element))
+            title = _clean_text(
+                _visible_inline_text(element, rules))
             if title:
                 break
     if not title:
