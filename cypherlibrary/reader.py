@@ -119,7 +119,8 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     {"em", "strong", "sub", "sup", "code", "small", "s",
     "mark", "q", "abbr", "dfn", "cite", "kbd", "var",
     "ins", "samp", "upper", "lower", "capitalize",
-    "small-caps", "all-small-caps", "spaced"}; this
+    "small-caps", "all-small-caps", "spaced",
+    "word-spaced"}; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -131,7 +132,7 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
                               "abbr", "dfn", "cite", "kbd", "var", "ins", "samp",
                               "upper", "lower", "capitalize",
                               "small-caps", "all-small-caps",
-                              "spaced"}
+                              "spaced", "word-spaced"}
              if isinstance(emphasis, (set, frozenset, list, tuple))
              else set())
     if "em" in kinds:
@@ -180,6 +181,12 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     # the words are spaced.
     if "spaced" in kinds:
         escaped = (f'<span style="letter-spacing: .15em">'
+                   f"{escaped}</span>")
+    # Stated word spacing is shown the same way, at one fixed
+    # gap between words; the book's stated length never
+    # reaches the page.
+    if "word-spaced" in kinds:
+        escaped = (f'<span style="word-spacing: .35em">'
                    f"{escaped}</span>")
     if "sub" in kinds:
         escaped = f"<sub>{escaped}</sub>"

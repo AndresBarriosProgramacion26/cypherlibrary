@@ -407,7 +407,10 @@ a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
 inheritance; a unitless nonzero value is not read; shown at
 one fixed spacing as ``spaced``, the stated length never
-kept)
+kept), and a stated CSS ``word-spacing`` of a positive
+length the same way (shown at one fixed gap as
+``word-spaced``, each spacing switching off without touching
+the other)
 for footnote
 markers and formula indices, nested,
 around and inside links and table cells, wrapping whole

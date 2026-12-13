@@ -371,7 +371,11 @@ that a work they care about has enough copies. Those are the product.
   cascade; ``normal`` or a non-positive length switches it off
   over inheritance; a unitless nonzero value is not a CSS
   length and is not read) is shown at one fixed spacing as
-  ``spaced`` — the stated length itself is never kept. Font
+  ``spaced``, and a stated CSS ``word-spacing`` of a positive
+  length (the title set with wide gaps between words) the same
+  way as ``word-spaced`` at one fixed gap, each switching off
+  without touching the other — the stated length itself is
+  never kept. Font
   families,
   colours, and sizes from the book are still not read.
   Still
