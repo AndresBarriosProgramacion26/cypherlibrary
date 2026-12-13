@@ -340,10 +340,17 @@ _PARAGRAPH_KINDS = {
 # the title-page and epigraph shape), in a stylesheet rule for its
 # element/class/id (where most books actually state it — a centred
 # title page is usually ``.title { text-align: center }``), or in
-# the older ``align`` attribute; either way only one of these four
+# the older ``align`` attribute; either way only one of these six
 # words survives, so nothing of the book's CSS text itself reaches
-# the page.
-_ALIGNMENTS = {"left", "right", "center", "justify"}
+# the page. ``start``/``end`` are the logical alignments modern
+# books state (``.end { text-align: end }`` for a signature or a
+# date): they are kept as stated, not resolved to left/right at
+# extraction, so the reader's browser sets them against the
+# block's own stated direction — ``end`` is the right in a
+# left-to-right passage and the left in a right-to-left one.
+# ``match-parent`` and ``justify-all`` are not read.
+_ALIGNMENTS = {"left", "right", "center", "justify",
+               "start", "end"}
 
 
 def _list_int(value) -> int | None:
@@ -754,8 +761,12 @@ def _alignment(style: str | None, align_attr: str | None,
         return inline
     if sheet:
         return sheet
+    # The older ``align`` attribute only ever stated the four
+    # physical alignments; ``align="start"`` is not a value it
+    # carries, so the logical words arrive by CSS only.
     attr = (align_attr or "").strip().lower()
-    return attr if attr in _ALIGNMENTS else ""
+    return attr if attr in ("left", "right", "center",
+                            "justify") else ""
 
 
 def _vertical_align(style: str | None,

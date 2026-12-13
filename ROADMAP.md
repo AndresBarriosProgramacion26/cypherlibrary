@@ -246,6 +246,16 @@ that a work they care about has enough copies. Those are the product.
   alike — reduced to one of four allowlisted words, so no book
   CSS text reaches the page; stylesheets and classes are not
   read, so alignment stated only there stays unstated. EPUB
+  logical alignment done (2026-12-13): the ``start``/``end``
+  alignments modern books state for a signature, date, or
+  attribution (``.end { text-align: end }``) survive the same
+  way, kept as stated rather than resolved at extraction, so
+  the reader's browser sets them against the block's own
+  stated direction — ``end`` is the right in a left-to-right
+  passage and the left in a right-to-left one; the older
+  ``align`` attribute never carried the logical values, so
+  ``align="start"`` states nothing, and ``match-parent`` /
+  ``justify-all`` are not read. EPUB
   stylesheet alignment done (2026-12-13): a chapter's linked
   and embedded stylesheets — where most books actually state a
   centred title page, as a class rule — are read inside the

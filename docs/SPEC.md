@@ -352,8 +352,12 @@ a cell follows its row in the flow, unclosed cells and rows in an
 HTML-fallback chapter close the way browsers read them, and the
 reader renders consecutive rows as one table in a
 sideways-scrolling wrapper; a block's stated alignment survives
-only as one of four allowlisted words — left, right, center,
-justify — whether stated inline (``text-align``/``align``) or in
+only as one of six allowlisted words — left, right, center,
+justify, and the logical start/end, kept as stated so the
+reader's browser sets them against the block's own direction
+(``align="start"`` states nothing, the attribute never carried
+the logical values; ``match-parent``/``justify-all`` are not
+read) — whether stated inline (``text-align``/``align``) or in
 the chapter's linked/embedded stylesheets, which are read inside
 the archive only (a ``.css`` member the manifest does not
 contradict, or manifest ``text/css``; at most 16 sheets per

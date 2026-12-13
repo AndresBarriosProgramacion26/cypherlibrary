@@ -281,8 +281,12 @@ says plainly which is which.
   from the book's attribute text), so a hostile table cannot
   claim a layout wider or taller than the reader renders, nor
   inject through a span attribute. Stated text alignment
-  survives only as one of four allowlisted words, parsed out of
-  an inline ``style``/``align`` attribute or a stylesheet rule,
+  survives only as one of six allowlisted words (the logical
+  ``start``/``end`` included, kept as stated and set by the
+  browser against the block's direction; ``align="start"``,
+  ``match-parent``, and ``justify-all`` state nothing), parsed
+  out of an inline ``style``/``align`` attribute or a
+  stylesheet rule,
   and a stated text direction only as ``rtl``/``ltr``, parsed
   out of a ``dir`` attribute or a CSS ``direction``
   declaration under the same cascade (CSS beating the hint;

@@ -281,12 +281,15 @@ def _indent_declarations(block: object) -> list:
 def _align_attr(block: object) -> str:
     """The block's stated alignment and first-line indent as one
     style attribute, or "". Extraction already reduces
-    alignment to one of four words and indent to one of two;
+    alignment to one of six words (the logical ``start``/``end``
+    included, set by the browser against the block's stated
+    direction) and indent to one of two;
     this checks again so the attribute is uninjectable by
     construction, whatever a hand-built block carries."""
     declarations = []
     align = getattr(block, "align", "")
-    if align in ("left", "right", "center", "justify"):
+    if align in ("left", "right", "center", "justify",
+                 "start", "end"):
         declarations.append(f"text-align:{align}")
     declarations.extend(_indent_declarations(block))
     if declarations:
@@ -809,7 +812,8 @@ class Reader:
                             declarations = []
                             align = getattr(block, "align", "")
                             if align in ("left", "right", "center",
-                                         "justify"):
+                                         "justify", "start",
+                                         "end"):
                                 declarations.append(
                                     f"text-align:{align}")
                             declarations.extend(
