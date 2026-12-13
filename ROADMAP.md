@@ -365,7 +365,14 @@ that a work they care about has enough copies. Those are the product.
   off over inheritance; the other caps values, the shorthand's
   other sub-properties, and combined shorthand values not
   read) is shown, not rewritten, the same way, as
-  ``small-caps``/``all-small-caps``. Font families,
+  ``small-caps``/``all-small-caps``. A stated CSS
+  ``letter-spacing`` of a positive length (the chapter heading
+  tracked out by class; inline or stylesheet class, same
+  cascade; ``normal`` or a non-positive length switches it off
+  over inheritance; a unitless nonzero value is not a CSS
+  length and is not read) is shown at one fixed spacing as
+  ``spaced`` — the stated length itself is never kept. Font
+  families,
   colours, and sizes from the book are still not read.
   Still
   missing: EPUB/PDF layout (CSS layout/positioning, visual

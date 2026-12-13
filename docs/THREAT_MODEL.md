@@ -299,7 +299,7 @@ says plainly which is which.
   ``sub``, ``sup``, ``code``, ``small``, ``s``, ``mark``,
   ``q``, ``abbr``, ``dfn``, ``cite``, ``kbd``, ``var``,
   ``ins``, ``samp``, ``upper``, ``lower``, ``capitalize``,
-  ``small-caps``, ``all-small-caps``}
+  ``small-caps``, ``all-small-caps``, ``spaced``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -313,7 +313,9 @@ says plainly which is which.
   on/off states, ``text-transform`` declarations reduced
   to one of three fixed showings, and ``font-variant``/
   ``font-variant-caps`` declarations reduced to one of two
-  fixed small-caps showings, all rebuilt by the reader itself
+  fixed small-caps showings, and ``letter-spacing``
+  declarations reduced to one fixed spacing (the stated
+  length never kept), all rebuilt by the reader itself
   (other attributes and values are never read)
   and rebuilt around
   escaped text, so a hostile book cannot turn emphasis into

@@ -174,7 +174,8 @@ class EpubEmphasis:
     ``ins``/``samp`` for their tags, ``upper``/``lower``/
     ``capitalize`` for a stated CSS ``text-transform``, and
     ``small-caps``/``all-small-caps`` for a stated CSS
-    ``font-variant``/``font-variant-caps``, combined
+    ``font-variant``/``font-variant-caps``, and ``spaced`` for a
+    stated positive CSS ``letter-spacing``, combined
     when nested. Only the allowlisted words can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -218,7 +219,10 @@ class EpubEmphasis:
 # a stated CSS ``font-variant: small-caps`` (the chapter-opening
 # line set in small caps by class) as ``small-caps``/
 # ``all-small-caps`` — shown, not rewritten: the extracted
-# plain text keeps the author's own casing for search; everything
+# plain text keeps the author's own casing for search; and a
+# stated positive CSS ``letter-spacing`` (the chapter heading
+# tracked out by class) as ``spaced`` — the stated length itself
+# is not kept, only that the words are spaced; everything
 # else
 # about the book's inline markup (font families, colours, sizes)
 # stays unread.
@@ -226,7 +230,7 @@ _EMPHASIS_KINDS = frozenset(
     {"em", "strong", "sub", "sup", "code", "small", "s",
      "mark", "q", "abbr", "dfn", "cite", "kbd", "var",
      "ins", "samp", "upper", "lower", "capitalize",
-     "small-caps", "all-small-caps"})
+     "small-caps", "all-small-caps", "spaced"})
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
     "sub": "sub", "sup": "sup", "code": "code", "small": "small",
@@ -246,7 +250,8 @@ def _emphasis_for(tag: str, current: frozenset,
                   vertical: str = "",
                   font: tuple = ("", "", ""),
                   transform: str = "",
-                  caps: str = "") -> frozenset:
+                  caps: str = "",
+                  spacing: str = "") -> frozenset:
     """The emphasis/position inside one element: its tag's kind,
     with a stated CSS ``vertical-align`` winning over both the
     tag's default position and any inherited one, as in a
@@ -261,14 +266,18 @@ def _emphasis_for(tag: str, current: frozenset,
     and a stated CSS ``text-transform`` replaces any inherited
     one (``none`` returns the words to their own casing), and a
     stated CSS ``font-variant`` small caps replaces any
-    inherited one the same way (``normal`` switches it off).
+    inherited one the same way (``normal`` switches it off),
+    and a stated CSS ``letter-spacing`` does the same
+    (``normal`` or a non-positive length switches spacing
+    off).
     ``vertical`` is "", "sup", "sub", or "baseline", ``font``
     is (em, strong, s) states of "", "on", or "off",
     ``transform`` is "", "upper", "lower", "capitalize", or
-    "none", and ``caps`` is "", "small-caps", "all-small-caps",
-    or "normal" — already reduced from the book's CSS by
+    "none", ``caps`` is "", "small-caps", "all-small-caps",
+    or "normal", and ``spacing`` is "", "spaced", or "normal"
+    — already reduced from the book's CSS by
     ``_vertical_align``/``_font_emphasis``/``_text_transform``/
-    ``_font_variant_caps``."""
+    ``_font_variant_caps``/``_letter_spacing``."""
     kind = _EMPHASIS_TAGS.get(tag)
     result = current | {kind} if kind else current
     if vertical == "baseline":
@@ -288,6 +297,10 @@ def _emphasis_for(tag: str, current: frozenset,
         result = result - {"small-caps", "all-small-caps"}
         if caps != "normal":
             result = result | {caps}
+    if spacing:
+        result = result - {"spaced"}
+        if spacing == "spaced":
+            result = result | {"spaced"}
     return result
 
 
@@ -428,6 +441,56 @@ _FONT_VARIANT_CAPS = {"small-caps": "small-caps",
                       "all-small-caps": "all-small-caps",
                       "normal": "normal"}
 
+# The only letter spacing a run may carry: a stated positive
+# length (the chapter heading tracked out by class,
+# ``letter-spacing: .2em``) states spaced words and ``normal``
+# or a non-positive length switches spacing off. The stated
+# length itself is never kept — only that the words are spaced,
+# shown at one fixed spacing — so no number from the book's CSS
+# reaches the page. A unitless nonzero value is not a CSS
+# length and states nothing, as in a browser.
+_LETTER_SPACING_LENGTH = re.compile(
+    r"^([+-]?(?:\d+(?:\.\d+)?|\.\d+))"
+    r"(em|rem|px|pt|pc|in|cm|mm|q|ex|ch|vw|vh|vmin|vmax|%)?$")
+
+
+def _letter_spacing_value(value: str) -> str:
+    """One ``letter-spacing`` value reduced to "spaced",
+    "normal", or "" when it states nothing this reader
+    honours."""
+    if value == "normal":
+        return "normal"
+    match = _LETTER_SPACING_LENGTH.match(value)
+    if match is None:
+        return ""
+    amount = float(match.group(1))
+    if amount != 0 and not match.group(2):
+        return ""
+    return "spaced" if amount > 0 else "normal"
+
+
+def _letter_spacing_declaration(
+        declarations: str) -> tuple[str, bool]:
+    """The ``letter-spacing`` a declaration block states, as
+    (value, important) with the value already reduced by
+    ``_letter_spacing_value``, or ("", False) — the same
+    ``!important``/last-valid-wins reading as
+    ``_css_declaration``, for the one honoured property whose
+    values are lengths rather than allowlisted words."""
+    found = ("", False)
+    for declaration in declarations[:8192].split(";"):
+        name, sep, value = declaration.partition(":")
+        if not sep or name.strip().lower() != "letter-spacing":
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        reduced = _letter_spacing_value(value)
+        if reduced and (important or not found[1]):
+            found = (reduced, important)
+    return found
+
 
 @dataclass(frozen=True)
 class _CssAlignRule:
@@ -438,7 +501,8 @@ class _CssAlignRule:
     (``text-align``, ``vertical-align``, ``list-style-type``,
     ``font-style``, ``font-weight``, ``text-decoration``,
     ``text-decoration-line``, ``text-transform``,
-    ``font-variant``, or ``font-variant-caps``) and its
+    ``font-variant``, ``font-variant-caps``, or
+    ``letter-spacing``) and its
     allowlisted
     value, and its place in the cascade. Nothing else of the
     stylesheet is kept."""
@@ -522,6 +586,13 @@ def _parse_css_rules(text: str, order: int) -> list:
                 declarations, prop, allowed)
             if value:
                 stated.append((prop, value, important))
+        # letter-spacing values are lengths, not allowlisted
+        # words, so it is read beside the loop above; the rule
+        # keeps only the reduced "spaced"/"normal".
+        value, important = _letter_spacing_declaration(
+            declarations)
+        if value:
+            stated.append(("letter-spacing", value, important))
         position = closing + 1
         if not stated:
             continue
@@ -708,6 +779,27 @@ def _font_variant_caps(style: str | None,
         style, "font-variant", _FONT_VARIANT_CAPS, rules, tag,
         class_attr, element_id)
     return _FONT_VARIANT_CAPS.get(value, "")
+
+
+def _letter_spacing(style: str | None,
+                    rules: list | None = None, tag: str = "",
+                    class_attr: str | None = None,
+                    element_id: str | None = None) -> str:
+    """An element's stated CSS letter spacing, reduced to
+    "spaced", "normal", or "" when it states none this reader
+    honours, under the same cascade as alignment. "normal" is
+    stated, not absent: it switches off spacing an enclosing
+    element stated."""
+    inline, inline_important = _letter_spacing_declaration(
+        style or "")
+    sheet, sheet_important = _sheet_value(
+        rules or [], "letter-spacing", tag, class_attr,
+        element_id)
+    if inline and inline_important:
+        return inline
+    if sheet and sheet_important:
+        return sheet
+    return inline or sheet
 
 
 def _list_style(style: str | None, type_attr: str | None,
@@ -1277,7 +1369,10 @@ def _inline_flow(
                         element.get("class"), element.get("id")),
         _font_variant_caps(element.get("style"), rules, tag,
                            element.get("class"),
-                           element.get("id")))
+                           element.get("id")),
+        _letter_spacing(element.get("style"), rules, tag,
+                        element.get("class"),
+                        element.get("id")))
     _append_text(buffer, element.text or "", href, emphasis)
     for child in element:
         tag = _local_name(child.tag)
@@ -1333,7 +1428,10 @@ def _cell_runs(element, images: list, href: str | None = None,
                             node.get("class"), node.get("id")),
             _font_variant_caps(node.get("style"), rules,
                                node_tag, node.get("class"),
-                               node.get("id")))
+                               node.get("id")),
+            _letter_spacing(node.get("style"), rules,
+                            node_tag, node.get("class"),
+                            node.get("id")))
         if node.text:
             runs.append((node.text, href, emphasis))
         for child in node:
@@ -1555,7 +1653,10 @@ def _blocks_from_xml(root: ElementTree.Element,
                             element.get("id")),
             _font_variant_caps(element.get("style"), rules, tag,
                                element.get("class"),
-                               element.get("id")))
+                               element.get("id")),
+            _letter_spacing(element.get("style"), rules, tag,
+                            element.get("class"),
+                            element.get("id")))
         # Alignment inherits: a centred container centres the
         # blocks inside it unless a block states its own.
         align = _alignment(element.get("style"),
@@ -1800,7 +1901,9 @@ class _TextHTMLParser(HTMLParser):
         over the tag and inheritance, a stated text-transform
         replaces any inherited one (tt-none returns the words to
         their own casing) and a stated font-variant small caps
-        does the same (fv-normal switches it off), while nested
+        does the same (fv-normal switches it off) and a stated
+        letter-spacing does the same (ls-normal switches spacing
+        off), while nested
         ``<sub>``/``<sup>`` tags keep both, as in the XML path."""
         result: frozenset = frozenset()
         for _tag, kind in self._emphasis_stack:
@@ -1817,6 +1920,10 @@ class _TextHTMLParser(HTMLParser):
                                    "all-small-caps"}
                 if kind != "fv-normal":
                     result = result | {kind[3:]}
+            elif kind.startswith("ls-"):
+                result = result - {"spaced"}
+                if kind == "ls-spaced":
+                    result = result | {"spaced"}
             elif kind.endswith("-on"):
                 result = result | {kind[:-3]}
             elif kind.endswith("-off"):
@@ -1861,6 +1968,11 @@ class _TextHTMLParser(HTMLParser):
             values.get("class"), values.get("id"))
         if caps:
             self._emphasis_stack.append((tag, f"fv-{caps}"))
+        spacing = _letter_spacing(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if spacing:
+            self._emphasis_stack.append((tag, f"ls-{spacing}"))
 
     def _pop_emphasis(self, tag) -> None:
         # Remove only the innermost open element of this tag:

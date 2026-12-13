@@ -402,7 +402,12 @@ the shorthand; ``normal`` switches it off over inheritance;
 the other caps values, the shorthand's other sub-properties,
 and combined shorthand values are not read, and the
 shorthand's resetting of those sub-properties is not
-modelled; shown, not rewritten, the same way)
+modelled; shown, not rewritten, the same way), and
+a stated CSS ``letter-spacing`` of a positive length
+(``normal`` or a non-positive length switches it off over
+inheritance; a unitless nonzero value is not read; shown at
+one fixed spacing as ``spaced``, the stated length never
+kept)
 for footnote
 markers and formula indices, nested,
 around and inside links and table cells, wrapping whole
