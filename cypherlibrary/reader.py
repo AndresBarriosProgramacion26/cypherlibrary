@@ -117,7 +117,7 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     """Escaped words wrapped in the emphasis/position the book
     stated. Extraction already reduces it to a subset of
     {"em", "strong", "sub", "sup", "code", "small", "s",
-    "mark", "q"}; this
+    "mark", "q", "abbr", "dfn", "cite", "kbd", "var"}; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -125,7 +125,8 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     a run carrying both ``sub`` and ``sup`` — nested in the book —
     keeps both, stacked as the book nested them in effect."""
     kinds = (set(emphasis) & {"em", "strong", "sub", "sup",
-                              "code", "small", "s", "mark", "q"}
+                              "code", "small", "s", "mark", "q",
+                              "abbr", "dfn", "cite", "kbd", "var"}
              if isinstance(emphasis, (set, frozenset, list, tuple))
              else set())
     if "em" in kinds:
@@ -142,6 +143,9 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
         escaped = f"<mark>{escaped}</mark>"
     if "q" in kinds:
         escaped = f"<q>{escaped}</q>"
+    for word in ("abbr", "dfn", "cite", "kbd", "var"):
+        if word in kinds:
+            escaped = f"<{word}>{escaped}</{word}>"
     if "sub" in kinds:
         escaped = f"<sub>{escaped}</sub>"
     if "sup" in kinds:

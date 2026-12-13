@@ -343,7 +343,12 @@ that a work they care about has enough copies. Those are the product.
   their meaning the same way, as the allowlisted words
   ``mark``/``q``; a ``cite`` attribute is never read, and the
   browser shows the quotation marks, so the plain text gains
-  none. Font families,
+  none. ``<abbr>`` (an abbreviation; its ``title`` expansion is
+  never read), ``<dfn>`` (the term being defined), ``<cite>``
+  (a cited work's title), ``<kbd>`` (a key to press exactly),
+  and ``<var>`` (a variable) keep their meaning the same way,
+  as the allowlisted words ``abbr``/``dfn``/``cite``/``kbd``/
+  ``var``. Font families,
   colours, and sizes from the book are still not read.
   Still
   missing: EPUB/PDF layout (CSS layout/positioning, visual

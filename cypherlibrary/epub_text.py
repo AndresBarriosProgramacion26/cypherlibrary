@@ -155,7 +155,7 @@ class EpubLink:
     chapter: int | None = None
     # Emphasis/position the book states around the link text: a
     # subset of {"em", "strong", "sub", "sup", "code", "small", "s",
-    # "mark", "q"},
+    # "mark", "q", "abbr", "dfn", "cite", "kbd", "var"},
     # never markup
     # copied from the book.
     emphasis: frozenset = frozenset()
@@ -170,7 +170,8 @@ class EpubEmphasis:
     paragraph: ``em`` for ``<em>``/``<i>``, ``strong`` for
     ``<strong>``/``<b>``, ``sub``/``sup`` for ``<sub>``/``<sup>``
     (a footnote marker, a formula's exponent), ``code``/``small``/
-    ``s``/``mark``/``q`` for their tags, combined when
+    ``s``/``mark``/``q``/``abbr``/``dfn``/``cite``/``kbd``/``var``
+    for their tags, combined when
     nested. Only the allowlisted words can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -199,17 +200,23 @@ class EpubEmphasis:
 # does CSS ``text-decoration: line-through``; ``<mark>``
 # (highlighted/relevant text) and ``<q>`` (an inline quotation —
 # the browser shows the quotation marks, so the extracted plain
-# text gains none; a ``cite`` attribute is never read) do too;
-# everything else
+# text gains none; a ``cite`` attribute is never read) do too, as
+# do ``<abbr>`` (an abbreviation — its ``title`` expansion is an
+# attribute and never read), ``<dfn>`` (the term being defined),
+# ``<cite>`` (the title of a cited work), ``<kbd>`` (a key or
+# input to press exactly), and ``<var>`` (a variable); everything
+# else
 # about the book's inline markup (font families, colours, sizes)
 # stays unread.
 _EMPHASIS_KINDS = frozenset(
     {"em", "strong", "sub", "sup", "code", "small", "s",
-     "mark", "q"})
+     "mark", "q", "abbr", "dfn", "cite", "kbd", "var"})
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
     "sub": "sub", "sup": "sup", "code": "code", "small": "small",
     "s": "s", "del": "s", "strike": "s", "mark": "mark", "q": "q",
+    "abbr": "abbr", "dfn": "dfn", "cite": "cite", "kbd": "kbd",
+    "var": "var",
 }
 
 
