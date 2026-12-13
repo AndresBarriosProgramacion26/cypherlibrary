@@ -625,7 +625,33 @@ that a work they care about has enough copies. Those are the product.
   are dropped and nesting past eight levels flattens so a
   hostile chapter cannot flood the page with widgets, and
   a section inside a table cell or caption flattens into
-  it, summary then content separated by spaces. Font
+  it, summary then content separated by spaces.
+  Captioned figures (``<figure>``/``<figcaption>`` — a picture,
+  a code listing, a table with its caption) keep the caption
+  attached to what it captions instead of flattening it into a
+  loose paragraph beside an invented caption from the image's
+  alternative text: the first ``<figcaption>`` child is the
+  caption, kept where the book places it — before the content,
+  after it, or between blocks — a second figcaption is ordinary
+  content, a figcaption nested in a container is not the
+  caption, and a figure stating no caption is not grouped at
+  all. The reader rebuilds a bare ``<figure>``/``<figcaption>``
+  with no attribute or style from the book read, at the reader's
+  own styling, an image inside showing its alternative text only
+  as alternative text, while the extracted plain text reads
+  content and caption in the book's order so search agrees.
+  Emphasis, vetted internal links, and images in the caption or
+  the content survive, nested figures and figures in containers,
+  list items, and sections included, XHTML and HTML-fallback
+  alike (sloppy HTML closing a figure with its item, an unclosed
+  figure ending with its chapter); a hidden figure, caption, or
+  content stays hidden — a stated but hidden or empty caption
+  still groups the figure, so no caption is invented in its
+  place — empty figures are dropped and nesting past eight
+  levels flattens so a hostile chapter cannot flood the page
+  with figure boxes, and a figure inside a table cell or caption
+  flattens into it, content and caption separated by spaces. The
+  figure's own layout and styling are not read. Font
   families,
   colours, and sizes from the book are still not read.
   Still

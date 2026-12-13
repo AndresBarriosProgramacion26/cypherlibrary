@@ -432,7 +432,13 @@ says plainly which is which.
   ten allowlisted marker-style words from ``type``/
   ``list-style-type`` — the attribute/CSS text itself never
   reaches the page, so a hostile ``value`` or marker
-  declaration cannot become markup. An embedded raster image is shown only when it is a
+  declaration cannot become markup. A captioned figure
+  likewise survives only as the grouping of its content and
+  caption blocks, rebuilt as a bare ``figure``/``figcaption``
+  with no attribute or style from the book, nesting capped
+  at eight levels and empty figures dropped, so a hostile
+  chapter cannot flood the page with figure boxes or smuggle
+  markup through a caption. An embedded raster image is shown only when it is a
   PNG/JPEG/GIF/WebP member of the archive, the manifest does not
   contradict its type, and its magic bytes match the claimed type
   (200 images / 8 MiB each at most, served `nosniff` under a sandbox

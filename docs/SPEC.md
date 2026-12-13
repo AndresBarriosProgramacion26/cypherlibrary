@@ -647,7 +647,35 @@ empty sections are dropped and nesting past eight levels
 flattens into the enclosing section so a hostile chapter
 cannot flood the page with widgets, and a section inside
 a table cell or caption flattens into it, summary then
-content separated by spaces)
+content separated by spaces),
+and captioned figures (``<figure>``/``<figcaption>`` kept as one
+``EpubFigure`` group whose plain text is the content blocks'
+words with the caption's words where the book places the caption
+— the first ``<figcaption>`` child is the caption, before the
+content, after it, or between blocks as stated, a second
+figcaption and a figcaption nested in a container are ordinary
+content, a stray figcaption is an ordinary paragraph, a figure
+stating no caption is not grouped at all, and a stated but
+hidden or empty caption carries no caption blocks — the reader
+rebuilding a bare ``<figure>``/``<figcaption>`` with no
+attribute or style from the book, at the reader's own styling,
+an image directly in the figure or its caption showing its
+alternative text only as alternative text and never as a second,
+invented caption beside the book's own, while search reads
+content and caption in the book's order; emphasis, vetted
+internal links, and images in the caption or the content survive
+and are vetted like any other, nested figures and figures in
+containers, list items, paragraphs, and sections included, XHTML
+and HTML-fallback alike, sloppy HTML closing a figure with its
+item and an unclosed figure or caption ending with its chapter;
+a hidden figure, caption, or content — ``display: none``, the
+``hidden`` attribute, ``visibility: hidden``, stated zero
+opacity, stylesheet rules, skipped markup — stays hidden, empty
+figures are dropped and nesting past eight levels flattens into
+the enclosing flow so a hostile chapter cannot flood the page
+with figure boxes, and a figure inside a table cell or caption
+flattens into it, content and caption separated by spaces; the
+figure's own layout and styling are not read)
 for footnote
 markers and formula indices, nested,
 around and inside links and table cells, wrapping whole

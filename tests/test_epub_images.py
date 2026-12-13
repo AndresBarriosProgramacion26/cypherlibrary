@@ -293,7 +293,8 @@ def test_images_sit_in_the_chapter_flow_where_placed():
     first, second = book.chapters
     assert flow(first) == [
         "Antes da figura.",
-        (0, "Mapa"),  # figure: image, then its caption
+        # The captioned figure is one group: its plain text
+        # is the caption, its image inside it (index 0).
         "Legenda do mapa.",
         "Meio",  # an image inside a paragraph splits it there
         (1, "Foto"),
@@ -307,9 +308,13 @@ def test_images_sit_in_the_chapter_flow_where_placed():
     ]
     assert flow(second) == [(3, "Selo"), "Texto do capítulo."]
     assert second.paragraphs == ["Texto do capítulo."]
-    # The flow images are the chapter images: same objects, indexes.
+    # The flow images are the chapter images: same objects,
+    # indexes — including the one inside the captioned
+    # figure group.
+    from cypherlibrary.epub_text import _block_images
+
     for chapter_ in book.chapters:
-        in_flow = [b for b in chapter_.blocks if not isinstance(b, str)]
+        in_flow = _block_images(chapter_.blocks)
         assert len(in_flow) == len(chapter_.images)
         assert all(a is b for a, b in zip(in_flow, chapter_.images))
 

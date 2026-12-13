@@ -55,6 +55,7 @@ from .catalog import CatalogRecord, Collection
 from .epub_text import (
     EpubDetails,
     EpubEmphasis,
+    EpubFigure,
     EpubLink,
     EpubParagraph,
     EpubRuby,
@@ -107,6 +108,8 @@ th{background:#f0ead8}
 dt{font-weight:bold;margin-top:.6rem} dd{margin-left:1.5rem}
 mark{background:#f7e08b;color:inherit;padding:0 .1rem}
 details{margin:1rem 0} summary{cursor:pointer}
+figure{margin:1rem 0}
+figcaption{color:#444;font-size:.95rem;margin:.4rem 0}
 code{font-family:ui-monospace,monospace;font-size:.92em;background:#f0ead8;
 padding:.05rem .3rem;border-radius:.25rem}
 """.strip()
@@ -918,6 +921,9 @@ class Reader:
             if isinstance(block, EpubDetails):
                 pieces.append(self._details_html(
                     block, work_id, state, depth + 1))
+            elif isinstance(block, EpubFigure):
+                pieces.append(self._figure_html(
+                    block, work_id, state, depth + 1))
             elif isinstance(block, str):
                 if state["budget"] <= 0:
                     state["truncated"] = True
@@ -1001,14 +1007,89 @@ class Reader:
             state["budget"] = budget_before - len(block)
         return "".join(parts)
 
+    def _figure_html(self, block: EpubFigure, work_id: str,
+                     state: dict, depth: int = 0) -> str:
+        """One captioned figure rebuilt bare: a ``<figure>``
+        around the content blocks rendered as at chapter
+        level, with a bare ``<figcaption>`` around the
+        escaped caption where the book places it — before
+        the content, after it, or between blocks. No
+        attribute or style from the book is read, and an
+        image directly in the figure or its caption shows
+        its alternative text only as alternative text: the
+        book stated its caption, so none is invented from
+        the alternative text beside it. A stated but empty
+        or hidden caption renders no ``<figcaption>``. The
+        display budget counts the figure's plain text,
+        caption and content alike."""
+        caption_blocks = getattr(block, "caption_blocks", [])
+        content = getattr(block, "blocks", [])
+        if not isinstance(caption_blocks, list):
+            caption_blocks = []
+        if not isinstance(content, list):
+            content = []
+        if not caption_blocks and not content:
+            return ""
+        caption_at = getattr(block, "caption_at", len(content))
+        if (not isinstance(caption_at, int)
+                or isinstance(caption_at, bool)):
+            caption_at = len(content)
+        caption_at = max(0, min(caption_at, len(content)))
+        if depth >= 16:
+            # Extraction caps nesting far below this; a
+            # hand-built figure past it reads as its plain
+            # text, escaped.
+            shown = _esc(str(block)[:state["budget"]])
+            if len(block) > state["budget"]:
+                state["truncated"] = True
+                state["cut"] = True
+                state["budget"] = 0
+            else:
+                state["budget"] -= len(block)
+            return f"<p>{shown}</p>" if shown else ""
+        if state["budget"] <= 0 and len(block) > 0:
+            state["truncated"] = True
+            state["cut"] = True
+            return ""
+        budget_before = state["budget"]
+        parts = ["<figure>"]
+        parts.append(self._epub_blocks_html(
+            content[:caption_at], work_id, state, depth + 1,
+            in_figure=True))
+        if caption_blocks and not state["cut"]:
+            parts.append(
+                "<figcaption>"
+                + self._epub_blocks_html(
+                    caption_blocks, work_id, state, depth + 1,
+                    in_figure=True)
+                + "</figcaption>")
+        if not state["cut"]:
+            parts.append(self._epub_blocks_html(
+                content[caption_at:], work_id, state,
+                depth + 1, in_figure=True))
+        parts.append("</figure>")
+        if len(block) > budget_before:
+            state["truncated"] = True
+            state["cut"] = True
+            state["budget"] = 0
+        elif not state["cut"]:
+            state["budget"] = budget_before - len(block)
+        return "".join(parts)
+
     def _epub_blocks_html(self, blocks, work_id: str,
-                          state: dict, depth: int = 0) -> str:
-        """One block flow as HTML — a chapter's, or a
-        collapsible section's content — with lists, tables,
+                          state: dict, depth: int = 0,
+                          in_figure: bool = False) -> str:
+        """One block flow as HTML — a chapter's, a
+        collapsible section's content, or a captioned
+        figure's content or caption — with lists, tables,
         and definition lists grouped where they run together.
         ``state`` carries the display budget across chapters
-        and sections: text past it and everything placed
-        after it stays out, and the cut is reported there."""
+        and groups: text past it and everything placed
+        after it stays out, and the cut is reported there.
+        ``in_figure`` marks a figure's own blocks: an image
+        there is shown bare, its alternative text staying
+        alternative text beside the book's own caption,
+        instead of gaining an invented one."""
         parts = []
         in_list = ""  # "ul"/"ol" while a list is open
         list_numbered = False  # an item carried its number
@@ -1033,6 +1114,11 @@ class Reader:
                 in_dl = False
             if isinstance(block, EpubDetails):
                 parts.append(self._details_html(
+                    block, work_id, state, depth))
+                if state["cut"]:
+                    break
+            elif isinstance(block, EpubFigure):
+                parts.append(self._figure_html(
                     block, work_id, state, depth))
                 if state["cut"]:
                     break
@@ -1173,16 +1259,23 @@ class Reader:
                 state["budget"] -= len(block)
             else:
                 image = block
-                caption = (
-                    f"<figcaption>{_esc(image.alt)}</figcaption>"
-                    if image.alt else ""
-                )
-                parts.append(
-                    f'<figure><img src="/image/{quote(work_id)}/'
+                img = (
+                    f'<img src="/image/{quote(work_id)}/'
                     f'{image.index}" alt="{_esc(image.alt)}" '
-                    f'loading="lazy" style="max-width:100%">{caption}'
-                    "</figure>"
-                )
+                    f'loading="lazy" style="max-width:100%">')
+                if in_figure:
+                    # The book's own caption stands beside
+                    # it; the alternative text is not shown
+                    # again as an invented caption.
+                    parts.append(img)
+                else:
+                    caption = (
+                        f"<figcaption>{_esc(image.alt)}"
+                        "</figcaption>" if image.alt else ""
+                    )
+                    parts.append(
+                        f"<figure>{img}{caption}</figure>")
+
         if in_list:
             parts.append(f"</{in_list}>")
         if in_table:
@@ -1197,7 +1290,10 @@ class Reader:
         each chapter embeds shown where the chapter places them in
         reading order, collapsible sections rebuilt as bare
         ``<details>``/``<summary>`` the browser folds without
-        script, a contents list, and the book's internal
+        script, captioned figures rebuilt as bare
+        ``<figure>``/``<figcaption>`` with the book's own
+        caption attached, a contents list, and the book's
+        internal
         links (footnotes, cross-references) jumping between
         chapters. The book's markup was parsed only to recover its
         words, image references, and link targets (``epub_text``);

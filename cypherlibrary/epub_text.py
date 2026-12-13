@@ -21,7 +21,12 @@ plain text reads ``base(annotation)``, and collapsible
 sections (``<details>``/``<summary>`` — a spoiler, an answer
 key, an aside) kept as a labelled group whose summary stays
 visible and whose content the reader can fold away, the
-plain text reading summary then content so search agrees.
+plain text reading summary then content so search agrees,
+and figures (``<figure>``/``<figcaption>`` — a picture, a
+listing, a table with its caption) kept as one group with
+the caption attached where the book places it, so the
+reader shows the book's own caption instead of inventing
+one from an image's alternative text.
 It is
 deliberately *not* an EPUB renderer: no layout, no scripts, no
 external resources — a link that points outside the book, or at a
@@ -93,6 +98,12 @@ MAX_ROWSPAN = 1000
 # kept), so a hostile chapter of nested <details> cannot
 # flood the page with widgets or the extraction with depth.
 MAX_DETAILS_DEPTH = 8
+# Captioned figures nest at most this deep as figure groups;
+# deeper ones flatten into the flow holding them (their
+# caption reads as an ordinary paragraph, their words kept),
+# so a hostile chapter of nested <figure> cannot flood the
+# page with figure boxes or the extraction with depth.
+MAX_FIGURE_DEPTH = 8
 # Stylesheets are read only to recover stated text alignment and
 # raised/lowered position (see _parse_css_rules): bounded in
 # count, per-sheet and total bytes, and rules kept, like every
@@ -2570,9 +2581,113 @@ def _make_details(summary_blocks: list, blocks: list,
     return EpubDetails(summary, content, is_open)
 
 
+class EpubFigure(str):
+    """One captioned figure (``<figure>`` with a
+    ``<figcaption>``) in the chapter flow: a real ``str``
+    whose plain text is the content blocks' words with the
+    caption's words where the book places the caption —
+    before the content, after it, or between blocks, as a
+    browser shows it — joined with newlines in reading
+    order, so search, the text cap, and equality with plain
+    text read the figure and its caption together, exactly
+    as the reader shows them. ``caption_blocks`` is the
+    first ``<figcaption>`` child's blocks; ``blocks`` is
+    the figure's other content in order — images,
+    paragraphs, code, tables, lists, nested sections and
+    figures — each built exactly as at chapter level, so
+    emphasis and vetted internal links in the caption or
+    the content survive; ``caption_at`` is how many content
+    blocks precede the caption. Flattened into loose
+    paragraphs, the caption loses what it captions, and a
+    reader left to guess would show the image's alternative
+    text as a second, invented caption beside the book's
+    own; kept as one group, the reader rebuilds a bare
+    ``<figure>``/``<figcaption>`` with no attribute or
+    style from the book, and an image inside shows its
+    alternative text only as alternative text. A figure
+    stating no ``<figcaption>`` is not grouped at all — its
+    blocks read in the flow as before — while a stated but
+    empty or hidden caption still groups the figure, with
+    no caption blocks: the book stated its caption, so
+    none is invented from alternative text. A second
+    ``<figcaption>``, and one nested in a container, is
+    ordinary content. An empty figure (no caption words,
+    no content) is dropped at extraction and never reaches
+    here from a book."""
+
+    caption_blocks: list
+    blocks: list
+    caption_at: int
+    kind: str
+    segments: list
+    cells: list
+
+    def __new__(cls, caption_blocks: list | None = None,
+                blocks: list | None = None,
+                caption_at: int = 0):
+        caption = [block for block in caption_blocks
+                   if isinstance(block, (str, EpubImage))] \
+            if isinstance(caption_blocks, (list, tuple)) else []
+        content = [block for block in blocks
+                   if isinstance(block, (str, EpubImage))] \
+            if isinstance(blocks, (list, tuple)) else []
+        if (not isinstance(caption_at, int)
+                or isinstance(caption_at, bool)):
+            caption_at = len(content)
+        caption_at = max(0, min(caption_at, len(content)))
+        ordered = (content[:caption_at] + caption
+                   + content[caption_at:])
+        text = "\n".join(
+            str(block) for block in ordered
+            if isinstance(block, str) and str(block))
+        figure = super().__new__(cls, text)
+        figure.caption_blocks = caption
+        figure.blocks = content
+        figure.caption_at = caption_at
+        figure.kind = "figure"
+        figure.segments = []
+        figure.cells = []
+        return figure
+
+    @property
+    def caption_text(self) -> str:
+        """The caption's plain text, or "" when the book
+        stated an empty or hidden caption (or only an image
+        in it)."""
+        return "\n".join(
+            str(block) for block in self.caption_blocks
+            if isinstance(block, str) and str(block))
+
+    @property
+    def ordered_blocks(self) -> list:
+        """Content and caption in reading order."""
+        return (self.blocks[:self.caption_at]
+                + self.caption_blocks
+                + self.blocks[self.caption_at:])
+
+
+def _make_figure(caption_blocks: list, blocks: list,
+                 caption_at: int = 0) -> EpubFigure | None:
+    """One extracted captioned figure, or None when it is
+    empty: a ``<figure>`` whose stated caption and content
+    are both empty (or only scene breaks at their edges,
+    which separate nothing) is dropped, so a hostile
+    chapter of empty figures cannot flood the flow with
+    figure boxes. Scene breaks inside the caption or
+    content are bounded as at chapter level, on each side
+    of the caption so its place among the content holds."""
+    caption = _normalize_scene_breaks(list(caption_blocks))
+    before = _normalize_scene_breaks(list(blocks[:caption_at]))
+    after = _normalize_scene_breaks(list(blocks[caption_at:]))
+    if not caption and not before and not after:
+        return None
+    return EpubFigure(caption, before + after, len(before))
+
+
 def _block_images(blocks: list) -> list:
-    """Every image in a block flow, nested sections included,
-    in reading order (summary before content)."""
+    """Every image in a block flow, nested sections and
+    figures included, in reading order (a section's summary
+    before its content, a figure's caption where it sits)."""
     images: list = []
     for block in blocks:
         if isinstance(block, EpubImage):
@@ -2580,14 +2695,18 @@ def _block_images(blocks: list) -> list:
         elif isinstance(block, EpubDetails):
             images.extend(_block_images(block.summary_blocks))
             images.extend(_block_images(block.blocks))
+        elif isinstance(block, EpubFigure):
+            images.extend(_block_images(block.ordered_blocks))
     return images
 
 
 def _replace_images(blocks: list, vetted_by_raw: dict) -> list:
     """A block flow with each raw image reference replaced by
     its vetted image, unvetted ones dropped — inside
-    collapsible sections too, a section left empty by the
-    dropping dropped with them."""
+    collapsible sections and captioned figures too, a group
+    left empty by the dropping dropped with them (a figure
+    whose picture is dropped keeps its caption and words;
+    the caption's place among what remains holds)."""
     kept: list = []
     for block in blocks:
         if isinstance(block, EpubImage):
@@ -2602,6 +2721,18 @@ def _replace_images(blocks: list, vetted_by_raw: dict) -> list:
                 block.is_open)
             if made is not None:
                 kept.append(made)
+        elif isinstance(block, EpubFigure):
+            before = _replace_images(
+                block.blocks[:block.caption_at], vetted_by_raw)
+            made = _make_figure(
+                _replace_images(block.caption_blocks,
+                                vetted_by_raw),
+                before + _replace_images(
+                    block.blocks[block.caption_at:],
+                    vetted_by_raw),
+                len(before))
+            if made is not None:
+                kept.append(made)
         else:
             kept.append(block)
     return kept
@@ -2611,11 +2742,14 @@ def _link_segments(blocks: list):
     """Every segment that may carry a link run in a block
     flow — paragraphs, table cells (whose runs the row also
     shares), ruby parts, and a section's summary and content
-    recursively. The caller dedupes by identity."""
+    and a figure's caption and content recursively. The
+    caller dedupes by identity."""
     for block in blocks:
         if isinstance(block, EpubDetails):
             yield from _link_segments(block.summary_blocks)
             yield from _link_segments(block.blocks)
+        elif isinstance(block, EpubFigure):
+            yield from _link_segments(block.ordered_blocks)
         elif isinstance(block, EpubParagraph):
             runs = list(block.segments)
             for cell in block.cells:
@@ -2664,6 +2798,13 @@ def _normalize_scene_breaks(blocks: list) -> list:
                                   block.blocks, block.is_open)
             if block is None:
                 continue
+        elif isinstance(block, EpubFigure):
+            # A figure's caption and content are bounded the
+            # same way; one left with neither drops out.
+            block = _make_figure(block.caption_blocks,
+                                 block.blocks, block.caption_at)
+            if block is None:
+                continue
         if _is_scene_break(block) and (
                 not kept or _is_scene_break(kept[-1])):
             continue
@@ -2681,11 +2822,14 @@ class EpubChapter:
     still reads.
 
     ``blocks`` is the chapter in reading order: paragraph strings,
-    :class:`EpubDetails` sections, and :class:`EpubImage` objects
+    :class:`EpubDetails` sections, :class:`EpubFigure` captioned
+    figures, and :class:`EpubImage` objects
     interleaved where the chapter markup places them (an image
     inside a paragraph splits that paragraph at that point; a
-    section's plain text is its summary then its content, so it
-    sits in ``paragraphs`` as one entry). ``paragraphs`` and
+    section's plain text is its summary then its content and a
+    figure's is its content with its caption where the book
+    places it, so each sits in ``paragraphs`` as one
+    entry). ``paragraphs`` and
     ``images`` are the
     same content split by kind, for full-text search and image
     addressing; the images in ``blocks`` are the very objects in
@@ -2867,11 +3011,13 @@ def _visible_inline_text(element: ElementTree.Element,
 
 
 def _has_block_descendant(element: ElementTree.Element) -> bool:
-    # A collapsible section (or a stray summary) inside a
-    # paragraph splits it where it sits, as a block does.
+    # A collapsible section (or a stray summary) or a figure
+    # inside a paragraph splits it where it sits, as a block
+    # does.
     return any(
         _local_name(descendant.tag) in _BLOCK_TAGS
-        or _local_name(descendant.tag) in ("details", "summary")
+        or _local_name(descendant.tag) in (
+            "details", "summary", "figure")
         for descendant in element.iter()
         if descendant is not element
     )
@@ -3518,10 +3664,12 @@ def _inline_flow(
 _CELL_BLOCK_TAGS = _BLOCK_TAGS | {
     "div", "section", "article", "ul", "ol", "figure", "hr", "br",
     "thead", "tbody", "tfoot", "td", "th",
-    # A collapsible section inside a cell flattens into it —
-    # summary then content, separated by spaces — as blocks
-    # in a cell do: a cell is one place in the grid, not a
-    # chapter, so there is no widget to fold there.
+    # A collapsible section or a captioned figure inside a
+    # cell flattens into it — summary/caption and content
+    # where they sit, separated by spaces — as blocks in a
+    # cell do: a cell is one place in the grid, not a
+    # chapter, so there is no widget to fold or figure box
+    # to draw there.
     "details", "summary",
 }
 
@@ -3888,7 +4036,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                 shaded: bool = False,
                 bordered: bool = False,
                 visible: bool = True,
-                details_depth: int = 0) -> list:
+                details_depth: int = 0,
+                figure_depth: int = 0) -> list:
         if _element_hidden(element, rules):
             # Hidden from the flow whole: a hidden list item
             # consumes no number, as in a browser.
@@ -4057,23 +4206,39 @@ def _blocks_from_xml(root: ElementTree.Element,
             return ([paragraph] if paragraph is not None else []) + images
         if tag == "hr":
             return [_scene_break()] if visible else []
-        if tag == "details" and details_depth < MAX_DETAILS_DEPTH:
-            # A collapsible section: the first <summary>
-            # child is the always-visible label wherever it
-            # sits (content stated before it is still
-            # content, shown after the label as a browser
-            # shows it); a second summary, and a summary
+        if (tag == "details"
+                and details_depth < MAX_DETAILS_DEPTH) or (
+                tag == "figure"
+                and figure_depth < MAX_FIGURE_DEPTH):
+            # A labelled group. A collapsible section: the
+            # first <summary> child is the always-visible
+            # label wherever it sits (content stated before
+            # it is still content, shown after the label as
+            # a browser shows it). A figure: the first
+            # <figcaption> child is its caption, kept where
+            # the book places it among the content — before
+            # it, after it, or between blocks, as a browser
+            # shows it — and a figure stating no caption is
+            # not grouped at all, its blocks reading in the
+            # flow as before. A second label, and a label
             # nested in a container, is ordinary content.
             # Everything else collects as at chapter level,
             # loose words as paragraphs of their own — the
-            # section lends no list-item or term kind to its
-            # content, a quotation's kind it keeps. Past
-            # MAX_DETAILS_DEPTH the section flattens through
-            # the container path below instead.
+            # group lends no list-item or term kind to its
+            # content, a quotation's kind it keeps. Past the
+            # depth cap the group flattens through the
+            # container path below instead.
+            label_tag = ("summary" if tag == "details"
+                         else "figcaption")
+            child_details_depth = details_depth + (
+                1 if tag == "details" else 0)
+            child_figure_depth = figure_depth + (
+                1 if tag == "figure" else 0)
             content_context = (
                 context if context == "blockquote" else "p")
-            summary_blocks: list = []
-            summary_seen = False
+            label_blocks: list = []
+            label_seen = False
+            label_at = 0
             blocks = []
             buffer = []
             if visible:
@@ -4083,18 +4248,19 @@ def _blocks_from_xml(root: ElementTree.Element,
                 child_tag = _local_name(child.tag)
                 if child_tag in _SKIP_TAGS:
                     pass
-                elif child_tag == "summary" and not summary_seen:
-                    summary_seen = True
+                elif child_tag == label_tag and not label_seen:
+                    label_seen = True
                     _flush_flow(
                         buffer, blocks, content_context, align,
                         None, _stated_direction(emphasis),
                         indent, white_space, line_height, inset,
                         shaded, bordered)
-                    summary_blocks = collect(
+                    label_at = len(blocks)
+                    label_blocks = collect(
                         child, "p", align, emphasis, None, None,
                         indent, white_space, line_height, inset,
                         shaded, bordered, visible,
-                        details_depth + 1)
+                        child_details_depth, child_figure_depth)
                 elif child_tag == "hr":
                     _flush_flow(
                         buffer, blocks, content_context, align,
@@ -4108,7 +4274,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         blocks.append(_scene_break())
                 elif (child_tag in _BLOCK_TAGS
                       or child_tag in ("table", "td", "th",
-                                       "details", "summary")
+                                       "details", "summary",
+                                       "figure", "figcaption")
                       or _has_block_descendant(child)):
                     _flush_flow(
                         buffer, blocks, content_context, align,
@@ -4119,7 +4286,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         child, content_context, align, emphasis,
                         list_ctx, None, indent, white_space,
                         line_height, inset, shaded, bordered,
-                        visible, details_depth + 1))
+                        visible, child_details_depth,
+                        child_figure_depth))
                 elif child_tag in ("img", "image"):
                     image = (None if _element_hidden(child, rules)
                              or not _effective_visible(
@@ -4154,12 +4322,23 @@ def _blocks_from_xml(root: ElementTree.Element,
                         None, _stated_direction(emphasis), indent,
                         white_space, line_height, inset, shaded,
                         bordered)
+            if tag == "figure":
+                if not label_seen:
+                    # No caption stated: not a group, the
+                    # blocks read in the flow as before.
+                    return blocks
+                # No attribute or style of the figure or its
+                # caption is kept; the caption's place among
+                # the content is the one thing carried.
+                made = _make_figure(label_blocks, blocks,
+                                    label_at)
+                return [made] if made is not None else []
             # The stated ``open`` attribute, by presence
             # alone as in a browser, is the one attribute
             # kept; every other attribute and style of the
             # section and its summary states nothing here.
             made = _make_details(
-                summary_blocks, blocks,
+                label_blocks, blocks,
                 element.get("open") is not None)
             return [made] if made is not None else []
         if tag in _BLOCK_TAGS and not _has_block_descendant(element):
@@ -4174,10 +4353,11 @@ def _blocks_from_xml(root: ElementTree.Element,
             return blocks
         # A container that is itself a list item or quotation lends
         # its kind to the paragraphs and loose words inside it.
-        # A stray summary (or a section past the depth cap,
-        # flattening) lends none: its words are ordinary
-        # paragraphs where they sit.
-        context = ("p" if tag in ("summary", "details")
+        # A stray summary or figcaption (or a section or figure
+        # past the depth cap, flattening) lends none: its words
+        # are ordinary paragraphs where they sit.
+        context = ("p" if tag in ("summary", "details",
+                                  "figure", "figcaption")
                    else _resolve_kind(tag, context))
         blocks = []
         buffer = []
@@ -4201,7 +4381,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                     blocks.append(_scene_break())
             elif (child_tag in _BLOCK_TAGS
                   or child_tag in ("table", "td", "th",
-                                   "details", "summary")
+                                   "details", "summary",
+                                   "figure", "figcaption")
                   or _has_block_descendant(child)):
                 _flush_flow(buffer, blocks, context, align,
                             pending if context == "li" else None,
@@ -4213,7 +4394,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                     white_space, line_height,
                     inset, shaded, bordered, visible,
                     details_depth + (1 if tag == "details"
-                                     else 0)))
+                                     else 0),
+                    figure_depth + (1 if tag == "figure"
+                                    else 0)))
             elif child_tag in ("img", "image"):
                 image = (None if _element_hidden(child, rules)
                          or not _effective_visible(
@@ -4445,6 +4628,15 @@ class _TextHTMLParser(HTMLParser):
         # or stray in a table, awaiting their end tags, so an
         # end tag there does not close an enclosing section.
         self._flattened_details = 0
+        # Open <figure> groups, outermost first, collecting
+        # their caption and content apart like sections; a
+        # figure stating no <figcaption> emits its blocks
+        # into the enclosing flow when it closes, ungrouped.
+        self._figure_stack: list = []
+        self._flattened_figures = 0
+        # Opening order of section/figure frames, so blocks
+        # route to the innermost open group of either kind.
+        self._group_seq = 0
 
     def _is_visible_now(self, stated: str = "") -> bool:
         """Whether words here show: the html/body stated
@@ -4468,13 +4660,13 @@ class _TextHTMLParser(HTMLParser):
         kind = "p"
         for tag, _align, _pending, _dir, _ind, _ws, _lh, _ins, _shd, _brd in (
                 self._block_stack):
-            # A section (or its summary) lends no list-item
-            # or term kind to the words inside it, as in the
-            # XML path; a quotation around or inside one
-            # keeps its own.
-            if tag == "summary":
+            # A section (or its summary) and a figure (or its
+            # caption) lend no list-item or term kind to the
+            # words inside them, as in the XML path; a
+            # quotation around or inside one keeps its own.
+            if tag in ("summary", "figcaption"):
                 kind = "p"
-            elif tag == "details":
+            elif tag in ("details", "figure"):
                 kind = kind if kind == "blockquote" else "p"
             else:
                 kind = _resolve_kind(tag, kind)
@@ -4825,11 +5017,12 @@ class _TextHTMLParser(HTMLParser):
                       for tag, _kind in self._emphasis_stack):
                 self._pop_emphasis(part)
 
-    # -- collapsible sections ----------------------------------
-    # A <details> frame collects its blocks apart until it
-    # closes; blocks route to the innermost open frame (its
-    # summary while the label is being read), a flattened
-    # frame past the depth cap routing straight through.
+    # -- labelled groups ---------------------------------------
+    # A <details> or <figure> frame collects its blocks apart
+    # until it closes; blocks route to the innermost open
+    # frame of either kind (its summary/caption while the
+    # label is being read), a flattened frame past the depth
+    # cap routing straight through.
 
     def _details_target(self):
         for frame in reversed(self._details_stack):
@@ -4837,13 +5030,33 @@ class _TextHTMLParser(HTMLParser):
                 return frame
         return None
 
+    def _figure_target(self):
+        for frame in reversed(self._figure_stack):
+            if not frame["flatten"]:
+                return frame
+        return None
+
+    def _group_target(self):
+        """The innermost open group frame blocks route to."""
+        candidates = [frame for frame in (
+            self._details_target(), self._figure_target())
+            if frame is not None]
+        if not candidates:
+            return None
+        return max(candidates, key=lambda frame: frame["seq"])
+
+    def _next_group_seq(self) -> int:
+        self._group_seq += 1
+        return self._group_seq
+
     def _frame_orphaned(self, frame) -> bool:
-        # The ancestor the section opened inside has closed
-        # (its block-stack entry is gone), so the section
+        # The ancestor the group opened inside has closed
+        # (its block-stack entry is gone), so the group
         # ended with it, as a browser reads an unclosed
-        # <details> in a closed item or container — unless a
-        # table opened inside the section is still open, in
-        # which case its rows still belong to the section.
+        # <details> or <figure> in a closed item or
+        # container — unless a table opened inside the group
+        # is still open, in which case its rows still belong
+        # to the group.
         ancestor = frame["ancestor"]
         return (ancestor is not None
                 and not any(entry is ancestor
@@ -4859,25 +5072,79 @@ class _TextHTMLParser(HTMLParser):
         if made is not None:
             self._append_block(made, from_close=True)
 
-    def _close_orphaned_details(self) -> None:
+    def _close_figure_frame(self) -> None:
+        frame = self._figure_stack.pop()
+        if frame["flatten"]:
+            return  # its blocks already routed through
+        if not frame["caption_seen"]:
+            # No caption stated: not a group, the blocks
+            # read in the enclosing flow as before.
+            for block in frame["blocks"]:
+                self._append_block(block, from_close=True)
+            return
+        made = _make_figure(frame["caption_blocks"],
+                            frame["blocks"], frame["caption_at"])
+        if made is not None:
+            self._append_block(made, from_close=True)
+
+    def _close_top_group(self) -> None:
+        """Close the innermost open group frame, whichever
+        kind it is (each stack's top is its innermost)."""
+        tops = []
+        if self._details_stack:
+            tops.append(self._details_stack[-1])
+        if self._figure_stack:
+            tops.append(self._figure_stack[-1])
+        if not tops:
+            return
+        frame = max(tops, key=lambda top: top["seq"])
+        if frame["group"] == "details":
+            self._close_details_frame()
+        else:
+            self._close_figure_frame()
+
+    def _close_groups_above(self, frame) -> None:
+        """Close every group opened inside ``frame`` that
+        its end tag (or its label's) left unclosed, the
+        innermost first, flushing each one's words into it
+        before it joins the flow holding it."""
+        while True:
+            tops = []
+            if self._details_stack:
+                tops.append(self._details_stack[-1])
+            if self._figure_stack:
+                tops.append(self._figure_stack[-1])
+            if not tops or max(
+                    top["seq"] for top in tops) <= frame["seq"]:
+                return
+            self._flush()
+            self._close_top_group()
+
+    def _close_orphaned_groups(self) -> None:
         # Close every frame from the outermost orphaned one
         # in: the words that prompted this are outside it.
         # The buffer is not flushed into it — an ancestor's
-        # end tag already flushed the section's own words,
-        # and what sits in the buffer now follows it.
-        for position, frame in enumerate(self._details_stack):
-            if self._frame_orphaned(frame):
-                while len(self._details_stack) > position:
-                    self._close_details_frame()
-                return
+        # end tag already flushed the group's own words, and
+        # what sits in the buffer now follows it.
+        orphaned = [frame for frame in (
+            *self._details_stack, *self._figure_stack)
+            if self._frame_orphaned(frame)]
+        if not orphaned:
+            return
+        threshold = min(frame["seq"] for frame in orphaned)
+        while any(frame["seq"] >= threshold for frame in (
+                *self._details_stack, *self._figure_stack)):
+            self._close_top_group()
 
     def _append_block(self, block, from_close: bool = False) -> None:
         if not from_close:
-            self._close_orphaned_details()
-        frame = self._details_target()
+            self._close_orphaned_groups()
+        frame = self._group_target()
         if frame is not None:
-            if frame["in_summary"]:
+            if frame["group"] == "details" and frame["in_summary"]:
                 frame["summary_blocks"].append(block)
+            elif frame["group"] == "figure" and frame["in_caption"]:
+                frame["caption_blocks"].append(block)
             else:
                 frame["blocks"].append(block)
             return
@@ -4890,7 +5157,7 @@ class _TextHTMLParser(HTMLParser):
     def _cell_target_runs(self):
         """The runs a flattened block boundary separates
         inside a table cell or caption, or None outside one:
-        a section there flattens into the cell, as in XML."""
+        a group there flattens into the cell, as in XML."""
         if self._caption_depth:
             return self._buffer
         if self._tables:
@@ -4903,21 +5170,20 @@ class _TextHTMLParser(HTMLParser):
                 return self._flatten_target(context)
         return None
 
-    def _summary_is_label(self) -> bool:
-        """Whether a ``<summary>`` starting here is the label
-        of the innermost open section: its first summary
-        child, with no container, list, table, or inline
-        element between it and the section."""
-        frame = self._details_target()
-        if frame is None or frame is not self._details_stack[-1]:
+    def _label_is_label(self, frame, seen: str,
+                        inside: str) -> bool:
+        """Whether a label element starting here is ``frame``'s
+        label: its first such child, with no container, list,
+        table, or inline element between it and the group."""
+        if frame is None or self._group_target() is not frame:
             return False
-        # An unclosed paragraph before the summary is closed
-        # by it, as a browser reads it, and stays content;
-        # any other open block or container between the
-        # section and the summary makes it ordinary content.
+        # An unclosed paragraph before the label is closed by
+        # it, as a browser reads it, and stays content; any
+        # other open block or container between the group and
+        # the label makes it ordinary content.
         extra = self._block_stack[frame["block_depth"]:]
-        return (not frame["summary_seen"]
-                and not frame["in_summary"]
+        return (not frame[seen]
+                and not frame[inside]
                 and all(entry[0] == "p" for entry in extra)
                 and len(self._list_stack) == frame["list_depth"]
                 and len(self._emphasis_stack)
@@ -4925,31 +5191,52 @@ class _TextHTMLParser(HTMLParser):
                 and not self._tables
                 and not self._caption_depth)
 
-    def _close_details_for_implied(self, tag) -> None:
+    def _summary_is_label(self) -> bool:
+        frame = self._details_target()
+        if frame is None or frame is not self._details_stack[-1]:
+            return False
+        return self._label_is_label(
+            frame, "summary_seen", "in_summary")
+
+    def _caption_is_caption(self) -> bool:
+        frame = self._figure_target()
+        if frame is None or frame is not self._figure_stack[-1]:
+            return False
+        return self._label_is_label(
+            frame, "caption_seen", "in_caption")
+
+    def _close_groups_for_implied(self, tag) -> None:
         """A new item/term closes the previous one, and a
-        section it left unclosed with it, as a browser reads
-        sloppy lists — the section's words stay in the item
+        group it left unclosed with it, as a browser reads
+        sloppy lists — the group's words stay in the item
         they were stated in, the new item follows it."""
         if tag not in ("li", "dt", "dd"):
             return
         closing = ("li",) if tag == "li" else ("dt", "dd")
-        for position, frame in enumerate(self._details_stack):
+        candidates = []
+        for frame in (*self._details_stack, *self._figure_stack):
             ancestor = frame["ancestor"]
-            if (ancestor is None or ancestor[0] not in closing
-                    or frame["list_depth"] != len(self._list_stack)
-                    or not any(entry is ancestor
-                               for entry in self._block_stack)):
-                continue
-            self._flush()
-            while len(self._details_stack) > position:
-                self._close_details_frame()
-            for index in range(len(self._block_stack) - 1, -1, -1):
-                if self._block_stack[index] is ancestor:
-                    del self._block_stack[index:]
-                    break
-            self._pop_emphasis("summary")
-            self._pop_emphasis("details")
+            if (ancestor is not None
+                    and ancestor[0] in closing
+                    and frame["list_depth"] == len(self._list_stack)
+                    and any(entry is ancestor
+                            for entry in self._block_stack)):
+                candidates.append(frame)
+        if not candidates:
             return
+        outermost = min(candidates, key=lambda frame: frame["seq"])
+        ancestor = outermost["ancestor"]
+        self._flush()
+        while any(frame["seq"] >= outermost["seq"] for frame in (
+                *self._details_stack, *self._figure_stack)):
+            self._close_top_group()
+        for index in range(len(self._block_stack) - 1, -1, -1):
+            if self._block_stack[index] is ancestor:
+                del self._block_stack[index:]
+                break
+        for label in ("summary", "details",
+                      "figcaption", "figure"):
+            self._pop_emphasis(label)
 
     def _push_block_entry(self, tag, values: dict) -> None:
         # A container's stated alignment/direction/indent/
@@ -4982,8 +5269,9 @@ class _TextHTMLParser(HTMLParser):
         if effective == "li":
             for tag, _align, candidate, _dir, _ind, _ws, _lh, _ins, _shd, _brd in reversed(
                     self._block_stack):
-                if tag in ("details", "summary"):
-                    break  # an item outside the section is not
+                if tag in ("details", "summary",
+                           "figure", "figcaption"):
+                    break  # an item outside the group is not
                     # this item's marker to consume
                 if tag == "li" and candidate is not None:
                     pending = candidate
@@ -5327,6 +5615,16 @@ class _TextHTMLParser(HTMLParser):
                     # A hidden label is still the label: a
                     # second summary is ordinary content.
                     self._details_target()["summary_seen"] = True
+                if tag == "figcaption" \
+                        and self._caption_is_caption():
+                    # A hidden caption is still the caption:
+                    # a second figcaption is ordinary
+                    # content, and no caption is invented
+                    # from alternative text in its place.
+                    frame = self._figure_target()
+                    self._flush()
+                    frame["caption_seen"] = True
+                    frame["caption_at"] = len(frame["blocks"])
                 if not self._tables and tag in (
                         _BLOCK_TAGS | {"div", "section", "article",
                                        "ul", "ol", "dl", "table",
@@ -5399,7 +5697,7 @@ class _TextHTMLParser(HTMLParser):
                 ("rt", "rb") if tag == "rt"
                 else ("rt", "rb", "rtc"))
         if not self._skip_depth and not self._tables:
-            self._close_details_for_implied(tag)
+            self._close_groups_for_implied(tag)
         if tag in ("html", "body"):
             # Kept for a direction stated there; the blocks
             # inside inherit it (see _document_direction).
@@ -5509,6 +5807,8 @@ class _TextHTMLParser(HTMLParser):
                 (" ", None, frozenset()))
             if tag in ("details", "summary"):
                 self._flattened_details += 1
+            if tag in ("figure", "figcaption"):
+                self._flattened_figures += 1
             if tag not in ("br", "hr"):
                 self._push_emphasis(tag, dict(attrs))
         elif tag in ("details", "summary") \
@@ -5559,6 +5859,8 @@ class _TextHTMLParser(HTMLParser):
                         1 for frame in self._details_stack
                         if not frame["flatten"])
                     self._details_stack.append({
+                        "group": "details",
+                        "seq": self._next_group_seq(),
                         "is_open": "open" in values,
                         "summary_blocks": [], "blocks": [],
                         "summary_seen": False,
@@ -5571,6 +5873,70 @@ class _TextHTMLParser(HTMLParser):
                             self._emphasis_stack),
                         "table_depth": len(self._tables),
                         "flatten": depth >= MAX_DETAILS_DEPTH,
+                    })
+        elif tag in ("figure", "figcaption") \
+                and not self._skip_depth:
+            values = dict(attrs)
+            target = self._cell_target_runs()
+            if target is not None:
+                # Inside a cell or caption the figure
+                # flattens into it, content and caption
+                # separated by spaces, as in the XML path.
+                target.append((" ", None, frozenset()))
+                self._flattened_figures += 1
+                self._push_emphasis(tag, values)
+            elif self._tables:
+                # Stray in a table, outside any cell: a
+                # transparent container, its words handled
+                # by the table logic around it.
+                self._flattened_figures += 1
+                self._push_emphasis(tag, values)
+            elif tag == "figcaption" and self._caption_is_caption():
+                # The caption: content before it is flushed
+                # to the figure and its place recorded; what
+                # follows until </figcaption> is the caption.
+                self._flush()
+                frame = self._figure_target()
+                del self._block_stack[frame["block_depth"]:]
+                frame["caption_seen"] = True
+                frame["in_caption"] = True
+                frame["caption_at"] = len(frame["blocks"])
+                frame["caption_table_depth"] = len(self._tables)
+                self._push_block_entry(tag, values)
+                self._push_emphasis(tag, values)
+            else:
+                # A figure, a stray figcaption, or a second
+                # figcaption (ordinary content): a container
+                # lending its stated properties to the
+                # blocks inside, closing an open paragraph
+                # as a browser reads it.
+                self._flush()
+                if (self._block_stack
+                        and self._block_stack[-1][0] == "p"):
+                    self._block_stack.pop()
+                ancestor = (self._block_stack[-1]
+                            if self._block_stack else None)
+                self._push_block_entry(tag, values)
+                self._push_emphasis(tag, values)
+                if tag == "figure":
+                    depth = sum(
+                        1 for frame in self._figure_stack
+                        if not frame["flatten"])
+                    self._figure_stack.append({
+                        "group": "figure",
+                        "seq": self._next_group_seq(),
+                        "caption_blocks": [], "blocks": [],
+                        "caption_seen": False,
+                        "in_caption": False,
+                        "caption_at": 0,
+                        "caption_table_depth": 0,
+                        "ancestor": ancestor,
+                        "block_depth": len(self._block_stack),
+                        "list_depth": len(self._list_stack),
+                        "emphasis_depth": len(
+                            self._emphasis_stack),
+                        "table_depth": len(self._tables),
+                        "flatten": depth >= MAX_FIGURE_DEPTH,
                     })
         elif (self._tables and not self._skip_depth
               and tag in _BLOCK_TAGS | {"div", "section", "article",
@@ -5738,7 +6104,8 @@ class _TextHTMLParser(HTMLParser):
             self._hidden_stack.clear()
             if tag not in ("ul", "ol", "div", "section",
                            "article", "dl", "table", "body",
-                           "html", "details", "summary"):
+                           "html", "details", "summary",
+                           "figure", "figcaption"):
                 return
         if self._svg_stack:
             wanted = _HTML_SVG_TAGS.get(tag, tag)
@@ -5799,6 +6166,9 @@ class _TextHTMLParser(HTMLParser):
             if tag in ("details", "summary"):
                 self._flattened_details = max(
                     0, self._flattened_details - 1)
+            if tag in ("figure", "figcaption"):
+                self._flattened_figures = max(
+                    0, self._flattened_figures - 1)
             if tag not in ("br", "hr"):
                 self._pop_emphasis(tag)
         elif tag in ("details", "summary") \
@@ -5815,16 +6185,12 @@ class _TextHTMLParser(HTMLParser):
             elif tag == "summary":
                 frame = self._details_target()
                 if frame is not None and frame["in_summary"]:
-                    # A table or nested section the label left
+                    # A table or nested group the label left
                     # open ends with the label.
                     while len(self._tables) > frame[
                             "summary_table_depth"]:
                         self._close_table()
-                    while (self._details_stack
-                           and self._details_stack[-1]
-                           is not frame):
-                        self._flush()
-                        self._close_details_frame()
+                    self._close_groups_above(frame)
                     self._flush()
                     frame["in_summary"] = False
                     for position in range(
@@ -5845,14 +6211,72 @@ class _TextHTMLParser(HTMLParser):
                 self._pop_emphasis(tag)
             elif self._details_stack:
                 frame = self._details_stack[-1]
-                # A table the section left open ends with it;
-                # its rows are the section's content.
+                # A group or table the section left open ends
+                # with it; their blocks are its content.
+                self._close_groups_above(frame)
                 while len(self._tables) > frame["table_depth"]:
                     self._close_table()
                 self._flush()
                 if frame["in_summary"]:
                     self._pop_emphasis("summary")
                 self._close_details_frame()
+                for position in range(
+                        len(self._block_stack) - 1, -1, -1):
+                    if self._block_stack[position][0] == tag:
+                        del self._block_stack[position:]
+                        break
+                self._pop_emphasis(tag)
+            else:
+                self._pop_emphasis(tag)
+        elif tag in ("figure", "figcaption") \
+                and not self._skip_depth:
+            if self._flattened_figures:
+                # Flattened inside a cell, caption, or stray
+                # in a table: a separator where its words
+                # went, never closing an enclosing figure.
+                self._flattened_figures -= 1
+                target = self._cell_target_runs()
+                if target is not None:
+                    target.append((" ", None, frozenset()))
+                self._pop_emphasis(tag)
+            elif tag == "figcaption":
+                frame = self._figure_target()
+                if frame is not None and frame["in_caption"]:
+                    # A table or nested group the caption
+                    # left open ends with the caption.
+                    while len(self._tables) > frame[
+                            "caption_table_depth"]:
+                        self._close_table()
+                    self._close_groups_above(frame)
+                    self._flush()
+                    frame["in_caption"] = False
+                    for position in range(
+                            len(self._block_stack) - 1, -1, -1):
+                        if self._block_stack[position][0] == tag:
+                            del self._block_stack[position:]
+                            break
+                elif any(entry[0] == tag
+                         for entry in self._block_stack):
+                    # A stray or second figcaption, ordinary
+                    # content: its words are a paragraph.
+                    self._flush()
+                    for position in range(
+                            len(self._block_stack) - 1, -1, -1):
+                        if self._block_stack[position][0] == tag:
+                            del self._block_stack[position:]
+                            break
+                self._pop_emphasis(tag)
+            elif self._figure_stack:
+                frame = self._figure_stack[-1]
+                # A group or table the figure left open ends
+                # with it; their blocks are its content.
+                self._close_groups_above(frame)
+                while len(self._tables) > frame["table_depth"]:
+                    self._close_table()
+                self._flush()
+                if frame["in_caption"]:
+                    self._pop_emphasis("figcaption")
+                self._close_figure_frame()
                 for position in range(
                         len(self._block_stack) - 1, -1, -1):
                     if self._block_stack[position][0] == tag:
@@ -5981,14 +6405,15 @@ class _TextHTMLParser(HTMLParser):
             self._finish_svg()
         while self._tables:  # tables the chapter never closed
             self._close_table()
-        # Sections the chapter never closed end here, an
-        # unclosed summary with them; one whose ancestor
-        # already closed ends before the words that followed
-        # it, which the flush then places outside it.
-        self._close_orphaned_details()
+        # Groups the chapter never closed end here, an
+        # unclosed summary or caption with them; one whose
+        # ancestor already closed ends before the words that
+        # followed it, which the flush then places outside
+        # it.
+        self._close_orphaned_groups()
         self._flush()
-        while self._details_stack:
-            self._close_details_frame()
+        while self._details_stack or self._figure_stack:
+            self._close_top_group()
 
 
 def _xml_stylesheet_rules(root, stylesheet_loader) -> list:
