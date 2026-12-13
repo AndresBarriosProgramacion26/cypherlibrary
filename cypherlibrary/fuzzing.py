@@ -15,9 +15,14 @@ unsupported version raised ``NotImplementedError`` out of the metadata
 and reader extraction instead of ``MetadataError``/``EpubTextError``.
 
 The harness is deterministic: same seed, same mutations, so a failure
-reproduces exactly. It is a smoke fuzzer, not coverage-guided fuzzing;
-it proves the parsers refuse garbage without crashing, not that they
-are correct. Run it with ``scripts/fuzz_parsers.py``.
+reproduces exactly. The byte parsers are fuzzed coverage-guided: an
+input that reaches a package line no earlier input for that parser
+reached is kept in that parser's corpus and mutated again (sometimes
+spliced with another kept input), so mutations build on the inputs
+that got furthest into a parser instead of restarting from the seed
+every time. Coverage is line coverage of this package only, measured
+in-process; it proves the parsers refuse garbage without crashing,
+not that they are correct. Run it with ``scripts/fuzz_parsers.py``.
 """
 
 from __future__ import annotations
@@ -25,7 +30,9 @@ from __future__ import annotations
 import io
 import json
 import random
+import sys
 import tempfile
+from pathlib import Path
 import zipfile
 from dataclasses import dataclass, field
 
@@ -131,19 +138,24 @@ class FuzzReport:
     seed: int
     iterations: int
     failures: list[FuzzFailure] = field(default_factory=list)
+    # Distinct package lines the byte parsers reached, and inputs the
+    # coverage-guided corpus kept, summed over the byte parsers.
+    coverage_lines: int = 0
+    corpus_size: int = 0
 
     @property
     def ok(self) -> bool:
         return not self.failures
 
 
-def _mutate(rng: random.Random, data: bytes) -> bytes:
+def _mutate(rng: random.Random, data: bytes,
+            other: bytes | None = None) -> bytes:
     mutated = bytearray(data)
     for _ in range(rng.randint(1, 8)):
         if not mutated:
             break
         index = rng.randrange(len(mutated))
-        operation = rng.randrange(4)
+        operation = rng.randrange(5 if other else 4)
         if operation == 0:
             mutated[index] = rng.randrange(256)
         elif operation == 1:
@@ -151,9 +163,53 @@ def _mutate(rng: random.Random, data: bytes) -> bytes:
         elif operation == 2:
             mutated[index:index] = bytes(
                 rng.randrange(256) for _ in range(rng.randint(1, 20)))
-        else:
+        elif operation == 3:
             mutated = mutated[:index]
+        else:
+            # Splice: a slice of another corpus input in place of a
+            # slice of this one, combining whatever each reached.
+            start = rng.randrange(len(other))
+            piece = other[start:start + rng.randint(1, 40)]
+            mutated[index:index + rng.randint(0, 20)] = piece
     return bytes(mutated)
+
+
+_PACKAGE_DIR = str(Path(__file__).resolve().parent)
+# Kept inputs per byte parser. Each kept input reached a line no
+# earlier one did, so the corpus stays small in practice; the cap
+# bounds memory on a long run whatever a parser does.
+MAX_CORPUS_PER_PARSER = 256
+
+
+def _run_traced(parser, data: bytes):
+    """Run one parser under line tracing of this package only.
+
+    Returns ``(error, lines)``: the exception it raised (or None)
+    and the set of ``(file, line)`` in this package it executed,
+    this module excluded. The previous trace function is restored,
+    so a caller already tracing (a coverage tool) keeps its own.
+    """
+    lines: set[tuple[str, int]] = set()
+
+    def tracer(frame, event, arg):
+        filename = frame.f_code.co_filename
+        if not filename.startswith(_PACKAGE_DIR) \
+                or filename.endswith("fuzzing.py"):
+            return None
+        if event == "line":
+            lines.add((filename, frame.f_lineno))
+        return tracer
+
+    previous = sys.gettrace()
+    sys.settrace(tracer)
+    try:
+        parser(data)
+        error = None
+    except Exception as caught:  # noqa: BLE001 - classified by caller
+        error = caught
+    finally:
+        sys.settrace(previous)
+    return error, lines
 
 
 def _fuzz_byte_targets(rng: random.Random, iterations: int,
@@ -162,17 +218,31 @@ def _fuzz_byte_targets(rng: random.Random, iterations: int,
     for name, parser, seed in _BYTE_TARGETS:
         seed = epub if seed is None else seed
         seen: set[str] = set()
+        # Coverage-guided corpus: the seed first, then every mutant
+        # that reached a package line no earlier input for this
+        # parser reached. Mutants come from the corpus, not always
+        # from the seed, so a mutation that got past a format check
+        # is mutated further instead of thrown away.
+        corpus = [seed]
+        _, covered = _run_traced(parser, seed)
         for _ in range(iterations):
-            data = _mutate(rng, seed)
-            try:
-                parser(data)
-            except ValueError:
-                pass  # the documented refusal
-            except Exception as error:  # noqa: BLE001 - that is the point
-                label = f"{type(error).__name__}: {error}"[:160]
-                if label not in seen:
-                    seen.add(label)
-                    report.failures.append(FuzzFailure(name, label, data))
+            parent = rng.choice(corpus)
+            other = rng.choice(corpus) if len(corpus) > 1 else None
+            data = _mutate(rng, parent, other)
+            error, lines = _run_traced(parser, data)
+            if not lines <= covered:
+                covered |= lines
+                if len(corpus) < MAX_CORPUS_PER_PARSER \
+                        and data not in corpus:
+                    corpus.append(data)
+            if error is None or isinstance(error, ValueError):
+                continue  # accepted, or the documented refusal
+            label = f"{type(error).__name__}: {error}"[:160]
+            if label not in seen:
+                seen.add(label)
+                report.failures.append(FuzzFailure(name, label, data))
+        report.coverage_lines += len(covered)
+        report.corpus_size += len(corpus)
 
 
 def _fuzz_object_verify(rng: random.Random, iterations: int,

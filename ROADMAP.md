@@ -652,9 +652,14 @@ whether the world uses it is the next goal, not this one.
   signed-object verification, and its first run found and fixed two
   real crashes (non-string key-statement `kind` raising out of
   bundle import; unsupported ZIP version raising out of EPUB
-  metadata/reader extraction). Still missing: coverage-guided
-  fuzzing and a reviewer's pass over the package itself — the
-  package existing is not an audit.
+  metadata/reader extraction). Coverage-guided fuzzing done
+  (2026-12-13): the byte parsers keep a per-parser corpus (capped
+  at 256 inputs) of mutants that reached a package line no earlier
+  input reached, mutate from the corpus with occasional splicing,
+  and report lines reached and corpus size — line coverage of this
+  package only, in-process, still deterministic per seed. Still
+  missing: a reviewer's pass over the package itself — the package
+  existing is not an audit.
 
 ## Post-1.0 — A living library
 

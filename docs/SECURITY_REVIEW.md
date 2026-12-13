@@ -44,7 +44,7 @@ are present and signed, never that they are true.
 | Catalog records, collections, key statements, peer announcements, holder statements, and blocklists are accepted only with a valid signature and structurally sane fields (types/bounds checked before the signature); a blocked or revoked curator's material is refused and purged | `test_catalog.py`, `test_collections.py`, `test_keystatements.py`, `test_trust.py`, `test_shared_blocklist.py`, `test_holders.py` |
 | Hostile files (bundles, commons packages, directories, fetch lists, backups) are size/count-capped before parsing, verified entry by entry, and import dials, pins, and fetches nothing beyond what the command states | `test_bundle.py`, `test_commons.py`, `test_directory.py`, `test_fetchlist.py`, `test_backup.py` |
 | Hostile EPUB/PDF bytes are parsed under byte/text/count caps, DTDs and archive escapes are refused, nothing is extracted to disk, and extracted text/images are escaped or magic-checked before the reader serves them | `test_metadata.py`, `test_pdf_metadata.py`, `test_epub_text.py`, `test_pdf_text.py`, `test_epub_images.py`, `test_pdf_images.py`, `test_reader.py` |
-| Garbage input ends in the documented refusal, never an unhandled crash: mutation fuzzing of every hostile-input parser and of signed-object verification | `test_fuzz_parsers.py`, `scripts/fuzz_parsers.py` |
+| Garbage input ends in the documented refusal, never an unhandled crash: coverage-guided mutation fuzzing of every hostile-input parser and of signed-object verification | `test_fuzz_parsers.py`, `scripts/fuzz_parsers.py` |
 | Learning an address never dials it; syncing known peers refuses loopback/private/reserved literal addresses by default, including through a proxy; a dead proxy never falls back to a direct connection | `test_peers.py`, `test_socks.py`, `test_proxy_fetch_check.py`, `test_reachability.py` |
 | Serving is rate-limited per client and globally, handler concurrency is capped, and plain HTTP beyond loopback warns; TLS material that is unusable refuses to serve instead of falling back | `test_ratelimit.py`, `test_tls.py`, `test_tls_auto.py` |
 | Port mapping is an explicit operator action with a bounded lease and unprivileged ports only; gateway replies are believed only when they match the request (address, nonce/echoed fields), and a mapping is never stolen | `test_portmap.py`, `test_natpmp.py`, `test_pcp.py` |
@@ -62,9 +62,15 @@ are present and signed, never that they are true.
 
 The fuzzer is deterministic (`--seed`, `--iterations`): the same
 seed always produces the same mutations, so any failure reproduces
-exactly and prints the offending sample. It is a smoke fuzzer, not
-coverage-guided fuzzing; it proves parsers refuse garbage without
-crashing, not that they are correct. Its first run (2026-12-12)
+exactly and prints the offending sample. The byte parsers are fuzzed
+coverage-guided: a mutant that reaches a package line no earlier
+input for that parser reached is kept in that parser's corpus
+(capped at 256 kept inputs) and mutated further, sometimes spliced
+with another kept input, and the run reports the package lines
+reached and the corpus size. Coverage is line coverage of this
+package only, measured in-process — no branch or native coverage —
+and it proves parsers refuse garbage without crashing, not that
+they are correct. Its first run (2026-12-12)
 found two real crashes — a key statement with a non-string `kind`
 raising `TypeError` out of bundle import, and an EPUB claiming an
 unsupported ZIP version raising `NotImplementedError` out of

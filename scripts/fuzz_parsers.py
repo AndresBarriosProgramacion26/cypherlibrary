@@ -26,6 +26,8 @@ def main() -> int:
     if report.ok:
         print(f"fuzz OK: seed={report.seed} "
               f"iterations={report.iterations} per parser, "
+              f"{report.coverage_lines} package lines reached, "
+              f"corpus of {report.corpus_size} kept inputs, "
               "every refusal was the documented error")
         return 0
     for failure in report.failures:

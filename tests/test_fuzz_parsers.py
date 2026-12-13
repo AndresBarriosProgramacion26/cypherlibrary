@@ -17,7 +17,7 @@ import pytest
 
 from cypherlibrary.bundle import import_bundle
 from cypherlibrary.epub_text import EpubTextError, extract_epub_text
-from cypherlibrary.fuzzing import run_fuzz
+from cypherlibrary.fuzzing import _run_traced, run_fuzz
 from cypherlibrary.keystatements import KeyStatement
 from cypherlibrary.metadata import MetadataError, extract_epub_metadata
 from cypherlibrary.node import Node
@@ -70,3 +70,35 @@ def test_deterministic_fuzz_run_finds_no_crashes():
         f"{failure.target}: {failure.error}"
         for failure in report.failures
     ]
+
+
+def test_coverage_guided_corpus_grows_beyond_the_seeds():
+    # Seven byte parsers, one seed each: a corpus larger than that
+    # means mutants that reached new lines were kept for further
+    # mutation, and the report says how much of the package the
+    # byte parsers reached.
+    report = run_fuzz(seed=42, iterations=300)
+    assert report.ok
+    assert report.corpus_size > 7
+    assert report.coverage_lines > 0
+
+
+def test_coverage_guided_run_is_deterministic():
+    first = run_fuzz(seed=7, iterations=200)
+    second = run_fuzz(seed=7, iterations=200)
+    assert first.coverage_lines == second.coverage_lines
+    assert first.corpus_size == second.corpus_size
+    assert first.failures == second.failures == []
+
+
+def test_traced_run_restores_the_previous_tracer():
+    import sys
+
+    def parser(data):
+        raise ValueError("refused")
+
+    assert sys.gettrace() is None
+    error, lines = _run_traced(parser, b"x")
+    assert isinstance(error, ValueError)
+    assert lines == set()  # the parser is not package code
+    assert sys.gettrace() is None
