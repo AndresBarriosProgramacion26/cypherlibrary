@@ -170,8 +170,8 @@ class EpubEmphasis:
     paragraph: ``em`` for ``<em>``/``<i>``, ``strong`` for
     ``<strong>``/``<b>``, ``sub``/``sup`` for ``<sub>``/``<sup>``
     (a footnote marker, a formula's exponent), ``code``/``small``/
-    ``s``/``mark``/``q``/``abbr``/``dfn``/``cite``/``kbd``/``var``
-    for their tags, combined when
+    ``s``/``mark``/``q``/``abbr``/``dfn``/``cite``/``kbd``/``var``/
+    ``ins``/``samp`` for their tags, combined when
     nested. Only the allowlisted words can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -204,19 +204,24 @@ class EpubEmphasis:
 # do ``<abbr>`` (an abbreviation — its ``title`` expansion is an
 # attribute and never read), ``<dfn>`` (the term being defined),
 # ``<cite>`` (the title of a cited work), ``<kbd>`` (a key or
-# input to press exactly), and ``<var>`` (a variable); everything
-# else
+# input to press exactly), ``<var>`` (a variable), ``<ins>``
+# (text inserted into the work — the other half of an edit
+# whose ``<del>`` half already reads as struck through; its
+# ``cite``/``datetime`` attributes are never read), and
+# ``<samp>`` (sample output from a program, not words the
+# author wrote); everything else
 # about the book's inline markup (font families, colours, sizes)
 # stays unread.
 _EMPHASIS_KINDS = frozenset(
     {"em", "strong", "sub", "sup", "code", "small", "s",
-     "mark", "q", "abbr", "dfn", "cite", "kbd", "var"})
+     "mark", "q", "abbr", "dfn", "cite", "kbd", "var",
+     "ins", "samp"})
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
     "sub": "sub", "sup": "sup", "code": "code", "small": "small",
     "s": "s", "del": "s", "strike": "s", "mark": "mark", "q": "q",
     "abbr": "abbr", "dfn": "dfn", "cite": "cite", "kbd": "kbd",
-    "var": "var",
+    "var": "var", "ins": "ins", "samp": "samp",
 }
 
 
