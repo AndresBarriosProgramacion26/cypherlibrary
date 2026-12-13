@@ -1387,8 +1387,10 @@ registration token shared with shelf owners it carries,
 requests, peers syncing from `<relay>/s/<shelf-id>` with the same
 signed/hash-verified answers; the relay sees what it carries and
 can withhold it, but cannot forge it, peer paths are allowlisted
-to the five read-only shelf paths and rate-limited, and a shelf
-id re-registers only with its secret),
+to the five read-only shelf paths and rate-limited, handler
+threads and socket inactivity are bounded, hostile field types
+are refused, and a shelf id re-registers only with its secret,
+kept in an atomically written owner-only `relay.json`),
 encryption is not yet the default for every shelf (TLS serving is
 available, including generated self-signed material via
 `serve --tls-auto`; plain HTTP remains an explicit operator

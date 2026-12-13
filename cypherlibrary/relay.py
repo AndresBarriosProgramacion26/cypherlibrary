@@ -28,8 +28,10 @@ answer fails the syncing peer's verification exactly as a tampered
 direct answer would. Registration is token-gated so a relay is not
 an open proxy for strangers, peer requests are allowlisted to the
 five read-only shelf paths and rate-limited per client address at
-the relay, and the shelf applies its own rate limiter before
-answering. A shelf id can be re-registered only with its secret, so
+the relay, handler threads and socket inactivity are bounded so a
+flood or slow-loris clients cannot pin the relay, hostile field
+types are refused rather than crashed on, and the shelf applies
+its own rate limiter before answering. A shelf id can be re-registered only with its secret, so
 another shelf cannot steal a relayed address peers already know.
 Nothing here is anonymity: the relay knows the shelf's address, and
 peers know the relay's. Hole punching (no carrier at all) is still
@@ -45,6 +47,7 @@ import json
 import os
 import re
 import secrets
+import tempfile
 import threading
 import time
 import urllib.error
@@ -58,6 +61,17 @@ from .ratelimit import RateLimiter
 
 MAX_SHELVES = 64
 MAX_QUEUED_PER_SHELF = 32
+# Handler threads are bounded like a direct shelf's: peer requests
+# wait up to PEER_WAIT_SECONDS and polls up to POLL_WAIT_SECONDS, so
+# an uncapped relay lets a flood (or slow-loris clients that never
+# finish a request) pin unbounded threads. The default leaves room
+# for every carried shelf to long-poll at once plus peer traffic.
+MAX_CONCURRENT_REQUESTS = 256
+# Socket inactivity bound per handler: a client that stops sending
+# mid-headers or mid-body loses its thread instead of holding it
+# forever. Long-polls and peer waits are not socket reads, so this
+# does not cut them short.
+HANDLER_TIMEOUT_SECONDS = 60
 MAX_RESPONSE_BYTES = 64 * 1024**2
 # A response travels base64 inside JSON, so the POST cap is larger.
 MAX_POST_BYTES = MAX_RESPONSE_BYTES * 4 // 3 + 65536
@@ -116,7 +130,8 @@ class Relay:
     def __init__(self, registration_token: str,
                  peer_wait: float = PEER_WAIT_SECONDS,
                  poll_wait: float = POLL_WAIT_SECONDS):
-        if not registration_token:
+        if not isinstance(registration_token, str) \
+                or not registration_token:
             raise RelayError("a relay needs a registration token")
         self._token = registration_token
         self.peer_wait = peer_wait
@@ -133,9 +148,14 @@ class Relay:
             del self._shelves[sid]
 
     def register(self, token: str, shelf_id: str, secret: str) -> None:
-        if not hmac.compare_digest(token or "", self._token):
+        # Hostile JSON types are refused, never crashed on; the
+        # token compare runs on bytes because compare_digest on
+        # strings rejects non-ASCII (an operator token, or a
+        # hostile bearer header, may contain it).
+        if not isinstance(token, str) or not hmac.compare_digest(
+                token.encode("utf-8"), self._token.encode("utf-8")):
             raise RelayError("bad registration token")
-        if not _SHELF_ID.match(shelf_id or ""):
+        if not isinstance(shelf_id, str) or not _SHELF_ID.match(shelf_id):
             raise RelayError("shelf id must be 32 hex characters")
         if not isinstance(secret, str) or len(secret) < 32:
             raise RelayError("shelf secret too short")
@@ -154,10 +174,12 @@ class Relay:
             self._shelves[shelf_id] = _Shelf(_secret_hash(secret))
 
     def _shelf(self, shelf_id: str, secret: str) -> _Shelf:
+        if not isinstance(shelf_id, str) or not isinstance(secret, str):
+            raise RelayError("unknown shelf or bad secret")
         with self._lock:
             shelf = self._shelves.get(shelf_id)
         if shelf is None or not hmac.compare_digest(
-                shelf.secret_hash, _secret_hash(secret or "")):
+                shelf.secret_hash, _secret_hash(secret)):
             raise RelayError("unknown shelf or bad secret")
         return shelf
 
@@ -169,8 +191,10 @@ class Relay:
         queue, or a shelf that does not answer in time — the peer
         sees a plain failure, never a fabricated answer.
         """
-        if not _PEER_PATH.match(path or ""):
+        if not isinstance(path, str) or not _PEER_PATH.match(path):
             raise RelayError("path is not a shelf path")
+        if not isinstance(shelf_id, str):
+            raise RelayError("no such shelf on this relay")
         with self._lock:
             shelf = self._shelves.get(shelf_id)
         if shelf is None:
@@ -209,11 +233,14 @@ class Relay:
     def respond(self, shelf_id: str, secret: str, request_id: str,
                 status: int, body: bytes, retry_after=None) -> None:
         shelf = self._shelf(shelf_id, secret)
-        if not _REQUEST_ID.match(request_id or ""):
+        if not isinstance(request_id, str) \
+                or not _REQUEST_ID.match(request_id):
             raise RelayError("bad request id")
-        if status not in (200, 404, 429, 503):
+        if isinstance(status, bool) or not isinstance(status, int) \
+                or status not in (200, 404, 429, 503):
             raise RelayError("shelf may only answer 200/404/429/503")
-        if len(body) > MAX_RESPONSE_BYTES:
+        if not isinstance(body, (bytes, bytearray)) \
+                or len(body) > MAX_RESPONSE_BYTES:
             raise RelayError("answer over the size cap")
         with shelf.condition:
             shelf.last_seen = time.monotonic()
@@ -229,10 +256,19 @@ class Relay:
 def make_relay_server(relay: Relay, host: str = "127.0.0.1",
                       port: int = 0,
                       rate_limiter: RateLimiter | bool | None = None,
-                      tls_context=None) -> ThreadingHTTPServer:
+                      tls_context=None,
+                      max_concurrent_requests: int =
+                      MAX_CONCURRENT_REQUESTS) -> ThreadingHTTPServer:
+    if isinstance(max_concurrent_requests, bool) \
+            or not isinstance(max_concurrent_requests, int) \
+            or max_concurrent_requests < 1:
+        raise RelayError("max_concurrent_requests must be at least 1")
     limiter = RateLimiter() if rate_limiter is None else rate_limiter or None
+    slots = threading.BoundedSemaphore(max_concurrent_requests)
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = HANDLER_TIMEOUT_SECONDS
+
         def log_message(self, *args):
             pass
 
@@ -270,6 +306,29 @@ def make_relay_server(relay: Relay, host: str = "127.0.0.1",
             return header[7:] if header.startswith("Bearer ") else ""
 
         def do_GET(self):
+            self._bounded(self._get)
+
+        def do_POST(self):
+            self._bounded(self._post)
+
+        def _bounded(self, handle):
+            # Excess requests get an honest 503, not a new thread:
+            # peer waits and long-polls hold their handler, so the
+            # cap is what bounds a flood's thread/memory cost.
+            if not slots.acquire(blocking=False):
+                try:
+                    self._json(503, {"error": "relay busy",
+                                     "retry_after_seconds": 1},
+                               retry_after=1)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                return
+            try:
+                handle()
+            finally:
+                slots.release()
+
+        def _get(self):
             try:
                 if self.path.startswith("/s/"):
                     self._peer()
@@ -309,7 +368,7 @@ def make_relay_server(relay: Relay, host: str = "127.0.0.1",
                 return
             self._send(status, body, retry_after)
 
-        def do_POST(self):
+        def _post(self):
             try:
                 if self.path == "/relay/register":
                     payload = self._read_json(MAX_REGISTER_BYTES)
@@ -370,16 +429,40 @@ def load_or_create_relay_identity(data_dir: Path, relay_url: str):
         entry = identities.get(origin)
         if entry is not None:
             if not isinstance(entry, dict) \
-                    or not _SHELF_ID.match(str(entry.get("shelf_id", ""))) \
-                    or len(str(entry.get("secret", ""))) < 32:
+                    or not isinstance(entry.get("shelf_id"), str) \
+                    or not _SHELF_ID.match(entry["shelf_id"]) \
+                    or not isinstance(entry.get("secret"), str) \
+                    or len(entry["secret"]) < 32:
                 raise RelayError("relay.json entry is malformed")
+            # The file holds shelf secrets: tighten a copy that
+            # arrived with wider permissions instead of trusting it.
+            try:
+                os.chmod(path, 0o600)
+            except OSError as error:
+                raise RelayError(
+                    f"relay.json permissions cannot be tightened: {error}")
             return entry["shelf_id"], entry["secret"]
     shelf_id, secret = secrets.token_hex(16), secrets.token_hex(32)
     identities[origin] = {"shelf_id": shelf_id, "secret": secret}
     Path(data_dir).mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        json.dump(identities, handle)
+    # Write-then-replace, owner-only from the first byte: truncating
+    # relay.json in place would lose every relay identity (and the
+    # addresses peers know) to a crash mid-write.
+    fd, temporary = tempfile.mkstemp(
+        dir=Path(data_dir), prefix=".relay-", suffix=".tmp")
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(identities, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
     os.chmod(path, 0o600)
     return shelf_id, secret
 

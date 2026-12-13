@@ -125,7 +125,11 @@ that a work they care about has enough copies. Those are the product.
   shelf paths and rate-limited at the relay and the shelf, a
   shelf id re-registers only with its secret (kept owner-only
   in `relay.json`, never in a backup), and queues/shelves/
-  answers are capped. Still missing: hole punching (no carrier
+  answers are capped. Hardened (2026-12-13): handler threads and
+  socket inactivity bounded (excess requests get 503), hostile
+  field types refused instead of crashing a handler, and
+  `relay.json` written atomically with permissions tightened on
+  load. Still missing: hole punching (no carrier
   at all); and a probe from the same LAN cannot prove the
   internet path (hairpin), so the honest check is from another
   network.

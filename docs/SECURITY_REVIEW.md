@@ -94,8 +94,10 @@ metadata/reader extraction — both fixed, with regression tests in
   a token-gated relay (`relay.py`, `tests/test_relay.py`): the
   relay sees and can withhold what it carries, but forged answers
   fail signature/hash verification at the peer, peer paths are
-  allowlisted and rate-limited, and a shelf id re-registers only
-  with its secret.
+  allowlisted and rate-limited, handler threads and socket
+  inactivity are bounded, hostile field types are refused, and a
+  shelf id re-registers only with its secret (atomically written,
+  owner-only `relay.json`).
 - The reader extracts EPUB/PDF text and raster images under caps;
   it is not a layout engine, and PDF JPEG 2000/JBIG2
   images are not decoded (CCITT fax scanned pages and

@@ -204,6 +204,12 @@ says plainly which is which.
   allowlisted to the five read-only shelf paths, and shelves,
   queues, answer sizes, and per-client rates are capped at the
   relay while the shelf applies its own limiter before answering.
+  Handler threads and socket inactivity are bounded too (peer
+  waits and long-polls hold their handler, so an uncapped relay
+  would let a flood or slow-loris clients pin unbounded threads),
+  hostile field types in relay requests are refused rather than
+  crashed on, and `relay.json` is written atomically and kept
+  owner-only, tightened on load if a copy arrived wider.
   It is not anonymity: the relay knows the shelf's address, and
   peers learn the relay's. A relay operator who logs or censors
   is a reason to choose another relay — or several shelves, so no
