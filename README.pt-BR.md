@@ -1,4 +1,4 @@
-# CypherLibrary — A Biblioteca Incensurável
+# CypherLibrary (LIV) — A Biblioteca Incensurável
 
 **Uma biblioteca que ninguém consegue queimar.**
 
@@ -17,6 +17,15 @@ porque não há centro.
 
 Sem empresa. Sem servidor central. Sem contas. Só hashes, assinaturas
 e voluntários.
+
+**Chame de LIV.** CypherLibrary é o nome completo; LIV é o nome do dia
+a dia — três letras, uma sílaba, fácil de dizer em português e em
+inglês. Vem de *library* (biblioteca em inglês) e ecoa *livro* e
+*live* (vivo): uma biblioteca que continua viva porque suas cópias
+vivem nas prateleiras de voluntários, não num prédio só. Nomes curtos
+pegam, e este foi feito para passar fácil de pessoa para pessoa — que
+é como as prateleiras se espalham. Um projeto irmão planejado para
+áudio, o CypherAudio, vai se chamar VOX: LIV guarda, VOX fala.
 
 ## Como funciona — em 3 passos
 

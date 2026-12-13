@@ -1,4 +1,4 @@
-# CypherLibrary — The Uncensorable Library
+# CypherLibrary (LIV) — The Uncensorable Library
 
 **A library no one can burn.**
 
@@ -16,6 +16,15 @@ because there is no centre.
 
 No company. No central server. No accounts. Just hashes, signatures,
 and volunteers.
+
+**Call it LIV.** CypherLibrary is the full name; LIV is the name for
+everyday use — three letters, one syllable, easy to say in English and
+Portuguese. It comes from *library*, and it echoes *livro* (Portuguese
+for book) and *live*: a library that stays alive because its copies
+live on volunteers' shelves, not in one building. Short names stick,
+and this one is meant to pass easily from person to person — which is
+how shelves spread. A planned sister project for audio, CypherAudio,
+will go by VOX: LIV keeps, VOX speaks.
 
 - 📜 **[Read the Manifesto](docs/MANIFESTO.md)** — why this exists.
 - 📐 **[Protocol Spec](docs/SPEC.md)** — works, chunks, catalog, collections, sync.

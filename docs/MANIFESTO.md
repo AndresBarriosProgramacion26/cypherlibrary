@@ -15,7 +15,7 @@ The old answer was a bigger building with thicker walls. It never
 worked for long, because a building is a single place, and a single
 place can be found, pressured, bought, or burned.
 
-CypherLibrary takes the other answer: **no building at all.**
+CypherLibrary (LIV) takes the other answer: **no building at all.**
 
 A work here is named by its own fingerprint, not by where it sits.
 Its description lives in a catalog that anyone may copy. Its pages
@@ -42,5 +42,11 @@ sovereign; the library is what the shelves add up to.
 
 A library is not a place. It is a promise that copies exist, and a
 way to prove they are real.
+
+Call it LIV: three letters, one syllable, from *library*, echoing
+*livro* and *live* — the library that stays alive because its copies
+live on volunteers' shelves. Short names stick, and a name people can
+say is a name people can pass on. Its planned sister project for
+audio, CypherAudio, will go by VOX. LIV keeps, VOX speaks.
 
 Keep a shelf.
