@@ -286,9 +286,19 @@ says plainly which is which.
   in a full reader app is the complete book.
 - **Hostile PDF content in the reader.** Opening a PDF in place
   parses page content streams from a stranger's shelf, so
-  extraction reads only text-showing and image-painting operators:
-  JavaScript, actions, annotations, and links never reach the
-  page, shown strings are escaped like catalog metadata, and
+  extraction reads only text-showing and image-painting operators
+  from them: JavaScript and actions never reach the page. Link
+  annotations and the document outline are read as dictionaries
+  under count/depth/title caps with loop-safe walks, and a link
+  or bookmark is clickable only when its destination (explicit
+  array, `/GoTo` action, or named destination) resolves to a
+  page of the book's own page tree — the anchor is built from
+  that page number alone, and a URI/Launch/RemoteGoTo/JavaScript
+  action is dropped with its target string, which is never kept
+  in the extracted data, so a hostile book cannot turn the
+  reader into a signpost. Outline titles are decoded
+  (PDFDocEncoding/UTF-16) and escaped like catalog metadata,
+  shown strings are escaped the same way, and
   object/page/per-stream/total-decompressed/text caps bound
   decompression bombs (a capped page is noted, the rest reads).
   Painted images are listed only when servable (invoked by the
@@ -302,9 +312,12 @@ says plainly which is which.
   remains is the content itself — a hostile book can still *say*
   and *show* anything — plus honest gaps: JPEG 2000/JBIG2/CCITT/
   LZW images and images inside form XObjects are not shown,
-  subset fonts without a ToUnicode map may decode as noise, and
-  image position follows the page rather than the layout — the
-  verified download in a full reader app is the complete book.
+  subset fonts without a ToUnicode map may decode as noise,
+  image position follows the page rather than the layout, and
+  links are listed by target page (an annotation carries no
+  text, no rectangle is recovered) with jumps landing on the
+  page, not an exact spot — the verified download in a full
+  reader app is the complete book.
 - **Bulk import signing what you did not check.** `add-many` signs
   many records with one flag, so it is a dry run by default: the
   plan lists every title/license and every skip, a file's own

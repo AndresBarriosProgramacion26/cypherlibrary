@@ -14,8 +14,11 @@ served only when their magic bytes match the claimed type), and PDF
 works open
 in place as the text their pages show plus the raster images each
 page paints (see ``pdf_text``: page-tree order, ToUnicode-decoded,
-JPEG served as-is and raw/Flate samples re-encoded as PNG, no
-layout, links, or actions — so a scanned PDF reads as its page
+JPEG served as-is and raw/Flate samples re-encoded as PNG, the
+document outline as a contents list, and link annotations that
+jump inside the book listed by target page — no layout, and a
+link pointing outside the book is never clickable, its target
+never kept — so a scanned PDF reads as its page
 images);
 anything else downloads as verified bytes for a local reader app. Nothing here fetches from peers: if a work is
 catalog-only on this shelf, the page says so, and syncing is the
@@ -546,12 +549,19 @@ class Reader:
     def _pdf_body(self, data: bytes, work_id: str) -> str:
         """Pages as escaped plain text with the raster images each
         page paints shown where the page paints them, in
-        content-stream order. Only the strings and pictures the
-        pages show were recovered (``pdf_text``); layout, links,
-        annotations, and actions never reach this page, and an
+        content-stream order, a contents list from the document
+        outline, and each page's internal links listed by target
+        page. Only the strings and pictures the pages show, the
+        outline titles, and vetted in-book jump targets were
+        recovered (``pdf_text``): layout and actions never reach
+        this page, an anchor is built from the vetted page number
+        alone (a link pointing outside the book was dropped with
+        its target, so there is nothing here to render clickable),
+        outline titles are escaped like catalog metadata, and an
         image is addressed by its index in the book. A scanned PDF
         has no shown text but reads as its page images; one with
-        neither says so instead of pretending."""
+        neither text, images, outline, nor internal links says so
+        instead of pretending."""
         try:
             book = extract_pdf_text(data)
         except PdfTextError as error:
@@ -561,7 +571,8 @@ class Reader:
                 f"({_esc(error)}). Download the verified copy to open "
                 "it in a local reader app.</p>"
             )
-        if not book.has_text and not book.images:
+        if not book.has_text and not book.images and not book.outline \
+                and not any(page.links for page in book.pages):
             return (
                 "<p>No text or page images could be extracted from "
                 "this PDF here — its pages may be scanned in an image "
@@ -574,25 +585,47 @@ class Reader:
                 "Read here as plain text extracted from the PDF: "
                 "pages in reading order, with the raster images each "
                 "page paints shown where the page paints them, "
-                "without layout or links."
+                "without layout."
+            )
+        elif book.images:
+            intro = (
+                "No text could be extracted from this PDF — it reads "
+                "here as the page images it paints, without layout."
             )
         else:
             intro = (
-                "No text could be extracted from this PDF — it reads "
-                "here as the page images it paints, without layout "
-                "or links."
+                "No text or page images could be extracted from "
+                "this PDF — only its outline and internal links "
+                "could be read here."
             )
+        intro += (
+            " The book's outline and the links that jump inside "
+            "the book lead to the target page; a link annotation "
+            "carries no text, so a page's links are listed by "
+            "target page rather than shown where the book places "
+            "them, and links pointing outside the book are never "
+            "clickable here."
+        )
         parts = [
             f"<p class=\"meta\">{intro} Download the verified copy "
             "for the full book.</p>"
         ]
+        if book.outline:
+            items = "".join(
+                f'<li style="margin-left:{entry.depth * 1.5:g}em">'
+                f'<a href="#page-{entry.page}">'
+                f"{_esc(entry.title)}</a></li>"
+                for entry in book.outline
+            )
+            parts.append(f"<h2>Contents</h2><ol>{items}</ol>")
         budget = MAX_READ_CHARS
         shown_truncated = book.truncated
         for page in book.pages:
             if budget <= 0:
                 shown_truncated = True
                 break
-            parts.append(f"<h2>Page {page.number}</h2>")
+            parts.append(
+                f'<h2 id="page-{page.number}">Page {page.number}</h2>')
             if page.note:
                 parts.append(f"<p class=\"meta\">{_esc(page.note)}</p>")
             # The flow in order: figures where the page paints
@@ -623,6 +656,15 @@ class Reader:
                         'loading="lazy" style="max-width:100%">'
                         "</figure>"
                     )
+            if page.links:
+                targets = ", ".join(
+                    f'<a href="#page-{link.target_page}">'
+                    f"page {link.target_page}</a>"
+                    for link in page.links
+                )
+                parts.append(
+                    f"<p class=\"meta\">Links on this page: "
+                    f"{targets}.</p>")
             if cut:
                 break
         if shown_truncated:

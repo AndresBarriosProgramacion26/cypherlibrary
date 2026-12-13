@@ -4,12 +4,20 @@ The reader could open TXT/MD and EPUB in place but handed every PDF
 to a download, even though PDF is one of the two focus formats. This
 module extracts the text a PDF's pages *show* — the strings in page
 content streams, in page-tree order, decoded through each font's
-ToUnicode map when the file carries one — and the raster images
-each page paints, so the local reader can show the book itself,
-scanned pages included. It is deliberately *not* a PDF renderer: no
-layout, no links, no annotations, no JavaScript, no actions.
-Operators that are not text-showing or image-painting are ignored,
-so a hostile book gets no more power than a hostile title: its
+ToUnicode map when the file carries one — the raster images
+each page paints, the document outline (bookmarks), and the link
+annotations that jump *inside* the book, so the local reader can
+show the book itself, scanned pages included, and let a reader
+follow a table of contents or a cross-reference to its page. It is
+deliberately *not* a PDF renderer: no layout, no JavaScript, no
+actions. A link survives vetting only as the number of a page in
+this book's own page tree (a ``/Dest`` or a ``/GoTo`` action,
+including through a named destination); a URI, Launch,
+RemoteGoTo, JavaScript, or any other action is not clickable and
+its target string is never even kept in the extracted data, so a
+hostile book cannot turn the reader into a signpost. Operators
+that are not text-showing or image-painting are ignored, so a
+hostile book gets no more power than a hostile title: its
 words are displayed (escaped by the reader) and its pictures served
 as inert raster bytes, never executed. The verified download
 remains the way to get the real file for a full reader app.
@@ -31,7 +39,13 @@ characters at all), multi-column layout comes out in content-stream
 order, image codecs beyond JPEG (DCTDecode) and raw/Flate samples
 (JPEG 2000, JBIG2, CCITT fax, LZW) are not decoded — such an image
 is simply not listed — inline images are not read, and nothing
-here does OCR. Nothing is extracted to disk and nothing is fetched.
+here does OCR. A link annotation carries no text and this module
+recovers no rectangle, so links are listed by the page they jump
+to, not shown where the book places them, and a jump lands on the
+target page, not at an exact spot on it; outline entries whose
+destination does not vet to a page of this book are dropped, and
+external links are dropped entirely, target and all. Nothing is
+extracted to disk and nothing is fetched.
 """
 
 from __future__ import annotations
@@ -59,6 +73,16 @@ MAX_IMAGES = 200
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_IMAGE_DIMENSION = 20_000
 MAX_IMAGE_PIXELS = 16_000_000
+# Links and outline mirror the EPUB reader's link bound: a bounded
+# count per book, a bounded annotation scan per page, and bounded
+# outline size/depth/title, so a hostile link or bookmark tree
+# cannot make extraction (or the reader page) unbounded.
+MAX_LINKS = 5_000
+MAX_ANNOTATIONS_PER_PAGE = 1_000
+MAX_OUTLINE_ENTRIES = 2_000
+MAX_OUTLINE_DEPTH = 20
+MAX_OUTLINE_TITLE = 500
+MAX_NAMED_DESTINATIONS = 10_000
 
 _OBJECT_RE = re.compile(rb"(\d+)\s+(\d+)\s+obj\b")
 _REF_RE = re.compile(rb"(\d+)\s+\d+\s+R\b")
@@ -85,6 +109,36 @@ class PdfImage:
 
 
 @dataclass
+class PdfLink:
+    """One link annotation that jumps inside the book.
+    ``target_page`` is the 1-based number of a page in this book's
+    own page tree, resolved and vetted by
+    :func:`extract_pdf_text` — the only target the reader may
+    render as clickable, as an anchor it builds from that number.
+    Nothing else about the annotation survives: no rectangle (so
+    no placement), no label (annotations carry no text), and above
+    all no raw destination or action — a URI/Launch/RemoteGoTo/
+    JavaScript action produces no ``PdfLink`` at all, and its
+    target string is never kept."""
+
+    target_page: int
+
+
+@dataclass
+class PdfOutlineEntry:
+    """One document-outline (bookmark) entry: the book's own
+    ``title`` (untrusted, like a catalog title — the reader
+    escapes it), the 1-based ``page`` it jumps to, vetted exactly
+    as a link target is, and its nesting ``depth`` (0 at the top
+    level). An entry whose destination does not vet to a page of
+    this book is dropped rather than shown unclickable."""
+
+    title: str
+    page: int
+    depth: int = 0
+
+
+@dataclass
 class PdfPage:
     """One page as plain-text lines plus the raster images it
     paints. ``blocks`` is the page in content-stream order: line
@@ -103,6 +157,10 @@ class PdfPage:
     note: str = ""
     images: list[PdfImage] = field(default_factory=list)
     blocks: list[str | PdfImage] = field(default_factory=list)
+    # Internal links on this page, in annotation order, one per
+    # distinct target page: without a rectangle or label, two
+    # links to the same page are indistinguishable here.
+    links: list[PdfLink] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if not self.blocks and (self.lines or self.images):
@@ -115,6 +173,10 @@ class PdfPage:
 class PdfText:
     pages: list[PdfPage] = field(default_factory=list)
     truncated: bool = False
+    # The document outline in reading (preorder) order, flat with
+    # a depth per entry; empty when the book carries none that
+    # vets to its own pages.
+    outline: list[PdfOutlineEntry] = field(default_factory=list)
 
     @property
     def has_text(self) -> bool:
@@ -372,6 +434,426 @@ def _refs_after(body: bytes, key: bytes) -> list[int]:
         return [int(n) for n in _REF_RE.findall(array.group(1))]
     ref = _ref_after(body, key)
     return [ref] if ref is not None else []
+
+
+# ------------------------------------------- links and outline
+#
+# Link annotations and the document outline are dictionaries, not
+# content streams, so they are read with a small bounded value
+# parser (dictionaries, arrays, names, strings, numbers,
+# references) rather than pattern matching: a string that merely
+# mentions ``/Dest`` is a string, never a destination. Vetting is
+# the whole point, mirroring the EPUB reader's links: a destination
+# counts only when it resolves — directly, through a ``/GoTo``
+# action, or through a named destination — to a page object in
+# this book's own page tree (or an in-range page number). Every
+# other action (URI, Launch, RemoteGoTo, JavaScript, …) is
+# ignored without its target ever being copied into the extracted
+# data; only the vetted page number survives.
+
+_MAX_PARSE_ITEMS = 100_000
+_MAX_PARSE_DEPTH = 32
+_MAX_PARSE_STRING = 16 * 1024
+_DEST_FIT_TYPES = {
+    "XYZ", "Fit", "FitH", "FitV", "FitR", "FitB", "FitBH", "FitBV",
+}
+
+
+@dataclass(frozen=True)
+class _Ref:
+    number: int
+
+
+class _Name(str):
+    """A PDF name object (``/GoTo``), distinct from a string."""
+
+
+class _Keyword(str):
+    """A bare keyword (``true`` is handled; anything else)."""
+
+
+class _ValueProblem(Exception):
+    """One dictionary value could not be parsed within bounds."""
+
+
+class _ValueParser:
+    def __init__(self, data: bytes):
+        self.data = data
+        self.pos = 0
+        self.items = 0
+
+    def _skip(self) -> None:
+        data = self.data
+        while self.pos < len(data):
+            byte = data[self.pos]
+            if byte in _WHITESPACE:
+                self.pos += 1
+            elif byte == 0x25:  # comment
+                end = data.find(b"\n", self.pos)
+                self.pos = len(data) if end == -1 else end + 1
+            else:
+                return
+
+    def parse(self, depth: int = 0):
+        self.items += 1
+        if self.items > _MAX_PARSE_ITEMS or depth > _MAX_PARSE_DEPTH:
+            raise _ValueProblem("value past the parsing cap")
+        self._skip()
+        data = self.data
+        if self.pos >= len(data):
+            raise _ValueProblem("value missing")
+        pair = data[self.pos:self.pos + 2]
+        if pair == b"<<":
+            return self._dict(depth)
+        byte = data[self.pos]
+        if byte == 0x5B:  # [
+            return self._array(depth)
+        if byte == 0x28:  # (
+            value, self.pos = _literal_string(data, self.pos)
+            return value[:_MAX_PARSE_STRING]
+        if byte == 0x3C:  # <hex string>
+            end = data.find(b">", self.pos,
+                            self.pos + 2 * _MAX_PARSE_STRING + 2)
+            if end == -1:
+                raise _ValueProblem("unterminated hex string")
+            digits = re.sub(rb"\s+", b"", data[self.pos + 1:end])
+            if not re.fullmatch(rb"[0-9A-Fa-f]*", digits):
+                raise _ValueProblem("bad hex string")
+            if len(digits) % 2:
+                digits += b"0"
+            self.pos = end + 1
+            return bytes.fromhex(digits.decode("ascii"))
+        if byte == 0x2F:  # /name
+            match = _NAME_RE.match(data, self.pos)
+            if not match:
+                raise _ValueProblem("bad name")
+            self.pos = match.end()
+            return _Name(_decode_name(match.group(1)))
+        number = _NUMBER_RE.match(data, self.pos)
+        if number and number.end() > self.pos:
+            text = number.group(0)
+            if len(text) > 18:
+                raise _ValueProblem("number past the parsing cap")
+            self.pos = number.end()
+            if b"." not in text:
+                value = int(text)
+                # ``n g R`` is a reference, not two numbers.
+                ref = re.match(rb"\s+(\d{1,18})\s+R(?![A-Za-z0-9])",
+                               data[self.pos:])
+                if ref and value >= 0:
+                    self.pos += ref.end()
+                    return _Ref(value)
+                return value
+            return float(text)
+        end = self.pos
+        while end < len(data) and data[end] not in _WHITESPACE + _DELIMITERS:
+            end += 1
+        if end == self.pos:
+            raise _ValueProblem("value not understood")
+        word = data[self.pos:end].decode("latin-1")
+        self.pos = end
+        if word == "true":
+            return True
+        if word == "false":
+            return False
+        if word == "null":
+            return None
+        return _Keyword(word)
+
+    def _dict(self, depth: int) -> dict:
+        self.pos += 2
+        result: dict[str, object] = {}
+        while True:
+            self._skip()
+            if self.data[self.pos:self.pos + 2] == b">>":
+                self.pos += 2
+                return result
+            key = self.parse(depth + 1)
+            if not isinstance(key, _Name):
+                raise _ValueProblem("dictionary key is not a name")
+            result[str(key)] = self.parse(depth + 1)
+
+    def _array(self, depth: int) -> list:
+        self.pos += 1
+        result = []
+        while True:
+            self._skip()
+            if self.pos >= len(self.data):
+                raise _ValueProblem("unterminated array")
+            if self.data[self.pos:self.pos + 1] == b"]":
+                self.pos += 1
+                return result
+            result.append(self.parse(depth + 1))
+
+
+def _parse_value(data: bytes):
+    """The first PDF value in ``data``, or None when it cannot be
+    parsed within bounds. Trailing bytes (a stream dictionary's
+    ``stream`` keyword, say) are not this parser's business."""
+    try:
+        return _ValueParser(data).parse()
+    except _ValueProblem:
+        return None
+
+
+# PDFDocEncoding where it differs from Latin-1 (the encoding of
+# text strings such as outline titles when they are not UTF-16).
+_PDFDOC_SPECIALS = {
+    0x18: "\u02d8", 0x19: "\u02c7", 0x1A: "\u02c6", 0x1B: "\u02d9",
+    0x1C: "\u02dd", 0x1D: "\u02db", 0x1E: "\u02da", 0x1F: "\u02dc",
+    0x80: "\u2022", 0x81: "\u2020", 0x82: "\u2021", 0x83: "\u2026",
+    0x84: "\u2014", 0x85: "\u2013", 0x86: "\u0192", 0x87: "\u2044",
+    0x88: "\u2039", 0x89: "\u203a", 0x8A: "\u2212", 0x8B: "\u2030",
+    0x8C: "\u201e", 0x8D: "\u201c", 0x8E: "\u201d", 0x8F: "\u2018",
+    0x90: "\u2019", 0x91: "\u201a", 0x92: "\u2122", 0x93: "\ufb01",
+    0x94: "\ufb02", 0x95: "\u0141", 0x96: "\u0152", 0x97: "\u0160",
+    0x98: "\u0178", 0x99: "\u017d", 0x9A: "\u0131", 0x9B: "\u0142",
+    0x9C: "\u0153", 0x9D: "\u0161", 0x9E: "\u017e", 0xA0: "\u20ac",
+    0x7F: "\ufffd", 0x9F: "\ufffd", 0xAD: "\ufffd",
+}
+
+
+def _decode_text_string(raw: bytes) -> str:
+    """A PDF text string: UTF-16BE/LE with a byte-order mark, else
+    PDFDocEncoding."""
+    if raw.startswith(b"\xfe\xff"):
+        return raw[2:].decode("utf-16-be", errors="replace")
+    if raw.startswith(b"\xff\xfe"):
+        return raw[2:].decode("utf-16-le", errors="replace")
+    return "".join(_PDFDOC_SPECIALS.get(byte, chr(byte)) for byte in raw)
+
+
+class _LinkContext:
+    """What destination vetting needs: the objects, which object
+    numbers are pages of this book (and their 1-based numbers),
+    and the named destinations, collected once per book."""
+
+    def __init__(self, objects: dict[int, _PdfObject],
+                 page_numbers: dict[int, int],
+                 catalog: dict | None):
+        self.objects = objects
+        self.page_numbers = page_numbers
+        self.page_count = len(page_numbers)
+        self._parsed: dict[int, object] = {}
+        self.named: dict[bytes, object] = {}
+        if catalog is not None:
+            self._collect_named(catalog)
+
+    def deref(self, value):
+        """Follow references to the value they name (bounded,
+        loop-safe); None when a reference names nothing readable."""
+        seen: set[int] = set()
+        while isinstance(value, _Ref):
+            if value.number in seen:
+                return None
+            seen.add(value.number)
+            if value.number not in self._parsed:
+                obj = self.objects.get(value.number)
+                self._parsed[value.number] = \
+                    _parse_value(obj.body) if obj is not None else None
+            value = self._parsed[value.number]
+        return value
+
+    def _collect_named(self, catalog: dict) -> None:
+        # Legacy form first: catalog /Dests, a dictionary keyed by
+        # name. The name tree below is the modern form and wins a
+        # duplicate name.
+        legacy = self.deref(catalog.get("Dests"))
+        if isinstance(legacy, dict):
+            for key, value in legacy.items():
+                if len(self.named) >= MAX_NAMED_DESTINATIONS:
+                    break
+                self.named[key.encode("latin-1", "ignore")] = value
+        names = self.deref(catalog.get("Names"))
+        if not isinstance(names, dict) or "Dests" not in names:
+            return
+        # Name tree: nodes carry /Names [key value …] pairs and
+        # /Kids subtrees. Walked iteratively, each referenced node
+        # once, depth- and count-bounded; a malformed node costs
+        # only its own entries.
+        stack = [(names["Dests"], 0)]
+        visited: set[int] = set()
+        nodes = 0
+        while stack and nodes <= MAX_NAMED_DESTINATIONS:
+            node, depth = stack.pop()
+            if isinstance(node, _Ref):
+                if node.number in visited:
+                    continue
+                visited.add(node.number)
+            node = self.deref(node)
+            if not isinstance(node, dict) or depth > MAX_OUTLINE_DEPTH:
+                continue
+            nodes += 1
+            pairs = self.deref(node.get("Names"))
+            if isinstance(pairs, list):
+                for index in range(0, len(pairs) - 1, 2):
+                    key, value = pairs[index], pairs[index + 1]
+                    if isinstance(key, bytes):
+                        if len(self.named) >= MAX_NAMED_DESTINATIONS \
+                                and key not in self.named:
+                            break
+                        self.named[key] = value
+            kids = self.deref(node.get("Kids"))
+            if isinstance(kids, list):
+                for kid in kids[:MAX_NAMED_DESTINATIONS]:
+                    stack.append((kid, depth + 1))
+
+    def resolve_dest(self, value, depth: int = 0,
+                     seen: frozenset = frozenset()) -> int | None:
+        """A destination vetted to a 1-based page number of this
+        book, or None. Accepts an explicit destination array
+        (``[page /XYZ …]``, ``[page /Fit]``, or a 0-based page
+        number in place of the page), a named destination (string
+        or name), and a dictionary wrapping one in ``/D`` — each
+        possibly behind a reference. Anything else, including a
+        page object outside this book's page tree, is None."""
+        if depth > 10:
+            return None
+        if isinstance(value, _Ref):
+            if value.number in seen:
+                return None
+            return self.resolve_dest(
+                self.deref(value), depth + 1, seen | {value.number})
+        if isinstance(value, dict):
+            if "D" in value:
+                return self.resolve_dest(value["D"], depth + 1, seen)
+            return None
+        if isinstance(value, (bytes, _Name)):
+            key = value if isinstance(value, bytes) \
+                else value.encode("latin-1", "ignore")
+            if key in self.named:
+                return self.resolve_dest(
+                    self.named[key], depth + 1, seen)
+            return None
+        if isinstance(value, list):
+            if not value:
+                return None
+            if len(value) > 1:
+                fit = self.deref(value[1])
+                if not (isinstance(fit, _Name)
+                        and str(fit) in _DEST_FIT_TYPES):
+                    return None
+            first = value[0]
+            if isinstance(first, _Ref):
+                return self.page_numbers.get(first.number)
+            if isinstance(first, int) and not isinstance(first, bool):
+                if 0 <= first < self.page_count:
+                    return first + 1
+            return None
+        return None
+
+    def dest_from(self, holder: dict) -> int | None:
+        """The vetted page a link annotation or outline entry
+        jumps to: its ``/Dest``, else a ``/GoTo`` action's ``/D``.
+        A holder with a ``/Dest`` is judged by that alone, and an
+        action of any other kind — URI, Launch, RemoteGoTo,
+        JavaScript, … — is not a destination here at all: its
+        target is never read into the result."""
+        if "Dest" in holder:
+            return self.resolve_dest(holder["Dest"])
+        action = self.deref(holder.get("A"))
+        if isinstance(action, dict):
+            kind = self.deref(action.get("S"))
+            if isinstance(kind, _Name) and str(kind) == "GoTo" \
+                    and "D" in action:
+                return self.resolve_dest(action["D"])
+        return None
+
+
+def _page_links(context: _LinkContext, page_body: bytes,
+                total: list[int], result: PdfText) -> list[PdfLink]:
+    """The page's internal links, in annotation order, one per
+    distinct target page. Only ``/Subtype /Link`` annotations are
+    considered; a malformed annotation is skipped and the rest
+    still read."""
+    page = _parse_value(page_body)
+    if not isinstance(page, dict):
+        return []
+    annotations = context.deref(page.get("Annots"))
+    if not isinstance(annotations, list):
+        return []
+    if len(annotations) > MAX_ANNOTATIONS_PER_PAGE:
+        result.truncated = True
+        annotations = annotations[:MAX_ANNOTATIONS_PER_PAGE]
+    links: list[PdfLink] = []
+    seen_refs: set[int] = set()
+    seen_targets: set[int] = set()
+    for item in annotations:
+        if isinstance(item, _Ref):
+            if item.number in seen_refs:
+                continue
+            seen_refs.add(item.number)
+        annotation = context.deref(item)
+        if not isinstance(annotation, dict):
+            continue
+        subtype = context.deref(annotation.get("Subtype"))
+        if not (isinstance(subtype, _Name) and str(subtype) == "Link"):
+            continue
+        target = context.dest_from(annotation)
+        if target is None or target in seen_targets:
+            continue
+        if total[0] >= MAX_LINKS:
+            result.truncated = True
+            break
+        total[0] += 1
+        seen_targets.add(target)
+        links.append(PdfLink(target_page=target))
+    return links
+
+
+def _outline(context: _LinkContext, catalog: dict | None,
+             result: PdfText) -> list[PdfOutlineEntry]:
+    """The document outline, flattened in reading order. Walked
+    iteratively (entry, then its children, then its next sibling)
+    with each referenced entry visited once, so a hostile
+    ``/Next`` or ``/First`` loop ends instead of spinning; count
+    and depth are capped. An entry with no readable title or no
+    destination vetting to this book's pages is dropped, but its
+    children and siblings are still walked."""
+    if catalog is None:
+        return []
+    root = context.deref(catalog.get("Outlines"))
+    if not isinstance(root, dict) or "First" not in root:
+        return []
+    entries: list[PdfOutlineEntry] = []
+    visited_refs: set[int] = set()
+    visited_inline: set[int] = set()
+    stack: list[tuple[object, int]] = [(root["First"], 0)]
+    while stack:
+        if len(entries) >= MAX_OUTLINE_ENTRIES:
+            result.truncated = True
+            break
+        value, depth = stack.pop()
+        if isinstance(value, _Ref):
+            if value.number in visited_refs:
+                continue
+            visited_refs.add(value.number)
+        entry = context.deref(value)
+        if not isinstance(entry, dict):
+            continue
+        if id(entry) in visited_inline:
+            continue
+        visited_inline.add(id(entry))
+        # Sibling first onto the stack, then children, so children
+        # are read before the sibling: preorder, as printed.
+        if "Next" in entry:
+            stack.append((entry["Next"], depth))
+        if "First" in entry:
+            if depth < MAX_OUTLINE_DEPTH:
+                stack.append((entry["First"], depth + 1))
+            else:
+                result.truncated = True
+        title_value = context.deref(entry.get("Title"))
+        if not isinstance(title_value, bytes):
+            continue
+        title = _clean_line(
+            _decode_text_string(title_value))[:MAX_OUTLINE_TITLE]
+        page = context.dest_from(entry)
+        if not title or page is None:
+            continue
+        entries.append(PdfOutlineEntry(title=title, page=page,
+                                       depth=depth))
+    return entries
 
 
 # ------------------------------------------------------------ ToUnicode
@@ -1299,23 +1781,27 @@ def _page_image_refs(
 # -------------------------------------------------------------- pages
 
 
+def _catalog_body(objects: dict[int, _PdfObject],
+                  data: bytes) -> bytes | None:
+    """The document catalog's body: the trailer's ``/Root`` when it
+    names a readable object, else the object claiming the type."""
+    root_refs = [int(n) for n in re.findall(
+        rb"/Root\s+(\d+)\s+\d+\s+R\b", data)]
+    for ref in reversed(root_refs):
+        if ref in objects:
+            return objects[ref].body
+    for obj in objects.values():
+        if re.search(rb"/Type\s*/Catalog\b", obj.body):
+            return obj.body
+    return None
+
+
 def _page_order(objects: dict[int, _PdfObject],
                 data: bytes) -> list[tuple[int, bytes | None]]:
     """(page object number, inherited resources) in reading order,
     by walking the page tree from the catalog. Falls back to page
     objects in number order when the tree cannot be found."""
-    root_refs = [int(n) for n in re.findall(
-        rb"/Root\s+(\d+)\s+\d+\s+R\b", data)]
-    catalog = None
-    for ref in reversed(root_refs):
-        if ref in objects:
-            catalog = objects[ref].body
-            break
-    if catalog is None:
-        for obj in objects.values():
-            if re.search(rb"/Type\s*/Catalog\b", obj.body):
-                catalog = obj.body
-                break
+    catalog = _catalog_body(objects, data)
     pages_ref = _ref_after(catalog, b"Pages") if catalog else None
     ordered: list[tuple[int, bytes | None]] = []
     if pages_ref is not None:
@@ -1397,7 +1883,9 @@ def _assign_page_images(
 
 def extract_pdf_text(data: bytes) -> PdfText:
     """Pages of plain text (and the raster images each page
-    paints) from PDF bytes. Raises :class:`PdfTextError` only when
+    paints, the internal links each page carries, and the
+    document outline) from PDF bytes. Raises
+    :class:`PdfTextError` only when
     the file is not a PDF, is encrypted, or has no readable pages;
     a page that cannot be read is noted and the rest still reads,
     and a scanned PDF returns pages with images and no text rather
@@ -1408,6 +1896,20 @@ def extract_pdf_text(data: bytes) -> PdfText:
     cmap_cache: dict[int, dict[bytes, str]] = {}
     image_registry: dict[int, PdfImage] = {}
     result = PdfText()
+    # Links and outline vet against the page tree as walked: a
+    # destination naming any other object — another document's
+    # page, a non-page, a page the walk never reached — is not a
+    # jump inside this book.
+    catalog_body = _catalog_body(objects, data)
+    catalog = _parse_value(catalog_body) if catalog_body else None
+    link_context = _LinkContext(
+        objects,
+        {number: index for index, (number, _) in enumerate(ordered, 1)},
+        catalog if isinstance(catalog, dict) else None)
+    result.outline = _outline(
+        link_context,
+        catalog if isinstance(catalog, dict) else None, result)
+    link_total = [0]
     for index, (number, inherited) in enumerate(ordered, start=1):
         page = PdfPage(number=index)
         obj = objects[number]
@@ -1460,6 +1962,8 @@ def extract_pdf_text(data: bytes) -> PdfText:
         page.lines = [b for b in page.blocks if isinstance(b, str)]
         page.images = [b for b in page.blocks
                        if not isinstance(b, str)]
+        page.links = _page_links(
+            link_context, obj.body, link_total, result)
         if notes and not page.lines:
             page.note = "; ".join(sorted(set(notes)))
         elif notes:

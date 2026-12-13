@@ -312,11 +312,33 @@ book's href, which is cleared after vetting), PDF opened in
 place as the text its pages show plus the raster images each page
 paints (`pdf_text`: page-tree order, strings decoded through each
 font's ToUnicode map when present, only text-showing and
-image-painting operators read — no actions, annotations, links, or
-layout — under object/page/per-stream/total/text caps, page
+image-painting operators read from content streams — no layout —
+under object/page/per-stream/total/text caps, page
 dictionaries in compressed object streams included, bad pages
 noted while the rest reads, encrypted files refused, and a scanned
-PDF reading as its page images). A painted image is listed only
+PDF reading as its page images). The document outline shows as a
+contents list and each page's internal links are listed by target
+page, both jumping to a page anchor the reader builds from the
+vetted page number alone. A link annotation (`/Subtype /Link`) or
+outline entry vets only when its destination — an explicit array
+(`[page /XYZ …]`, `[page /Fit]`, or an in-range 0-based page
+number), a `/GoTo` action's `/D`, or a named destination from the
+catalog name tree (`/Names` → `/Dests`) or legacy `/Dests`
+dictionary, each possibly behind a reference or wrapped in a
+`/D` dictionary — resolves to a page object in the book's own
+page tree. Every other action (URI, Launch, RemoteGoTo,
+JavaScript, …) is dropped with its target: never clickable, and
+the target string is never kept in the extracted data. Outline
+titles decode as PDFDocEncoding or UTF-16, are cleaned, capped,
+and escaped; an entry with no readable title or unvetted
+destination is dropped while its children and siblings still
+read. Bounds: 5,000 links per book (one per distinct target page
+per page, since an annotation carries no text and no rectangle
+is recovered), 1,000 annotations scanned per page, 2,000 outline
+entries at depth at most 20 with titles capped at 500 characters,
+10,000 named destinations, and loop-safe walks throughout, so a
+hostile `/Next`/`/First` cycle ends. Jumps land on the target
+page, not an exact spot on it. A painted image is listed only
 when it can be served: invoked from the page's content stream (an
 image merely sitting in resources is not shown), in invocation
 order, one index per image object however many pages paint it,

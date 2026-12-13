@@ -65,6 +65,8 @@ from .metadata import (
 from .node import Node, serve_in_thread
 from .pdf_text import (
     PdfImage,
+    PdfLink,
+    PdfOutlineEntry,
     PdfPage,
     PdfText,
     PdfTextError,
@@ -177,6 +179,8 @@ __all__ = [
     "PeerAnnouncement",
     "PeerDirectory",
     "PdfImage",
+    "PdfLink",
+    "PdfOutlineEntry",
     "PdfPage",
     "PdfText",
     "PdfTextError",

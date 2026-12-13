@@ -21,8 +21,9 @@ command, a read-only shelf integrity audit (`doctor`), full shelf
 backup/restore, safe shelf repair (`repair`), bad-days drills (`drill`), local peer reputation, and self-signed
 `--tls-auto` encrypted serving, starter-commons packages
 (`commons build/verify/adopt`), EPUB/PDF raster images in
-the reader, and a first security-review package slice with a
-deterministic parser fuzzer).
+the reader, a first security-review package slice with a
+deterministic parser fuzzer, EPUB internal links, and PDF
+internal links with the document outline).
 
 ## v0.1 — The seed (done; ~20% of the way to software v1.0)
 
@@ -175,8 +176,26 @@ that a work they care about has enough copies. Those are the product.
   component, PNG/TIFF predictors undone, SMask kept as alpha,
   inverted `/Decode` flipped) re-encoded as PNG under
   count/dimension/pixel/size caps, so a scanned PDF reads as its
-  page images instead of reporting no text. Still missing:
-  EPUB/PDF layout (CSS layout/positioning; PDF links), PDF JPEG 2000/JBIG2/
+  page images instead of reporting no text. PDF internal links
+  and outline done (2026-12-13): the document outline
+  (bookmarks) shows as a contents list and link annotations
+  that jump inside the book are listed by target page, both
+  jumping to the target page in the reader. A destination vets
+  only when it resolves — explicit array, ``/GoTo`` action, or
+  named destination (catalog name tree or legacy ``/Dests``) —
+  to a page of the book's own page tree (or an in-range page
+  number); URI/Launch/RemoteGoTo/JavaScript and every other
+  action is dropped with its target, never clickable and never
+  kept in the extracted data, and only the vetted page number
+  survives, as with EPUB links. Outline titles decode as
+  PDFDocEncoding or UTF-16 and are escaped; link/outline counts,
+  outline depth/title, and annotations per page are capped, and
+  hostile ``/Next``/``/First`` loops end. A link annotation
+  carries no text and no rectangle is recovered, so links are
+  listed by target page, not shown where the book places them,
+  and jumps land on the page, not an exact spot. Still missing:
+  EPUB/PDF layout (CSS layout/positioning and visual
+  positioning), PDF JPEG 2000/JBIG2/
   CCITT/LZW images (not listed rather than shown broken), and a
   signed installer / package-index release a non-technical person
   uses without Python. Reproducible release archive done
