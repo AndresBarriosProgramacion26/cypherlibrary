@@ -600,7 +600,32 @@ that a work they care about has enough copies. Those are the product.
   with its block); a hidden ruby or annotation stays
   hidden, and a stray ``<rt>`` reads as an annotation with
   no base. Complex double-sided ``<rtc>`` grouping and
-  nested ruby are flattened to annotations in order. Font
+  nested ruby are flattened to annotations in order.
+  Collapsible sections (``<details>``/``<summary>`` — a
+  spoiler, an answer key, an aside) keep the label apart
+  from the folded content instead of flattening both into
+  prose: the first ``<summary>`` child is the
+  always-visible label wherever it sits, a second summary
+  is ordinary content, content stated before the summary
+  is still content shown after the label, and a section
+  with no summary is rebuilt without one so the browser
+  supplies its own default label. The reader rebuilds a
+  bare ``<details>``/``<summary>`` carrying only the book's
+  stated ``open``, no other attribute or style from the
+  book read, the browser's own disclosure folding the
+  content with no script at the reader's own styling,
+  while the extracted plain text reads summary then
+  content so search agrees. Emphasis, vetted internal
+  links, and images inside the summary or the content
+  survive, nested sections and sections in containers and
+  list items included, XHTML and HTML-fallback alike
+  (sloppy HTML closing a section with its item, an
+  unclosed section ending with its chapter); a hidden
+  section, label, or content stays hidden, empty sections
+  are dropped and nesting past eight levels flattens so a
+  hostile chapter cannot flood the page with widgets, and
+  a section inside a table cell or caption flattens into
+  it, summary then content separated by spaces. Font
   families,
   colours, and sizes from the book are still not read.
   Still

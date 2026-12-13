@@ -17,7 +17,12 @@ as their own block between the scenes they separate, and its
 ruby annotations (``<ruby>``/``<rt>`` — furigana, pinyin, a
 gloss over a word) kept as base text with its annotation, so
 the reader can show the annotation over the base while the
-plain text reads ``base(annotation)``. It is
+plain text reads ``base(annotation)``, and collapsible
+sections (``<details>``/``<summary>`` — a spoiler, an answer
+key, an aside) kept as a labelled group whose summary stays
+visible and whose content the reader can fold away, the
+plain text reading summary then content so search agrees.
+It is
 deliberately *not* an EPUB renderer: no layout, no scripts, no
 external resources — a link that points outside the book, or at a
 file the reading order does not include, is kept as plain text and
@@ -82,6 +87,12 @@ MAX_LINK_HREF = 2_048
 MAX_CELLS_PER_ROW = 64
 MAX_COLSPAN = 64
 MAX_ROWSPAN = 1000
+# Collapsible sections nest at most this deep as disclosure
+# widgets; deeper ones flatten into the section holding them
+# (their summary reads as an ordinary paragraph, their words
+# kept), so a hostile chapter of nested <details> cannot
+# flood the page with widgets or the extraction with depth.
+MAX_DETAILS_DEPTH = 8
 # Stylesheets are read only to recover stated text alignment and
 # raised/lowered position (see _parse_css_rules): bounded in
 # count, per-sheet and total bytes, and rules kept, like every
@@ -2471,6 +2482,152 @@ class EpubParagraph(str):
         return paragraph
 
 
+class EpubDetails(str):
+    """One collapsible section (``<details>``) in the chapter
+    flow: a real ``str`` whose plain text is the summary's
+    words then the content blocks' words, joined with
+    newlines in reading order — so search, the text cap, and
+    equality with plain text read the whole section, summary
+    and folded content alike, exactly as the reader shows
+    them once opened. ``summary_blocks`` is the first
+    ``<summary>`` child's blocks (usually one paragraph;
+    an image stated on the label rides there too), the
+    always-visible label; ``blocks`` is the collapsible
+    content in order — paragraphs, images, tables, lists,
+    nested sections — each built exactly as at chapter level,
+    so emphasis and vetted internal links inside the summary
+    or the content survive. ``is_open`` is the book's stated
+    ``open`` attribute (its presence, whatever its value, as
+    in a browser): the one attribute the reader rebuilds,
+    on a bare ``<details>``/``<summary>`` with no other
+    attribute or style from the book. A section with no
+    summary child has no label blocks — the reader rebuilds
+    it without a ``<summary>`` and the browser supplies its
+    own default label; a second ``<summary>`` is ordinary
+    content, and content stated before the summary is still
+    content, shown after the label as a browser shows it.
+    An empty section (no summary, no content) is dropped at
+    extraction and never reaches here from a book."""
+
+    summary_blocks: list
+    blocks: list
+    is_open: bool
+    kind: str
+    segments: list
+    cells: list
+
+    def __new__(cls, summary_blocks: list | None = None,
+                blocks: list | None = None,
+                is_open: bool = False):
+        summary = [block for block in summary_blocks
+                   if isinstance(block, (str, EpubImage))] \
+            if isinstance(summary_blocks, (list, tuple)) else []
+        content = [block for block in blocks
+                   if isinstance(block, (str, EpubImage))] \
+            if isinstance(blocks, (list, tuple)) else []
+        text = "\n".join(
+            str(block) for block in [*summary, *content]
+            if isinstance(block, str) and str(block))
+        details = super().__new__(cls, text)
+        details.summary_blocks = summary
+        details.blocks = content
+        details.is_open = is_open is True
+        details.kind = "details"
+        details.segments = []
+        details.cells = []
+        return details
+
+    @property
+    def summary_text(self) -> str:
+        """The label's plain text, or "" when the book stated
+        no summary (or only an image on it)."""
+        return "\n".join(
+            str(block) for block in self.summary_blocks
+            if isinstance(block, str) and str(block))
+
+    @property
+    def summary(self) -> EpubParagraph | None:
+        """The label's first text block, or None."""
+        for block in self.summary_blocks:
+            if isinstance(block, EpubParagraph):
+                return block
+        return None
+
+
+def _make_details(summary_blocks: list, blocks: list,
+                  is_open: bool = False) -> EpubDetails | None:
+    """One extracted section, or None when it is empty: a
+    ``<details>`` stating no summary and no content (or only
+    scene breaks at its content's edges, which separate
+    nothing) is dropped, so a hostile chapter of empty
+    sections cannot flood the flow with widgets. Scene
+    breaks inside the summary or content are bounded as at
+    chapter level."""
+    summary = _normalize_scene_breaks(list(summary_blocks))
+    content = _normalize_scene_breaks(list(blocks))
+    if not summary and not content:
+        return None
+    return EpubDetails(summary, content, is_open)
+
+
+def _block_images(blocks: list) -> list:
+    """Every image in a block flow, nested sections included,
+    in reading order (summary before content)."""
+    images: list = []
+    for block in blocks:
+        if isinstance(block, EpubImage):
+            images.append(block)
+        elif isinstance(block, EpubDetails):
+            images.extend(_block_images(block.summary_blocks))
+            images.extend(_block_images(block.blocks))
+    return images
+
+
+def _replace_images(blocks: list, vetted_by_raw: dict) -> list:
+    """A block flow with each raw image reference replaced by
+    its vetted image, unvetted ones dropped — inside
+    collapsible sections too, a section left empty by the
+    dropping dropped with them."""
+    kept: list = []
+    for block in blocks:
+        if isinstance(block, EpubImage):
+            vetted = vetted_by_raw.get(id(block))
+            if vetted is not None:
+                kept.append(vetted)
+        elif isinstance(block, EpubDetails):
+            made = _make_details(
+                _replace_images(block.summary_blocks,
+                                vetted_by_raw),
+                _replace_images(block.blocks, vetted_by_raw),
+                block.is_open)
+            if made is not None:
+                kept.append(made)
+        else:
+            kept.append(block)
+    return kept
+
+
+def _link_segments(blocks: list):
+    """Every segment that may carry a link run in a block
+    flow — paragraphs, table cells (whose runs the row also
+    shares), ruby parts, and a section's summary and content
+    recursively. The caller dedupes by identity."""
+    for block in blocks:
+        if isinstance(block, EpubDetails):
+            yield from _link_segments(block.summary_blocks)
+            yield from _link_segments(block.blocks)
+        elif isinstance(block, EpubParagraph):
+            runs = list(block.segments)
+            for cell in block.cells:
+                runs.extend(cell.segments)
+            for segment in runs:
+                if isinstance(segment, EpubRuby):
+                    yield from (part for _role, part
+                                in segment.parts)
+                else:
+                    yield segment
+
+
 # A scene break's plain text: the conventional asterism, so
 # the extracted text, full-text search, and the reader all
 # agree on what stands between the scenes. The reader shows
@@ -2499,6 +2656,14 @@ def _normalize_scene_breaks(blocks: list) -> list:
     the author's and stays."""
     kept: list = []
     for block in blocks:
+        if isinstance(block, EpubDetails):
+            # A section's own content is bounded the same
+            # way; one left with no summary and no content
+            # (only edge breaks) is empty and drops out.
+            block = _make_details(block.summary_blocks,
+                                  block.blocks, block.is_open)
+            if block is None:
+                continue
         if _is_scene_break(block) and (
                 not kept or _is_scene_break(kept[-1])):
             continue
@@ -2515,10 +2680,13 @@ class EpubChapter:
     such a chapter has no paragraphs, and the rest of the book
     still reads.
 
-    ``blocks`` is the chapter in reading order: paragraph strings
-    and :class:`EpubImage` objects interleaved where the chapter
-    markup places them (an image inside a paragraph splits that
-    paragraph at that point). ``paragraphs`` and ``images`` are the
+    ``blocks`` is the chapter in reading order: paragraph strings,
+    :class:`EpubDetails` sections, and :class:`EpubImage` objects
+    interleaved where the chapter markup places them (an image
+    inside a paragraph splits that paragraph at that point; a
+    section's plain text is its summary then its content, so it
+    sits in ``paragraphs`` as one entry). ``paragraphs`` and
+    ``images`` are the
     same content split by kind, for full-text search and image
     addressing; the images in ``blocks`` are the very objects in
     ``images``, with the same indexes. Only images placed in the
@@ -2699,8 +2867,11 @@ def _visible_inline_text(element: ElementTree.Element,
 
 
 def _has_block_descendant(element: ElementTree.Element) -> bool:
+    # A collapsible section (or a stray summary) inside a
+    # paragraph splits it where it sits, as a block does.
     return any(
         _local_name(descendant.tag) in _BLOCK_TAGS
+        or _local_name(descendant.tag) in ("details", "summary")
         for descendant in element.iter()
         if descendant is not element
     )
@@ -3347,6 +3518,11 @@ def _inline_flow(
 _CELL_BLOCK_TAGS = _BLOCK_TAGS | {
     "div", "section", "article", "ul", "ol", "figure", "hr", "br",
     "thead", "tbody", "tfoot", "td", "th",
+    # A collapsible section inside a cell flattens into it —
+    # summary then content, separated by spaces — as blocks
+    # in a cell do: a cell is one place in the grid, not a
+    # chapter, so there is no widget to fold there.
+    "details", "summary",
 }
 
 
@@ -3711,7 +3887,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                 inset: str = "",
                 shaded: bool = False,
                 bordered: bool = False,
-                visible: bool = True) -> list:
+                visible: bool = True,
+                details_depth: int = 0) -> list:
         if _element_hidden(element, rules):
             # Hidden from the flow whole: a hidden list item
             # consumes no number, as in a browser.
@@ -3880,6 +4057,111 @@ def _blocks_from_xml(root: ElementTree.Element,
             return ([paragraph] if paragraph is not None else []) + images
         if tag == "hr":
             return [_scene_break()] if visible else []
+        if tag == "details" and details_depth < MAX_DETAILS_DEPTH:
+            # A collapsible section: the first <summary>
+            # child is the always-visible label wherever it
+            # sits (content stated before it is still
+            # content, shown after the label as a browser
+            # shows it); a second summary, and a summary
+            # nested in a container, is ordinary content.
+            # Everything else collects as at chapter level,
+            # loose words as paragraphs of their own — the
+            # section lends no list-item or term kind to its
+            # content, a quotation's kind it keeps. Past
+            # MAX_DETAILS_DEPTH the section flattens through
+            # the container path below instead.
+            content_context = (
+                context if context == "blockquote" else "p")
+            summary_blocks: list = []
+            summary_seen = False
+            blocks = []
+            buffer = []
+            if visible:
+                _append_text(buffer, element.text or "",
+                             emphasis=emphasis)
+            for child in element:
+                child_tag = _local_name(child.tag)
+                if child_tag in _SKIP_TAGS:
+                    pass
+                elif child_tag == "summary" and not summary_seen:
+                    summary_seen = True
+                    _flush_flow(
+                        buffer, blocks, content_context, align,
+                        None, _stated_direction(emphasis),
+                        indent, white_space, line_height, inset,
+                        shaded, bordered)
+                    summary_blocks = collect(
+                        child, "p", align, emphasis, None, None,
+                        indent, white_space, line_height, inset,
+                        shaded, bordered, visible,
+                        details_depth + 1)
+                elif child_tag == "hr":
+                    _flush_flow(
+                        buffer, blocks, content_context, align,
+                        None, _stated_direction(emphasis),
+                        indent, white_space, line_height, inset,
+                        shaded, bordered)
+                    if _effective_visible(
+                            _element_visibility(child, rules),
+                            visible) and not _element_hidden(
+                            child, rules):
+                        blocks.append(_scene_break())
+                elif (child_tag in _BLOCK_TAGS
+                      or child_tag in ("table", "td", "th",
+                                       "details", "summary")
+                      or _has_block_descendant(child)):
+                    _flush_flow(
+                        buffer, blocks, content_context, align,
+                        None, _stated_direction(emphasis),
+                        indent, white_space, line_height, inset,
+                        shaded, bordered)
+                    blocks.extend(collect(
+                        child, content_context, align, emphasis,
+                        list_ctx, None, indent, white_space,
+                        line_height, inset, shaded, bordered,
+                        visible, details_depth + 1))
+                elif child_tag in ("img", "image"):
+                    image = (None if _element_hidden(child, rules)
+                             or not _effective_visible(
+                                 _element_visibility(child, rules),
+                                 visible)
+                             else _raw_image(child))
+                    if image is not None:
+                        buffer.append(image)
+                elif child_tag == "svg" and (
+                        _element_hidden(child, rules)
+                        or not _effective_visible(
+                            _element_visibility(child, rules),
+                            visible)):
+                    pass
+                elif child_tag == "svg":
+                    image = _raw_inline_svg(child)
+                    if image is not None:
+                        buffer.append(image)
+                    elif any(_local_name(d.tag) == "image"
+                             for d in child.iter()):
+                        _inline_flow(child, buffer,
+                                     emphasis=emphasis,
+                                     rules=rules,
+                                     visible=visible)
+                else:
+                    _inline_flow(child, buffer, emphasis=emphasis,
+                                 rules=rules, visible=visible)
+                if visible:
+                    _append_text(buffer, child.tail or "",
+                                 emphasis=emphasis)
+            _flush_flow(buffer, blocks, content_context, align,
+                        None, _stated_direction(emphasis), indent,
+                        white_space, line_height, inset, shaded,
+                        bordered)
+            # The stated ``open`` attribute, by presence
+            # alone as in a browser, is the one attribute
+            # kept; every other attribute and style of the
+            # section and its summary states nothing here.
+            made = _make_details(
+                summary_blocks, blocks,
+                element.get("open") is not None)
+            return [made] if made is not None else []
         if tag in _BLOCK_TAGS and not _has_block_descendant(element):
             buffer: _FlowBuffer = []
             _inline_flow(element, buffer, emphasis=emphasis,
@@ -3892,7 +4174,11 @@ def _blocks_from_xml(root: ElementTree.Element,
             return blocks
         # A container that is itself a list item or quotation lends
         # its kind to the paragraphs and loose words inside it.
-        context = _resolve_kind(tag, context)
+        # A stray summary (or a section past the depth cap,
+        # flattening) lends none: its words are ordinary
+        # paragraphs where they sit.
+        context = ("p" if tag in ("summary", "details")
+                   else _resolve_kind(tag, context))
         blocks = []
         buffer = []
         if visible:
@@ -3914,16 +4200,20 @@ def _blocks_from_xml(root: ElementTree.Element,
                         child, rules):
                     blocks.append(_scene_break())
             elif (child_tag in _BLOCK_TAGS
-                  or child_tag in ("table", "td", "th")
+                  or child_tag in ("table", "td", "th",
+                                   "details", "summary")
                   or _has_block_descendant(child)):
                 _flush_flow(buffer, blocks, context, align,
                             pending if context == "li" else None,
                             _stated_direction(emphasis), indent,
                             white_space, line_height, inset, shaded, bordered)
-                blocks.extend(collect(child, context, align, emphasis,
-                                      list_ctx, pending, indent,
-                                      white_space, line_height,
-                                      inset, shaded, bordered, visible))
+                blocks.extend(collect(
+                    child, context, align, emphasis,
+                    list_ctx, pending, indent,
+                    white_space, line_height,
+                    inset, shaded, bordered, visible,
+                    details_depth + (1 if tag == "details"
+                                     else 0)))
             elif child_tag in ("img", "image"):
                 image = (None if _element_hidden(child, rules)
                          or not _effective_visible(
@@ -4143,6 +4433,18 @@ class _TextHTMLParser(HTMLParser):
         # flatten into, as in the XML path.
         self._tables: list = []
         self._caption_depth = 0
+        # Open <details> sections, outermost first. Each frame
+        # collects its summary blocks and content blocks apart
+        # from the chapter flow until the section closes (its
+        # end tag, an ancestor's end, or the chapter's end),
+        # when it joins the flow as one EpubDetails. A frame
+        # past the depth cap is flattened: its blocks route
+        # straight to the enclosing flow as ordinary blocks.
+        self._details_stack: list = []
+        # Sections/summaries flattened inside a cell, caption,
+        # or stray in a table, awaiting their end tags, so an
+        # end tag there does not close an enclosing section.
+        self._flattened_details = 0
 
     def _is_visible_now(self, stated: str = "") -> bool:
         """Whether words here show: the html/body stated
@@ -4166,7 +4468,16 @@ class _TextHTMLParser(HTMLParser):
         kind = "p"
         for tag, _align, _pending, _dir, _ind, _ws, _lh, _ins, _shd, _brd in (
                 self._block_stack):
-            kind = _resolve_kind(tag, kind)
+            # A section (or its summary) lends no list-item
+            # or term kind to the words inside it, as in the
+            # XML path; a quotation around or inside one
+            # keeps its own.
+            if tag == "summary":
+                kind = "p"
+            elif tag == "details":
+                kind = kind if kind == "blockquote" else "p"
+            else:
+                kind = _resolve_kind(tag, kind)
         return kind
 
     def _effective_align(self) -> str:
@@ -4514,6 +4825,155 @@ class _TextHTMLParser(HTMLParser):
                       for tag, _kind in self._emphasis_stack):
                 self._pop_emphasis(part)
 
+    # -- collapsible sections ----------------------------------
+    # A <details> frame collects its blocks apart until it
+    # closes; blocks route to the innermost open frame (its
+    # summary while the label is being read), a flattened
+    # frame past the depth cap routing straight through.
+
+    def _details_target(self):
+        for frame in reversed(self._details_stack):
+            if not frame["flatten"]:
+                return frame
+        return None
+
+    def _frame_orphaned(self, frame) -> bool:
+        # The ancestor the section opened inside has closed
+        # (its block-stack entry is gone), so the section
+        # ended with it, as a browser reads an unclosed
+        # <details> in a closed item or container — unless a
+        # table opened inside the section is still open, in
+        # which case its rows still belong to the section.
+        ancestor = frame["ancestor"]
+        return (ancestor is not None
+                and not any(entry is ancestor
+                            for entry in self._block_stack)
+                and len(self._tables) <= frame["table_depth"])
+
+    def _close_details_frame(self) -> None:
+        frame = self._details_stack.pop()
+        if frame["flatten"]:
+            return  # its blocks already routed through
+        made = _make_details(frame["summary_blocks"],
+                             frame["blocks"], frame["is_open"])
+        if made is not None:
+            self._append_block(made, from_close=True)
+
+    def _close_orphaned_details(self) -> None:
+        # Close every frame from the outermost orphaned one
+        # in: the words that prompted this are outside it.
+        # The buffer is not flushed into it — an ancestor's
+        # end tag already flushed the section's own words,
+        # and what sits in the buffer now follows it.
+        for position, frame in enumerate(self._details_stack):
+            if self._frame_orphaned(frame):
+                while len(self._details_stack) > position:
+                    self._close_details_frame()
+                return
+
+    def _append_block(self, block, from_close: bool = False) -> None:
+        if not from_close:
+            self._close_orphaned_details()
+        frame = self._details_target()
+        if frame is not None:
+            if frame["in_summary"]:
+                frame["summary_blocks"].append(block)
+            else:
+                frame["blocks"].append(block)
+            return
+        self.blocks.append(block)
+        if isinstance(block, str):
+            self.paragraphs.append(block)
+        elif isinstance(block, EpubImage):
+            self.images.append(block)
+
+    def _cell_target_runs(self):
+        """The runs a flattened block boundary separates
+        inside a table cell or caption, or None outside one:
+        a section there flattens into the cell, as in XML."""
+        if self._caption_depth:
+            return self._buffer
+        if self._tables:
+            context = self._tables[-1]
+            if context["caption_runs"] is not None:
+                return context["caption_runs"]
+            if context["cell"] is not None:
+                return context["cell"][1]
+            if context["flatten"]:
+                return self._flatten_target(context)
+        return None
+
+    def _summary_is_label(self) -> bool:
+        """Whether a ``<summary>`` starting here is the label
+        of the innermost open section: its first summary
+        child, with no container, list, table, or inline
+        element between it and the section."""
+        frame = self._details_target()
+        if frame is None or frame is not self._details_stack[-1]:
+            return False
+        # An unclosed paragraph before the summary is closed
+        # by it, as a browser reads it, and stays content;
+        # any other open block or container between the
+        # section and the summary makes it ordinary content.
+        extra = self._block_stack[frame["block_depth"]:]
+        return (not frame["summary_seen"]
+                and not frame["in_summary"]
+                and all(entry[0] == "p" for entry in extra)
+                and len(self._list_stack) == frame["list_depth"]
+                and len(self._emphasis_stack)
+                <= frame["emphasis_depth"]
+                and not self._tables
+                and not self._caption_depth)
+
+    def _close_details_for_implied(self, tag) -> None:
+        """A new item/term closes the previous one, and a
+        section it left unclosed with it, as a browser reads
+        sloppy lists — the section's words stay in the item
+        they were stated in, the new item follows it."""
+        if tag not in ("li", "dt", "dd"):
+            return
+        closing = ("li",) if tag == "li" else ("dt", "dd")
+        for position, frame in enumerate(self._details_stack):
+            ancestor = frame["ancestor"]
+            if (ancestor is None or ancestor[0] not in closing
+                    or frame["list_depth"] != len(self._list_stack)
+                    or not any(entry is ancestor
+                               for entry in self._block_stack)):
+                continue
+            self._flush()
+            while len(self._details_stack) > position:
+                self._close_details_frame()
+            for index in range(len(self._block_stack) - 1, -1, -1):
+                if self._block_stack[index] is ancestor:
+                    del self._block_stack[index:]
+                    break
+            self._pop_emphasis("summary")
+            self._pop_emphasis("details")
+            return
+
+    def _push_block_entry(self, tag, values: dict) -> None:
+        # A container's stated alignment/direction/indent/
+        # white-space/leading/inset/shading/border, lent to
+        # the blocks inside it as a div lends its own.
+        self._block_stack.append((tag, _alignment(
+            values.get("style"), values.get("align"),
+            self._css_rules, tag, values.get("class"),
+            values.get("id")), None, _direction(
+                values.get("style"), values.get("dir"),
+                self._css_rules, tag, values.get("class"),
+                values.get("id")), _text_indent(
+                values.get("style"), self._css_rules, tag,
+                values.get("class"), values.get("id")),
+            _white_space(
+                values.get("style"), self._css_rules, tag,
+                values.get("class"), values.get("id")),
+            _line_height(
+                values.get("style"), self._css_rules, tag,
+                values.get("class"), values.get("id")),
+            self._stated_inset(tag, values),
+            self._stated_shaded(tag, values),
+            self._stated_bordered(tag, values)))
+
     def _flush(self, kind: str | None = None,
                direction: str | None = None) -> None:
         effective = kind or self._effective_kind()
@@ -4522,6 +4982,9 @@ class _TextHTMLParser(HTMLParser):
         if effective == "li":
             for tag, _align, candidate, _dir, _ind, _ws, _lh, _ins, _shd, _brd in reversed(
                     self._block_stack):
+                if tag in ("details", "summary"):
+                    break  # an item outside the section is not
+                    # this item's marker to consume
                 if tag == "li" and candidate is not None:
                     pending = candidate
                     break
@@ -4545,8 +5008,7 @@ class _TextHTMLParser(HTMLParser):
             pending[2] = True
         self._buffer = []
         if paragraph is not None:
-            self.paragraphs.append(paragraph)
-            self.blocks.append(paragraph)
+            self._append_block(paragraph)
 
     # -- tables ---------------------------------------------------
     # Sloppy HTML tables close themselves the way browsers read
@@ -4599,11 +5061,7 @@ class _TextHTMLParser(HTMLParser):
                     context["outer"]["images"].extend(images)
                 return
         for block in _row_blocks(cells, images):
-            if isinstance(block, str):
-                self.paragraphs.append(block)
-            else:
-                self.images.append(block)
-            self.blocks.append(block)
+            self._append_block(block)
 
     def _emit_image(self, image) -> None:
         # An image inside a cell (or a row) follows the row, as in
@@ -4616,8 +5074,7 @@ class _TextHTMLParser(HTMLParser):
                 context["images"].append(image)
                 return
         self._flush()
-        self.images.append(image)
-        self.blocks.append(image)
+        self._append_block(image)
 
     def _emit_scene_break(self) -> None:
         # A scene break where the words around it are going:
@@ -4643,9 +5100,7 @@ class _TextHTMLParser(HTMLParser):
             # else: stray in the table, outside any cell
         else:
             self._flush()
-            break_block = _scene_break()
-            self.paragraphs.append(break_block)
-            self.blocks.append(break_block)
+            self._append_block(_scene_break())
 
     def _new_table(self, implicit: bool = False,
                    direction: str = ""):
@@ -4689,8 +5144,7 @@ class _TextHTMLParser(HTMLParser):
             context["outer"]["images"].extend(context["images"])
         else:
             for image in context["images"]:
-                self.images.append(image)
-                self.blocks.append(image)
+                self._append_block(image)
 
     def _svg_element(self, tag, attrs):
         element = ElementTree.Element(_HTML_SVG_TAGS.get(tag, tag))
@@ -4869,10 +5323,15 @@ class _TextHTMLParser(HTMLParser):
                 # hidden inline element does not. Inside a
                 # cell the buffer is not the cell's runs, so
                 # only flush outside tables.
+                if tag == "summary" and self._summary_is_label():
+                    # A hidden label is still the label: a
+                    # second summary is ordinary content.
+                    self._details_target()["summary_seen"] = True
                 if not self._tables and tag in (
                         _BLOCK_TAGS | {"div", "section", "article",
                                        "ul", "ol", "dl", "table",
-                                       "figure"}):
+                                       "figure", "details",
+                                       "summary"}):
                     self._flush()
                 if tag not in self._VOID_TAGS:
                     self._hidden_stack.append(tag)
@@ -4913,7 +5372,8 @@ class _TextHTMLParser(HTMLParser):
                              "td", "th", "p"}}
         closes_p = _BLOCK_TAGS | {"div", "section", "article",
                                   "ul", "ol", "dl", "table",
-                                  "figure", "blockquote", "pre"}
+                                  "figure", "blockquote", "pre",
+                                  "details", "summary"}
         while self._visibility_stack and (
                 self._visibility_stack[-1][0]
                 in implied.get(tag, set())
@@ -4938,6 +5398,8 @@ class _TextHTMLParser(HTMLParser):
             self._pop_ruby_parts(
                 ("rt", "rb") if tag == "rt"
                 else ("rt", "rb", "rtc"))
+        if not self._skip_depth and not self._tables:
+            self._close_details_for_implied(tag)
         if tag in ("html", "body"):
             # Kept for a direction stated there; the blocks
             # inside inherit it (see _document_direction).
@@ -5045,8 +5507,71 @@ class _TextHTMLParser(HTMLParser):
             # states rides its words until it closes.
             self._tables[-1]["cell"][1].append(
                 (" ", None, frozenset()))
+            if tag in ("details", "summary"):
+                self._flattened_details += 1
             if tag not in ("br", "hr"):
                 self._push_emphasis(tag, dict(attrs))
+        elif tag in ("details", "summary") \
+                and not self._skip_depth:
+            values = dict(attrs)
+            target = self._cell_target_runs()
+            if target is not None:
+                # Inside a cell or caption the section
+                # flattens into it, summary then content
+                # separated by spaces, as in the XML path.
+                target.append((" ", None, frozenset()))
+                self._flattened_details += 1
+                self._push_emphasis(tag, values)
+            elif self._tables:
+                # Stray in a table, outside any cell: a
+                # transparent container, its words handled
+                # by the table logic around it.
+                self._flattened_details += 1
+                self._push_emphasis(tag, values)
+            elif tag == "summary" and self._summary_is_label():
+                # The label: words before it are content
+                # already, flushed to the section; what
+                # follows until </summary> is the label.
+                self._flush()
+                frame = self._details_target()
+                del self._block_stack[frame["block_depth"]:]
+                frame["summary_seen"] = True
+                frame["in_summary"] = True
+                frame["summary_table_depth"] = len(self._tables)
+                self._push_block_entry(tag, values)
+                self._push_emphasis(tag, values)
+            else:
+                # A section, a stray summary, or a second
+                # summary (ordinary content): a container
+                # lending its stated properties to the
+                # blocks inside, closing an open paragraph
+                # as a browser reads it.
+                self._flush()
+                if (self._block_stack
+                        and self._block_stack[-1][0] == "p"):
+                    self._block_stack.pop()
+                ancestor = (self._block_stack[-1]
+                            if self._block_stack else None)
+                self._push_block_entry(tag, values)
+                self._push_emphasis(tag, values)
+                if tag == "details":
+                    depth = sum(
+                        1 for frame in self._details_stack
+                        if not frame["flatten"])
+                    self._details_stack.append({
+                        "is_open": "open" in values,
+                        "summary_blocks": [], "blocks": [],
+                        "summary_seen": False,
+                        "in_summary": False,
+                        "summary_table_depth": 0,
+                        "ancestor": ancestor,
+                        "block_depth": len(self._block_stack),
+                        "list_depth": len(self._list_stack),
+                        "emphasis_depth": len(
+                            self._emphasis_stack),
+                        "table_depth": len(self._tables),
+                        "flatten": depth >= MAX_DETAILS_DEPTH,
+                    })
         elif (self._tables and not self._skip_depth
               and tag in _BLOCK_TAGS | {"div", "section", "article",
                                          "ul", "ol", "br"}):
@@ -5213,7 +5738,7 @@ class _TextHTMLParser(HTMLParser):
             self._hidden_stack.clear()
             if tag not in ("ul", "ol", "div", "section",
                            "article", "dl", "table", "body",
-                           "html"):
+                           "html", "details", "summary"):
                 return
         if self._svg_stack:
             wanted = _HTML_SVG_TAGS.get(tag, tag)
@@ -5271,7 +5796,70 @@ class _TextHTMLParser(HTMLParser):
               and tag in _CELL_BLOCK_TAGS):
             self._tables[-1]["cell"][1].append(
                 (" ", None, frozenset()))
+            if tag in ("details", "summary"):
+                self._flattened_details = max(
+                    0, self._flattened_details - 1)
             if tag not in ("br", "hr"):
+                self._pop_emphasis(tag)
+        elif tag in ("details", "summary") \
+                and not self._skip_depth:
+            if self._flattened_details:
+                # Flattened inside a cell, caption, or stray
+                # in a table: a separator where its words
+                # went, never closing an enclosing section.
+                self._flattened_details -= 1
+                target = self._cell_target_runs()
+                if target is not None:
+                    target.append((" ", None, frozenset()))
+                self._pop_emphasis(tag)
+            elif tag == "summary":
+                frame = self._details_target()
+                if frame is not None and frame["in_summary"]:
+                    # A table or nested section the label left
+                    # open ends with the label.
+                    while len(self._tables) > frame[
+                            "summary_table_depth"]:
+                        self._close_table()
+                    while (self._details_stack
+                           and self._details_stack[-1]
+                           is not frame):
+                        self._flush()
+                        self._close_details_frame()
+                    self._flush()
+                    frame["in_summary"] = False
+                    for position in range(
+                            len(self._block_stack) - 1, -1, -1):
+                        if self._block_stack[position][0] == tag:
+                            del self._block_stack[position:]
+                            break
+                elif any(entry[0] == tag
+                         for entry in self._block_stack):
+                    # A stray or second summary, ordinary
+                    # content: its words are a paragraph.
+                    self._flush()
+                    for position in range(
+                            len(self._block_stack) - 1, -1, -1):
+                        if self._block_stack[position][0] == tag:
+                            del self._block_stack[position:]
+                            break
+                self._pop_emphasis(tag)
+            elif self._details_stack:
+                frame = self._details_stack[-1]
+                # A table the section left open ends with it;
+                # its rows are the section's content.
+                while len(self._tables) > frame["table_depth"]:
+                    self._close_table()
+                self._flush()
+                if frame["in_summary"]:
+                    self._pop_emphasis("summary")
+                self._close_details_frame()
+                for position in range(
+                        len(self._block_stack) - 1, -1, -1):
+                    if self._block_stack[position][0] == tag:
+                        del self._block_stack[position:]
+                        break
+                self._pop_emphasis(tag)
+            else:
                 self._pop_emphasis(tag)
         elif (self._tables and not self._skip_depth
               and tag in _BLOCK_TAGS | {"div", "section", "article",
@@ -5393,7 +5981,14 @@ class _TextHTMLParser(HTMLParser):
             self._finish_svg()
         while self._tables:  # tables the chapter never closed
             self._close_table()
+        # Sections the chapter never closed end here, an
+        # unclosed summary with them; one whose ancestor
+        # already closed ends before the words that followed
+        # it, which the flush then places outside it.
+        self._close_orphaned_details()
         self._flush()
+        while self._details_stack:
+            self._close_details_frame()
 
 
 def _xml_stylesheet_rules(root, stylesheet_loader) -> list:
@@ -5446,7 +6041,7 @@ def _chapter_from_bytes(data: bytes, fallback_title: str,
         return EpubChapter(
             title=title or fallback_title,
             paragraphs=[b for b in blocks if isinstance(b, str)],
-            images=[b for b in blocks if isinstance(b, EpubImage)],
+            images=_block_images(blocks),
             blocks=blocks,
         )
     rules = _xml_stylesheet_rules(root, stylesheet_loader)
@@ -5474,7 +6069,7 @@ def _chapter_from_bytes(data: bytes, fallback_title: str,
     return EpubChapter(
         title=title or fallback_title,
         paragraphs=[b for b in blocks if isinstance(b, str)],
-        images=[b for b in blocks if isinstance(b, EpubImage)],
+        images=_block_images(blocks),
         blocks=blocks)
 
 
@@ -5668,7 +6263,7 @@ def extract_epub_text(data: bytes) -> EpubText:
             # ``chapter.images``.
             vetted: list[EpubImage] = []
             vetted_by_raw: dict[int, EpubImage] = {}
-            for image in (b for b in kept if isinstance(b, EpubImage)):
+            for image in _block_images(kept):
                 if image_count >= MAX_IMAGES:
                     result.truncated = True
                     break
@@ -5696,11 +6291,8 @@ def extract_epub_text(data: bytes) -> EpubText:
                 vetted_by_raw[id(image)] = vetted_image
                 image_count += 1
             chapter.images = vetted
-            chapter.blocks = _normalize_scene_breaks([
-                b if isinstance(b, str) else vetted_by_raw[id(b)]
-                for b in kept
-                if isinstance(b, str) or id(b) in vetted_by_raw
-            ])
+            chapter.blocks = _normalize_scene_breaks(
+                _replace_images(kept, vetted_by_raw))
             chapter.paragraphs = [
                 b for b in chapter.blocks if isinstance(b, str)]
             result.chapters.append(chapter)
@@ -5723,47 +6315,30 @@ def extract_epub_text(data: bytes) -> EpubText:
     link_count = 0
     for position, chapter in enumerate(result.chapters):
         path = chapter_paths[position]
-        for block in chapter.blocks:
-            if not isinstance(block, EpubParagraph):
+        # A row's segments share its cells' link runs, and a
+        # link inside a ruby base or annotation, a section's
+        # summary, or its folded content is vetted like any
+        # other; vet each run once, whichever list reaches it
+        # first, so the link cap counts it once.
+        seen: set = set()
+        for segment in _link_segments(chapter.blocks):
+            if id(segment) in seen:
                 continue
-            # A row's segments share its cells' link runs; vet
-            # each run once, whichever list reaches it first, so
-            # a link in a cell is vetted like any other and the
-            # link cap counts it once.
-            seen: set = set()
-            runs = list(block.segments)
-            for cell in block.cells:
-                runs.extend(cell.segments)
-            # A link inside a ruby base or annotation (or
-            # around the whole group, which extraction states
-            # as a link part on each side) is vetted like any
-            # other; the row/cell sharing above still counts
-            # it once, by identity.
-            expanded: list = []
-            for segment in runs:
-                if isinstance(segment, EpubRuby):
-                    expanded.extend(
-                        part for _role, part in segment.parts)
-                else:
-                    expanded.append(segment)
-            for segment in expanded:
-                if id(segment) in seen:
-                    continue
-                seen.add(id(segment))
-                if not isinstance(segment, EpubLink):
-                    continue
-                href, segment.href = segment.href, ""
-                if link_count >= MAX_LINKS:
-                    result.truncated = True
-                    continue
-                link_count += 1
-                if href.startswith("#"):
-                    segment.chapter = position
-                elif path is not None:
-                    target = _resolve_relative(
-                        posixpath.dirname(path), href)
-                    if target is not None:
-                        segment.chapter = chapter_by_path.get(target)
+            seen.add(id(segment))
+            if not isinstance(segment, EpubLink):
+                continue
+            href, segment.href = segment.href, ""
+            if link_count >= MAX_LINKS:
+                result.truncated = True
+                continue
+            link_count += 1
+            if href.startswith("#"):
+                segment.chapter = position
+            elif path is not None:
+                target = _resolve_relative(
+                    posixpath.dirname(path), href)
+                if target is not None:
+                    segment.chapter = chapter_by_path.get(target)
     if not result.chapters:
         raise EpubTextError("EPUB reading order lists no readable chapters")
     return result

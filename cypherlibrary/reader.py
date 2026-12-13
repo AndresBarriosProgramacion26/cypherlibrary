@@ -53,6 +53,7 @@ from urllib.parse import parse_qs, quote, urlparse
 
 from .catalog import CatalogRecord, Collection
 from .epub_text import (
+    EpubDetails,
     EpubEmphasis,
     EpubLink,
     EpubParagraph,
@@ -105,6 +106,7 @@ vertical-align:top}
 th{background:#f0ead8}
 dt{font-weight:bold;margin-top:.6rem} dd{margin-left:1.5rem}
 mark{background:#f7e08b;color:inherit;padding:0 .1rem}
+details{margin:1rem 0} summary{cursor:pointer}
 code{font-family:ui-monospace,monospace;font-size:.92em;background:#f0ead8;
 padding:.05rem .3rem;border-radius:.25rem}
 """.strip()
@@ -903,10 +905,299 @@ class Reader:
         )
         return _page(title, body)
 
+    def _summary_html(self, blocks, work_id: str,
+                      state: dict, depth: int) -> str:
+        """A section's label inside its ``<summary>``: the
+        summary blocks' escaped segments in order (emphasis
+        and vetted internal links as elsewhere), an image
+        stated on the label shown on it, a nested section
+        rebuilt inside it. No paragraph wrapper and no
+        attribute or style from the book."""
+        pieces = []
+        for block in blocks:
+            if isinstance(block, EpubDetails):
+                pieces.append(self._details_html(
+                    block, work_id, state, depth + 1))
+            elif isinstance(block, str):
+                if state["budget"] <= 0:
+                    state["truncated"] = True
+                    state["cut"] = True
+                    break
+                if (isinstance(block, EpubParagraph)
+                        and len(block) <= state["budget"]
+                        and getattr(block, "kind", "p") != "hr"):
+                    pieces.append(_paragraph_html(block))
+                else:
+                    pieces.append(
+                        _esc(block[:state["budget"]]))
+                if len(block) > state["budget"]:
+                    state["truncated"] = True
+                    state["cut"] = True
+                    state["budget"] = 0
+                    break
+                state["budget"] -= len(block)
+            else:
+                pieces.append(
+                    f'<img src="/image/{quote(work_id)}/'
+                    f'{block.index}" alt="{_esc(block.alt)}" '
+                    f'loading="lazy" style="max-width:100%">')
+        return " ".join(piece for piece in pieces if piece)
+
+    def _details_html(self, block: EpubDetails, work_id: str,
+                      state: dict, depth: int = 0) -> str:
+        """One collapsible section rebuilt bare: a
+        ``<details>`` carrying only the book's stated
+        ``open`` (present only when the book stated it), a
+        bare ``<summary>`` around the escaped label when the
+        book stated one (without one, the browser supplies
+        its own default label), and the content blocks
+        rendered as at chapter level. No other attribute or
+        style from the book is read, and no script is needed:
+        the browser's own disclosure folds the content, at
+        the reader's own styling. The display budget counts
+        the section's plain text, summary and content alike."""
+        summary_blocks = getattr(block, "summary_blocks", [])
+        content = getattr(block, "blocks", [])
+        if not isinstance(summary_blocks, list):
+            summary_blocks = []
+        if not isinstance(content, list):
+            content = []
+        if not summary_blocks and not content:
+            return ""
+        if depth >= 16:
+            # Extraction caps nesting far below this; a
+            # hand-built section past it reads as its plain
+            # text, escaped.
+            shown = _esc(str(block)[:state["budget"]])
+            if len(block) > state["budget"]:
+                state["truncated"] = True
+                state["cut"] = True
+                state["budget"] = 0
+            else:
+                state["budget"] -= len(block)
+            return f"<p>{shown}</p>" if shown else ""
+        if state["budget"] <= 0 and len(block) > 0:
+            state["truncated"] = True
+            state["cut"] = True
+            return ""
+        budget_before = state["budget"]
+        parts = ["<details open>" if block.is_open is True
+                 else "<details>"]
+        if summary_blocks:
+            parts.append(
+                "<summary>"
+                + self._summary_html(
+                    summary_blocks, work_id, state, depth)
+                + "</summary>")
+        if not state["cut"]:
+            parts.append(self._epub_blocks_html(
+                content, work_id, state, depth + 1))
+        parts.append("</details>")
+        if len(block) > budget_before:
+            state["truncated"] = True
+            state["cut"] = True
+            state["budget"] = 0
+        elif not state["cut"]:
+            state["budget"] = budget_before - len(block)
+        return "".join(parts)
+
+    def _epub_blocks_html(self, blocks, work_id: str,
+                          state: dict, depth: int = 0) -> str:
+        """One block flow as HTML — a chapter's, or a
+        collapsible section's content — with lists, tables,
+        and definition lists grouped where they run together.
+        ``state`` carries the display budget across chapters
+        and sections: text past it and everything placed
+        after it stays out, and the cut is reported there."""
+        parts = []
+        in_list = ""  # "ul"/"ol" while a list is open
+        list_numbered = False  # an item carried its number
+        in_table = False
+        in_dl = False
+        for block in blocks:
+            is_item = (isinstance(block, str)
+                       and getattr(block, "kind", "p") == "li")
+            is_row = (isinstance(block, str)
+                      and getattr(block, "kind", "p") == "tr")
+            is_definition = (isinstance(block, str) and getattr(
+                block, "kind", "p") in ("dt", "dd"))
+            if in_list and not is_item:
+                parts.append(f"</{in_list}>")
+                in_list = ""
+                list_numbered = False
+            if in_table and not is_row:
+                parts.append("</table></div>")
+                in_table = False
+            if in_dl and not is_definition:
+                parts.append("</dl>")
+                in_dl = False
+            if isinstance(block, EpubDetails):
+                parts.append(self._details_html(
+                    block, work_id, state, depth))
+                if state["cut"]:
+                    break
+            elif isinstance(block, str):
+                if state["budget"] <= 0:
+                    if in_table:
+                        parts.append("</table></div>")
+                        in_table = False
+                    if in_dl:
+                        parts.append("</dl>")
+                        in_dl = False
+                    state["truncated"] = True
+                    state["cut"] = True
+                    break
+                if (isinstance(block, EpubParagraph)
+                        and len(block) <= state["budget"]):
+                    inner = _paragraph_html(block)
+                else:
+                    inner = _esc(block[:state["budget"]])
+                if is_row and len(block) <= state["budget"]:
+                    # Consecutive rows are one table, wrapped
+                    # so a wide one scrolls sideways on a
+                    # small screen instead of breaking the page.
+                    if not in_table:
+                        parts.append(
+                            '<div class="tablewrap"><table>')
+                        in_table = True
+                    parts.append(_row_html(block, inner))
+                elif is_item:
+                    # An ordered list keeps its numbers: the
+                    # extraction counted each item (start,
+                    # value, reversed), and the value rides
+                    # here so a screen reader announces the
+                    # book's own numbering. A continuation
+                    # paragraph of a numbered item reads as a
+                    # paragraph, never as a renumbered item.
+                    list_kind = getattr(block, "list_kind", "")
+                    if list_kind not in ("ul", "ol"):
+                        list_kind = "ul"
+                    value = getattr(block, "list_value", None)
+                    if not isinstance(value, int) or isinstance(
+                            value, bool):
+                        value = None
+                    if (list_kind == "ol" and value is None
+                            and in_list == "ol" and list_numbered):
+                        parts.append("</ol>")
+                        in_list = ""
+                        list_numbered = False
+                        parts.append(
+                            f"<p{_dir_attr(block)}"
+                            f"{_align_attr(block)}>{inner}</p>")
+                    else:
+                        if in_list and (in_list != list_kind
+                                        or getattr(block,
+                                                   "list_new",
+                                                   False)):
+                            parts.append(f"</{in_list}>")
+                            in_list = ""
+                            list_numbered = False
+                        if not in_list:
+                            parts.append(f"<{list_kind}>")
+                            in_list = list_kind
+                        marker = (f' value="{value}"'
+                                  if list_kind == "ol"
+                                  and value is not None else "")
+                        if value is not None:
+                            list_numbered = True
+                        # The book's marker style (letters,
+                        # roman numerals, a bullet shape),
+                        # re-checked against the allowlist so
+                        # no book CSS text reaches the page;
+                        # combined with any stated alignment
+                        # in one style attribute.
+                        declarations = []
+                        align = getattr(block, "align", "")
+                        if align in ("left", "right", "center",
+                                     "justify", "start",
+                                     "end"):
+                            declarations.append(
+                                f"text-align:{align}")
+                        declarations.extend(
+                            _indent_declarations(block))
+                        declarations.extend(
+                            _line_height_declarations(block))
+                        declarations.extend(
+                            _inset_declarations(block))
+                        declarations.extend(
+                            _shaded_declarations(block))
+                        declarations.extend(
+                            _bordered_declarations(block))
+                        declarations.extend(
+                            _break_declarations(block))
+                        list_style = getattr(
+                            block, "list_style", "")
+                        if list_style in (
+                                "decimal",
+                                "decimal-leading-zero",
+                                "lower-alpha", "upper-alpha",
+                                "lower-roman", "upper-roman",
+                                "disc", "circle", "square",
+                                "none"):
+                            declarations.append(
+                                "list-style-type:" + list_style)
+                        style = (' style="' + ";".join(declarations)
+                                 + '"' if declarations else "")
+                        parts.append(
+                            f"<li{marker}{_dir_attr(block)}"
+                            f"{style}>{inner}</li>")
+                elif is_definition:
+                    # A glossary keeps its term/definition
+                    # pairing: consecutive terms and
+                    # descriptions are one definition list, so
+                    # a screen reader announces which
+                    # definition belongs to which term. The
+                    # kind is extraction's allowlist (dt/dd),
+                    # never book markup.
+                    if not in_dl:
+                        parts.append("<dl>")
+                        in_dl = True
+                    kind = block.kind
+                    parts.append(
+                        f"<{kind}{_dir_attr(block)}"
+                        f"{_align_attr(block)}>"
+                        f"{inner}</{kind}>")
+                else:
+                    # A row the state["budget"] cuts mid-way reads as
+                    # its escaped plain text, never as half a
+                    # table row.
+                    if in_table:
+                        parts.append("</table></div>")
+                        in_table = False
+                    parts.append(_block_html(block, inner))
+                if len(block) > state["budget"]:
+                    state["truncated"] = True
+                    state["cut"] = True
+                    state["budget"] = 0
+                    break
+                state["budget"] -= len(block)
+            else:
+                image = block
+                caption = (
+                    f"<figcaption>{_esc(image.alt)}</figcaption>"
+                    if image.alt else ""
+                )
+                parts.append(
+                    f'<figure><img src="/image/{quote(work_id)}/'
+                    f'{image.index}" alt="{_esc(image.alt)}" '
+                    f'loading="lazy" style="max-width:100%">{caption}'
+                    "</figure>"
+                )
+        if in_list:
+            parts.append(f"</{in_list}>")
+        if in_table:
+            parts.append("</table></div>")
+        if in_dl:
+            parts.append("</dl>")
+        return "".join(parts)
+
+
     def _epub_body(self, data: bytes, work_id: str) -> str:
         """Chapters as escaped plain text, with the images
         each chapter embeds shown where the chapter places them in
-        reading order, a contents list, and the book's internal
+        reading order, collapsible sections rebuilt as bare
+        ``<details>``/``<summary>`` the browser folds without
+        script, a contents list, and the book's internal
         links (footnotes, cross-references) jumping between
         chapters. The book's markup was parsed only to recover its
         words, image references, and link targets (``epub_text``);
@@ -939,11 +1230,11 @@ class Reader:
             )
             parts.append(
                 f"<h2>Contents</h2><ol>{items}</ol>")
-        budget = MAX_READ_CHARS
-        shown_truncated = book.truncated
+        state = {"budget": MAX_READ_CHARS,
+                 "truncated": book.truncated, "cut": False}
         for position, chapter in enumerate(book.chapters):
-            if budget <= 0:
-                shown_truncated = True
+            if state["budget"] <= 0:
+                state["truncated"] = True
                 break
             parts.append(
                 f'<h2 id="chapter-{position}">'
@@ -954,184 +1245,12 @@ class Reader:
             # them. The display budget cuts the flow the same way
             # the extraction cap does — text past the budget and
             # everything placed after it stays out.
-            cut = False
-            in_list = ""  # "ul"/"ol" while a list is open
-            list_numbered = False  # an item carried its number
-            in_table = False
-            in_dl = False
-            for block in chapter.blocks:
-                is_item = (isinstance(block, str)
-                           and getattr(block, "kind", "p") == "li")
-                is_row = (isinstance(block, str)
-                          and getattr(block, "kind", "p") == "tr")
-                is_definition = (isinstance(block, str) and getattr(
-                    block, "kind", "p") in ("dt", "dd"))
-                if in_list and not is_item:
-                    parts.append(f"</{in_list}>")
-                    in_list = ""
-                    list_numbered = False
-                if in_table and not is_row:
-                    parts.append("</table></div>")
-                    in_table = False
-                if in_dl and not is_definition:
-                    parts.append("</dl>")
-                    in_dl = False
-                if isinstance(block, str):
-                    if budget <= 0:
-                        if in_table:
-                            parts.append("</table></div>")
-                            in_table = False
-                        if in_dl:
-                            parts.append("</dl>")
-                            in_dl = False
-                        shown_truncated = True
-                        cut = True
-                        break
-                    if (isinstance(block, EpubParagraph)
-                            and len(block) <= budget):
-                        inner = _paragraph_html(block)
-                    else:
-                        inner = _esc(block[:budget])
-                    if is_row and len(block) <= budget:
-                        # Consecutive rows are one table, wrapped
-                        # so a wide one scrolls sideways on a
-                        # small screen instead of breaking the page.
-                        if not in_table:
-                            parts.append(
-                                '<div class="tablewrap"><table>')
-                            in_table = True
-                        parts.append(_row_html(block, inner))
-                    elif is_item:
-                        # An ordered list keeps its numbers: the
-                        # extraction counted each item (start,
-                        # value, reversed), and the value rides
-                        # here so a screen reader announces the
-                        # book's own numbering. A continuation
-                        # paragraph of a numbered item reads as a
-                        # paragraph, never as a renumbered item.
-                        list_kind = getattr(block, "list_kind", "")
-                        if list_kind not in ("ul", "ol"):
-                            list_kind = "ul"
-                        value = getattr(block, "list_value", None)
-                        if not isinstance(value, int) or isinstance(
-                                value, bool):
-                            value = None
-                        if (list_kind == "ol" and value is None
-                                and in_list == "ol" and list_numbered):
-                            parts.append("</ol>")
-                            in_list = ""
-                            list_numbered = False
-                            parts.append(
-                                f"<p{_dir_attr(block)}"
-                                f"{_align_attr(block)}>{inner}</p>")
-                        else:
-                            if in_list and (in_list != list_kind
-                                            or getattr(block,
-                                                       "list_new",
-                                                       False)):
-                                parts.append(f"</{in_list}>")
-                                in_list = ""
-                                list_numbered = False
-                            if not in_list:
-                                parts.append(f"<{list_kind}>")
-                                in_list = list_kind
-                            marker = (f' value="{value}"'
-                                      if list_kind == "ol"
-                                      and value is not None else "")
-                            if value is not None:
-                                list_numbered = True
-                            # The book's marker style (letters,
-                            # roman numerals, a bullet shape),
-                            # re-checked against the allowlist so
-                            # no book CSS text reaches the page;
-                            # combined with any stated alignment
-                            # in one style attribute.
-                            declarations = []
-                            align = getattr(block, "align", "")
-                            if align in ("left", "right", "center",
-                                         "justify", "start",
-                                         "end"):
-                                declarations.append(
-                                    f"text-align:{align}")
-                            declarations.extend(
-                                _indent_declarations(block))
-                            declarations.extend(
-                                _line_height_declarations(block))
-                            declarations.extend(
-                                _inset_declarations(block))
-                            declarations.extend(
-                                _shaded_declarations(block))
-                            declarations.extend(
-                                _bordered_declarations(block))
-                            declarations.extend(
-                                _break_declarations(block))
-                            list_style = getattr(
-                                block, "list_style", "")
-                            if list_style in (
-                                    "decimal",
-                                    "decimal-leading-zero",
-                                    "lower-alpha", "upper-alpha",
-                                    "lower-roman", "upper-roman",
-                                    "disc", "circle", "square",
-                                    "none"):
-                                declarations.append(
-                                    "list-style-type:" + list_style)
-                            style = (' style="' + ";".join(declarations)
-                                     + '"' if declarations else "")
-                            parts.append(
-                                f"<li{marker}{_dir_attr(block)}"
-                                f"{style}>{inner}</li>")
-                    elif is_definition:
-                        # A glossary keeps its term/definition
-                        # pairing: consecutive terms and
-                        # descriptions are one definition list, so
-                        # a screen reader announces which
-                        # definition belongs to which term. The
-                        # kind is extraction's allowlist (dt/dd),
-                        # never book markup.
-                        if not in_dl:
-                            parts.append("<dl>")
-                            in_dl = True
-                        kind = block.kind
-                        parts.append(
-                            f"<{kind}{_dir_attr(block)}"
-                            f"{_align_attr(block)}>"
-                            f"{inner}</{kind}>")
-                    else:
-                        # A row the budget cuts mid-way reads as
-                        # its escaped plain text, never as half a
-                        # table row.
-                        if in_table:
-                            parts.append("</table></div>")
-                            in_table = False
-                        parts.append(_block_html(block, inner))
-                    if len(block) > budget:
-                        shown_truncated = True
-                        cut = True
-                        budget = 0
-                        break
-                    budget -= len(block)
-                else:
-                    image = block
-                    caption = (
-                        f"<figcaption>{_esc(image.alt)}</figcaption>"
-                        if image.alt else ""
-                    )
-                    parts.append(
-                        f'<figure><img src="/image/{quote(work_id)}/'
-                        f'{image.index}" alt="{_esc(image.alt)}" '
-                        f'loading="lazy" style="max-width:100%">{caption}'
-                        "</figure>"
-                    )
-            if in_list:
-                parts.append(f"</{in_list}>")
-            if in_table:
-                parts.append("</table></div>")
-            if in_dl:
-                parts.append("</dl>")
-            if cut:
+            parts.append(self._epub_blocks_html(
+                chapter.blocks, work_id, state))
+            if state["cut"]:
                 break
-        if shown_truncated:
+
+        if state["truncated"]:
             parts.append(
                 "<p class=\"meta\">Shown in part; download for the "
                 "full verified book.</p>"

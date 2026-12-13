@@ -618,7 +618,36 @@ closing a base/annotation by implication and an unclosed
 ruby ending with its block; a hidden ruby or annotation
 stays hidden, a stray ``<rt>`` is an annotation with no
 base, and complex double-sided ``<rtc>`` grouping and
-nested ruby flatten to annotations in order)
+nested ruby flatten to annotations in order),
+and collapsible sections (``<details>``/``<summary>`` kept
+as one ``EpubDetails`` group whose plain text is the
+summary's words then the content blocks' words — the first
+``<summary>`` child is the always-visible label wherever
+it sits, a second summary and a summary nested in a
+container are ordinary content, content stated before the
+summary is still content shown after the label, a stray
+summary is an ordinary paragraph, and a section with no
+summary carries no label blocks — the reader rebuilding a
+bare ``<details>``/``<summary>`` carrying only the book's
+stated ``open`` by presence, no other attribute or style
+from the book, the browser's own disclosure folding the
+content with no script at the reader's own styling and
+supplying its default label when none is stated, while
+search reads summary then content; emphasis, vetted
+internal links, and images inside the summary or the
+content survive and are vetted like any other, nested
+sections and sections in containers, list items, and
+paragraphs included, XHTML and HTML-fallback alike, sloppy
+HTML closing a section with its item and an unclosed
+section or summary ending with its chapter; a hidden
+section, label, or content — ``display: none``, the
+``hidden`` attribute, ``visibility: hidden``, stated zero
+opacity, stylesheet rules, skipped markup — stays hidden,
+empty sections are dropped and nesting past eight levels
+flattens into the enclosing section so a hostile chapter
+cannot flood the page with widgets, and a section inside
+a table cell or caption flattens into it, summary then
+content separated by spaces)
 for footnote
 markers and formula indices, nested,
 around and inside links and table cells, wrapping whole
