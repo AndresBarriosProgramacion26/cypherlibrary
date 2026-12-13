@@ -250,7 +250,13 @@ multiline), and a name with no visible character is refused.
   action, and by default it refuses loopback/private/reserved
   literal addresses and local hostnames, so a hostile announcement
   cannot turn a node into a probe of its own local network; LAN
-  volunteers opt in with `allow_private`.
+  volunteers opt in with `allow_private`. The judgement is by the
+  address named, in every spelling the resolver accepts (`127.1`,
+  the single integer `2130706433`, hex, octal, percent-encoded
+  hostnames, trailing-dot `localhost.`), and a numeric-looking host
+  that names no valid address fails closed. Peer addresses and
+  fetch-list URLs state internationalised names in punycode; a raw
+  Unicode hostname is refused.
 - A **peer directory** (`cl1dir-…`) is anyone's signed list of
   announcements. Readers choose which directories to read, as they
   choose curators; a publisher can omit or include but cannot forge

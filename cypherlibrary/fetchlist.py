@@ -155,6 +155,9 @@ def url_problem(url: str, *, allow_http: bool = False,
         return f"unsupported URL scheme {parsed.scheme!r}"
     if not parsed.hostname:
         return "url has no host"
+    if not parsed.hostname.isascii():
+        return ("url host is not ASCII; state an internationalised "
+                "name in its punycode spelling")
     if parsed.username or parsed.password:
         return "url embeds credentials"
     if parsed.fragment:
@@ -249,9 +252,10 @@ def parse_fetch_list(data: bytes, *, allow_http: bool = False,
             continue
         entry.tags = list(tags)
         sha256 = raw.get("sha256", "")
-        if sha256 and (not isinstance(sha256, str) or len(sha256) != 64
-                       or any(ch not in "0123456789abcdefABCDEF"
-                              for ch in sha256)):
+        if not isinstance(sha256, str) or (sha256 and (
+                len(sha256) != 64
+                or any(ch not in "0123456789abcdefABCDEF"
+                       for ch in sha256))):
             entry.problem = "sha256 must be 64 hex characters"
             continue
         entry.sha256 = sha256.lower()

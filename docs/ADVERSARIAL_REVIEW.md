@@ -482,3 +482,28 @@ audit — that remains a v1.0 roadmap item.
   prints as defense in depth. Remaining: homoglyph look-alikes
   and other purely visual spoofing are not detectable this way —
   the curator key, not the title's appearance, is the identity.
+- **Alternate address spellings bypassed the LAN refusal
+  (address-encoding slice, 2026-12-13).** The private-address
+  judgement recognised only dotted-quad IPv4, so a fetch list (or a
+  hostile peer announcement fed to `sync-known`, or a redirect)
+  naming `127.1`, the single integer `2130706433`, hex
+  `0x7f000001`, or octal `0177.0.0.1` was classified as a public
+  DNS name and dialed — reproduced downloading from a loopback
+  server without `--allow-private`. Percent-encoded hostnames
+  (`%31%32%37.0.0.1`, decoded by the HTTP stack) and trailing-dot
+  `localhost.` / `shelf.local.` slipped the same check, fullwidth
+  digits and ideographic dots IDNA-map onto `127.0.0.1`, and a
+  fetch-list `sha256` that was falsy but not a string (`[]`, `0`,
+  `null`) crashed the CLI instead of skipping the entry. Fix: one
+  shared judgement parses every inet_aton spelling (1–4 parts,
+  decimal/hex/octal, last part filling the remaining bytes),
+  IDNA-maps Unicode hosts before judging, refuses percent-encoded
+  hostnames, strips trailing dots for local names, and fails
+  closed on numeric-looking hosts that name no valid address;
+  reachability names the real kind (`2130706433` is loopback);
+  raw Unicode hostnames are refused with punycode advice in peer
+  addresses and fetch-list URLs; a non-string `sha256` skips its
+  entry. Remaining: a public DNS name that resolves inside the
+  operator's network is still not detected (validation does not
+  resolve), and an explicitly typed `sync <url>` / `check-address`
+  still dials exactly what the operator named.

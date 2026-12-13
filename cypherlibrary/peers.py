@@ -85,9 +85,120 @@ def is_valid_peer_address(address: object) -> bool:
         return False
     if not parsed.hostname or parsed.username or parsed.password:
         return False
+    if not parsed.hostname.isascii():
+        # The HTTP stack cannot dial a raw Unicode hostname; an
+        # internationalised name travels in its punycode spelling.
+        return False
     if parsed.fragment:
         return False
     return port is None or 1 <= port <= 65535
+
+
+def _numeric_part(part: str) -> int | None:
+    """One inet_aton-style address part (decimal, ``0x`` hex, or
+    leading-zero octal), or None when the part is not numeric in any
+    of those spellings. A part too long to name an IPv4 value still
+    counts as numeric — it is out of range, not a DNS label."""
+    if not part or len(part) > 12:
+        return None
+    lowered = part.lower()
+    try:
+        if lowered.startswith("0x"):
+            digits = lowered[2:]
+            if digits and all(c in "0123456789abcdef" for c in digits):
+                return int(digits, 16)
+            return None
+        if not part.isdigit():
+            return None
+        if len(part) > 1 and part.startswith("0"):
+            if all(c in "01234567" for c in part):
+                return int(part, 8)
+            return None  # "08" is not octal and not a DNS label either
+        return int(part, 10)
+    except ValueError:
+        return None
+
+
+def _host_literal(hostname: str) -> tuple[object | None, bool]:
+    """Judge a hostname without resolving it.
+
+    Returns ``(ip, numeric)``: the literal IP the hostname names, if
+    any, and whether it is numeric-looking at all. The resolver
+    accepts far more spellings than dotted-quad — ``127.1``, the
+    single integer ``2130706433``, hex ``0x7f000001``, octal
+    ``0177.0.0.1`` — and percent-encoded hostnames are decoded by
+    the HTTP stack, so every spelling is judged by the address it
+    names. A numeric-looking host that names no valid address fails
+    closed: no legitimate DNS name ends in a numeric label."""
+    host = hostname.lower().rstrip(".")
+    try:
+        return ipaddress.ip_address(host), True
+    except ValueError:
+        pass
+    if not host.isascii():
+        # IDNA maps fullwidth digits and ideographic dots onto the
+        # ASCII spelling (１２７。0。0。1 is 127.0.0.1); judge the
+        # mapped name, not the raw one.
+        try:
+            host = host.encode("idna").decode("ascii").rstrip(".")
+        except (UnicodeError, ValueError):
+            return None, True
+        try:
+            return ipaddress.ip_address(host), True
+        except ValueError:
+            pass
+    if "%" in host:
+        # Percent-encoding is decoded before dialing ("%31%32%37.0.0.1"
+        # reaches 127.0.0.1) and is never part of a real DNS name.
+        return None, True
+    parts = host.split(".")
+    if not 1 <= len(parts) <= 4:
+        return None, False
+    values = [_numeric_part(part) for part in parts]
+    if any(value is None for value in values):
+        # Numeric-looking only when every label is a digit string or
+        # a 0x-hex string; "08.0.0.1" and friends still fail closed
+        # via this branch, while "abc123.example" stays a DNS name.
+        def numeric_label(part: str) -> bool:
+            lowered = part.lower()
+            if lowered.startswith("0x"):
+                return len(lowered) > 2 and all(
+                    c in "0123456789abcdef" for c in lowered[2:])
+            return part.isdigit()
+
+        return None, all(numeric_label(part) for part in parts)
+    # inet_aton widths: leading parts are single bytes, the last
+    # part fills every remaining byte.
+    if any(value > 255 for value in values[:-1]):
+        return None, True
+    last_bits = 8 * (5 - len(values))
+    if values[-1] >= 1 << last_bits:
+        return None, True
+    packed = 0
+    for value in values[:-1]:
+        packed = (packed << 8) | value
+    packed = (packed << last_bits) | values[-1]
+    return ipaddress.IPv4Address(packed), True
+
+
+def literal_ip_for_host(hostname: str):
+    """The literal IP a hostname names in any spelling the resolver
+    accepts, or None for a DNS name (or a numeric-looking host that
+    names no valid address — see :func:`is_public_address`)."""
+    return _host_literal(hostname)[0]
+
+
+def is_local_hostname(hostname: str) -> bool:
+    """``localhost`` and the local suffixes, trailing dot included:
+    ``localhost.`` is the same name to the resolver."""
+    host = hostname.lower().rstrip(".")
+    if not host.isascii():
+        try:
+            host = host.encode("idna").decode("ascii").rstrip(".")
+        except (UnicodeError, ValueError):
+            return False
+    return host == "localhost" or host.endswith(
+        (".localhost", ".local", ".internal"))
 
 
 def is_public_address(address: str) -> bool:
@@ -95,14 +206,17 @@ def is_public_address(address: str) -> bool:
     IP or a local hostname. Hostnames are not resolved here (that would
     make validation depend on DNS), so a public name that resolves to
     a private address is a known limit, documented in the threat
-    model; literal-address probing is refused by default."""
+    model; literal-address probing is refused by default — in every
+    spelling the resolver accepts, not only dotted-quad."""
     hostname = urlparse(address).hostname or ""
-    if hostname in ("localhost",) or hostname.endswith((".localhost", ".local", ".internal")):
+    if is_local_hostname(hostname):
         return False
-    try:
-        ip = ipaddress.ip_address(hostname)
-    except ValueError:
-        return True  # a DNS name; resolution is the operator's risk to see
+    ip, numeric = _host_literal(hostname)
+    if ip is None:
+        # A DNS name; resolution is the operator's risk to see. A
+        # numeric-looking host that named no valid address is not a
+        # DNS name and fails closed.
+        return not numeric
     # is_global alone is not enough: multicast addresses report
     # is_global in the standard library, and no shelf lives at one.
     return ip.is_global and not ip.is_multicast and not ip.is_unspecified

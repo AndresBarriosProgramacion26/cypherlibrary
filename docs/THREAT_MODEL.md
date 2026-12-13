@@ -591,8 +591,12 @@ says plainly which is which.
 - **A hostile fetch list.** `fetch-list` takes a list someone else
   wrote and, with `--apply`, dials its URLs and signs what comes
   back. So the dry run dials nothing, fetching is HTTPS-only with
-  loopback/private/local literal addresses refused (a shared list
-  must not probe the curator's LAN), every redirect hop is
+  loopback/private/local literal addresses refused in every
+  spelling the resolver accepts — `127.1`, the single integer
+  `2130706433`, hex, octal, percent-encoded hostnames, trailing-dot
+  `localhost.` (a shared list must not probe the curator's LAN;
+  the same judgement guards `sync-known` against hostile peer
+  announcements) — every redirect hop is
   re-checked with no HTTPS-to-HTTP downgrade, downloads are capped
   per work and in total, bytes must match the stated format and
   any `sha256` pin, and a work with rights stated nowhere is

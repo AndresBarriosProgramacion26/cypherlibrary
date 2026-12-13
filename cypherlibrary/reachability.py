@@ -41,7 +41,12 @@ import urllib.request
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
-from .peers import is_public_address, is_valid_peer_address
+from .peers import (
+    is_local_hostname,
+    is_public_address,
+    is_valid_peer_address,
+    literal_ip_for_host,
+)
 from .socks import make_proxy_opener, parse_proxy
 from .statefile import loads_bounded_json
 
@@ -96,9 +101,7 @@ def assess_address(address: str) -> AddressAssessment:
         )
     hostname = (urlparse(address).hostname or "").lower()
     dialed = is_public_address(address)
-    if hostname == "localhost" or hostname.endswith(
-        (".localhost", ".local", ".internal")
-    ):
+    if is_local_hostname(hostname):
         return AddressAssessment(
             address, "local_name", False,
             ("a local hostname: it means this machine or this LAN only, "
@@ -113,9 +116,17 @@ def assess_address(address: str) -> AddressAssessment:
              "check-address --proxy), never by direct dialing or "
              "local DNS; no port forwarding is involved",),
         )
-    try:
-        ip = ipaddress.ip_address(hostname)
-    except ValueError:
+    # Every spelling the resolver accepts (127.1, 2130706433,
+    # 0x7f000001, octal) is judged by the address it names.
+    ip = literal_ip_for_host(hostname)
+    if ip is None:
+        if not dialed:
+            return AddressAssessment(
+                address, "reserved", False,
+                ("a numeric-looking host that names no valid address: "
+                 "no shelf can be reached there, and sync-known "
+                 "refuses to dial it",),
+            )
         return AddressAssessment(
             address, "dns_name", dialed,
             ("a DNS name: whether it reaches this shelf depends on "
