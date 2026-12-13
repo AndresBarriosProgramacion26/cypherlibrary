@@ -341,6 +341,18 @@ class _Audit:
     def check_derived_files(self) -> None:
         for filename in sorted(_DERIVED):
             self.read_state(filename)
+        # The full-text index key is derived too, but it is not JSON:
+        # an unusable one only means cached entries stop verifying
+        # and are re-extracted, never that a book is lost.
+        key_file = self.path / "fulltext_index.key"
+        if key_file.is_symlink() or (key_file.exists()
+                                     and not key_file.is_file()):
+            self.add(WARNING, "state-file",
+                     "fulltext_index.key is not a regular file; cached "
+                     "full-text entries will not verify and will be "
+                     "re-extracted",
+                     "deleting it is safe; a fresh key is minted on "
+                     "the next search that caches text")
 
     def check_keys(self) -> None:
         for filename, label in (("curator.key", "curator"),

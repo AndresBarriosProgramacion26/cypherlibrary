@@ -89,7 +89,8 @@ STATE_FILES = (
 KEY_FILES = ("curator.key", "node.key")
 # Derived data: rebuilt from the held works, so a backup neither
 # needs it nor should carry a stale copy of it.
-DERIVED_FILES = ("fulltext_index.json", "reputation.json")
+DERIVED_FILES = ("fulltext_index.json", "fulltext_index.key",
+                 "reputation.json")
 # Local network state: a PCP mapping nonce names a lease on one
 # gateway from one address; after a restore it is stale, and the
 # nonce itself is kept owner-only on disk, so a plain backup

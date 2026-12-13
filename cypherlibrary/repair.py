@@ -96,7 +96,7 @@ _FAIL_CLOSED = {
 # Personal/derived state: never touched; a symlink here blocks
 # nothing repair does.
 _DERIVED = ("reading.json", "holdings.json", "fulltext_index.json",
-            "reputation.json")
+            "fulltext_index.key", "reputation.json")
 _KEY_FILES = (("curator.key", "curator"), ("node.key", "node"))
 
 

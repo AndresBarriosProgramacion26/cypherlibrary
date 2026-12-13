@@ -388,3 +388,21 @@ audit — that remains a v1.0 roadmap item.
   serving, so a lost shelf keeps counting until its sighting
   expires; drill identities come from public fixed seeds and
   must never sign anything real.
+- **The full-text index could speak for books it never read
+  (index-authentication slice, 2026-12-13).** Cached segments were
+  trusted once the held bytes re-verified — but that proves the
+  book, not that the segments came from it. Reproduced: a planted
+  `fulltext_index.json` naming a held work made search return it
+  for invented words with a fabricated snippet, and empty planted
+  segments hid its real text. The load scan also sliced to the
+  work cap before validation, so junk entries crowded real ones
+  out. Fix: each persisted entry carries an HMAC over work ID,
+  format, and segments under a random local key
+  (`fulltext_index.key`, owner-only, published by hard link,
+  never backed up or bundled with the index; a symlinked or
+  damaged key authenticates nothing); unauthenticated entries are
+  dropped and re-extracted, and the load scan runs bounded past
+  junk. Remaining: whoever can read the whole shelf directory can
+  read the key and forge entries, as they can replace any state
+  file — the MAC stops an index arriving without this shelf's key
+  from attributing words to its books.

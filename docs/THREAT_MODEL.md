@@ -288,9 +288,14 @@ says plainly which is which.
   book; the cache is derived data only — never synced or bundled,
   bounded in works/characters/file size, corrupt or hostile entries
   dropped on load, consulted only for works still held whose bytes
-  still verify, and dropped when a work leaves the shelf, so it is
-  neither a shadow copy nor a way to attribute invented text to a
-  work. What remains is cost: a first search over a shelf of large
+  still verify, and dropped when a work leaves the shelf. Each
+  persisted entry is HMAC-authenticated under a random local key
+  that never travels with the index, because byte verification
+  proves the book, not that cached segments came from it: a copied
+  or planted index cannot attribute invented text to a verified
+  work or hide its real text behind empty segments. Whoever can
+  read the whole shelf directory can read that key and forge
+  entries, as they can replace any state file. What remains is cost: a first search over a shelf of large
   hostile books makes its owner wait, bounded by the caps, not
   hang.
 - **Hostile catalog bundles.** A bundle file is untrusted input:

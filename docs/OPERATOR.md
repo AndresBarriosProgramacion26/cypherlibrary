@@ -91,10 +91,12 @@ the whole budget with partials. `stats` shows chunk bytes, pinned /
 held / pending / declined counts, and the active policy.
 Full-text search keeps a derived cache of extracted text in
 `fulltext_index.json` (at most 2,000 works / 20M characters, oldest
-evicted; `stats` shows `fulltext_indexed_works`). It is never synced
-or bundled, and deleting it loses only search speed — the next
-search re-extracts. Unpinning a work drops its cached text with its
-bytes.
+evicted; `stats` shows `fulltext_indexed_works`). Each entry is
+authenticated under a local key (`fulltext_index.key`) that is
+never synced, bundled, or backed up, so an index copied from
+elsewhere is not trusted and its works are simply re-extracted.
+Deleting either file loses only search speed. Unpinning a work
+drops its cached text with its bytes.
 
 ## Remove a work from your shelf
 

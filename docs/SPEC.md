@@ -350,12 +350,20 @@ skipped and counted, and snippets are single printable lines. There
 scan is bounded (500 works, 64 MiB per work, 20M characters) and
 reports when it stopped early. Extracted segments are cached in a
 persistent local index (`fulltext_index.json`, format
-`cypherlibrary-fulltext-index/1`: work ID, claimed format, and
-location/text segments; at most 2,000 works and 20M characters,
-oldest evicted, file capped at 64 MiB on load). The index is derived
-data: never signed, synced, gossiped, or bundled, and deleting it
-loses only speed. A corrupt file loads as an empty index and
-malformed entries are dropped individually. An entry is consulted
+`cypherlibrary-fulltext-index/1`: work ID, claimed format,
+location/text segments, and an HMAC over all three under a random
+local key in `fulltext_index.key`, owner-only and never backed up
+or bundled with the index; at most 2,000 works and 20M characters,
+oldest evicted, file capped at 64 MiB on load, load scan bounded
+past junk entries). The index is derived data: never synced,
+gossiped, or bundled, and deleting it loses only speed. A corrupt
+file loads as an empty index and malformed or unauthenticated
+entries are dropped individually — re-verifying the held bytes
+proves the book, not that cached segments came from it, so an
+entry whose HMAC does not verify under this shelf's key (planted,
+edited, or pre-authentication) is never trusted and the work is
+re-extracted. Whoever can read the whole shelf directory can read
+the key and forge entries, as they can replace any state file. An entry is consulted
 only after the held bytes re-verify, only for a work still held, and
 only for the format it was extracted as; unpinning a work, or
 finding it gone on load, drops its entry, so extracted text never
