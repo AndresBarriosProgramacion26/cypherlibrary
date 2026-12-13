@@ -220,6 +220,43 @@ audit — that remains a v1.0 roadmap item.
   first runs share one key. Remaining limit: whoever can write
   the shelf directory can still replace a key outright, and a
   key deliberately symlinked from a vault must now be copied in.
+- **Derived observation state (`reputation.json`, `holdings.json`).**
+  Both are local-only and never gossiped, but they travel in
+  backups and copied shelves. Dedicated pass 2026-12-13
+  (`tests/test_reputation_holdings_hardening.py`), reproduced
+  first: reputation timestamps were capped like counters on load,
+  so every real epoch time became January 1970 — backoff never
+  survived a restart and freshness ordering compared equal
+  stamps; an older duplicate address later in the file rolled a
+  peer back; a thousand zero-observation entries with fresh
+  stamps evicted every real entry at the cap; field combinations
+  the writer can never produce (failure streak longer than the
+  failures counted, failure time with no failure) loaded as
+  written; a counter at its cap pinned dialing order through
+  hundreds of thousands of contrary observations; addresses
+  carrying bidi/C1 characters were recorded and printed by
+  `reputation list`; the load scan was unbounded (300k entries
+  cost ~6 s of URL parsing at startup). In holdings, the caps
+  were sliced before validation, so junk work IDs or holders
+  placed first consumed every slot and dropped the real
+  sightings after them; labels that clean to the same string let
+  an older sighting overwrite a newer one; expired sightings
+  loaded and filled the caps, refusing new works. All fixed:
+  timestamps validated as timestamps, newest duplicate wins,
+  no-observation entries dropped, inconsistent fields restored
+  to agreement, every score term saturates, unprintable
+  addresses not recorded, bounded scans that skip junk without
+  consuming kept slots, cleaned-label collisions merge
+  newest-per-field, expired sightings drop on load (and recording
+  prunes before refusing at the cap). Saving and label cleaning
+  were already sound — both files save through the state-file
+  atomic replace, labels were already stripped of control/bidi
+  characters — and a test now locks the planted-symlink save in
+  for these two files. Remaining limit: whoever can write the
+  shelf directory can replace either file outright, and plausible
+  fresh entries within the caps are indistinguishable from real
+  observations; the damage is bounded to dialing order, backoff,
+  and health counts, never to verification.
 - **Sync and serving abuse.** `/catalog` and `/chunk/` are public by
   design (a shelf anyone may copy). Serving rate limits added
   2026-12-12: per-client and global token buckets (catalog small,

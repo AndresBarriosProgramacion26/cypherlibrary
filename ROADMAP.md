@@ -1135,7 +1135,18 @@ whether the world uses it is the next goal, not this one.
   oversized files refused unread, loose modes tightened on
   load, and a new key published atomically at 0600 by hard link
   so racing first runs mint one key and nothing existing is
-  ever replaced.
+  ever replaced. Derived-state hardening (2026-12-13,
+  `tests/test_reputation_holdings_hardening.py`): `reputation.json`
+  and `holdings.json` load as hostile input — reputation
+  timestamps are no longer capped like counters (which had turned
+  every loaded stamp into January 1970 and erased backoff at
+  every restart), newest duplicates win, zero-observation and
+  inconsistent entries are dropped or restored to agreement,
+  score terms saturate so a planted counter cannot pin dialing
+  order, unprintable addresses are not recorded, load scans are
+  bounded, holdings junk placed first cannot consume the kept
+  slots, cleaned-label collisions merge newest-per-field, and
+  expired sightings drop on load instead of filling the caps.
 - [ ] Starter-commons tooling: import and curate a public-domain /
   open-license starter collection with provenance, ready for
   shelves to pin (the collection existing is software; enough

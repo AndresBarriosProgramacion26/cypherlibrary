@@ -1013,7 +1013,12 @@ about holding its chunks, and a withholding shelf must not keep its
 from a verified catalog record (invented work IDs in a peer catalog
 record nothing), are capped (100,000 works, 64 sources per work,
 512-character labels, control characters stripped), and expire
-after 30 days. `health` reports, fewest first, each known work's
+after 30 days. On load the caps bound what is kept, not what is
+looked at: invalid, future-dated, and already-expired entries are
+skipped without consuming a kept slot (within a bounded scan), so
+junk placed ahead of real sightings cannot evict them, labels
+that clean to the same string merge newest-per-field, and the
+holder cap keeps the freshest sources. `health` reports, fewest first, each known work's
 known copies — this shelf plus fresh served sources — as `orphan`
 (none anywhere), `at-risk` (below `--min-copies`, default 3), or
 `ok`, with claims shown but never counted. Sightings themselves are
@@ -1335,9 +1340,18 @@ A missing chunk records nothing — in multi-peer fetching most
 peers legitimately lack most chunks — and a catalog failure
 through a SOCKS5 proxy is not blamed on the peer, since it may be
 the proxy's. Entries are capped (1,000 addresses, stalest evicted)
-and hostile entries (invalid addresses, boolean/negative counts,
-far-future timestamps that would pin a peer in backoff) drop on
-load.
+and hostile entries (invalid or unprintable addresses,
+boolean/negative counts, far-future timestamps that would pin a
+peer in backoff, entries recording no observation at all) drop on
+load, within a bounded scan; the newest duplicate of an address
+wins, field combinations the writer cannot produce (a failure
+streak longer than the failures counted, a failure time with no
+failure) are restored to agreement rather than trusted, and
+timestamps are validated as timestamps — never capped like
+counters, which once turned every loaded stamp into January 1970
+and silently erased backoff at every restart. Every score term
+saturates, so a counter at its cap cannot pin a peer's place in
+the dialing order through contrary observations.
 
 The score orders dialing and nothing else: `sync-known` dials each
 peer's best-known eligible address, better peers first (unknown

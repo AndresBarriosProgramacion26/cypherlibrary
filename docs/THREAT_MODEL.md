@@ -75,7 +75,18 @@ says plainly which is which.
   `OPERATOR.md`) — see `ADVERSARIAL_REVIEW.md`. Local peer
   reputation (`reputation list`) remembers what this shelf itself
   observed at each address and orders dialing by it, backing off
-  repeatedly failing addresses; it is never shared, because a
+  repeatedly failing addresses. The reputation and holdings
+  files themselves are loaded as hostile input, since they
+  travel in copied shelves: bounded
+  scans, junk ahead of real entries cannot consume the kept
+  slots, newest duplicates win, expired sightings drop on load,
+  and score terms saturate so a planted counter cannot pin the
+  dialing order. But whoever can write the shelf directory can
+  still replace either file outright, and a file full of
+  plausible fresh entries within the caps is indistinguishable
+  from real observations — the damage stays bounded to dialing
+  order, backoff, and health counts, never to verification.
+  Reputation is never shared, because a
   gossiped score would be a Sybil and defamation machine, and it
   never substitutes for verification. But a peer can still offer
   many individually

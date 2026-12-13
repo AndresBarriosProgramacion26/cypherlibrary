@@ -35,6 +35,14 @@ MAX_HOLDERS_PER_WORK = 64
 MAX_HOLDER_LABEL = 512
 # A sighting older than this no longer counts: the shelf may be gone.
 HOLDING_FRESH_SECONDS = 30 * 24 * 3600
+# Entries examined on load, as opposed to entries kept. A file this
+# shelf wrote is already within the kept caps; scanning past
+# invalid or stale entries means junk placed ahead of real
+# sightings cannot consume the kept slots and evict them, while
+# the scan bound keeps a planted file from making startup walk
+# an unbounded structure. Entries past the scan are not read.
+MAX_HOLDING_WORKS_SCANNED = 2 * MAX_HOLDING_WORKS
+MAX_HOLDERS_SCANNED_PER_WORK = 8 * MAX_HOLDERS_PER_WORK
 
 
 def _clean_label(label: object) -> str | None:
@@ -69,6 +77,11 @@ def record_observation(
     holders = holdings.get(work_id)
     if holders is None:
         if len(holdings) >= MAX_HOLDING_WORKS:
+            # Sightings that expired since they were recorded must
+            # not keep the cap full and refuse every new work until
+            # some other path happens to prune.
+            prune_holdings(holdings, now)
+        if len(holdings) >= MAX_HOLDING_WORKS:
             return False
         holders = holdings[work_id] = {}
     entry = holders.get(label)
@@ -95,32 +108,71 @@ def sanitize_holdings(raw: object, now: int) -> dict:
     Holdings are advisory: a corrupt file loses sightings, never
     books, so bad entries are skipped rather than refusing to start.
     Future-dated sightings are dropped — they would count as fresh
-    for longer than the freshness window allows.
+    for longer than the freshness window allows — and so are
+    sightings already past that window, which never count and
+    would otherwise fill the caps against new sightings.
     """
     holdings: dict = {}
     if not isinstance(raw, dict):
         return holdings
-    for work_id, holders in list(raw.items())[:MAX_HOLDING_WORKS]:
+    # The caps bound what is kept, not what is looked at: slicing
+    # the raw mapping to the cap before validating (as an earlier
+    # version did) let invalid work IDs or junk holders placed
+    # first consume every slot and drop the real sightings after
+    # them. Invalid, future-dated, and expired entries are skipped
+    # without consuming a kept slot, up to the scan bounds.
+    for scanned, (work_id, holders) in enumerate(raw.items()):
+        if scanned >= MAX_HOLDING_WORKS_SCANNED:
+            break
+        if len(holdings) >= MAX_HOLDING_WORKS:
+            break
         if not is_valid_work_id(work_id) or not isinstance(holders, dict):
             continue
         clean: dict = {}
-        for label, entry in list(holders.items())[:MAX_HOLDERS_PER_WORK]:
+        for holder_scanned, (label, entry) in enumerate(holders.items()):
+            if holder_scanned >= MAX_HOLDERS_SCANNED_PER_WORK:
+                break
             label = _clean_label(label)
             if label is None or not isinstance(entry, dict):
                 continue
             sighting = {}
             for key in ("served_at", "claimed_at"):
                 value = entry.get(key)
+                # Fresh means the same window prune_holdings
+                # applies: a sighting already expired on load
+                # never counts, and keeping it would let stale
+                # entries fill the caps and refuse new sightings.
                 sighting[key] = (
                     value
                     if isinstance(value, int)
                     and not isinstance(value, bool)
-                    and 0 < value <= now
+                    and now - HOLDING_FRESH_SECONDS <= value <= now
+                    and value > 0
                     else None
                 )
             if sighting["served_at"] is None and sighting["claimed_at"] is None:
                 continue
-            clean[label] = sighting
+            held = clean.get(label)
+            if held is None:
+                clean[label] = sighting
+            else:
+                # Distinct raw labels can clean to the same label
+                # (a control character becomes "?", surrounding
+                # space is trimmed). Merge newest per field: the
+                # older copy must not overwrite the newer sighting
+                # just for coming later in the file.
+                for key in ("served_at", "claimed_at"):
+                    values = [v for v in (held[key], sighting[key])
+                              if v is not None]
+                    held[key] = max(values) if values else None
+        if len(clean) > MAX_HOLDERS_PER_WORK:
+            freshest = sorted(
+                clean.items(),
+                key=lambda item: max(
+                    item[1].get("served_at") or 0,
+                    item[1].get("claimed_at") or 0),
+                reverse=True)
+            clean = dict(freshest[:MAX_HOLDERS_PER_WORK])
         if clean:
             holdings[work_id] = clean
     return holdings

@@ -23,7 +23,15 @@ a shelf that comes back is never locked out by its own history.
 
 The file is derived state, like holdings sightings: corrupt or
 hostile contents load as empty or drop entry by entry, deleting it
-loses only ordering, and a backup leaves it out.
+loses only ordering, and a backup leaves it out. It travels in
+copied shelves, so loading treats it as hostile: the scan is
+bounded, timestamps are validated as timestamps (never capped
+like counters), the newest duplicate of an address wins, entries
+recording no observation at all are dropped, fields the writer
+keeps in agreement are restored rather than trusted, addresses
+that cannot be printed as written are not recorded, and every
+score term saturates so a planted or ancient counter cannot pin
+a peer's place in the dialing order forever.
 """
 
 from __future__ import annotations
@@ -35,6 +43,22 @@ from .peers import is_valid_peer_address
 
 MAX_REPUTATION_ENTRIES = 1_000
 MAX_COUNT = 1_000_000
+# Entries examined on load. A file this shelf wrote holds at most
+# MAX_REPUTATION_ENTRIES entries; examining far more than that is
+# work a planted file makes startup do (address validation parses
+# a URL per entry), so the scan is bounded and entries past it are
+# not read. Invalid entries inside the scan do not consume kept
+# slots, so junk ahead of a real entry cannot evict it.
+MAX_REPUTATION_SCANNED = 10_000
+# Score saturation: each outcome kind can move the ordering score
+# only so far. Without this a planted (or merely ancient) counter
+# at the cap pins a peer first — or last — through hundreds of
+# thousands of contrary observations, long after the behaviour it
+# recorded stopped. The counters themselves are kept as counted;
+# only their ordering weight saturates.
+SCORE_CATALOG_OK_CAP = 100
+SCORE_CATALOG_FAILED_CAP = 50
+SCORE_BAD_CHUNKS_CAP = 20
 # Consecutive catalog failures before sync-known starts skipping an
 # address, and the bounds of that skip: a minute, doubling per extra
 # failure, never more than an hour.
@@ -54,6 +78,14 @@ def normalize_address(address: object) -> str | None:
     with keys sync would never dial). Trailing slashes do not make
     a different peer."""
     if not is_valid_peer_address(address):
+        return None
+    # Peer-address validation refuses ASCII controls and spaces,
+    # but a URL can still carry C1 controls, bidirectional
+    # overrides, and zero-width characters, and this address is
+    # printed back to the operator (`reputation list`). An address
+    # that cannot be shown as written is not recorded: ordering
+    # for it is lost, the operator's terminal is not repainted.
+    if any(not char.isprintable() for char in str(address)):
         return None
     return str(address).rstrip("/")
 
@@ -78,12 +110,14 @@ class PeerReputation:
         not hash to its ID counts heavily: that is corruption or
         dishonesty, not absence. A missing chunk counts for
         nothing — in multi-peer fetching most peers legitimately
-        lack most chunks."""
+        lack most chunks. Every term saturates (see the SCORE_*
+        caps): ordering weight is bounded even when a counter is
+        not, so old behaviour cannot pin a peer's place forever."""
         return (
-            self.catalog_ok
-            - 2 * self.catalog_failed
+            min(self.catalog_ok, SCORE_CATALOG_OK_CAP)
+            - 2 * min(self.catalog_failed, SCORE_CATALOG_FAILED_CAP)
             + min(self.good_chunks, 100) // 10
-            - 5 * self.bad_chunks
+            - 5 * min(self.bad_chunks, SCORE_BAD_CHUNKS_CAP)
         )
 
     def backoff_until(self) -> int:
@@ -119,6 +153,19 @@ def _count(value: object) -> int | None:
     return min(value, MAX_COUNT)
 
 
+def _timestamp(value: object, now: int) -> int | None:
+    """A persisted timestamp, or None when it is not one this shelf
+    could have written. Timestamps are not counts: capping them at
+    MAX_COUNT (as an earlier version did) turned every real epoch
+    time into January 1970 on load, so backoff never survived a
+    restart and freshness ordering compared equal stamps."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    if value < 0 or value > now + MAX_CLOCK_SKEW_SECONDS:
+        return None
+    return value
+
+
 def sanitize_reputation(raw: object, now: int) -> dict[str, PeerReputation]:
     """Load reputation from disk defensively: anything malformed is
     dropped entry by entry, never a crash and never a peer pinned
@@ -126,37 +173,60 @@ def sanitize_reputation(raw: object, now: int) -> dict[str, PeerReputation]:
     entries: dict[str, PeerReputation] = {}
     if not isinstance(raw, list):
         return entries
-    for data in raw:
+    for data in raw[:MAX_REPUTATION_SCANNED]:
         if not isinstance(data, dict):
             continue
         address = normalize_address(data.get("address"))
-        if address is None or address in entries:
+        if address is None:
             continue
         counts = {}
         for field in ("catalog_ok", "catalog_failed",
-                      "consecutive_failures", "good_chunks", "bad_chunks",
-                      "last_seen", "last_failure"):
-            raw_value = data.get(field, 0)
-            # Timestamps are checked before capping: a far-future
-            # last_failure capped to MAX_COUNT would look like the
-            # distant past and slip through.
-            if field in ("last_seen", "last_failure") and \
-                    isinstance(raw_value, int) and \
-                    not isinstance(raw_value, bool) and \
-                    raw_value > now + MAX_CLOCK_SKEW_SECONDS:
-                counts = None
-                break
-            value = _count(raw_value)
+                      "consecutive_failures", "good_chunks", "bad_chunks"):
+            value = _count(data.get(field, 0))
             if value is None:
                 counts = None
                 break
             counts[field] = value
         if counts is None:
             continue
-        entries[address] = PeerReputation(address=address, **counts)
+        last_seen = _timestamp(data.get("last_seen", 0), now)
+        last_failure = _timestamp(data.get("last_failure", 0), now)
+        if last_seen is None or last_failure is None:
+            continue
+        if not any(counts.values()):
+            # No observation was ever recorded for this address —
+            # the writer only creates an entry to count an outcome.
+            # A file full of such entries with fresh stamps would
+            # otherwise evict every real entry at the cap.
+            continue
+        # Fields the writer keeps in agreement, restored rather
+        # than trusted: a failure streak cannot exceed the failures
+        # counted, a failure time with no failure counted (or a
+        # streak with no failure time, which backoff cannot be
+        # computed from) is not an observation, and a failure is
+        # also a sighting, so last_seen never precedes it.
+        counts["consecutive_failures"] = min(
+            counts["consecutive_failures"], counts["catalog_failed"])
+        if counts["catalog_failed"] == 0:
+            last_failure = 0
+        if last_failure == 0:
+            counts["consecutive_failures"] = 0
+        last_seen = max(last_seen, last_failure)
+        entry = PeerReputation(
+            address=address, last_seen=last_seen,
+            last_failure=last_failure, **counts)
+        held = entries.get(address)
+        # Newest duplicate wins: an older copy later in the file
+        # (trailing-slash spellings normalize to one address) must
+        # not roll a peer back to stale counters or a stale
+        # backoff. A tie keeps the first, as before.
+        if held is None or (entry.last_seen, entry.last_failure) > \
+                (held.last_seen, held.last_failure):
+            entries[address] = entry
     if len(entries) > MAX_REPUTATION_ENTRIES:
-        freshest = sorted(entries.values(),
-                          key=lambda e: e.last_seen, reverse=True)
+        freshest = sorted(
+            entries.values(),
+            key=lambda e: (e.last_seen, e.last_failure), reverse=True)
         entries = {e.address: e for e in freshest[:MAX_REPUTATION_ENTRIES]}
     return entries
 
