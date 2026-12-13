@@ -357,7 +357,15 @@ that a work they care about has enough copies. Those are the product.
   ``none`` returns words to their own casing over inheritance,
   ``full-width`` not read) is shown, not rewritten — the plain
   text keeps the author's casing for search — as
-  ``upper``/``lower``/``capitalize``. Font families,
+  ``upper``/``lower``/``capitalize``. A stated CSS
+  ``font-variant``/``font-variant-caps`` of ``small-caps``/
+  ``all-small-caps`` (the chapter-opening line set in small
+  caps by class; longhand winning over the shorthand, inline
+  or stylesheet class, same cascade; ``normal`` switches it
+  off over inheritance; the other caps values, the shorthand's
+  other sub-properties, and combined shorthand values not
+  read) is shown, not rewritten, the same way, as
+  ``small-caps``/``all-small-caps``. Font families,
   colours, and sizes from the book are still not read.
   Still
   missing: EPUB/PDF layout (CSS layout/positioning, visual

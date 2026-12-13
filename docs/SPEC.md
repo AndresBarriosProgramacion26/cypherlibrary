@@ -395,7 +395,14 @@ a tag or inheritance, same cascade; ``lighter``, an
 and a stated CSS ``text-transform`` of ``uppercase``/
 ``lowercase``/``capitalize`` (``none`` returns words to their
 own casing over inheritance; ``full-width`` is not read; shown,
-not rewritten, so plain text keeps the author's casing)
+not rewritten, so plain text keeps the author's casing), and
+a stated CSS ``font-variant``/``font-variant-caps`` of
+``small-caps``/``all-small-caps`` (the longhand winning over
+the shorthand; ``normal`` switches it off over inheritance;
+the other caps values, the shorthand's other sub-properties,
+and combined shorthand values are not read, and the
+shorthand's resetting of those sub-properties is not
+modelled; shown, not rewritten, the same way)
 for footnote
 markers and formula indices, nested,
 around and inside links and table cells, wrapping whole

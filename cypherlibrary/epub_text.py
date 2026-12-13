@@ -171,8 +171,10 @@ class EpubEmphasis:
     ``<strong>``/``<b>``, ``sub``/``sup`` for ``<sub>``/``<sup>``
     (a footnote marker, a formula's exponent), ``code``/``small``/
     ``s``/``mark``/``q``/``abbr``/``dfn``/``cite``/``kbd``/``var``/
-    ``ins``/``samp`` for their tags, and ``upper``/``lower``/
-    ``capitalize`` for a stated CSS ``text-transform``, combined
+    ``ins``/``samp`` for their tags, ``upper``/``lower``/
+    ``capitalize`` for a stated CSS ``text-transform``, and
+    ``small-caps``/``all-small-caps`` for a stated CSS
+    ``font-variant``/``font-variant-caps``, combined
     when nested. Only the allowlisted words can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -211,9 +213,11 @@ class EpubEmphasis:
 # ``cite``/``datetime`` attributes are never read), and
 # ``<samp>`` (sample output from a program, not words the
 # author wrote); a stated CSS ``text-transform`` (the chapter
-# heading set in capitals by class, the small-caps opening line)
-# states how the words are shown the same way, as ``upper``/
-# ``lower``/``capitalize`` — shown, not rewritten: the extracted
+# heading set in capitals by class) states how the words are
+# shown the same way, as ``upper``/``lower``/``capitalize``, and
+# a stated CSS ``font-variant: small-caps`` (the chapter-opening
+# line set in small caps by class) as ``small-caps``/
+# ``all-small-caps`` — shown, not rewritten: the extracted
 # plain text keeps the author's own casing for search; everything
 # else
 # about the book's inline markup (font families, colours, sizes)
@@ -221,7 +225,8 @@ class EpubEmphasis:
 _EMPHASIS_KINDS = frozenset(
     {"em", "strong", "sub", "sup", "code", "small", "s",
      "mark", "q", "abbr", "dfn", "cite", "kbd", "var",
-     "ins", "samp", "upper", "lower", "capitalize"})
+     "ins", "samp", "upper", "lower", "capitalize",
+     "small-caps", "all-small-caps"})
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
     "sub": "sub", "sup": "sup", "code": "code", "small": "small",
@@ -240,7 +245,8 @@ def _clean_emphasis(emphasis) -> frozenset:
 def _emphasis_for(tag: str, current: frozenset,
                   vertical: str = "",
                   font: tuple = ("", "", ""),
-                  transform: str = "") -> frozenset:
+                  transform: str = "",
+                  caps: str = "") -> frozenset:
     """The emphasis/position inside one element: its tag's kind,
     with a stated CSS ``vertical-align`` winning over both the
     tag's default position and any inherited one, as in a
@@ -253,12 +259,16 @@ def _emphasis_for(tag: str, current: frozenset,
     inside ``<strong>`` is not), and stated CSS
     ``text-decoration`` switches strikethrough the same way,
     and a stated CSS ``text-transform`` replaces any inherited
-    one (``none`` returns the words to their own casing).
+    one (``none`` returns the words to their own casing), and a
+    stated CSS ``font-variant`` small caps replaces any
+    inherited one the same way (``normal`` switches it off).
     ``vertical`` is "", "sup", "sub", or "baseline", ``font``
-    is (em, strong, s) states of "", "on", or "off", and
+    is (em, strong, s) states of "", "on", or "off",
     ``transform`` is "", "upper", "lower", "capitalize", or
-    "none" — already reduced from the book's CSS by
-    ``_vertical_align``/``_font_emphasis``/``_text_transform``."""
+    "none", and ``caps`` is "", "small-caps", "all-small-caps",
+    or "normal" — already reduced from the book's CSS by
+    ``_vertical_align``/``_font_emphasis``/``_text_transform``/
+    ``_font_variant_caps``."""
     kind = _EMPHASIS_TAGS.get(tag)
     result = current | {kind} if kind else current
     if vertical == "baseline":
@@ -274,6 +284,10 @@ def _emphasis_for(tag: str, current: frozenset,
         result = result - {"upper", "lower", "capitalize"}
         if transform != "none":
             result = result | {transform}
+    if caps:
+        result = result - {"small-caps", "all-small-caps"}
+        if caps != "normal":
+            result = result | {caps}
     return result
 
 
@@ -397,6 +411,23 @@ _TEXT_DECORATIONS = {"line-through", "none",
 _TEXT_TRANSFORMS = {"uppercase": "upper", "lowercase": "lower",
                     "capitalize": "capitalize", "none": "none"}
 
+# The only font-variant caps a run may carry: ``small-caps``/
+# ``all-small-caps`` state how the words are shown (the
+# chapter-opening line set in small caps by class) and
+# ``normal`` switches an inherited small caps off. The other
+# caps values (``petite-caps``, ``all-petite-caps``,
+# ``unicase``, ``titling-caps``) and the shorthand's other
+# sub-properties (ligatures, position ``sub``/``super``,
+# numeric and east-asian variants) state showings this reader
+# does not render and are not read; a combined shorthand value
+# (``small-caps tabular-nums``) is not read either, and the
+# shorthand's resetting of those other sub-properties is not
+# modelled. Shown, not rewritten, like ``text-transform``: the
+# extracted plain text keeps the author's own casing.
+_FONT_VARIANT_CAPS = {"small-caps": "small-caps",
+                      "all-small-caps": "all-small-caps",
+                      "normal": "normal"}
+
 
 @dataclass(frozen=True)
 class _CssAlignRule:
@@ -406,7 +437,8 @@ class _CssAlignRule:
     using those is not read), the property it states
     (``text-align``, ``vertical-align``, ``list-style-type``,
     ``font-style``, ``font-weight``, ``text-decoration``,
-    ``text-decoration-line``, or ``text-transform``) and its
+    ``text-decoration-line``, ``text-transform``,
+    ``font-variant``, or ``font-variant-caps``) and its
     allowlisted
     value, and its place in the cascade. Nothing else of the
     stylesheet is kept."""
@@ -481,7 +513,11 @@ def _parse_css_rules(text: str, order: int) -> list:
                               ("text-decoration-line",
                                _TEXT_DECORATIONS),
                               ("text-transform",
-                               _TEXT_TRANSFORMS)):
+                               _TEXT_TRANSFORMS),
+                              ("font-variant",
+                               _FONT_VARIANT_CAPS),
+                              ("font-variant-caps",
+                               _FONT_VARIANT_CAPS)):
             value, important = _css_declaration(
                 declarations, prop, allowed)
             if value:
@@ -652,6 +688,26 @@ def _text_transform(style: str | None,
     value = _cascaded(style, "text-transform", _TEXT_TRANSFORMS,
                       rules, tag, class_attr, element_id)
     return _TEXT_TRANSFORMS.get(value, "")
+
+
+def _font_variant_caps(style: str | None,
+                       rules: list | None = None, tag: str = "",
+                       class_attr: str | None = None,
+                       element_id: str | None = None) -> str:
+    """An element's stated CSS small caps, reduced to
+    "small-caps", "all-small-caps", "normal", or "" when it
+    states none this reader honours, under the same cascade as
+    alignment. The ``font-variant-caps`` longhand, when stated,
+    wins over the ``font-variant`` shorthand, as
+    ``text-decoration-line`` wins over ``text-decoration``.
+    ``normal`` is stated, not absent: it switches off small
+    caps an enclosing element stated."""
+    value = _cascaded(style, "font-variant-caps",
+                      _FONT_VARIANT_CAPS, rules, tag,
+                      class_attr, element_id) or _cascaded(
+        style, "font-variant", _FONT_VARIANT_CAPS, rules, tag,
+        class_attr, element_id)
+    return _FONT_VARIANT_CAPS.get(value, "")
 
 
 def _list_style(style: str | None, type_attr: str | None,
@@ -1218,7 +1274,10 @@ def _inline_flow(
         _font_emphasis(element.get("style"), rules, tag,
                        element.get("class"), element.get("id")),
         _text_transform(element.get("style"), rules, tag,
-                        element.get("class"), element.get("id")))
+                        element.get("class"), element.get("id")),
+        _font_variant_caps(element.get("style"), rules, tag,
+                           element.get("class"),
+                           element.get("id")))
     _append_text(buffer, element.text or "", href, emphasis)
     for child in element:
         tag = _local_name(child.tag)
@@ -1271,7 +1330,10 @@ def _cell_runs(element, images: list, href: str | None = None,
             _font_emphasis(node.get("style"), rules, node_tag,
                            node.get("class"), node.get("id")),
             _text_transform(node.get("style"), rules, node_tag,
-                            node.get("class"), node.get("id")))
+                            node.get("class"), node.get("id")),
+            _font_variant_caps(node.get("style"), rules,
+                               node_tag, node.get("class"),
+                               node.get("id")))
         if node.text:
             runs.append((node.text, href, emphasis))
         for child in node:
@@ -1490,7 +1552,10 @@ def _blocks_from_xml(root: ElementTree.Element,
                            element.get("id")),
             _text_transform(element.get("style"), rules, tag,
                             element.get("class"),
-                            element.get("id")))
+                            element.get("id")),
+            _font_variant_caps(element.get("style"), rules, tag,
+                               element.get("class"),
+                               element.get("id")))
         # Alignment inherits: a centred container centres the
         # blocks inside it unless a block states its own.
         align = _alignment(element.get("style"),
@@ -1692,7 +1757,8 @@ class _TextHTMLParser(HTMLParser):
         # em-on/em-off/strong-on/strong-off/s-on/s-off from stated
         # font-style/font-weight/text-decoration, or
         # tt-upper/tt-lower/tt-capitalize/tt-none from a stated
-        # text-transform.
+        # text-transform, or fv-small-caps/fv-all-small-caps/
+        # fv-normal from a stated font-variant small caps.
         self._emphasis_stack: list = []
         self._skip_depth = 0
         self._in_title = False
@@ -1733,7 +1799,8 @@ class _TextHTMLParser(HTMLParser):
         emphasis on or off
         over the tag and inheritance, a stated text-transform
         replaces any inherited one (tt-none returns the words to
-        their own casing), while nested
+        their own casing) and a stated font-variant small caps
+        does the same (fv-normal switches it off), while nested
         ``<sub>``/``<sup>`` tags keep both, as in the XML path."""
         result: frozenset = frozenset()
         for _tag, kind in self._emphasis_stack:
@@ -1744,6 +1811,11 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("tt-"):
                 result = result - {"upper", "lower", "capitalize"}
                 if kind != "tt-none":
+                    result = result | {kind[3:]}
+            elif kind.startswith("fv-"):
+                result = result - {"small-caps",
+                                   "all-small-caps"}
+                if kind != "fv-normal":
                     result = result | {kind[3:]}
             elif kind.endswith("-on"):
                 result = result | {kind[:-3]}
@@ -1784,6 +1856,11 @@ class _TextHTMLParser(HTMLParser):
             values.get("class"), values.get("id"))
         if transform:
             self._emphasis_stack.append((tag, f"tt-{transform}"))
+        caps = _font_variant_caps(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if caps:
+            self._emphasis_stack.append((tag, f"fv-{caps}"))
 
     def _pop_emphasis(self, tag) -> None:
         # Remove only the innermost open element of this tag:

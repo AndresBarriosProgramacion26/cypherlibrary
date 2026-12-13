@@ -290,14 +290,16 @@ says plainly which is which.
   skipped whole), and only simple element/class/id selectors
   and the ``text-align``/``vertical-align``/``list-style-type``/
   ``font-style``/``font-weight``/``text-decoration``/
-  ``text-transform`` properties
+  ``text-transform``/``font-variant``/``font-variant-caps``
+  properties
   are read, so alignment/position/marker/emphasis cannot
   smuggle declarations —
   or a fetch — into the reader. Emphasis
   likewise survives only as a subset of {``em``, ``strong``,
   ``sub``, ``sup``, ``code``, ``small``, ``s``, ``mark``,
   ``q``, ``abbr``, ``dfn``, ``cite``, ``kbd``, ``var``,
-  ``ins``, ``samp``, ``upper``, ``lower``, ``capitalize``}
+  ``ins``, ``samp``, ``upper``, ``lower``, ``capitalize``,
+  ``small-caps``, ``all-small-caps``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -308,8 +310,10 @@ says plainly which is which.
   ``vertical-align: super``/``sub``/``baseline``,
   ``text-decoration: line-through``/``none``,
   ``font-style``/``font-weight`` declarations reduced to
-  on/off states, and ``text-transform`` declarations reduced
-  to one of three fixed showings the reader rebuilds itself
+  on/off states, ``text-transform`` declarations reduced
+  to one of three fixed showings, and ``font-variant``/
+  ``font-variant-caps`` declarations reduced to one of two
+  fixed small-caps showings, all rebuilt by the reader itself
   (other attributes and values are never read)
   and rebuilt around
   escaped text, so a hostile book cannot turn emphasis into

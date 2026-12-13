@@ -118,7 +118,8 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     stated. Extraction already reduces it to a subset of
     {"em", "strong", "sub", "sup", "code", "small", "s",
     "mark", "q", "abbr", "dfn", "cite", "kbd", "var",
-    "ins", "samp", "upper", "lower", "capitalize"}; this
+    "ins", "samp", "upper", "lower", "capitalize",
+    "small-caps", "all-small-caps"}; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -128,7 +129,8 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     kinds = (set(emphasis) & {"em", "strong", "sub", "sup",
                               "code", "small", "s", "mark", "q",
                               "abbr", "dfn", "cite", "kbd", "var", "ins", "samp",
-                              "upper", "lower", "capitalize"}
+                              "upper", "lower", "capitalize",
+                              "small-caps", "all-small-caps"}
              if isinstance(emphasis, (set, frozenset, list, tuple))
              else set())
     if "em" in kinds:
@@ -160,6 +162,16 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
                         ("capitalize", "capitalize")):
         if word in kinds:
             escaped = (f'<span style="text-transform: {shown}">'
+                       f"{escaped}</span>")
+            break
+    # A stated small caps is shown the same way, from a fixed
+    # ``font-variant-caps`` style per allowlisted word — the
+    # longhand, so showing it resets nothing else. Extraction
+    # states at most one; a hand-built run carrying both gets
+    # the first in this fixed order.
+    for word in ("small-caps", "all-small-caps"):
+        if word in kinds:
+            escaped = (f'<span style="font-variant-caps: {word}">'
                        f"{escaped}</span>")
             break
     if "sub" in kinds:
