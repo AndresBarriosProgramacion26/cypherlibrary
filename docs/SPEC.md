@@ -467,7 +467,25 @@ overrides a stylesheet inset under the cascade, while
 ``auto``, ``calc()``, a unitless nonzero value, a negative
 padding, a shorthand with an invalid component, vertical
 margins/padding, and an inset stated on an inline element,
-a table, or a table cell state nothing), and hidden content (a
+a table, or a table cell state nothing), and a stated block
+shading (a sidebar, pull quote, or warning box set apart by
+a wash of color by class; a stated ``background-color`` or
+a color/gradient in the ``background`` shorthand, the
+shorthand resetting the color in declaration order so a
+longhand after it wins and a shorthand after a longhand
+resets it — inline or stylesheet class under the same
+cascade; carried as one bit on the block, the reader
+showing one fixed shading and never keeping the stated
+color; a transparent, near-white, or almost-no-alpha wash
+is stated, not absent, and overrides a stylesheet shading;
+shading does not inherit, but a container's background
+shows behind everything inside it, so the block carries the
+union of its containers' and its own shading and a stated
+transparent inside a shaded container does not unshade it;
+the html/body page color, an image-only background,
+``background-image`` alone, ``var()``, an unrecognized
+color word, and a wash stated on an inline element, a
+table, or a table cell state nothing), and hidden content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides
 the element and its whole subtree from the extracted text —

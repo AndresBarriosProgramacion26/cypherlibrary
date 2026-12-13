@@ -351,6 +351,19 @@ def _inset_declarations(block: object) -> list:
     return declarations
 
 
+def _shaded_declarations(block: object) -> list:
+    """The block's stated background wash as fixed style
+    declarations: a sidebar or pull quote set apart by color
+    shows at one fixed shading with padding, so the wash
+    reads as a panel. Extraction already reduces the wash to
+    one bit and never keeps the stated color; this checks
+    again so the declarations are uninjectable by
+    construction, whatever a hand-built block carries."""
+    if getattr(block, "shaded", False) is True:
+        return ["background:#f0ead8", "padding:.5rem .75rem"]
+    return []
+
+
 def _align_attr(block: object) -> str:
     """The block's stated alignment, first-line indent, and
     preserved line breaks as one style attribute, or "".
@@ -370,6 +383,7 @@ def _align_attr(block: object) -> str:
     declarations.extend(_indent_declarations(block))
     declarations.extend(_line_height_declarations(block))
     declarations.extend(_inset_declarations(block))
+    declarations.extend(_shaded_declarations(block))
     declarations.extend(_break_declarations(block))
     if declarations:
         return ' style="' + ";".join(declarations) + '"'
@@ -901,6 +915,8 @@ class Reader:
                                 _line_height_declarations(block))
                             declarations.extend(
                                 _inset_declarations(block))
+                            declarations.extend(
+                                _shaded_declarations(block))
                             declarations.extend(
                                 _break_declarations(block))
                             list_style = getattr(

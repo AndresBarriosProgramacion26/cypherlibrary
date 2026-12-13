@@ -370,6 +370,12 @@ says plainly which is which.
   positive is read, the length itself never kept, so a book
   cannot push words off the column or smuggle a declaration
   through a shorthand component), and
+  ``background``/``background-color`` declarations reduced
+  to whether a wash that would show is stated (only that
+  one bit is read, the stated color never kept, so a book
+  cannot recolor the reader's page or smuggle a declaration
+  through a color token; an image background is not read
+  and nothing is fetched for it), and
   ``display`` declarations reduced to hidden or shown (only
   ``none`` and the common one-word values are read, so a
   book cannot smuggle layout through it; hidden subtrees are

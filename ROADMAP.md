@@ -427,6 +427,23 @@ that a work they care about has enough copies. Those are the product.
   against a width this reader does not read), ``calc()``, a
   unitless nonzero value, a negative padding, and an inset
   on an inline element, a table, or a cell are not read.
+  A stated block shading (a sidebar, pull quote, or warning
+  box set apart by a wash of color by class,
+  ``.sidebar { background: #eee; }``; a stated
+  ``background-color`` or a color/gradient in the
+  ``background`` shorthand, which resets the color in
+  declaration order, inline or stylesheet class, same
+  cascade) is kept as one bit on the block and shown at one
+  fixed shading — the stated color itself is never kept. A
+  transparent, near-white, or almost-no-alpha wash is
+  stated, not absent, and overrides a stylesheet shading;
+  shading does not inherit, but a container's background
+  shows behind everything inside it, so a block carries its
+  containers' shading and a stated transparent inside a
+  shaded container does not unshade it; the html/body page
+  color, an image-only background, ``var()``, an
+  unrecognized color word, and a wash on an inline element,
+  a table, or a cell are not read.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

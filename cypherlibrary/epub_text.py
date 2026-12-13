@@ -971,6 +971,202 @@ def _union_inset(first: str, second: str) -> str:
     return sides.pop() if sides else ""
 
 
+# The only block shading a block may carry: a stated
+# ``background-color`` (or a color stated in the ``background``
+# shorthand) that would actually show against the page — a
+# sidebar, pull quote, warning box, or code block set apart by
+# a wash of color by class (``.sidebar { background: #eee; }``)
+# is the shape most books state, and flattening it loses that
+# the words are set apart. The stated color itself is never
+# kept, only whether a visible wash is stated, shown at one
+# fixed shading. A transparent or near-white wash (the page
+# color most books state on blocks that sit on it) is "plain"
+# — stated, not absent, so it overrides a stylesheet shading
+# under the cascade — as is a shorthand stating no color,
+# which resets the color to transparent in a browser. A wash
+# stated with almost no alpha shows nothing and is plain too.
+# A gradient in the shorthand is a wash and counts; an image
+# (``url(...)``) is not read — nothing is fetched — and a
+# shorthand stating only an image resets the color like any
+# other. ``var()``, ``inherit``, and an unrecognized color
+# word state nothing. Shading does not inherit, but a
+# container's background shows behind everything inside it,
+# so blocks carry their containers' shading as well as their
+# own, and a stated transparent on a block inside a shaded
+# container does not unshade it, as in a browser. A shading
+# stated on the html/body element (the page's own color, the
+# reader's to choose), on an inline element, a table, or a
+# table cell is not read, and neither is ``background-image``
+# on its own.
+_NAMED_COLORS = frozenset(
+    "aliceblue antiquewhite aqua aquamarine azure beige bisque "
+    "black blanchedalmond blue blueviolet brown burlywood "
+    "cadetblue chartreuse chocolate coral cornflowerblue "
+    "cornsilk crimson cyan darkblue darkcyan darkgoldenrod "
+    "darkgray darkgreen darkgrey darkkhaki darkmagenta "
+    "darkolivegreen darkorange darkorchid darkred darksalmon "
+    "darkseagreen darkslateblue darkslategray darkslategrey "
+    "darkturquoise darkviolet deeppink deepskyblue dimgray "
+    "dimgrey dodgerblue firebrick floralwhite forestgreen "
+    "fuchsia gainsboro ghostwhite gold goldenrod gray green "
+    "greenyellow grey honeydew hotpink indianred indigo ivory "
+    "khaki lavender lavenderblush lawngreen lemonchiffon "
+    "lightblue lightcoral lightcyan lightgoldenrodyellow "
+    "lightgray lightgreen lightgrey lightpink lightsalmon "
+    "lightseagreen lightskyblue lightslategray lightslategrey "
+    "lightsteelblue lightyellow lime limegreen linen magenta "
+    "maroon mediumaquamarine mediumblue mediumorchid "
+    "mediumpurple mediumseagreen mediumslateblue "
+    "mediumspringgreen mediumturquoise mediumvioletred "
+    "midnightblue mintcream mistyrose moccasin navajowhite "
+    "navy oldlace olive olivedrab orange orangered orchid "
+    "palegoldenrod palegreen paleturquoise palevioletred "
+    "papayawhip peachpuff peru pink plum powderblue purple "
+    "rebeccapurple red rosybrown royalblue saddlebrown salmon "
+    "sandybrown seagreen seashell sienna silver skyblue "
+    "slateblue slategray slategrey snow springgreen steelblue "
+    "tan teal thistle tomato turquoise violet wheat white "
+    "whitesmoke yellow yellowgreen".split())
+# Named washes too close to the page to set a block apart.
+_NEAR_WHITE = frozenset(
+    "aliceblue azure floralwhite ghostwhite honeydew ivory "
+    "linen mintcream oldlace seashell snow white "
+    "whitesmoke".split())
+_HEX_COLOR = re.compile(r"#([0-9a-f]{3,8})")
+_RGB_COLOR = re.compile(
+    r"rgba?\(\s*([0-9.]+%?)[\s,]+([0-9.]+%?)[\s,]+"
+    r"([0-9.]+%?)(?:\s*[,/]\s*([0-9.]+%?))?\s*\)")
+_HSL_COLOR = re.compile(
+    r"hsla?\(\s*[-0-9.]+(?:deg|rad|grad|turn)?[\s,]+"
+    r"([0-9.]+)%[\s,]+([0-9.]+)%"
+    r"(?:\s*[,/]\s*([0-9.]+%?))?\s*\)")
+
+
+def _alpha_shows(value: str | None) -> bool:
+    """Whether a stated alpha is enough of a wash to show: an
+    unstated alpha is opaque, and a wash at a tenth opacity
+    or less is the page showing through, not shading."""
+    if value is None:
+        return True
+    try:
+        amount = float(value.rstrip("%"))
+    except ValueError:
+        return False
+    if value.endswith("%"):
+        amount /= 100
+    return amount > 0.1
+
+
+def _color_value(value: str) -> str:
+    """One stated color reduced to "shaded" (a wash that
+    would show against the page), "plain" (transparent,
+    near-white, or almost no alpha — stated, not absent), or
+    "" when it is not a color this reader honours."""
+    value = value.strip().lower()
+    if value in ("transparent", "initial"):
+        return "plain"
+    if value == "currentcolor":
+        return "shaded"
+    if value in _NAMED_COLORS:
+        return "plain" if value in _NEAR_WHITE else "shaded"
+    match = _HEX_COLOR.fullmatch(value)
+    if match is not None:
+        digits = match.group(1)
+        if len(digits) in (3, 4):
+            channels = [int(c * 2, 16) for c in digits[:3]]
+            alpha = int(digits[3] * 2, 16) if len(digits) == 4 \
+                else 255
+        elif len(digits) in (6, 8):
+            channels = [int(digits[i:i + 2], 16)
+                        for i in (0, 2, 4)]
+            alpha = int(digits[6:8], 16) if len(digits) == 8 \
+                else 255
+        else:
+            return ""
+        if alpha <= 25 or min(channels) >= 242:
+            return "plain"
+        return "shaded"
+    match = _RGB_COLOR.fullmatch(value)
+    if match is not None:
+        if not _alpha_shows(match.group(4)):
+            return "plain"
+        channels = []
+        for part in match.groups()[:3]:
+            try:
+                amount = float(part.rstrip("%"))
+            except ValueError:
+                return ""
+            channels.append(amount * 2.55
+                            if part.endswith("%") else amount)
+        return "plain" if min(channels) >= 242 else "shaded"
+    match = _HSL_COLOR.fullmatch(value)
+    if match is not None:
+        if not _alpha_shows(match.group(3)):
+            return "plain"
+        # A wash at 95% lightness or more is near-white
+        # whatever its hue; saturation is not read.
+        return ("plain" if float(match.group(2)) >= 95
+                else "shaded")
+    return ""
+
+
+def _background_declaration(declarations: str) -> tuple[str, bool]:
+    """The block shading one declaration block states, as
+    ("shaded"/"plain"/"", important). ``background-color``
+    and the ``background`` shorthand are read in declaration
+    order — the shorthand resets the color, to the color it
+    states or to transparent when it states none (a gradient
+    counts as a wash, an image does not) — so within one
+    importance the last statement wins and an ``!important``
+    statement beats a normal one wherever it sits, as in a
+    browser."""
+    found = ("", False)
+    for declaration in declarations[:8192].split(";"):
+        name, sep, value = declaration.partition(":")
+        if not sep:
+            continue
+        name = name.strip().lower()
+        if name not in ("background", "background-color"):
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        if name == "background-color":
+            reduced = _color_value(value)
+        elif "gradient(" in value:
+            reduced = "shaded"
+        else:
+            # The shorthand's color, if it states one, is a
+            # token of its own; everything else in it (image,
+            # position, repeat) is not read. No color token
+            # resets the wash to transparent.
+            reduced = "plain"
+            for token in re.split(r"[\s,]+", value):
+                token = token.strip()
+                if not token or token.startswith("url("):
+                    continue
+                stated = _color_value(token)
+                if stated:
+                    reduced = stated
+                    break
+                if "(" in token:
+                    # A functional color the token split cut
+                    # apart (``rgb(238, 238, 238)``): read it
+                    # whole from where it starts.
+                    stated = _color_value(
+                        value[value.index(token):].split(")")[0]
+                        + ")")
+                    if stated:
+                        reduced = stated
+                        break
+        if not reduced:
+            continue
+        if not found[0] or important or not found[1]:
+            found = (reduced, important)
+    return found
+
+
 # The only white-space handlings a block may carry: verse or
 # code set by class (``.verse { white-space: pre-wrap; }``)
 # states that its line breaks are the author's, not the
@@ -1012,7 +1208,8 @@ class _CssAlignRule:
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``,
-    ``line-height``, or a margin/padding longhand) and its
+    ``line-height``, ``background-color``, or a
+    margin/padding longhand) and its
     allowlisted
     value, and its place in the cascade. Nothing else of the
     stylesheet is kept."""
@@ -1134,6 +1331,11 @@ def _parse_css_rules(text: str, order: int) -> list:
         value, important = _opacity_declaration(declarations)
         if value:
             stated.append(("opacity", value, important))
+        # Block shading likewise: the rule keeps only the
+        # reduced "shaded"/"plain".
+        value, important = _background_declaration(declarations)
+        if value:
+            stated.append(("background-color", value, important))
         # Block inset likewise: the rule keeps only the
         # reduced "inset"/"none" per margin/padding longhand,
         # shorthands already expanded in declaration order.
@@ -1486,6 +1688,28 @@ def _inset(style: str | None,
     return sides.pop() if sides else ""
 
 
+def _shaded(style: str | None,
+            rules: list | None = None, tag: str = "",
+            class_attr: str | None = None,
+            element_id: str | None = None) -> bool:
+    """Whether an element's own stated background is a wash
+    that would show, under the same cascade as alignment
+    (inline ``!important`` > sheet ``!important`` > inline >
+    sheet). A stated plain wash overrides a stylesheet
+    shading; neither is kept beyond the one bit."""
+    inline, inline_important = _background_declaration(style or "")
+    sheet, sheet_important = _sheet_value(
+        rules or [], "background-color", tag, class_attr,
+        element_id)
+    if inline and inline_important:
+        value = inline
+    elif sheet and sheet_important:
+        value = sheet
+    else:
+        value = inline or sheet
+    return value == "shaded"
+
+
 # The only ``display`` values read: ``none`` hides the element
 # and everything inside it, as in a browser — a book that sets
 # an answer key, a duplicate navigation block, or a footnote
@@ -1802,6 +2026,7 @@ class EpubParagraph(str):
     white_space: str
     line_height: str
     inset: str
+    shaded: bool
     list_kind: str
     list_value: int | None
     list_new: bool
@@ -1814,7 +2039,7 @@ class EpubParagraph(str):
                 list_new: bool = False, list_style: str = "",
                 direction: str = "", indent: str = "",
                 white_space: str = "", line_height: str = "",
-                inset: str = ""):
+                inset: str = "", shaded: bool = False):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
@@ -1857,6 +2082,11 @@ class EpubParagraph(str):
         # the margin by class — never the stated length or any
         # CSS text.
         paragraph.inset = inset if inset in _INSETS else ""
+        # True when the book states a background wash that
+        # would show on this block (its own, or a container's
+        # showing behind it) — a sidebar or pull quote set
+        # apart by color — never the stated color or any CSS.
+        paragraph.shaded = bool(shaded)
         # A list item also carries which list it sits in and, for
         # an ordered list, the marker number the book counts it
         # as — steps and references lose their meaning flattened
@@ -2170,7 +2400,8 @@ def _preserved_paragraph(runs: list, kind: str, align: str,
                          indent: str,
                          white_space: str,
                          line_height: str = "",
-                         inset: str = "") -> EpubParagraph | None:
+                         inset: str = "",
+                         shaded: bool = False) -> EpubParagraph | None:
     """One paragraph whose line breaks are the author's (see
     ``_paragraph_from_runs``): the runs cleaned with their
     breaks kept, joined exactly as authored — no separator
@@ -2251,7 +2482,7 @@ def _preserved_paragraph(runs: list, kind: str, align: str,
         list_style=list_info[3] if len(list_info) > 3 else "",
         direction=direction, indent=indent,
         white_space=white_space, line_height=line_height,
-        inset=inset)
+        inset=inset, shaded=shaded)
 
 
 def _paragraph_from_runs(runs: list, kind: str = "p",
@@ -2261,7 +2492,8 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
                          indent: str = "",
                          white_space: str = "",
                          line_height: str = "",
-                         inset: str = "") -> EpubParagraph | None:
+                         inset: str = "",
+                         shaded: bool = False) -> EpubParagraph | None:
     """One paragraph from raw (text, href-or-None, emphasis) runs,
     or None when the runs hold no words. The paragraph's plain
     text is the runs cleaned together, exactly as before links
@@ -2295,7 +2527,7 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
         return _preserved_paragraph(
             runs, kind, align, list_info, direction, indent,
             white_space if white_space in _PRESERVED_WHITE_SPACES
-            else "pre", line_height, inset)
+            else "pre", line_height, inset, shaded)
     if any(_LINE_BREAK in raw for raw, _, _ in runs):
         lines: list = [[]]
         for raw, href, emphasis in runs:
@@ -2333,7 +2565,7 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
             list_new=bool(len(list_info) > 2 and list_info[2]),
             list_style=list_info[3] if len(list_info) > 3 else "",
             direction=direction, indent=indent,
-            line_height=line_height, inset=inset)
+            line_height=line_height, inset=inset, shaded=shaded)
     text = _clean_text("".join(raw for raw, _, _ in runs))
     if not text:
         return None
@@ -2378,7 +2610,7 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
         list_new=bool(len(list_info) > 2 and list_info[2]),
         list_style=list_info[3] if len(list_info) > 3 else "",
         direction=direction, indent=indent,
-        line_height=line_height, inset=inset)
+        line_height=line_height, inset=inset, shaded=shaded)
 
 
 def _span(value, cap: int) -> int:
@@ -2477,7 +2709,7 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
                 direction: str = "", indent: str = "",
                 white_space: str = "",
                 line_height: str = "",
-                inset: str = "") -> None:
+                inset: str = "", shaded: bool = False) -> None:
     runs: list = []
 
     def flush_runs() -> None:
@@ -2493,7 +2725,7 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
                          pending[4] if len(pending) > 4 else "")
         paragraph = _paragraph_from_runs(
             runs, kind, align, list_info, direction, indent,
-            white_space, line_height, inset)
+            white_space, line_height, inset, shaded)
         if paragraph is not None and pending is not None:
             pending[2] = True
         if paragraph is not None:
@@ -2979,6 +3211,7 @@ def _blocks_from_xml(root: ElementTree.Element,
                 white_space: str = "",
                 line_height: str = "",
                 inset: str = "",
+                shaded: bool = False,
                 visible: bool = True) -> list:
         if _element_hidden(element, rules):
             # Hidden from the flow whole: a hidden list item
@@ -3071,6 +3304,15 @@ def _blocks_from_xml(root: ElementTree.Element,
             element.get("style"), rules, tag,
             element.get("class"), element.get("id"),
             _stated_direction(emphasis)))
+        # Shading does not inherit either, but a container's
+        # background shows behind everything inside it, so
+        # the block carries its containers' shading as well
+        # as its own; a stated transparent inside a shaded
+        # container does not unshade it, as in a browser.
+        if tag not in ("html", "body"):
+            shaded = shaded or _shaded(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id"))
         if tag in _SKIP_TAGS:
             return []
         if tag in ("ul", "ol"):
@@ -3124,7 +3366,7 @@ def _blocks_from_xml(root: ElementTree.Element,
                            rules=rules, visible=visible),
                 _resolve_kind("p", context), align,
                 direction=_stated_direction(emphasis),
-                inset=inset)
+                inset=inset, shaded=shaded)
             return ([paragraph] if paragraph is not None else []) + images
         if tag in _BLOCK_TAGS and not _has_block_descendant(element):
             buffer: _FlowBuffer = []
@@ -3134,7 +3376,7 @@ def _blocks_from_xml(root: ElementTree.Element,
             _flush_flow(buffer, blocks, _resolve_kind(tag, context),
                         align, pending,
                         _stated_direction(emphasis), indent,
-                        white_space, line_height, inset)
+                        white_space, line_height, inset, shaded)
             return blocks
         # A container that is itself a list item or quotation lends
         # its kind to the paragraphs and loose words inside it.
@@ -3154,11 +3396,11 @@ def _blocks_from_xml(root: ElementTree.Element,
                 _flush_flow(buffer, blocks, context, align,
                             pending if context == "li" else None,
                             _stated_direction(emphasis), indent,
-                            white_space, line_height, inset)
+                            white_space, line_height, inset, shaded)
                 blocks.extend(collect(child, context, align, emphasis,
                                       list_ctx, pending, indent,
                                       white_space, line_height,
-                                      inset, visible))
+                                      inset, shaded, visible))
             elif child_tag in ("img", "image"):
                 image = (None if _element_hidden(child, rules)
                          or not _effective_visible(
@@ -3189,7 +3431,7 @@ def _blocks_from_xml(root: ElementTree.Element,
         _flush_flow(buffer, blocks, context, align,
                     pending if context == "li" else None,
                     _stated_direction(emphasis), indent,
-                    white_space, line_height, inset)
+                    white_space, line_height, inset, shaded)
         return blocks
 
     if _element_hidden(root, rules):
@@ -3357,9 +3599,10 @@ class _TextHTMLParser(HTMLParser):
         self._svg_refused = False  # past the element cap: show nothing
         self._svg_count = 0
         # (tag, align, pending, direction, indent, white_space,
-        # line_height, inset), outermost first
+        # line_height, inset, shaded), outermost first
         self._block_stack: list = []
-        # [kind, next value, step, new, style, direction, inset]
+        # [kind, next value, step, new, style, direction, inset,
+        # shaded]
         # per list
         self._list_stack: list = []
         # The html/body elements' attributes, for a direction
@@ -3398,14 +3641,14 @@ class _TextHTMLParser(HTMLParser):
 
     def _effective_kind(self) -> str:
         kind = "p"
-        for tag, _align, _pending, _dir, _ind, _ws, _lh, _ins in (
+        for tag, _align, _pending, _dir, _ind, _ws, _lh, _ins, _shd in (
                 self._block_stack):
             kind = _resolve_kind(tag, kind)
         return kind
 
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
-        for _tag, align, _pending, _dir, _ind, _ws, _lh, _ins in reversed(
+        for _tag, align, _pending, _dir, _ind, _ws, _lh, _ins, _shd in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -3430,7 +3673,7 @@ class _TextHTMLParser(HTMLParser):
         # The innermost stated direction wins, as in a browser:
         # block/container first, then the enclosing list, then
         # the document's own.
-        for _tag, _align, _pending, direction, _ind, _ws, _lh, _ins in (
+        for _tag, _align, _pending, direction, _ind, _ws, _lh, _ins, _shd in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -3458,7 +3701,7 @@ class _TextHTMLParser(HTMLParser):
         # The innermost stated indent wins, as in a browser; a
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
-        for _tag, _align, _pending, _dir, indent, _ws, _lh, _ins in (
+        for _tag, _align, _pending, _dir, indent, _ws, _lh, _ins, _shd in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -3487,7 +3730,7 @@ class _TextHTMLParser(HTMLParser):
         # browser; a stated ``normal``/``nowrap`` switches
         # inherited preservation off rather than leaving it
         # in place.
-        for _tag, _align, _pending, _dir, _ind, stated, _lh, _ins in (
+        for _tag, _align, _pending, _dir, _ind, stated, _lh, _ins, _shd in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -3513,7 +3756,7 @@ class _TextHTMLParser(HTMLParser):
         # The innermost stated leading wins, as in a browser;
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
-        for _tag, _align, _pending, _dir, _ind, _ws, stated, _ins in (
+        for _tag, _align, _pending, _dir, _ind, _ws, stated, _ins, _shd in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -3557,6 +3800,22 @@ class _TextHTMLParser(HTMLParser):
         for entry in self._block_stack:
             inset = _union_inset(inset, entry[7])
         return inset
+
+    def _stated_shaded(self, tag: str, values: dict) -> bool:
+        # One element's own stated background wash.
+        return _shaded(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _effective_shaded(self) -> bool:
+        # A container's background shows behind everything
+        # inside it, so the block carries the open lists' and
+        # open blocks' shading as well as its own, as in the
+        # XML path. The html/body page color is not read.
+        for ctx in self._list_stack:
+            if len(ctx) > 7 and ctx[7]:
+                return True
+        return any(entry[8] for entry in self._block_stack)
 
     def _current_emphasis(self) -> frozenset:
         """The emphasis/position open elements state, in order:
@@ -3707,7 +3966,7 @@ class _TextHTMLParser(HTMLParser):
         list_info: tuple = ()
         pending = None
         if effective == "li":
-            for tag, _align, candidate, _dir, _ind, _ws, _lh, _ins in reversed(
+            for tag, _align, candidate, _dir, _ind, _ws, _lh, _ins, _shd in reversed(
                     self._block_stack):
                 if tag == "li" and candidate is not None:
                     pending = candidate
@@ -3725,7 +3984,8 @@ class _TextHTMLParser(HTMLParser):
             indent=self._effective_indent(),
             white_space=self._effective_white_space(),
             line_height=self._effective_line_height(),
-            inset=self._effective_inset())
+            inset=self._effective_inset(),
+            shaded=self._effective_shaded())
         if paragraph is not None and pending is not None:
             pending[2] = True
         self._buffer = []
@@ -4245,7 +4505,8 @@ class _TextHTMLParser(HTMLParser):
                 _line_height(
                     values.get("style"), self._css_rules, tag,
                     values.get("class"), values.get("id")),
-                self._stated_inset(tag, values)))
+                self._stated_inset(tag, values),
+                self._stated_shaded(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
                 and not self._tables:
@@ -4278,6 +4539,8 @@ class _TextHTMLParser(HTMLParser):
                                              values.get("id"))
                                          or self._effective_direction(),
                                          self._stated_inset(
+                                             tag, values),
+                                         self._stated_shaded(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -4295,6 +4558,8 @@ class _TextHTMLParser(HTMLParser):
                                              values.get("id"))
                                          or self._effective_direction(),
                                          self._stated_inset(
+                                             tag, values),
+                                         self._stated_shaded(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -4322,7 +4587,8 @@ class _TextHTMLParser(HTMLParser):
                 _line_height(
                     values.get("style"), self._css_rules, tag,
                     values.get("class"), values.get("id")),
-                self._stated_inset(tag, values)))
+                self._stated_inset(tag, values),
+                self._stated_shaded(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
                      "dl"):
