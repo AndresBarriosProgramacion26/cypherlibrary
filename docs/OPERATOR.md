@@ -329,8 +329,9 @@ and keep the old ones until the new one is verified. Run
 `doctor` first: a backup of a damaged shelf faithfully backs up
 the damage, and finding that out at restore time is the worst
 moment. Unknown files and symlinks in the data directory are
-skipped and listed in the output, not swept in; the derived
-full-text index is left out and rebuilt after a restore.
+skipped and listed in the output, not swept in (past a thousand,
+they are counted rather than named); the derived full-text index
+is left out and rebuilt after a restore.
 
 Keys are the decision to make on purpose. Without
 `--include-keys`, a restored shelf holds the works and catalog
@@ -358,9 +359,12 @@ untouched. When it succeeds it runs `doctor` on the restored
 shelf and exits 1 if the audit finds problems — the files stay
 restored, since they are what the backup held, but fix what
 doctor names (usually syncing the damaged works from a peer)
-before relying on the shelf. Restored key files come back
+before relying on the shelf. Restored key files and your reading progress come back
 owner-only; check the output says whether keys were included at
-all, so a missing pseudonym is a known fact, not a surprise.
+all, so a missing pseudonym is a known fact, not a surprise. A
+backup whose manifest claims it was made implausibly far in the
+future is refused before anything is restored — check the clock
+on the machine that made it.
 
 ## Rehearse the bad days: drill
 

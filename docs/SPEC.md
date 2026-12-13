@@ -1312,7 +1312,16 @@ aborts it. Contents are an allowlist: the known state files
 `curator.key`/`node.key` travel only with `--include-keys`; the
 derived `fulltext_index.json` never travels (it is rebuilt from
 the works). Unknown files and symlinks are skipped and reported,
-never included or followed. A directory with no state files is
+never included or followed — including a file, or the `chunks`
+directory itself, swapped for a symlink between the inventory and
+the read: shelf files are opened relative to pinned directory
+descriptors with `O_NOFOLLOW`, must still be the regular file the
+inventory saw (device/inode/size), and a swap aborts the backup
+rather than archiving outside content under a shelf name. The
+inventory streams with a bounded skipped report (1,000 named, the
+rest counted), the entry cap refuses during the scan, and the
+total-size cap is decided from file sizes before any byte is
+hashed. A directory with no state files is
 not a shelf and is refused; an existing destination is never
 overwritten, a destination inside the shelf is refused, and the
 archive is written to a temporary file beside the destination
@@ -1322,11 +1331,15 @@ state) and moved into place only when complete.
 `restore <file>` treats the archive as hostile input. The target
 (`--data`) must not exist or be an empty directory; restore never
 merges into or overwrites a shelf. Before extraction: entry-count
-(200,000), total declared uncompressed size (256 GiB), and
-manifest size (64 MiB) caps; the manifest must parse with the
-exact format and well-formed, duplicate-free entries; archive
-entries must match the manifest exactly, with declared sizes
-agreeing. Every path must be on the allowlist above, with key
+(200,000 — read from the zip end-of-central-directory, zip64
+included, before the central directory is parsed into memory),
+total declared uncompressed size (256 GiB), and manifest size
+(64 MiB) caps; the manifest must parse with the exact format and
+well-formed, duplicate-free entries, and its `created_at` may not
+sit more than a day in the future; archive entries must match the
+manifest exactly, with declared sizes agreeing. The archive file
+itself must be a regular file (opened non-blocking, so a FIFO
+refuses instead of hanging). Every path must be on the allowlist above, with key
 files admitted only when the manifest's `includes_keys` is true;
 absolute paths, `..`, backslashes, directory entries other than
 `chunks/`, symlink entries, and encrypted entries refuse the
@@ -1335,8 +1348,13 @@ the target while size and SHA-256 are verified against the
 manifest; any mismatch aborts and removes the staging directory,
 leaving the target absent or untouched. Only a fully verified
 staging directory is renamed into place (an empty target
-directory is removed first and restored if the rename fails), and
-restored key files are written owner-only (0600). The CLI then
+directory is removed first and restored if the rename fails; the
+target is re-checked just before the rename, so a directory that
+appeared or filled during extraction is never silently replaced),
+restored key files and `reading.json` are written owner-only
+(0600 from the first byte, whatever the umask), and the restored
+`chunks` directory is 0755, never umask-writable. Other file modes
+are not preserved: state returns at 0644 subject to umask. The CLI then
 runs `doctor` on the restored shelf and exits 1 if the audit
 finds problems; the files stay restored either way, because they
 are what the backup held.

@@ -655,9 +655,17 @@ says plainly which is which.
   entries and declared size before extraction, only shelf state
   files, admitted key files, and `chunks/<64-hex>` paths may be
   written, traversal/symlink/encrypted entries refuse the whole
-  archive, every file's size and SHA-256 must match the manifest
-  in a staging directory before anything moves into a fresh or
-  empty target, and restored keys are owner-only. What that does
+  archive, the entry cap is read from the zip tail before the
+  central directory is parsed, a manifest dated implausibly far
+  in the future refuses before anything lands, every file's size
+  and SHA-256 must match the manifest in a staging directory
+  before anything moves into a fresh or empty target (re-checked
+  at the last moment, so a directory that appeared meanwhile is
+  not replaced), and restored keys and reading progress are
+  owner-only. The backup direction is pinned the same way: a
+  shelf file or the `chunks` directory swapped for a symlink
+  mid-backup aborts it instead of archiving outside content
+  under a shelf name. What that does
   not give: the manifest is unsigned, so an archive whose files
   and manifest were rewritten together verifies perfectly — it
   restores someone else's shelf, or a doctored one, and only

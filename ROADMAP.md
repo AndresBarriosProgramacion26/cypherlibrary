@@ -1161,6 +1161,19 @@ whether the world uses it is the next goal, not this one.
   vanished at startup; the caps now apply after validation under a
   bounded scan, and a duplicate manifest later in `manifests.json`
   no longer replaces the first valid one for a work.
+  Backup/restore hardening (2026-12-13,
+  `tests/test_backup_hardening.py`): a manifest `created_at` far in
+  the future no longer restores and then crashes the CLI before
+  the doctor audit (refused before extraction, one day of skew);
+  restored `reading.json` is owner-only like the keys and the
+  chunks directory is never umask-writable; a state file or the
+  `chunks` directory swapped for a symlink (or a FIFO) between
+  inventory and read aborts the backup instead of archiving
+  outside content; the inventory streams with a bounded skipped
+  report, the size cap is decided before hashing, the entry cap
+  is read from the zip tail before the central directory is
+  parsed, and a target that appears or fills during extraction
+  is never silently replaced.
 - [ ] Starter-commons tooling: import and curate a public-domain /
   open-license starter collection with provenance, ready for
   shelves to pin (the collection existing is software; enough

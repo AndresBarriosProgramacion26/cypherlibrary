@@ -1124,6 +1124,9 @@ def main(argv: list[str] | None = None) -> int:
         for skipped in report.skipped:
             print(f"  skipped {_printable(skipped.path)}: "
                   f"{skipped.reason}")
+        if report.skipped_omitted:
+            print(f"  ... and {report.skipped_omitted} more "
+                  f"skipped file(s) not listed")
         if report.includes_keys:
             print("WARNING: this backup includes your key files "
                   "and is not encrypted — anyone holding it can "

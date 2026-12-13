@@ -28,7 +28,15 @@ asks with ``include_keys`` — ``curator.key`` / ``node.key``. The
 derived ``fulltext_index.json`` is left out (it is rebuilt from the
 works; carrying it would only carry a stale shadow of them).
 Unknown files and symlinks are skipped and reported, never silently
-included or followed.
+included or followed — and that stays true if a file is swapped for
+a symlink (or the ``chunks`` directory for a link to somewhere else)
+between the inventory and the read: shelf files are opened relative
+to pinned directory descriptors with ``O_NOFOLLOW``, must still be
+the regular file the inventory saw, and a swap aborts the backup
+instead of archiving outside content under a shelf name. The
+inventory itself streams, so a shelf directory flooded with unknown
+files costs bounded memory and a bounded skipped report, and the
+total-size cap is checked from file sizes before any byte is hashed.
 
 Honest limits. The archive is **not encrypted**: with
 ``include_keys`` it is as sensitive as the keys themselves — anyone
@@ -45,6 +53,23 @@ full of someone else's catalog; ``doctor`` after restore checks
 signatures and hashes, not whose shelf it was. A backup on the same
 disk as the shelf protects against neither disk failure nor theft;
 keep a copy somewhere else.
+
+Restore also bounds what the archive can make the operator's own
+machine do after the files land: the manifest's ``created_at`` may
+not sit implausibly far in the future (an unbounded stamp used to
+restore fine and then crash the CLI printing the date, so the
+post-restore ``doctor`` never ran), the entry-count cap is read
+from the zip end-of-central-directory before the central directory
+is parsed into memory, files the shelf keeps private (the keys and
+``reading.json``) come back owner-only whatever the umask, and the
+target is re-checked just before the staging directory moves into
+place, so a directory that appeared during extraction is never
+silently replaced. Remaining limits: a writer racing the final
+rename itself can still win that last instant, file modes other
+than the private files are not preserved (state returns at the
+usual 0644 subject to umask, directories 0755), and whoever can
+write the shelf directory can replace its files outright, as with
+every other shelf-state surface.
 """
 
 from __future__ import annotations
@@ -54,6 +79,7 @@ import json
 import os
 import shutil
 import stat
+import struct
 import tempfile
 import time
 import zipfile
@@ -87,6 +113,11 @@ STATE_FILES = (
     "reading.json",
 )
 KEY_FILES = ("curator.key", "node.key")
+# Files the shelf itself keeps owner-only: the keys, and
+# reading.json (what someone reads stays private — its writer saves
+# through an exclusively created 0600 temporary file). A restore
+# must not widen them to the umask's idea of a state file.
+PRIVATE_FILES = KEY_FILES + ("reading.json",)
 # Derived data: rebuilt from the held works, so a backup neither
 # needs it nor should carry a stale copy of it.
 DERIVED_FILES = ("fulltext_index.json", "fulltext_index.key",
@@ -109,6 +140,16 @@ LOCAL_FILES = ("pcp-mapping.json", "relay.json")
 MAX_BACKUP_ENTRIES = 200_000
 MAX_BACKUP_TOTAL_BYTES = 256 * 1024**3
 MAX_MANIFEST_BYTES = 64 * 1024**2
+# The skipped report is bounded like every other scan of a
+# travelled directory: a shelf flooded with unknown files must not
+# turn `backup` into an unbounded list in memory and on the
+# terminal. Past this many, skipped files are counted, not named.
+MAX_SKIPPED_REPORTED = 1_000
+# A manifest dated far in the future is not a backup this machine
+# can make sense of (and an unbounded stamp crashed the CLI after
+# the restore landed). One day of clock skew, the same allowance
+# key statements and pledges take.
+MAX_CREATED_FUTURE_SKEW = 86_400
 _BLOCK = 1024 * 1024
 _SUPPORTED_COMPRESSION = frozenset({
     zipfile.ZIP_STORED,
@@ -143,6 +184,8 @@ class BackupReport:
     total_bytes: int
     includes_keys: bool  # key files actually in the archive
     skipped: list[SkippedFile] = field(default_factory=list)
+    # Skipped files past MAX_SKIPPED_REPORTED: counted, not named.
+    skipped_omitted: int = 0
 
 
 @dataclass
@@ -157,17 +200,120 @@ def _is_chunk_path(path: str) -> bool:
     return path.startswith("chunks/") and is_hex(path[len("chunks/"):], 64)
 
 
-def _hash_file(path: Path) -> tuple[int, str]:
+def _hash_stream(handle) -> tuple[int, str]:
     hasher = hashlib.sha256()
     size = 0
-    with open(path, "rb") as handle:
-        while True:
-            block = handle.read(_BLOCK)
-            if not block:
-                break
-            size += len(block)
-            hasher.update(block)
+    while True:
+        block = handle.read(_BLOCK)
+        if not block:
+            break
+        size += len(block)
+        hasher.update(block)
     return size, hasher.hexdigest()
+
+
+# One shelf file the inventory decided to archive: its archive
+# path, the name to open it by inside its directory, and whether
+# that directory is chunks/ rather than the shelf root.
+@dataclass(frozen=True)
+class _Included:
+    relative: str
+    name: str
+    in_chunks: bool
+
+
+class _ShelfDirs:
+    """Pinned descriptors for the shelf root and its chunks/.
+
+    The inventory decides what may be archived by looking at names;
+    the reads that follow must open those same files, not whatever
+    a swap put at the name meanwhile. Opening relative to a pinned
+    directory descriptor with ``O_NOFOLLOW`` means a state file
+    swapped for a symlink, or chunks/ swapped for a link to another
+    directory, refuses instead of archiving outside content under
+    a shelf name. The shelf root itself may be a symlink — the
+    operator named it — so only what is inside it is pinned.
+    Platforms without ``dir_fd`` support fall back to opening by
+    path, still ``O_NOFOLLOW`` where the platform has it.
+    """
+
+    def __init__(self, data_dir: Path) -> None:
+        self._data_dir = data_dir
+        self._root_fd: int | None = None
+        self._chunks_fd: int | None = None
+        self._chunks_tried = False
+
+    def __enter__(self) -> "_ShelfDirs":
+        if os.open in os.supports_dir_fd:
+            flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+            flags |= getattr(os, "O_NONBLOCK", 0)
+            try:
+                self._root_fd = os.open(self._data_dir, flags)
+            except OSError as error:
+                raise BackupError(
+                    f"cannot open the shelf directory "
+                    f"{self._data_dir}: {error}") from error
+        return self
+
+    def __exit__(self, *exc) -> None:
+        for descriptor in (self._chunks_fd, self._root_fd):
+            if descriptor is not None:
+                os.close(descriptor)
+        self._chunks_fd = self._root_fd = None
+
+    def _chunks(self) -> int | None:
+        if self._root_fd is None:
+            return None
+        if not self._chunks_tried:
+            self._chunks_tried = True
+            flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+            flags |= getattr(os, "O_NOFOLLOW", 0)
+            flags |= getattr(os, "O_NONBLOCK", 0)
+            try:
+                self._chunks_fd = os.open(
+                    "chunks", flags, dir_fd=self._root_fd)
+            except OSError as error:
+                raise BackupError(
+                    "the chunks directory changed while it was "
+                    "being backed up (it is no longer a plain "
+                    f"directory inside the shelf: {error}); stop "
+                    "the shelf and try again") from error
+        return self._chunks_fd
+
+    def open(self, item: _Included) -> tuple[int, os.stat_result]:
+        """Open one inventoried file, refusing anything that is no
+        longer the plain regular file the inventory saw — a symlink
+        swap, a FIFO (opened non-blocking, so it cannot hang the
+        backup), a device, a directory."""
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        flags |= getattr(os, "O_NONBLOCK", 0)
+        try:
+            if item.in_chunks:
+                dir_fd = self._chunks()
+                if dir_fd is not None:
+                    descriptor = os.open(
+                        item.name, flags, dir_fd=dir_fd)
+                else:
+                    descriptor = os.open(
+                        self._data_dir / "chunks" / item.name, flags)
+            elif self._root_fd is not None:
+                descriptor = os.open(
+                    item.name, flags, dir_fd=self._root_fd)
+            else:
+                descriptor = os.open(self._data_dir / item.name, flags)
+        except OSError as error:
+            raise BackupError(
+                f"{item.relative} cannot be read to back it up "
+                f"({error}); if it changed while the backup ran, "
+                f"stop the shelf and try again") from error
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode):
+            os.close(descriptor)
+            raise BackupError(
+                f"{item.relative} is no longer a regular file; "
+                f"refusing to back up whatever replaced it — stop "
+                f"the shelf and try again")
+        return descriptor, info
 
 
 # ------------------------------------------------------------------
@@ -175,86 +321,104 @@ def _hash_file(path: Path) -> tuple[int, str]:
 # ------------------------------------------------------------------
 
 def _inventory(data_dir: Path, include_keys: bool,
-               ) -> tuple[list[tuple[str, Path]], list[SkippedFile]]:
-    """(relative path, source) pairs to archive, and what was left
-    out. Allowlist only; symlinks are never followed."""
-    included: list[tuple[str, Path]] = []
-    skipped: list[SkippedFile] = []
+               ) -> tuple[list[_Included], list[SkippedFile], int]:
+    """Files to archive, what was left out (bounded report), and how
+    many skipped files went unnamed past the report bound.
 
-    def consider(name: str, entry: Path) -> None:
-        if entry.is_symlink():
-            skipped.append(SkippedFile(
-                name, "symlink — never followed into a backup"))
-        elif not entry.is_file():
-            skipped.append(SkippedFile(name, "not a regular file"))
+    Allowlist only; symlinks are never followed. The scan streams
+    (``os.scandir``) and stores only what the caps allow: included
+    files up to the entry cap a restore accepts — past it the
+    backup refuses during the scan, not after materialising the
+    whole directory — and skipped names up to
+    ``MAX_SKIPPED_REPORTED``, counted beyond that.
+    """
+    included: list[_Included] = []
+    skipped: list[SkippedFile] = []
+    skipped_omitted = 0
+
+    def skip(path: str, reason: str) -> None:
+        nonlocal skipped_omitted
+        if len(skipped) < MAX_SKIPPED_REPORTED:
+            skipped.append(SkippedFile(path, reason))
         else:
-            included.append((name, entry))
+            skipped_omitted += 1
+
+    def include(item: _Included) -> None:
+        included.append(item)
+        if len(included) + 1 > MAX_BACKUP_ENTRIES:
+            raise BackupError(
+                f"this shelf has more than the "
+                f"{MAX_BACKUP_ENTRIES} files a restore accepts; "
+                f"refusing to write an archive that cannot be "
+                f"restored")
+
+    def consider(name: str, entry: os.DirEntry) -> None:
+        if entry.is_symlink():
+            skip(name, "symlink — never followed into a backup")
+        elif not entry.is_file(follow_symlinks=False):
+            skip(name, "not a regular file")
+        else:
+            include(_Included(name, name, in_chunks=False))
 
     try:
-        entries = sorted(data_dir.iterdir(), key=lambda p: p.name)
+        scan = os.scandir(data_dir)
     except OSError as error:
         raise BackupError(
             f"cannot list the shelf directory {data_dir}: {error}"
         ) from error
-    for entry in entries:
-        name = entry.name
-        if name == "chunks" and not entry.is_symlink():
-            if not entry.is_dir():
-                skipped.append(SkippedFile(
-                    name, "not a directory, so it holds no chunks"))
-                continue
-            try:
-                chunk_entries = sorted(entry.iterdir(),
-                                       key=lambda p: p.name)
-            except OSError as error:
-                raise BackupError(
-                    f"cannot list {entry}: {error}") from error
-            for chunk in chunk_entries:
-                relative = f"chunks/{chunk.name}"
-                if chunk.is_symlink():
-                    skipped.append(SkippedFile(
-                        relative, "symlink — never followed into "
-                                  "a backup"))
-                elif not chunk.is_file():
-                    skipped.append(SkippedFile(
-                        relative, "not a regular file"))
-                elif not is_hex(chunk.name, 64):
-                    skipped.append(SkippedFile(
-                        relative, "not a chunk name (64 hex "
-                                  "characters), so the shelf "
-                                  "ignores it too"))
-                else:
-                    included.append((relative, chunk))
-        elif name in STATE_FILES:
-            consider(name, entry)
-        elif name in KEY_FILES:
-            if include_keys:
+    with scan:
+        for entry in scan:
+            name = entry.name
+            if name == "chunks" and not entry.is_symlink():
+                if not entry.is_dir(follow_symlinks=False):
+                    skip(name, "not a directory, so it holds no chunks")
+                    continue
+                try:
+                    with os.scandir(entry.path) as scan:
+                        for chunk in scan:
+                            relative = f"chunks/{chunk.name}"
+                            if chunk.is_symlink():
+                                skip(relative,
+                                     "symlink — never followed into "
+                                     "a backup")
+                            elif not chunk.is_file(follow_symlinks=False):
+                                skip(relative, "not a regular file")
+                            elif not is_hex(chunk.name, 64):
+                                skip(relative,
+                                     "not a chunk name (64 hex "
+                                     "characters), so the shelf "
+                                     "ignores it too")
+                            else:
+                                include(_Included(
+                                    relative, chunk.name, in_chunks=True))
+                except OSError as error:
+                    raise BackupError(
+                        f"cannot list {entry.path}: {error}") from error
+            elif name in STATE_FILES:
                 consider(name, entry)
+            elif name in KEY_FILES:
+                if include_keys:
+                    consider(name, entry)
+                else:
+                    skip(name, "key file, excluded — pass --include-keys "
+                               "to carry it (and then guard the archive "
+                               "like the key itself)")
+            elif name in DERIVED_FILES:
+                skip(name, "derived index, excluded — it is rebuilt "
+                           "from the held works after a restore")
+            elif name in LOCAL_FILES:
+                skip(name, "local network state, excluded — a PCP "
+                           "mapping nonce is stale after a restore and "
+                           "is kept owner-only; re-run map-port, and "
+                           "any old mapping expires with its lease")
+            elif entry.is_symlink():
+                skip(name, "symlink — never followed into a backup")
             else:
-                skipped.append(SkippedFile(
-                    name, "key file, excluded — pass --include-keys "
-                          "to carry it (and then guard the archive "
-                          "like the key itself)"))
-        elif name in DERIVED_FILES:
-            skipped.append(SkippedFile(
-                name, "derived index, excluded — it is rebuilt "
-                      "from the held works after a restore"))
-        elif name in LOCAL_FILES:
-            skipped.append(SkippedFile(
-                name, "local network state, excluded — a PCP "
-                      "mapping nonce is stale after a restore and "
-                      "is kept owner-only; re-run map-port, and "
-                      "any old mapping expires with its lease"))
-        elif entry.is_symlink():
-            skipped.append(SkippedFile(
-                name, "symlink — never followed into a backup"))
-        else:
-            skipped.append(SkippedFile(
-                name, "not a file this shelf format knows; left "
-                      "out rather than swept in silently"))
-    included.sort(key=lambda pair: pair[0])
+                skip(name, "not a file this shelf format knows; left "
+                           "out rather than swept in silently")
+    included.sort(key=lambda item: item.relative)
     skipped.sort(key=lambda item: item.path)
-    return included, skipped
+    return included, skipped, skipped_omitted
 
 
 def create_backup(data_dir: str | Path, dest_path: str | Path, *,
@@ -301,137 +465,187 @@ def create_backup(data_dir: str | Path, dest_path: str | Path, *,
             "put the archive somewhere else — a backup on the same "
             "disk as the shelf is weak protection anyway")
 
-    included, skipped = _inventory(data_dir, include_keys)
-    if not any(name in STATE_FILES for name, _ in included):
+    included, skipped, skipped_omitted = _inventory(
+        data_dir, include_keys)
+    if not any(item.relative in STATE_FILES for item in included):
         raise BackupError(
             f"{data_dir} holds no shelf state files "
             f"({', '.join(STATE_FILES[:3])}, ...), so it does not "
             f"look like a shelf; refusing to back up an empty or "
             f"unrelated directory")
-    if len(included) + 1 > MAX_BACKUP_ENTRIES:
-        raise BackupError(
-            f"this shelf has {len(included)} files to back up, "
-            f"more than the {MAX_BACKUP_ENTRIES} a restore accepts; "
-            f"refusing to write an archive that cannot be restored")
-
-    # Hash first, streaming: the manifest is the archive's first
-    # entry and must name every file before its bytes follow.
-    manifest_files = []
-    total_bytes = 0
-    try:
-        for relative, source in included:
-            size, digest = _hash_file(source)
-            total_bytes += size
-            manifest_files.append({
-                "path": relative, "size": size, "sha256": digest,
-            })
-    except OSError as error:
-        raise BackupError(
-            f"cannot read a shelf file to back it up: {error}"
-        ) from error
-    if total_bytes > MAX_BACKUP_TOTAL_BYTES:
-        raise BackupError(
-            f"this shelf is {total_bytes} bytes, more than the "
-            f"{MAX_BACKUP_TOTAL_BYTES} a restore accepts; refusing "
-            f"to write an archive that cannot be restored")
-    includes_keys = any(name in KEY_FILES for name, _ in included)
     when = int(time.time()) if created_at is None else int(created_at)
-    manifest = {
-        "format": BACKUP_FORMAT,
-        "created_at": when,
-        "includes_keys": includes_keys,
-        "files": manifest_files,
-    }
-    manifest_bytes = (
-        json.dumps(manifest, ensure_ascii=False, indent=1) + "\n"
-    ).encode("utf-8")
-    if len(manifest_bytes) > MAX_MANIFEST_BYTES:
+    if when < 0 or when > int(time.time()) + MAX_CREATED_FUTURE_SKEW:
         raise BackupError(
-            "the backup manifest alone would exceed the size a "
-            "restore accepts; refusing to write the archive")
+            "the backup creation time is not a plausible "
+            "timestamp; refusing to write an archive a restore "
+            "would refuse")
 
-    date_time = time.gmtime(max(when, 315532800))[:6]  # zip epoch floor
-    temp_name: str | None = None
-    try:
-        # mkstemp files are 0600: the archive may hold keys and
-        # always holds personal state (reading progress, policy),
-        # so it stays owner-only until the operator says otherwise.
-        handle, temp_name = tempfile.mkstemp(
-            dir=parent, prefix=dest_path.name + ".", suffix=".tmp")
-        with os.fdopen(handle, "wb") as raw:
-            with zipfile.ZipFile(raw, "w",
-                                 zipfile.ZIP_DEFLATED) as archive:
-                info = zipfile.ZipInfo(MANIFEST_NAME, date_time)
-                info.create_system = 3
-                info.external_attr = (stat.S_IFREG | 0o644) << 16
-                info.compress_type = zipfile.ZIP_DEFLATED
-                archive.writestr(info, manifest_bytes)
-                for (relative, source), entry in zip(
-                        included, manifest_files):
-                    info = zipfile.ZipInfo(relative, date_time)
-                    info.create_system = 3
-                    mode = 0o600 if relative in KEY_FILES else 0o644
-                    info.external_attr = (stat.S_IFREG | mode) << 16
-                    info.compress_type = zipfile.ZIP_DEFLATED
-                    # Stream and re-hash: a shelf file that changes
-                    # under the backup must abort it, not produce
-                    # an archive whose bytes disagree with its
-                    # manifest.
-                    hasher = hashlib.sha256()
-                    written = 0
-                    with open(source, "rb") as source_handle, \
-                            archive.open(info, "w",
-                                         force_zip64=True) as out:
-                        while True:
-                            block = source_handle.read(_BLOCK)
-                            if not block:
-                                break
-                            written += len(block)
-                            hasher.update(block)
-                            out.write(block)
-                    if written != entry["size"] or \
-                            hasher.hexdigest() != entry["sha256"]:
-                        raise BackupError(
-                            f"{relative} changed while it was being "
-                            f"backed up; stop the shelf and try "
-                            f"again so the archive is one moment, "
-                            f"not a blend")
-            raw.flush()
-            os.fsync(raw.fileno())
-        # Move into place without ever overwriting: link fails if
-        # the destination appeared meanwhile. Filesystems without
-        # hard links fall back to a checked rename.
-        try:
-            os.link(temp_name, dest_path)
-        except FileExistsError as error:
+    # Sizes first, from the opened files themselves: the total cap
+    # is decided before a single byte is hashed, so an oversized
+    # shelf is refused from its directory listing, not after
+    # reading all of it. Each file's identity (device, inode, size)
+    # is recorded so the hash and write passes can prove they are
+    # still reading the file the inventory saw.
+    manifest_files = []
+    identities: list[tuple[int, int, int]] = []
+    total_bytes = 0
+    with _ShelfDirs(data_dir) as shelf:
+        for item in included:
+            descriptor, info = shelf.open(item)
+            os.close(descriptor)
+            identities.append(
+                (info.st_dev, info.st_ino, info.st_size))
+            total_bytes += info.st_size
+            if total_bytes > MAX_BACKUP_TOTAL_BYTES:
+                raise BackupError(
+                    f"this shelf is more than the "
+                    f"{MAX_BACKUP_TOTAL_BYTES} bytes a restore "
+                    f"accepts; refusing to write an archive that "
+                    f"cannot be restored")
+        # Hash next, streaming: the manifest is the archive's first
+        # entry and must name every file before its bytes follow.
+        for item, identity in zip(included, identities):
+            descriptor, info = shelf.open(item)
+            if (info.st_dev, info.st_ino, info.st_size) != identity:
+                os.close(descriptor)
+                raise BackupError(
+                    f"{item.relative} changed while it was being "
+                    f"backed up; stop the shelf and try again so "
+                    f"the archive is one moment, not a blend")
+            try:
+                with os.fdopen(descriptor, "rb") as handle:
+                    size, digest = _hash_stream(handle)
+            except OSError as error:
+                raise BackupError(
+                    f"cannot read {item.relative} to back it up: "
+                    f"{error}") from error
+            if size != identity[2]:
+                raise BackupError(
+                    f"{item.relative} changed while it was being "
+                    f"backed up; stop the shelf and try again so "
+                    f"the archive is one moment, not a blend")
+            manifest_files.append({
+                "path": item.relative, "size": size,
+                "sha256": digest,
+            })
+        includes_keys = any(
+            item.relative in KEY_FILES for item in included)
+        manifest = {
+            "format": BACKUP_FORMAT,
+            "created_at": when,
+            "includes_keys": includes_keys,
+            "files": manifest_files,
+        }
+        manifest_bytes = (
+            json.dumps(manifest, ensure_ascii=False, indent=1) + "\n"
+        ).encode("utf-8")
+        if len(manifest_bytes) > MAX_MANIFEST_BYTES:
             raise BackupError(
-                f"{dest_path} already exists; refusing to "
-                f"overwrite a backup") from error
-        except OSError:
-            if os.path.lexists(dest_path):
+                "the backup manifest alone would exceed the size a "
+                "restore accepts; refusing to write the archive")
+
+        date_time = time.gmtime(max(when, 315532800))[:6]  # zip epoch floor
+        temp_name: str | None = None
+        try:
+            # mkstemp files are 0600: the archive may hold keys and
+            # always holds personal state (reading progress, policy),
+            # so it stays owner-only until the operator says otherwise.
+            # The prefix is truncated: a destination name near the
+            # filesystem's length limit must not make the temporary
+            # name exceed it and fail an otherwise fine backup.
+            handle, temp_name = tempfile.mkstemp(
+                dir=parent, prefix=dest_path.name[:32] + ".",
+                suffix=".tmp")
+            with os.fdopen(handle, "wb") as raw:
+                with zipfile.ZipFile(raw, "w",
+                                     zipfile.ZIP_DEFLATED) as archive:
+                    info = zipfile.ZipInfo(MANIFEST_NAME, date_time)
+                    info.create_system = 3
+                    info.external_attr = (stat.S_IFREG | 0o644) << 16
+                    info.compress_type = zipfile.ZIP_DEFLATED
+                    archive.writestr(info, manifest_bytes)
+                    for item, entry, identity in zip(
+                            included, manifest_files, identities):
+                        relative = item.relative
+                        info = zipfile.ZipInfo(relative, date_time)
+                        info.create_system = 3
+                        mode = 0o600 if relative in PRIVATE_FILES \
+                            else 0o644
+                        info.external_attr = (stat.S_IFREG | mode) << 16
+                        info.compress_type = zipfile.ZIP_DEFLATED
+                        # Stream and re-hash, from the same pinned,
+                        # no-follow open the hash pass used: a shelf
+                        # file that changes — or is swapped for a
+                        # symlink — under the backup must abort it,
+                        # not produce an archive whose bytes
+                        # disagree with its manifest or whose names
+                        # hold outside content.
+                        descriptor, opened = shelf.open(item)
+                        if (opened.st_dev, opened.st_ino,
+                                opened.st_size) != identity:
+                            os.close(descriptor)
+                            raise BackupError(
+                                f"{relative} changed while it was "
+                                f"being backed up; stop the shelf "
+                                f"and try again so the archive is "
+                                f"one moment, not a blend")
+                        hasher = hashlib.sha256()
+                        written = 0
+                        with os.fdopen(descriptor, "rb") \
+                                as source_handle, \
+                                archive.open(info, "w",
+                                             force_zip64=True) as out:
+                            while True:
+                                block = source_handle.read(_BLOCK)
+                                if not block:
+                                    break
+                                written += len(block)
+                                hasher.update(block)
+                                out.write(block)
+                        if written != entry["size"] or \
+                                hasher.hexdigest() != entry["sha256"]:
+                            raise BackupError(
+                                f"{relative} changed while it was being "
+                                f"backed up; stop the shelf and try "
+                                f"again so the archive is one moment, "
+                                f"not a blend")
+                raw.flush()
+                os.fsync(raw.fileno())
+            # Move into place without ever overwriting: link fails if
+            # the destination appeared meanwhile. Filesystems without
+            # hard links fall back to a checked rename.
+            try:
+                os.link(temp_name, dest_path)
+            except FileExistsError as error:
                 raise BackupError(
                     f"{dest_path} already exists; refusing to "
-                    f"overwrite a backup")
-            os.rename(temp_name, dest_path)
-            temp_name = None
-        else:
-            os.unlink(temp_name)
-            temp_name = None
-    except BackupError:
-        raise
-    except (OSError, zipfile.BadZipFile, RuntimeError) as error:
-        raise BackupError(
-            f"cannot write the backup archive {dest_path}: {error}"
-        ) from error
-    finally:
-        if temp_name is not None:
-            try:
-                os.unlink(temp_name)
+                    f"overwrite a backup") from error
             except OSError:
-                pass
-    return BackupReport(
-        files=len(included), total_bytes=total_bytes,
-        includes_keys=includes_keys, skipped=skipped)
+                if os.path.lexists(dest_path):
+                    raise BackupError(
+                        f"{dest_path} already exists; refusing to "
+                        f"overwrite a backup")
+                os.rename(temp_name, dest_path)
+                temp_name = None
+            else:
+                os.unlink(temp_name)
+                temp_name = None
+        except BackupError:
+            raise
+        except (OSError, zipfile.BadZipFile, RuntimeError) as error:
+            raise BackupError(
+                f"cannot write the backup archive {dest_path}: {error}"
+            ) from error
+        finally:
+            if temp_name is not None:
+                try:
+                    os.unlink(temp_name)
+                except OSError:
+                    pass
+        return BackupReport(
+            files=len(included), total_bytes=total_bytes,
+            includes_keys=includes_keys, skipped=skipped,
+            skipped_omitted=skipped_omitted)
 
 
 # ------------------------------------------------------------------
@@ -515,6 +729,17 @@ def _read_manifest(archive: zipfile.ZipFile,
             manifest["created_at"] < 0:
         raise BackupError("the backup manifest's created_at is "
                           "not a valid timestamp")
+    if manifest["created_at"] > \
+            int(time.time()) + MAX_CREATED_FUTURE_SKEW:
+        # Refused before anything is extracted: an unbounded stamp
+        # used to restore every file and then crash the CLI
+        # printing the backup date, so the post-restore doctor
+        # audit never ran.
+        raise BackupError(
+            "the backup manifest's created_at is implausibly far "
+            "in the future; refusing an archive whose own date "
+            "cannot be trusted (check this machine's clock if the "
+            "backup was made on one set ahead)")
     if not isinstance(manifest["includes_keys"], bool):
         raise BackupError("the backup manifest's includes_keys is "
                           "not true or false")
@@ -581,6 +806,65 @@ def _validate_manifest_files(manifest: dict) -> list[dict]:
     return files
 
 
+def _declared_entry_count(handle) -> int | None:
+    """Entry count from the zip end-of-central-directory, or None.
+
+    ``zipfile`` parses the whole central directory into memory
+    before any cap can be checked, so an archive of a few hundred
+    thousand empty entries (tens of megabytes on disk) cost
+    several hundred megabytes of RAM before the entry cap refused
+    it. The count also sits in the end-of-central-directory record
+    at the tail — and in the zip64 record it points to when the
+    classic fields hold their sentinel values — so it can be read
+    and capped first. Anything inconsistent returns None and lets
+    ``zipfile`` judge the archive itself; this only ever refuses
+    earlier, never admits.
+    """
+    try:
+        handle.seek(0, os.SEEK_END)
+        size = handle.tell()
+        tail = min(size, 22 + 0xFFFF)
+        handle.seek(size - tail)
+        data = handle.read(tail)
+    except OSError:
+        return None
+    at = data.rfind(b"PK\x05\x06")
+    if at < 0 or at + 22 > len(data):
+        return None
+    try:
+        (_sig, _disk, _cd_disk, _here, total, cd_size, cd_offset,
+         comment) = struct.unpack_from("<IHHHHIIH", data, at)
+    except struct.error:
+        return None
+    if at + 22 + comment != len(data):
+        return None  # signature inside a comment or trailing junk
+    if total != 0xFFFF and cd_size != 0xFFFFFFFF \
+            and cd_offset != 0xFFFFFFFF:
+        return total
+    # Zip64: the locator sits immediately before the classic record
+    # and points at the zip64 end-of-central-directory.
+    locator_at = size - tail + at - 20
+    if locator_at < 0:
+        return None
+    try:
+        handle.seek(locator_at)
+        locator = handle.read(20)
+        if len(locator) != 20 or locator[:4] != b"PK\x06\x07":
+            return None
+        (_sig, _disk, zip64_offset, _disks) = struct.unpack(
+            "<IIQI", locator)
+        if zip64_offset + 56 > size:
+            return None
+        handle.seek(zip64_offset)
+        record = handle.read(56)
+        if len(record) != 56 or record[:4] != b"PK\x06\x06":
+            return None
+        total = struct.unpack_from("<Q", record, 32)[0]
+    except (OSError, struct.error):
+        return None
+    return total
+
+
 def restore_backup(archive_path: str | Path,
                    data_dir: str | Path) -> RestoreReport:
     """Restore the backup at ``archive_path`` into ``data_dir``.
@@ -621,18 +905,45 @@ def restore_backup(archive_path: str | Path,
                 f"{data_dir} is not empty; restore never merges "
                 f"into or overwrites a shelf — move the old shelf "
                 f"aside and restore into a fresh directory")
-    if not archive_path.is_file():
-        raise BackupError(f"no backup archive at {archive_path}")
-
+    # Opened non-blocking and required to be a regular file, so an
+    # archive path swapped for a FIFO after any existence check
+    # refuses instead of hanging the restore. A symlink to the
+    # archive is the operator's own choice and is followed.
     try:
-        archive = zipfile.ZipFile(archive_path, "r")
+        descriptor = os.open(
+            archive_path,
+            os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+    except FileNotFoundError as error:
+        raise BackupError(
+            f"no backup archive at {archive_path}") from error
+    except OSError as error:
+        raise BackupError(
+            f"cannot open the backup archive {archive_path}: "
+            f"{error}") from error
+    if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+        os.close(descriptor)
+        raise BackupError(
+            f"{archive_path} is not a regular file, so it is not "
+            f"a backup archive this restore can read")
+    raw = os.fdopen(descriptor, "rb")
+    declared = _declared_entry_count(raw)
+    if declared is not None and declared > MAX_BACKUP_ENTRIES:
+        raw.close()
+        raise BackupError(
+            f"the archive holds {declared} entries, more than "
+            f"the {MAX_BACKUP_ENTRIES} a restore accepts; "
+            f"refusing before parsing its central directory")
+    raw.seek(0)
+    try:
+        archive = zipfile.ZipFile(raw, "r")
     except (OSError, EOFError, zipfile.BadZipFile,
             zipfile.LargeZipFile) as error:
+        raw.close()
         raise BackupError(
             f"{archive_path} is not a readable zip archive: "
             f"{error}") from error
 
-    with archive:
+    with archive, raw:
         infos = archive.infolist()
         if len(infos) > MAX_BACKUP_ENTRIES:
             raise BackupError(
@@ -732,9 +1043,10 @@ def restore_backup(archive_path: str | Path,
         # target until every byte verifies.
         parent = data_dir.parent if str(data_dir.parent) else Path(".")
         try:
-            parent.mkdir(parents=True, exist_ok=True)
+            parent.mkdir(parents=True, exist_ok=True, mode=0o755)
             staging = Path(tempfile.mkdtemp(
-                dir=parent, prefix=data_dir.name + ".restore-"))
+                dir=parent,
+                prefix=data_dir.name[:32] + ".restore-"))
         except OSError as error:
             raise BackupError(
                 f"cannot prepare a staging directory beside "
@@ -742,13 +1054,24 @@ def restore_backup(archive_path: str | Path,
         total_bytes = 0
         try:
             (staging / "chunks").mkdir()
+            if os.name == "posix":
+                # Exact, whatever the umask: under umask 0 the
+                # chunks directory used to land world-writable.
+                (staging / "chunks").chmod(0o755)
             for entry in files:
                 relative = entry["path"]
                 destination = staging / relative
-                mode = 0o600 if relative in KEY_FILES else 0o644
+                mode = 0o600 if relative in PRIVATE_FILES else 0o644
                 descriptor = os.open(
                     destination,
                     os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+                if relative in PRIVATE_FILES and os.name == "posix":
+                    # Exact from the first byte, whatever the
+                    # umask did: a restored key — and reading.json,
+                    # which the shelf keeps just as private — is
+                    # never group/world-readable, not even until a
+                    # later chmod.
+                    os.fchmod(descriptor, 0o600)
                 hasher = hashlib.sha256()
                 written = 0
                 try:
@@ -783,13 +1106,27 @@ def restore_backup(archive_path: str | Path,
                         f"is corrupt or was altered after the "
                         f"backup was made; aborting, nothing was "
                         f"restored")
-                if relative in KEY_FILES and os.name == "posix":
-                    # Exact, whatever the umask did: a restored
-                    # key is never group/world-readable.
-                    destination.chmod(0o600)
                 total_bytes += written
             if os.name == "posix":
                 staging.chmod(0o755)
+            # Re-check the target at the last moment: extraction
+            # can take a while, and a directory that appeared (or
+            # stopped being the empty directory that was checked)
+            # meanwhile must not be silently replaced by the
+            # rename — rename onto an empty directory succeeds.
+            if target_existed:
+                if data_dir.is_symlink() or not data_dir.is_dir() \
+                        or next(data_dir.iterdir(), None) is not None:
+                    raise BackupError(
+                        f"{data_dir} changed while the backup was "
+                        f"being restored and is no longer the "
+                        f"empty directory that was checked; "
+                        f"nothing was restored into it")
+            elif os.path.lexists(data_dir):
+                raise BackupError(
+                    f"{data_dir} appeared while the backup was "
+                    f"being restored; refusing to replace it — "
+                    f"move it aside and restore again")
             # Verified. Move into place; an empty target directory
             # is removed first, and put back if the rename fails.
             removed_empty = False

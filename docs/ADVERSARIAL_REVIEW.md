@@ -431,3 +431,34 @@ audit — that remains a v1.0 roadmap item.
   than a day after learning a statement will refuse to start
   until the clock or the file is fixed, and whoever can write the
   shelf directory can still replace a state file outright.
+- **Backup/restore predated the checklist (backup-hardening slice,
+  2026-12-13).** Applying the shelf-state checklist to
+  `backup.py` reproduced: a manifest `created_at` far in the
+  future restored every file and then crashed the CLI printing
+  the date, so the post-restore `doctor` never ran; `reading.json`
+  — owner-only on the shelf — came back group/world-readable and
+  the chunks directory landed world-writable under umask 0; a
+  state file, or the whole `chunks` directory, swapped for a
+  symlink between inventory and read was followed, archiving
+  outside content under a shelf name (a FIFO swap would have hung
+  the backup); the total-size cap was checked only after hashing
+  the whole shelf; the inventory materialised the whole directory
+  and reported skipped files without bound; a target directory
+  that appeared during extraction was silently replaced by the
+  rename; the entry-count cap was checked only after `zipfile`
+  parsed a few hundred thousand central-directory entries into
+  memory (a 65 MB archive peaked near 380 MB); and a destination
+  name near the filesystem limit failed on its temporary name.
+  Fix: future stamps refused before extraction (one day of skew,
+  and backup refuses to write one), private files exact 0600 from
+  the first byte and chunks 0755, shelf reads pinned to directory
+  descriptors with `O_NOFOLLOW` and file-identity checks,
+  streaming inventory with a bounded skipped report, size cap
+  from file sizes before hashing, entry count read from the zip
+  end-of-central-directory (zip64 included) before parsing, the
+  target re-checked just before the rename, the archive itself
+  required to be a regular file opened non-blocking, and
+  truncated temporary-name prefixes. Remaining: a writer racing
+  the final rename itself can still win that last instant, modes
+  other than the private files are not preserved, and whoever can
+  write the shelf directory can replace its files outright.
