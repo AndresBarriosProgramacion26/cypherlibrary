@@ -6,8 +6,8 @@ module extracts the book's reading order (the OPF spine) as chapters
 of plain-text paragraphs, so the local reader can show the book
 itself, plus references to the images its chapters embed,
 kept in the chapter flow where the markup places them
-(PNG/JPEG/GIF/WebP members of the archive, and SVG members only
-after strict allowlist sanitizing — script, event handlers,
+(PNG/JPEG/GIF/WebP members of the archive, and SVG — a member or
+drawn inline in a chapter — only after strict allowlist sanitizing — script, event handlers,
 foreign content, animation, and every external reference are
 stripped and the document is rebuilt from vetted elements, since
 raw SVG can carry script; never anything outside the book), and the
@@ -43,6 +43,7 @@ HTML parse. Nothing is extracted to disk and nothing is fetched.
 
 from __future__ import annotations
 
+import copy
 import html.entities
 import io
 import posixpath
@@ -121,6 +122,10 @@ class EpubImage:
     path: str
     alt: str = ""
     media_type: str = ""
+    # An SVG drawn inline in a chapter has no archive member: its
+    # already-sanitized rebuild rides here and ``path`` is empty.
+    # The book's own inline markup is never kept.
+    inline_svg: bytes | None = None
 
 
 @dataclass
@@ -313,6 +318,45 @@ def _raw_image(element: ElementTree.Element) -> EpubImage | None:
     return EpubImage(-1, src, _clean_text(alt)[:MAX_IMAGE_ALT])
 
 
+_SVG_DRAWING = {
+    "path", "rect", "circle", "ellipse", "line", "polyline",
+    "polygon", "text", "use", "symbol",
+}
+
+
+def _raw_inline_svg(element: ElementTree.Element) -> EpubImage | None:
+    """An inline ``<svg>`` drawing in a chapter as an image in the
+    flow, or None when it is not one. An ``<svg>`` wrapping an
+    ``<image>`` is the cover shape — the raster it points at is the
+    picture, handled by the ordinary image flow — so it is not
+    inlined (the sanitizer would drop the raster and serve a blank).
+    A drawing with no drawing element, or one the sanitizer refuses
+    whole (past its caps), shows nothing rather than its words as a
+    paragraph. Only the sanitized rebuild is kept."""
+    tags = {_svg_local(descendant.tag) for descendant in element.iter()}
+    if "image" in tags or not tags & _SVG_DRAWING:
+        return None
+    detached = copy.deepcopy(element)
+    detached.tail = None  # the words after the drawing are the chapter's
+    try:
+        raw = ElementTree.tostring(detached, encoding="utf-8")
+    except (ValueError, TypeError):
+        return None
+    if len(raw) > MAX_SVG_BYTES:
+        return None
+    clean = _sanitize_svg(raw)
+    if clean is None:
+        return None
+    alt = element.get("aria-label") or element.get("title") or ""
+    if not alt:
+        for child in element:
+            if _svg_local(child.tag) in ("title", "desc"):
+                alt = _inline_text(child)
+                break
+    return EpubImage(-1, "", _clean_text(alt)[:MAX_IMAGE_ALT],
+                     "image/svg+xml", clean)
+
+
 # A chapter flow under construction: raw (uncleaned) text runs, raw
 # link runs, and raw image references, in document order. Adjacent
 # runs of the same kind merge so inline markup (<em>, <span>, …)
@@ -427,6 +471,14 @@ def _inline_flow(
             image = _raw_image(child)
             if image is not None:
                 buffer.append(image)
+        elif tag == "svg":
+            image = _raw_inline_svg(child)
+            if image is not None:
+                buffer.append(image)
+            elif any(_local_name(d.tag) == "image"
+                     for d in child.iter()):
+                _inline_flow(child, buffer, href)  # cover wrapper
+            # else: a refused/empty drawing shows nothing
         else:
             _inline_flow(child, buffer, href)
         _append_text(buffer, child.tail or "", href)
@@ -457,6 +509,13 @@ def _blocks_from_xml(root: ElementTree.Element) -> list:
                 image = _raw_image(child)
                 if image is not None:
                     buffer.append(image)
+            elif child_tag == "svg":
+                image = _raw_inline_svg(child)
+                if image is not None:
+                    buffer.append(image)
+                elif any(_local_name(d.tag) == "image"
+                         for d in child.iter()):
+                    _inline_flow(child, buffer)  # cover wrapper
             else:
                 _inline_flow(child, buffer)
             _append_text(buffer, child.tail or "")
@@ -749,6 +808,14 @@ def extract_epub_text(data: bytes) -> EpubText:
                 if image_count >= MAX_IMAGES:
                     result.truncated = True
                     break
+                if image.inline_svg is not None:
+                    vetted_image = EpubImage(
+                        image_count, "", image.alt, "image/svg+xml",
+                        image.inline_svg)
+                    vetted.append(vetted_image)
+                    vetted_by_raw[id(image)] = vetted_image
+                    image_count += 1
+                    continue
                 target = _resolve_relative(chapter_dir, image.path)
                 if target is None or target not in name_set:
                     continue
@@ -1018,6 +1085,10 @@ def extract_epub_image(
     image = next((i for i in book.images if i.index == index), None)
     if image is None:
         return None
+    if image.inline_svg is not None:
+        # Already the sanitizer's rebuild, made during extraction;
+        # the book's own inline markup was never kept.
+        return image.inline_svg, "image/svg+xml"
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             with archive.open(image.path) as handle:

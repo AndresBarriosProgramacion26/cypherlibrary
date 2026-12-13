@@ -151,3 +151,87 @@ def test_reader_serves_sanitized_svg_with_sandbox(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+INLINE = (
+    '<p>Antes.</p>'
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" '
+    'onload="alert(1)" aria-label="Diagrama da ilha">'
+    "<title>Mapa</title><script>alert(2)</script>"
+    '<rect width="10" height="10" fill="teal" onclick="alert(3)"/>'
+    '<text x="5" y="5">Ilha</text></svg>'
+    "<p>Depois.</p>"
+)
+
+
+def test_inline_svg_shows_in_flow_sanitized():
+    data = make_book([("c1", "cap1.xhtml", chapter("Um", INLINE))])
+    book = extract_epub_text(data)
+    chapter1 = book.chapters[0]
+    assert [type(b).__name__ for b in chapter1.blocks] == [
+        "EpubParagraph", "EpubImage", "EpubParagraph"]
+    image = book.images[0]
+    assert image.path == "" and image.media_type == "image/svg+xml"
+    assert image.alt == "Diagrama da ilha"
+    # The drawing's words are the picture's, not paragraph text.
+    assert chapter1.paragraphs == ["Antes.", "Depois."]
+    served, media_type = extract_epub_image(data, 0)
+    assert media_type == "image/svg+xml"
+    text = served.decode("utf-8")
+    assert 'viewBox="0 0 10 10"' in text and "Ilha" in text
+    assert "script" not in text and "alert" not in text
+    assert "onload" not in text and "onclick" not in text
+
+
+def test_inline_svg_inside_paragraph_and_figure():
+    body = (
+        '<p>Veja <svg xmlns="http://www.w3.org/2000/svg" '
+        'viewBox="0 0 4 4"><circle r="2"/></svg> aqui.</p>'
+        '<figure><svg xmlns="http://www.w3.org/2000/svg" '
+        'viewBox="0 0 4 4"><desc>Um quadrado</desc>'
+        '<rect width="4" height="4"/></svg></figure>'
+    )
+    data = make_book([("c1", "cap1.xhtml", chapter("Um", body))])
+    book = extract_epub_text(data)
+    assert [i.alt for i in book.images] == ["", "Um quadrado"]
+    assert book.chapters[0].paragraphs == ["Veja", "aqui."]
+
+
+def test_svg_cover_wrapper_still_yields_the_raster():
+    # <svg><image href="cover.png"/></svg> is the usual cover shape:
+    # the raster is the picture, not a blank sanitized SVG.
+    from test_epub_images import PNG
+    body = (
+        '<svg xmlns="http://www.w3.org/2000/svg" '
+        'xmlns:xlink="http://www.w3.org/1999/xlink" '
+        'viewBox="0 0 100 140">'
+        '<image xlink:href="images/capa.png" width="100" '
+        'height="140"/></svg>'
+    )
+    data = make_book(
+        [("c1", "cap1.xhtml", chapter("Um", body))],
+        manifest_extra=(
+            '<item id="capa" href="images/capa.png" '
+            'media-type="image/png"/>'),
+        files_extra={"OEBPS/images/capa.png": PNG},
+    )
+    book = extract_epub_text(data)
+    assert [(i.path, i.media_type) for i in book.images] == [
+        ("OEBPS/images/capa.png", "image/png")]
+    assert extract_epub_image(data, 0)[1] == "image/png"
+
+
+def test_empty_or_refused_inline_svg_shows_nothing():
+    body = (
+        "<p>Texto.</p>"
+        # No drawing element: not a picture, words do not leak.
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        "<title>Só título</title></svg>"
+        # Past the element cap: refused whole, not truncated.
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        + "<g/>" * 20_000 + '<rect width="1" height="1"/></svg>'
+    )
+    data = make_book([("c1", "cap1.xhtml", chapter("Um", body))])
+    book = extract_epub_text(data)
+    assert book.images == []
+    assert book.chapters[0].paragraphs == ["Texto."]

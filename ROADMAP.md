@@ -165,7 +165,13 @@ that a work they care about has enough copies. Those are the product.
   references surviving only as same-document fragments, inert CSS
   kept, bounded at 2 MiB / 10,000 elements / depth 64 and refused
   whole past the caps; the book's own SVG bytes are never served.
-  Inline SVG written directly in a chapter is still not rendered.
+  Inline SVG done (2026-12-13): a drawing written directly in a
+  chapter shows in the flow under the same sanitized rebuild
+  (alt from `aria-label`/`title`/`<desc>`); an `<svg>` wrapping an
+  `<image>` stays the cover shape and yields the raster it points
+  at, and an empty or over-cap inline drawing shows nothing, its
+  words never leaking as a paragraph. Inline SVG in a chapter
+  that falls back to the HTML parse is still not rendered.
   EPUB internal
   links done (2026-12-13): footnote markers and cross-references
   that resolve inside the book to a chapter of the reading order
@@ -206,7 +212,7 @@ that a work they care about has enough copies. Those are the product.
   listed by target page, not shown where the book places them,
   and jumps land on the page, not an exact spot. Still missing:
   EPUB/PDF layout (CSS layout/positioning, visual
-  positioning, and inline chapter SVG), PDF JPEG 2000/JBIG2/
+  positioning), PDF JPEG 2000/JBIG2/
   CCITT images (not listed rather than shown broken; LZW content
   streams and images decode since 2026-12-13, EarlyChange 0 and 1,
   predictors undone, output capped like Flate; inline images

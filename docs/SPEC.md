@@ -345,7 +345,9 @@ flow), addressed by index (`GET /image/<work-id>/<index>`, never a
 path), and served only when the reference resolves inside the
 archive, the manifest does not contradict the member's type, and
 either the member's magic bytes match the claimed raster type or,
-for SVG, the member parses as a bounded SVG document (2 MiB,
+for SVG, the member — or an inline `<svg>` drawing in the chapter,
+kept only as its rebuild, while an `<svg>` wrapping an `<image>`
+yields that raster instead — parses as a bounded SVG document (2 MiB,
 10,000 elements, depth 64) that is rebuilt from an allowlist of
 drawing elements and presentation attributes — script, event
 handlers, foreign content, animation, filters, and every external

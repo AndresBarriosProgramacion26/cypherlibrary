@@ -288,8 +288,9 @@ says plainly which is which.
   What remains is the content itself: a hostile book can still *say*
   and *show* anything, images sit where the chapter markup places
   them in reading order rather than in CSS layout or positioning,
-  and a chapter built from inline SVG or CSS-positioned images
-  still reads as almost nothing here — the verified download
+  and a chapter built from CSS-positioned images (or inline SVG
+  in a chapter that falls back to the HTML parse) still reads as
+  almost nothing here — the verified download
   in a full reader app is the complete book.
 - **Hostile PDF content in the reader.** Opening a PDF in place
   parses page content streams from a stranger's shelf, so
