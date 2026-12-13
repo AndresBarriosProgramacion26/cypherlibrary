@@ -622,6 +622,66 @@ def _font_size_declaration(
     return found
 
 
+# The only line heights a block may carry: a stated tight
+# leading (verse or a title block set ``line-height: 1.1``) is
+# "tight", a stated spacious one (large-print or a children's
+# book set ``line-height: 2``) is "loose", and a stated
+# ``normal`` or an ordinary leading between them is "normal" —
+# stated, not absent, so it switches off a tight/loose leading
+# an enclosing element stated, as ``line-height`` inherits in a
+# browser. The stated value itself is never kept, only which
+# side of ordinary leading it falls, shown at one fixed
+# leading each way. A unitless number, a percentage, and an
+# em/rem length all state a multiple of the font size and are
+# read; an absolute length (px/pt/…) states a leading against
+# a base this reader does not share and is not read, and
+# neither is a zero or negative value, which would crush the
+# lines over each other; the ``font`` shorthand is not read.
+_LINE_HEIGHTS = {"tight", "loose"}
+_LINE_HEIGHT_RELATIVE = re.compile(
+    r"^([+]?(?:\d+(?:\.\d+)?|\.\d+))(em|rem|%)?$")
+
+
+def _line_height_value(value: str) -> str:
+    """One ``line-height`` value reduced to "tight", "loose",
+    "normal", or "" when it states nothing this reader
+    honours."""
+    if value == "normal":
+        return "normal"
+    match = _LINE_HEIGHT_RELATIVE.match(value)
+    if match is None:
+        return ""
+    amount = float(match.group(1))
+    if amount == 0:
+        return ""
+    ratio = amount / 100 if match.group(2) == "%" else amount
+    if ratio <= 1.3:
+        return "tight"
+    return "loose" if ratio >= 1.8 else "normal"
+
+
+def _line_height_declaration(
+        declarations: str) -> tuple[str, bool]:
+    """The ``line-height`` a declaration block states, as
+    (value, important) with the value already reduced by
+    ``_line_height_value``, or ("", False) — the same
+    ``!important``/last-valid-wins reading as
+    ``_font_size_declaration``."""
+    found = ("", False)
+    for declaration in declarations[:8192].split(";"):
+        name, sep, value = declaration.partition(":")
+        if not sep or name.strip().lower() != "line-height":
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        reduced = _line_height_value(value)
+        if reduced and (important or not found[1]):
+            found = (reduced, important)
+    return found
+
+
 # The only first-line indents a block may carry: a stated
 # positive length/percentage (the classic book paragraph,
 # ``p { text-indent: 1.5em }``) is "indent", a stated negative
@@ -713,7 +773,7 @@ class _CssAlignRule:
     ``text-decoration-line``, ``text-transform``,
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
-    ``white-space``, or ``font-size``) and its
+    ``white-space``, ``font-size``, or ``line-height``) and its
     allowlisted
     value, and its place in the cascade. Nothing else of the
     stylesheet is kept."""
@@ -818,6 +878,11 @@ def _parse_css_rules(text: str, order: int) -> list:
         value, important = _font_size_declaration(declarations)
         if value:
             stated.append(("font-size", value, important))
+        # line-height likewise: the rule keeps only the reduced
+        # "tight"/"loose"/"normal".
+        value, important = _line_height_declaration(declarations)
+        if value:
+            stated.append(("line-height", value, important))
         position = closing + 1
         if not stated:
             continue
@@ -1083,6 +1148,25 @@ def _font_size(style: str | None,
     return inline or sheet
 
 
+def _line_height(style: str | None,
+                 rules: list | None = None, tag: str = "",
+                 class_attr: str | None = None,
+                 element_id: str | None = None) -> str:
+    """An element's stated CSS ``line-height``, reduced to
+    "tight", "loose", "normal", or "" when it states none this
+    reader honours, under the same cascade as alignment.
+    "normal" is stated, not absent: it switches off a
+    tight/loose leading an enclosing element stated."""
+    inline, inline_important = _line_height_declaration(style or "")
+    sheet, sheet_important = _sheet_value(
+        rules or [], "line-height", tag, class_attr, element_id)
+    if inline and inline_important:
+        return inline
+    if sheet and sheet_important:
+        return sheet
+    return inline or sheet
+
+
 # The only text directions a block or run may carry. A chapter
 # in a right-to-left language states it with ``dir="rtl"`` (on
 # the html/body, a container, a paragraph, or an inline span)
@@ -1224,6 +1308,7 @@ class EpubParagraph(str):
     direction: str
     indent: str
     white_space: str
+    line_height: str
     list_kind: str
     list_value: int | None
     list_new: bool
@@ -1235,7 +1320,7 @@ class EpubParagraph(str):
                 list_value: int | None = None,
                 list_new: bool = False, list_style: str = "",
                 direction: str = "", indent: str = "",
-                white_space: str = ""):
+                white_space: str = "", line_height: str = ""):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
@@ -1265,6 +1350,13 @@ class EpubParagraph(str):
         paragraph.white_space = (
             white_space if white_space in _PRESERVED_WHITE_SPACES
             else "")
+        # One of _LINE_HEIGHTS or "": the leading the book
+        # states for this block (its own, or inherited from a
+        # container) — "tight" for verse set close, "loose"
+        # for large-print set open — never the stated value
+        # or any CSS text.
+        paragraph.line_height = (
+            line_height if line_height in _LINE_HEIGHTS else "")
         # A list item also carries which list it sits in and, for
         # an ordered list, the marker number the book counts it
         # as — steps and references lose their meaning flattened
@@ -1552,7 +1644,8 @@ def _append_text(
 def _preserved_paragraph(runs: list, kind: str, align: str,
                          list_info: tuple, direction: str,
                          indent: str,
-                         white_space: str) -> EpubParagraph | None:
+                         white_space: str,
+                         line_height: str = "") -> EpubParagraph | None:
     """One paragraph whose line breaks are the author's (see
     ``_paragraph_from_runs``): the runs cleaned with their
     breaks kept, joined exactly as authored — no separator
@@ -1632,7 +1725,7 @@ def _preserved_paragraph(runs: list, kind: str, align: str,
         list_new=bool(len(list_info) > 2 and list_info[2]),
         list_style=list_info[3] if len(list_info) > 3 else "",
         direction=direction, indent=indent,
-        white_space=white_space)
+        white_space=white_space, line_height=line_height)
 
 
 def _paragraph_from_runs(runs: list, kind: str = "p",
@@ -1640,7 +1733,8 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
                          list_info: tuple = (),
                          direction: str = "",
                          indent: str = "",
-                         white_space: str = "") -> EpubParagraph | None:
+                         white_space: str = "",
+                         line_height: str = "") -> EpubParagraph | None:
     """One paragraph from raw (text, href-or-None, emphasis) runs,
     or None when the runs hold no words. The paragraph's plain
     text is the runs cleaned together, exactly as before links
@@ -1674,7 +1768,7 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
         return _preserved_paragraph(
             runs, kind, align, list_info, direction, indent,
             white_space if white_space in _PRESERVED_WHITE_SPACES
-            else "pre")
+            else "pre", line_height)
     if any(_LINE_BREAK in raw for raw, _, _ in runs):
         lines: list = [[]]
         for raw, href, emphasis in runs:
@@ -1711,7 +1805,8 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
             list_value=list_info[1] if len(list_info) > 1 else None,
             list_new=bool(len(list_info) > 2 and list_info[2]),
             list_style=list_info[3] if len(list_info) > 3 else "",
-            direction=direction, indent=indent)
+            direction=direction, indent=indent,
+            line_height=line_height)
     text = _clean_text("".join(raw for raw, _, _ in runs))
     if not text:
         return None
@@ -1755,7 +1850,8 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
         list_value=list_info[1] if len(list_info) > 1 else None,
         list_new=bool(len(list_info) > 2 and list_info[2]),
         list_style=list_info[3] if len(list_info) > 3 else "",
-        direction=direction, indent=indent)
+        direction=direction, indent=indent,
+        line_height=line_height)
 
 
 def _span(value, cap: int) -> int:
@@ -1852,7 +1948,8 @@ def _resolve_kind(tag: str, context: str) -> str:
 def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
                 align: str = "", pending: list | None = None,
                 direction: str = "", indent: str = "",
-                white_space: str = "") -> None:
+                white_space: str = "",
+                line_height: str = "") -> None:
     runs: list = []
 
     def flush_runs() -> None:
@@ -1868,7 +1965,7 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
                          pending[4] if len(pending) > 4 else "")
         paragraph = _paragraph_from_runs(
             runs, kind, align, list_info, direction, indent,
-            white_space)
+            white_space, line_height)
         if paragraph is not None and pending is not None:
             pending[2] = True
         if paragraph is not None:
@@ -2282,7 +2379,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                 list_ctx: list | None = None,
                 pending: list | None = None,
                 indent: str = "",
-                white_space: str = "") -> list:
+                white_space: str = "",
+                line_height: str = "") -> list:
         tag = _local_name(element.tag)
         emphasis = _emphasis_for(
             tag, emphasis,
@@ -2340,6 +2438,15 @@ def _blocks_from_xml(root: ElementTree.Element,
                 stated_white_space
                 if stated_white_space in _PRESERVED_WHITE_SPACES
                 else "normal")
+        # Leading inherits the same way, except a stated
+        # ``normal`` (or ordinary leading) switches a
+        # tight/loose leading off instead of leaving it.
+        stated_line_height = _line_height(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id"))
+        if stated_line_height:
+            line_height = ("" if stated_line_height == "normal"
+                           else stated_line_height)
         if tag in _SKIP_TAGS:
             return []
         if tag in ("ul", "ol"):
@@ -2398,7 +2505,7 @@ def _blocks_from_xml(root: ElementTree.Element,
             _flush_flow(buffer, blocks, _resolve_kind(tag, context),
                         align, pending,
                         _stated_direction(emphasis), indent,
-                        white_space)
+                        white_space, line_height)
             return blocks
         # A container that is itself a list item or quotation lends
         # its kind to the paragraphs and loose words inside it.
@@ -2416,10 +2523,10 @@ def _blocks_from_xml(root: ElementTree.Element,
                 _flush_flow(buffer, blocks, context, align,
                             pending if context == "li" else None,
                             _stated_direction(emphasis), indent,
-                            white_space)
+                            white_space, line_height)
                 blocks.extend(collect(child, context, align, emphasis,
                                       list_ctx, pending, indent,
-                                      white_space))
+                                      white_space, line_height))
             elif child_tag in ("img", "image"):
                 image = _raw_image(child)
                 if image is not None:
@@ -2439,7 +2546,7 @@ def _blocks_from_xml(root: ElementTree.Element,
         _flush_flow(buffer, blocks, context, align,
                     pending if context == "li" else None,
                     _stated_direction(emphasis), indent,
-                    white_space)
+                    white_space, line_height)
         return blocks
 
     body = next(
@@ -2452,6 +2559,7 @@ def _blocks_from_xml(root: ElementTree.Element,
     seed = frozenset()
     seed_indent = ""
     seed_white_space = ""
+    seed_line_height = ""
     if body is not root:
         seed = _with_direction(seed, _direction(
             root.get("style"), root.get("dir"), rules,
@@ -2467,8 +2575,13 @@ def _blocks_from_xml(root: ElementTree.Element,
         seed_white_space = (
             stated if stated in _PRESERVED_WHITE_SPACES
             else "normal" if stated else "")
+        stated = _line_height(
+            root.get("style"), rules, _local_name(root.tag),
+            root.get("class"), root.get("id"))
+        seed_line_height = "" if stated == "normal" else stated
     return collect(body, emphasis=seed, indent=seed_indent,
-                   white_space=seed_white_space)
+                   white_space=seed_white_space,
+                   line_height=seed_line_height)
 
 
 def _drop_title_heading(
@@ -2576,7 +2689,8 @@ class _TextHTMLParser(HTMLParser):
         self._svg_discard = False  # drawing inside skipped markup
         self._svg_refused = False  # past the element cap: show nothing
         self._svg_count = 0
-        # (tag, align, pending, direction, indent, white_space),
+        # (tag, align, pending, direction, indent, white_space,
+        # line_height),
         # outermost first
         self._block_stack: list = []
         # [kind, next value, step, new, style, direction] per list
@@ -2599,13 +2713,13 @@ class _TextHTMLParser(HTMLParser):
 
     def _effective_kind(self) -> str:
         kind = "p"
-        for tag, _align, _pending, _dir, _ind, _ws in self._block_stack:
+        for tag, _align, _pending, _dir, _ind, _ws, _lh in self._block_stack:
             kind = _resolve_kind(tag, kind)
         return kind
 
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
-        for _tag, align, _pending, _dir, _ind, _ws in reversed(
+        for _tag, align, _pending, _dir, _ind, _ws, _lh in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -2630,7 +2744,7 @@ class _TextHTMLParser(HTMLParser):
         # The innermost stated direction wins, as in a browser:
         # block/container first, then the enclosing list, then
         # the document's own.
-        for _tag, _align, _pending, direction, _ind, _ws in reversed(
+        for _tag, _align, _pending, direction, _ind, _ws, _lh in reversed(
                 self._block_stack):
             if direction:
                 return direction
@@ -2658,7 +2772,7 @@ class _TextHTMLParser(HTMLParser):
         # The innermost stated indent wins, as in a browser; a
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
-        for _tag, _align, _pending, _dir, indent, _ws in reversed(
+        for _tag, _align, _pending, _dir, indent, _ws, _lh in reversed(
                 self._block_stack):
             if indent:
                 return "" if indent == "none" else indent
@@ -2687,12 +2801,37 @@ class _TextHTMLParser(HTMLParser):
         # browser; a stated ``normal``/``nowrap`` switches
         # inherited preservation off rather than leaving it
         # in place.
-        for _tag, _align, _pending, _dir, _ind, stated in (
+        for _tag, _align, _pending, _dir, _ind, stated, _lh in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
                         in _PRESERVED_WHITE_SPACES else "normal")
         return self._document_white_space()
+
+    def _document_line_height(self) -> str:
+        # A leading stated on the body wins over one stated
+        # on the html element; either is inherited by every
+        # block that states none nearer. A stated ``normal``
+        # on the body switches the html element's leading off.
+        for tag, attrs in (("body", self._body_attrs),
+                           ("html", self._html_attrs)):
+            if attrs is not None:
+                stated = _line_height(
+                    attrs.get("style"), self._css_rules, tag,
+                    attrs.get("class"), attrs.get("id"))
+                if stated:
+                    return "" if stated == "normal" else stated
+        return ""
+
+    def _effective_line_height(self) -> str:
+        # The innermost stated leading wins, as in a browser;
+        # a stated ``normal`` switches an inherited tight/loose
+        # leading off rather than leaving it in place.
+        for _tag, _align, _pending, _dir, _ind, _ws, stated in (
+                reversed(self._block_stack)):
+            if stated:
+                return "" if stated == "normal" else stated
+        return self._document_line_height()
 
     def _current_emphasis(self) -> frozenset:
         """The emphasis/position open elements state, in order:
@@ -2832,7 +2971,7 @@ class _TextHTMLParser(HTMLParser):
         list_info: tuple = ()
         pending = None
         if effective == "li":
-            for tag, _align, candidate, _dir, _ind, _ws in reversed(
+            for tag, _align, candidate, _dir, _ind, _ws, _lh in reversed(
                     self._block_stack):
                 if tag == "li" and candidate is not None:
                     pending = candidate
@@ -2848,7 +2987,8 @@ class _TextHTMLParser(HTMLParser):
             direction=(self._effective_direction()
                        if direction is None else direction),
             indent=self._effective_indent(),
-            white_space=self._effective_white_space())
+            white_space=self._effective_white_space(),
+            line_height=self._effective_line_height())
         if paragraph is not None and pending is not None:
             pending[2] = True
         self._buffer = []
@@ -3267,6 +3407,9 @@ class _TextHTMLParser(HTMLParser):
                     values.get("class"), values.get("id")),
                 _white_space(
                     values.get("style"), self._css_rules, tag,
+                    values.get("class"), values.get("id")),
+                _line_height(
+                    values.get("style"), self._css_rules, tag,
                     values.get("class"), values.get("id"))))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
@@ -3335,6 +3478,9 @@ class _TextHTMLParser(HTMLParser):
                     values.get("style"), self._css_rules, tag,
                     values.get("class"), values.get("id")),
                 _white_space(
+                    values.get("style"), self._css_rules, tag,
+                    values.get("class"), values.get("id")),
+                _line_height(
                     values.get("style"), self._css_rules, tag,
                     values.get("class"), values.get("id"))))
             self._push_emphasis(tag, values)

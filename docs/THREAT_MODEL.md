@@ -327,7 +327,7 @@ says plainly which is which.
   ``font-style``/``font-weight``/``text-decoration``/
   ``text-transform``/``font-variant``/``font-variant-caps``/
   ``letter-spacing``/``word-spacing``/``direction``/
-  ``text-indent``/``white-space``/``font-size``
+  ``text-indent``/``white-space``/``font-size``/``line-height``
   properties
   are read, so alignment/position/marker/emphasis cannot
   smuggle declarations —
@@ -356,7 +356,9 @@ says plainly which is which.
   spacing/gap each (the stated length never kept), and
   relative ``font-size`` declarations reduced to one fixed
   step up/down each (the stated size never kept; absolute
-  lengths are not read), and
+  lengths are not read), and ``line-height`` declarations
+  reduced to one fixed tight/loose leading each (the stated
+  value never kept; absolute lengths are not read), and
   ``dir``/``direction`` reduced to one of two fixed
   direction words, all rebuilt by the reader itself
   (other attributes and values are never read)

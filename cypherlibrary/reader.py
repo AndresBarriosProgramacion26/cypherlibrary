@@ -312,6 +312,23 @@ def _break_declarations(block: object) -> list:
     return []
 
 
+def _line_height_declarations(block: object) -> list:
+    """The block's stated leading as one fixed style
+    declaration: "tight" (verse set close by class) shows at
+    one fixed tight leading and "loose" (large-print set open)
+    at one fixed loose leading. Extraction already reduces
+    the leading to one of two words and never keeps the stated
+    value; this checks again so the declaration is
+    uninjectable by construction, whatever a hand-built block
+    carries."""
+    line_height = getattr(block, "line_height", "")
+    if line_height == "tight":
+        return ["line-height:1.25"]
+    if line_height == "loose":
+        return ["line-height:1.9"]
+    return []
+
+
 def _align_attr(block: object) -> str:
     """The block's stated alignment, first-line indent, and
     preserved line breaks as one style attribute, or "".
@@ -329,6 +346,7 @@ def _align_attr(block: object) -> str:
                  "start", "end"):
         declarations.append(f"text-align:{align}")
     declarations.extend(_indent_declarations(block))
+    declarations.extend(_line_height_declarations(block))
     declarations.extend(_break_declarations(block))
     if declarations:
         return ' style="' + ";".join(declarations) + '"'
@@ -856,6 +874,8 @@ class Reader:
                                     f"text-align:{align}")
                             declarations.extend(
                                 _indent_declarations(block))
+                            declarations.extend(
+                                _line_height_declarations(block))
                             declarations.extend(
                                 _break_declarations(block))
                             list_style = getattr(

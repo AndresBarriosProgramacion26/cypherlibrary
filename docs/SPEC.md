@@ -424,7 +424,16 @@ size over inheritance and over a ``<small>`` tag; shown at one
 fixed step each way, the stated size never kept; absolute
 lengths — a size against a base this reader does not share —
 unitless/negative/zero values, and the ``font`` shorthand are
-not read), and a stated text direction (``dir="rtl"``/
+not read), and a stated CSS ``line-height`` (inline or
+stylesheet class under the same cascade; inherited from the
+html/body or a container, a stated ``normal`` or an ordinary
+leading switching a tight/loose leading off; carried as
+``tight`` for a stated leading at or below 1.3 times the font
+size or ``loose`` at or above 1.8 — unitless, percentage, and
+em/rem values alike — on the block, the reader showing one
+fixed leading per allowlisted word and never keeping the
+stated value; absolute lengths, zero/negative values, and the
+``font`` shorthand are not read), and a stated text direction (``dir="rtl"``/
 ``dir="ltr"`` or CSS ``direction: rtl``/``ltr`` inline or
 stylesheet class under the same cascade, CSS beating the
 ``dir`` hint as a presentational hint; inherited from the

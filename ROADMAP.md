@@ -393,6 +393,14 @@ that a work they care about has enough copies. Those are the product.
   unitless/negative/zero values, and the ``font`` shorthand
   are not read) is shown at one fixed step each way as
   ``large``/``small`` — the stated size itself is never kept.
+  A stated CSS ``line-height`` (verse set close by class, a
+  large-print chapter set open; inline or stylesheet class,
+  same cascade; inherited from the html/body or a container,
+  a stated ``normal`` or ordinary leading switching it off;
+  absolute lengths, zero/negative values, and the ``font``
+  shorthand not read) is kept as ``tight``/``loose`` on the
+  block and shown at one fixed leading each way — the stated
+  value itself is never kept.
   A stated text direction (``dir="rtl"``/
   ``dir="ltr"`` or CSS ``direction: rtl``/``ltr``, inline or
   stylesheet class, same cascade with CSS beating the
