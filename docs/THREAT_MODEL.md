@@ -376,6 +376,12 @@ says plainly which is which.
   cannot recolor the reader's page or smuggle a declaration
   through a color token; an image background is not read
   and nothing is fetched for it), and
+  ``border`` declarations reduced to whether a rule that
+  would show is stated (only that one bit is read, the
+  stated width, style, color, and side never kept, so a
+  book cannot frame the reader's page or smuggle a
+  declaration through a border token; radii and border
+  images are not read and nothing is fetched for them), and
   ``display`` declarations reduced to hidden or shown (only
   ``none`` and the common one-word values are read, so a
   book cannot smuggle layout through it; hidden subtrees are

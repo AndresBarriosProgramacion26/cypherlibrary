@@ -500,7 +500,26 @@ transparent inside a shaded container does not unshade it;
 the html/body page color, an image-only background,
 ``background-image`` alone, ``var()``, an unrecognized
 color word, and a wash stated on an inline element, a
-table, or a table cell state nothing), and hidden content (a
+table, or a table cell state nothing), and a stated block
+border (a sidebar, warning box, or pull quote set apart by
+a rule by class, or a quotation ruled down one side; a
+stated ``border`` or its side/component longhands, inline
+or stylesheet class under the same cascade, components
+tracked per side in declaration order so a longhand after
+a shorthand wins its side and a shorthand after a longhand
+resets it; carried as one bit on the block, the reader
+showing one fixed border and never keeping the stated
+width, style, color, or side; a stated ``none``/``hidden``
+style, zero width, or transparent color is stated, not
+absent, and overrides a stylesheet border; a border does
+not inherit, but a container's box encloses everything
+inside it, so the block carries its containers' border,
+shown around each block, and a stated ``border: none``
+inside a bordered container does not remove the
+container's rule; the html/body page frame, radii, images,
+``var()``, an unrecognized token, and a border stated on
+an inline element, a table, or a table cell state
+nothing), and hidden content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides
 the element and its whole subtree from the extracted text —

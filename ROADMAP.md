@@ -467,6 +467,26 @@ that a work they care about has enough copies. Those are the product.
   color, an image-only background, ``var()``, an
   unrecognized color word, and a wash on an inline element,
   a table, or a cell are not read.
+  A stated block border (a sidebar, warning box, or pull
+  quote set apart by a rule by class,
+  ``.sidebar { border: 1px solid #999; }``, or a quotation
+  ruled down one side; a stated ``border`` or its
+  side/component longhands, inline or stylesheet class,
+  same cascade) is kept as one bit on the block and shown
+  as one fixed border — the stated width, style, color,
+  and side themselves are never kept. A stated
+  ``none``/``hidden`` style, zero width, or transparent
+  color is stated, not absent, and overrides a stylesheet
+  border, and a shorthand resets the components it does
+  not state; a border does not inherit, but a container's
+  box encloses everything inside it, so a block carries
+  its containers' border (shown around each block, the
+  reader having no container box to draw it on) and a
+  stated ``border: none`` inside a bordered container does
+  not remove the container's rule; the html/body page
+  frame, radii, images, ``var()``, an unrecognized token,
+  and a border on an inline element, a table, or a cell
+  are not read.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

@@ -1208,7 +1208,7 @@ class _CssAlignRule:
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``,
-    ``line-height``, ``background-color``, or a
+    ``line-height``, ``background-color``, ``border``, or a
     margin/padding longhand) and its
     allowlisted
     value, and its place in the cascade. Nothing else of the
@@ -1336,6 +1336,11 @@ def _parse_css_rules(text: str, order: int) -> list:
         value, important = _background_declaration(declarations)
         if value:
             stated.append(("background-color", value, important))
+        # Block border likewise: the rule keeps only the
+        # reduced "bordered"/"plain".
+        value, important = _border_declaration(declarations)
+        if value:
+            stated.append(("border", value, important))
         # Block inset likewise: the rule keeps only the
         # reduced "inset"/"none" per margin/padding longhand,
         # shorthands already expanded in declaration order.
@@ -1710,6 +1715,257 @@ def _shaded(style: str | None,
     return value == "shaded"
 
 
+# The only block border a block may carry: a stated visible
+# ``border`` -- a sidebar, warning box, or pull quote set
+# apart by a rule by class (``.sidebar { border: 1px solid
+# #999; }``), or a quotation ruled down one side
+# (``border-left: 3px solid #999``) -- flattened into the
+# prose loses that the words are boxed off. The stated
+# width, style, color, and side are never kept, only
+# whether a rule that would show is stated, shown as one
+# fixed border around the block. A stated ``none``/``hidden``
+# style, a zero width, or a transparent color is "plain" --
+# stated, not absent, so it overrides a stylesheet border
+# under the cascade -- and a shorthand resets the components
+# it does not state, as in a browser (``border: 1px`` alone
+# states style ``none`` and shows nothing; ``border: solid``
+# shows at the default width). Components are tracked per
+# side within one declaration block, so a later longhand
+# wins its side and ``!important`` beats a normal statement
+# wherever it sits. ``var()``, ``inherit``, border images,
+# radii, and an unrecognized token state nothing. A border
+# does not inherit, but a container's box encloses
+# everything inside it, so blocks carry their containers'
+# border as well as their own (shown around each block,
+# the reader having no container box to draw it on), and a
+# stated ``border: none`` inside a bordered container does
+# not remove the container's rule. A border stated on the
+# html/body element (the page's own frame), on an inline
+# element, a table, or a table cell is not read.
+_BORDER_STYLES = frozenset(
+    "none hidden dotted dashed solid double groove ridge "
+    "inset outset".split())
+_BORDER_WIDTHS = frozenset("thin medium thick".split())
+_BORDER_LENGTH = re.compile(
+    r"([0-9]*\.?[0-9]+)(px|em|rem|pt|pc|cm|mm|in|q|"
+    r"vw|vh|vmin|vmax|ex|ch|%)?")
+_BORDER_SIDES = ("top", "right", "bottom", "left")
+
+
+def _border_tokens(value: str) -> list:
+    """One border value split into tokens, keeping a
+    functional color (``rgb(1, 2, 3)``) whole."""
+    tokens, depth, current = [], 0, ""
+    for char in value:
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth = max(0, depth - 1)
+        if char.isspace() and depth == 0:
+            if current:
+                tokens.append(current)
+                current = ""
+        else:
+            current += char
+    if current:
+        tokens.append(current)
+    return tokens
+
+
+def _border_component(token: str) -> tuple[str, str]:
+    """One border token as (component, reduced value):
+    ("style", word), ("width", "zero"/"some"), ("color",
+    "clear"/"some"), or ("", "") when it is not a token this
+    reader honours."""
+    if token in _BORDER_STYLES:
+        return ("style", token)
+    if token in _BORDER_WIDTHS:
+        return ("width", "some")
+    match = _BORDER_LENGTH.fullmatch(token)
+    if match is not None and (match.group(2)
+                              or float(match.group(1)) == 0):
+        return ("width",
+                "zero" if float(match.group(1)) == 0 else "some")
+    if token == "transparent":
+        return ("color", "clear")
+    if token == "currentcolor" or _color_value(token):
+        return ("color", "some")
+    return ("", "")
+
+
+def _border_declaration(declarations: str) -> tuple[str, bool]:
+    """The block border one declaration block states, as
+    ("bordered"/"plain"/"", important). Shorthands and
+    longhands are read in declaration order per side and
+    component, so within one importance the last statement
+    wins and an ``!important`` statement beats a normal one
+    wherever it sits, as in a browser. The importance
+    reported is that of the statement that decides the
+    outcome: an important plain beats a normal bordered in
+    the cascade, and the reverse."""
+    # side -> component -> (reduced value, important)
+    sides = {side: {} for side in _BORDER_SIDES}
+    stated = False
+
+    def put(side, component, value, important):
+        held = sides[side].get(component)
+        if held is None or important or not held[1]:
+            sides[side][component] = (value, important)
+
+    for declaration in declarations[:8192].split(";"):
+        name, sep, value = declaration.partition(":")
+        if not sep:
+            continue
+        name = name.strip().lower()
+        if not name.startswith("border"):
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        if value in ("inherit", "unset", "revert"):
+            continue
+        if value == "initial":
+            # The initial border is style none on every side.
+            for side in _BORDER_SIDES:
+                put(side, "style", "none", important)
+            stated = True
+            continue
+        rest = name[len("border"):]
+        if rest.startswith("-"):
+            rest = rest[1:]
+        elif rest:
+            continue
+        parts = rest.split("-") if rest else []
+        # Which sides, and which component ("" = shorthand).
+        if not parts:
+            targets, component = _BORDER_SIDES, ""
+        elif parts in (["inline"], ["block"]):
+            targets = (("left", "right") if parts == ["inline"]
+                       else ("top", "bottom"))
+            component = ""
+        elif len(parts) == 1 and parts[0] in _BORDER_SIDES:
+            targets, component = (parts[0],), ""
+        elif len(parts) == 1 and parts[0] in (
+                "style", "width", "color"):
+            targets, component = _BORDER_SIDES, parts[0]
+        elif (len(parts) == 2 and parts[0] in _BORDER_SIDES
+              and parts[1] in ("style", "width", "color")):
+            targets, component = (parts[0],), parts[1]
+        elif (len(parts) == 2 and parts[0] in ("inline", "block")
+              and parts[1] in ("start", "end")):
+            # Logical sides are read against a left-to-right
+            # page; the side itself is never kept.
+            targets = ({("inline", "start"): ("left",),
+                        ("inline", "end"): ("right",),
+                        ("block", "start"): ("top",),
+                        ("block", "end"): ("bottom",)}
+                       [(parts[0], parts[1])])
+            component = ""
+        else:
+            continue  # radius, image, spacing: not read
+        tokens = _border_tokens(value)
+        if not tokens:
+            continue
+        if component:
+            # A longhand states one to four values, assigned
+            # to the sides in order (one value: every side).
+            if len(tokens) > 4 or (len(targets) == 1
+                                   and len(tokens) > 1):
+                continue
+            reduced = []
+            for token in tokens:
+                kind, word = _border_component(token)
+                if kind != component:
+                    reduced = None
+                    break
+                reduced.append(word)
+            if reduced is None:
+                continue
+            if len(targets) == 1:
+                put(targets[0], component, reduced[0], important)
+            else:
+                order = [_BORDER_SIDES[i] for i in
+                         (0, 1, 2, 3)[:len(reduced)]]
+                if len(reduced) == 1:
+                    order = list(_BORDER_SIDES)
+                    reduced = reduced * 4
+                elif len(reduced) == 2:
+                    order = list(_BORDER_SIDES)
+                    reduced = [reduced[0], reduced[1],
+                               reduced[0], reduced[1]]
+                elif len(reduced) == 3:
+                    order = list(_BORDER_SIDES)
+                    reduced = [reduced[0], reduced[1],
+                               reduced[2], reduced[1]]
+                for side, word in zip(order, reduced):
+                    put(side, component, word, important)
+            stated = True
+        else:
+            # A shorthand states each component at most once
+            # and resets the ones it does not state.
+            found = {}
+            for token in tokens:
+                kind, word = _border_component(token)
+                if not kind or kind in found:
+                    found = None
+                    break
+                found[kind] = word
+            if found is None:
+                continue
+            for side in targets:
+                put(side, "style", found.get("style", "none"),
+                    important)
+                put(side, "width", found.get("width", "some"),
+                    important)
+                put(side, "color", found.get("color", "some"),
+                    important)
+            stated = True
+    if not stated:
+        return ("", False)
+    bordered = False
+    decisive_important = False
+    for side in _BORDER_SIDES:
+        held = sides[side]
+        style = held.get("style", ("none", False))
+        width = held.get("width", ("some", False))
+        color = held.get("color", ("some", False))
+        if (style[0] not in ("none", "hidden")
+                and width[0] != "zero" and color[0] != "clear"):
+            bordered = True
+            decisive_important = (decisive_important
+                                  or style[1] or width[1]
+                                  or color[1])
+        elif style[1] or width[1] or color[1]:
+            # An important statement hiding this side counts
+            # for the plain outcome only when no side shows.
+            if not bordered:
+                decisive_important = True
+    return ("bordered" if bordered else "plain",
+            decisive_important)
+
+
+def _bordered(style: str | None,
+              rules: list | None = None, tag: str = "",
+              class_attr: str | None = None,
+              element_id: str | None = None) -> bool:
+    """Whether an element's own stated border would show,
+    under the same cascade as alignment (inline
+    ``!important`` > sheet ``!important`` > inline > sheet).
+    A stated plain border overrides a stylesheet border;
+    neither is kept beyond the one bit."""
+    inline, inline_important = _border_declaration(style or "")
+    sheet, sheet_important = _sheet_value(
+        rules or [], "border", tag, class_attr, element_id)
+    if inline and inline_important:
+        value = inline
+    elif sheet and sheet_important:
+        value = sheet
+    else:
+        value = inline or sheet
+    return value == "bordered"
+
+
 # The only ``display`` values read: ``none`` hides the element
 # and everything inside it, as in a browser — a book that sets
 # an answer key, a duplicate navigation block, or a footnote
@@ -2027,6 +2283,7 @@ class EpubParagraph(str):
     line_height: str
     inset: str
     shaded: bool
+    bordered: bool
     list_kind: str
     list_value: int | None
     list_new: bool
@@ -2039,7 +2296,7 @@ class EpubParagraph(str):
                 list_new: bool = False, list_style: str = "",
                 direction: str = "", indent: str = "",
                 white_space: str = "", line_height: str = "",
-                inset: str = "", shaded: bool = False):
+                inset: str = "", shaded: bool = False, bordered: bool = False):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
@@ -2087,6 +2344,11 @@ class EpubParagraph(str):
         # showing behind it) — a sidebar or pull quote set
         # apart by color — never the stated color or any CSS.
         paragraph.shaded = bool(shaded)
+        # True when the book states a visible border on this
+        # block (its own, or a container's box around it) --
+        # a sidebar or warning box set apart by a rule --
+        # never the stated width, style, color, or any CSS.
+        paragraph.bordered = bool(bordered)
         # A list item also carries which list it sits in and, for
         # an ordered list, the marker number the book counts it
         # as — steps and references lose their meaning flattened
@@ -2401,7 +2663,8 @@ def _preserved_paragraph(runs: list, kind: str, align: str,
                          white_space: str,
                          line_height: str = "",
                          inset: str = "",
-                         shaded: bool = False) -> EpubParagraph | None:
+                         shaded: bool = False,
+                         bordered: bool = False) -> EpubParagraph | None:
     """One paragraph whose line breaks are the author's (see
     ``_paragraph_from_runs``): the runs cleaned with their
     breaks kept, joined exactly as authored — no separator
@@ -2482,7 +2745,7 @@ def _preserved_paragraph(runs: list, kind: str, align: str,
         list_style=list_info[3] if len(list_info) > 3 else "",
         direction=direction, indent=indent,
         white_space=white_space, line_height=line_height,
-        inset=inset, shaded=shaded)
+        inset=inset, shaded=shaded, bordered=bordered)
 
 
 def _paragraph_from_runs(runs: list, kind: str = "p",
@@ -2493,7 +2756,8 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
                          white_space: str = "",
                          line_height: str = "",
                          inset: str = "",
-                         shaded: bool = False) -> EpubParagraph | None:
+                         shaded: bool = False,
+                         bordered: bool = False) -> EpubParagraph | None:
     """One paragraph from raw (text, href-or-None, emphasis) runs,
     or None when the runs hold no words. The paragraph's plain
     text is the runs cleaned together, exactly as before links
@@ -2527,7 +2791,7 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
         return _preserved_paragraph(
             runs, kind, align, list_info, direction, indent,
             white_space if white_space in _PRESERVED_WHITE_SPACES
-            else "pre", line_height, inset, shaded)
+            else "pre", line_height, inset, shaded, bordered)
     if any(_LINE_BREAK in raw for raw, _, _ in runs):
         lines: list = [[]]
         for raw, href, emphasis in runs:
@@ -2565,7 +2829,7 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
             list_new=bool(len(list_info) > 2 and list_info[2]),
             list_style=list_info[3] if len(list_info) > 3 else "",
             direction=direction, indent=indent,
-            line_height=line_height, inset=inset, shaded=shaded)
+            line_height=line_height, inset=inset, shaded=shaded, bordered=bordered)
     text = _clean_text("".join(raw for raw, _, _ in runs))
     if not text:
         return None
@@ -2610,7 +2874,7 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
         list_new=bool(len(list_info) > 2 and list_info[2]),
         list_style=list_info[3] if len(list_info) > 3 else "",
         direction=direction, indent=indent,
-        line_height=line_height, inset=inset, shaded=shaded)
+        line_height=line_height, inset=inset, shaded=shaded, bordered=bordered)
 
 
 def _span(value, cap: int) -> int:
@@ -2709,7 +2973,7 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
                 direction: str = "", indent: str = "",
                 white_space: str = "",
                 line_height: str = "",
-                inset: str = "", shaded: bool = False) -> None:
+                inset: str = "", shaded: bool = False, bordered: bool = False) -> None:
     runs: list = []
 
     def flush_runs() -> None:
@@ -2725,7 +2989,7 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
                          pending[4] if len(pending) > 4 else "")
         paragraph = _paragraph_from_runs(
             runs, kind, align, list_info, direction, indent,
-            white_space, line_height, inset, shaded)
+            white_space, line_height, inset, shaded, bordered)
         if paragraph is not None and pending is not None:
             pending[2] = True
         if paragraph is not None:
@@ -3212,6 +3476,7 @@ def _blocks_from_xml(root: ElementTree.Element,
                 line_height: str = "",
                 inset: str = "",
                 shaded: bool = False,
+                bordered: bool = False,
                 visible: bool = True) -> list:
         if _element_hidden(element, rules):
             # Hidden from the flow whole: a hidden list item
@@ -3313,6 +3578,17 @@ def _blocks_from_xml(root: ElementTree.Element,
             shaded = shaded or _shaded(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id"))
+            # A border does not inherit either, but a
+            # container's box encloses everything inside it,
+            # so blocks carry their containers' border as
+            # well as their own; a stated ``border: none``
+            # inside a bordered container does not remove
+            # the container's rule, as in a browser. Shown
+            # around each block, since the reader has no
+            # container box to draw it on (documented).
+            bordered = bordered or _bordered(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id"))
         if tag in _SKIP_TAGS:
             return []
         if tag in ("ul", "ol"):
@@ -3366,7 +3642,7 @@ def _blocks_from_xml(root: ElementTree.Element,
                            rules=rules, visible=visible),
                 _resolve_kind("p", context), align,
                 direction=_stated_direction(emphasis),
-                inset=inset, shaded=shaded)
+                inset=inset, shaded=shaded, bordered=bordered)
             return ([paragraph] if paragraph is not None else []) + images
         if tag in _BLOCK_TAGS and not _has_block_descendant(element):
             buffer: _FlowBuffer = []
@@ -3376,7 +3652,7 @@ def _blocks_from_xml(root: ElementTree.Element,
             _flush_flow(buffer, blocks, _resolve_kind(tag, context),
                         align, pending,
                         _stated_direction(emphasis), indent,
-                        white_space, line_height, inset, shaded)
+                        white_space, line_height, inset, shaded, bordered)
             return blocks
         # A container that is itself a list item or quotation lends
         # its kind to the paragraphs and loose words inside it.
@@ -3396,11 +3672,11 @@ def _blocks_from_xml(root: ElementTree.Element,
                 _flush_flow(buffer, blocks, context, align,
                             pending if context == "li" else None,
                             _stated_direction(emphasis), indent,
-                            white_space, line_height, inset, shaded)
+                            white_space, line_height, inset, shaded, bordered)
                 blocks.extend(collect(child, context, align, emphasis,
                                       list_ctx, pending, indent,
                                       white_space, line_height,
-                                      inset, shaded, visible))
+                                      inset, shaded, bordered, visible))
             elif child_tag in ("img", "image"):
                 image = (None if _element_hidden(child, rules)
                          or not _effective_visible(
@@ -3431,7 +3707,7 @@ def _blocks_from_xml(root: ElementTree.Element,
         _flush_flow(buffer, blocks, context, align,
                     pending if context == "li" else None,
                     _stated_direction(emphasis), indent,
-                    white_space, line_height, inset, shaded)
+                    white_space, line_height, inset, shaded, bordered)
         return blocks
 
     if _element_hidden(root, rules):
@@ -3599,10 +3875,10 @@ class _TextHTMLParser(HTMLParser):
         self._svg_refused = False  # past the element cap: show nothing
         self._svg_count = 0
         # (tag, align, pending, direction, indent, white_space,
-        # line_height, inset, shaded), outermost first
+        # line_height, inset, shaded, bordered), outermost first
         self._block_stack: list = []
         # [kind, next value, step, new, style, direction, inset,
-        # shaded]
+        # shaded, bordered]
         # per list
         self._list_stack: list = []
         # The html/body elements' attributes, for a direction
@@ -3641,14 +3917,14 @@ class _TextHTMLParser(HTMLParser):
 
     def _effective_kind(self) -> str:
         kind = "p"
-        for tag, _align, _pending, _dir, _ind, _ws, _lh, _ins, _shd in (
+        for tag, _align, _pending, _dir, _ind, _ws, _lh, _ins, _shd, _brd in (
                 self._block_stack):
             kind = _resolve_kind(tag, kind)
         return kind
 
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
-        for _tag, align, _pending, _dir, _ind, _ws, _lh, _ins, _shd in reversed(
+        for _tag, align, _pending, _dir, _ind, _ws, _lh, _ins, _shd, _brd in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -3673,7 +3949,7 @@ class _TextHTMLParser(HTMLParser):
         # The innermost stated direction wins, as in a browser:
         # block/container first, then the enclosing list, then
         # the document's own.
-        for _tag, _align, _pending, direction, _ind, _ws, _lh, _ins, _shd in (
+        for _tag, _align, _pending, direction, _ind, _ws, _lh, _ins, _shd, _brd in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -3701,7 +3977,7 @@ class _TextHTMLParser(HTMLParser):
         # The innermost stated indent wins, as in a browser; a
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
-        for _tag, _align, _pending, _dir, indent, _ws, _lh, _ins, _shd in (
+        for _tag, _align, _pending, _dir, indent, _ws, _lh, _ins, _shd, _brd in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -3730,7 +4006,7 @@ class _TextHTMLParser(HTMLParser):
         # browser; a stated ``normal``/``nowrap`` switches
         # inherited preservation off rather than leaving it
         # in place.
-        for _tag, _align, _pending, _dir, _ind, stated, _lh, _ins, _shd in (
+        for _tag, _align, _pending, _dir, _ind, stated, _lh, _ins, _shd, _brd in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -3756,7 +4032,7 @@ class _TextHTMLParser(HTMLParser):
         # The innermost stated leading wins, as in a browser;
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
-        for _tag, _align, _pending, _dir, _ind, _ws, stated, _ins, _shd in (
+        for _tag, _align, _pending, _dir, _ind, _ws, stated, _ins, _shd, _brd in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -3806,6 +4082,22 @@ class _TextHTMLParser(HTMLParser):
         return _shaded(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))
+
+    def _stated_bordered(self, tag: str, values: dict) -> bool:
+        # One element's own stated visible border.
+        return _bordered(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _effective_bordered(self) -> bool:
+        # A container's box encloses everything inside it, so
+        # the block carries the open lists' and open blocks'
+        # border as well as its own, as in the XML path. The
+        # html/body page border is not read.
+        for ctx in self._list_stack:
+            if len(ctx) > 8 and ctx[8]:
+                return True
+        return any(entry[9] for entry in self._block_stack)
 
     def _effective_shaded(self) -> bool:
         # A container's background shows behind everything
@@ -3966,7 +4258,7 @@ class _TextHTMLParser(HTMLParser):
         list_info: tuple = ()
         pending = None
         if effective == "li":
-            for tag, _align, candidate, _dir, _ind, _ws, _lh, _ins, _shd in reversed(
+            for tag, _align, candidate, _dir, _ind, _ws, _lh, _ins, _shd, _brd in reversed(
                     self._block_stack):
                 if tag == "li" and candidate is not None:
                     pending = candidate
@@ -3985,7 +4277,8 @@ class _TextHTMLParser(HTMLParser):
             white_space=self._effective_white_space(),
             line_height=self._effective_line_height(),
             inset=self._effective_inset(),
-            shaded=self._effective_shaded())
+            shaded=self._effective_shaded(),
+            bordered=self._effective_bordered())
         if paragraph is not None and pending is not None:
             pending[2] = True
         self._buffer = []
@@ -4506,7 +4799,8 @@ class _TextHTMLParser(HTMLParser):
                     values.get("style"), self._css_rules, tag,
                     values.get("class"), values.get("id")),
                 self._stated_inset(tag, values),
-                self._stated_shaded(tag, values)))
+                self._stated_shaded(tag, values),
+                self._stated_bordered(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
                 and not self._tables:
@@ -4541,6 +4835,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_inset(
                                              tag, values),
                                          self._stated_shaded(
+                                             tag, values),
+                                         self._stated_bordered(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -4560,6 +4856,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_inset(
                                              tag, values),
                                          self._stated_shaded(
+                                             tag, values),
+                                         self._stated_bordered(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -4588,7 +4886,8 @@ class _TextHTMLParser(HTMLParser):
                     values.get("style"), self._css_rules, tag,
                     values.get("class"), values.get("id")),
                 self._stated_inset(tag, values),
-                self._stated_shaded(tag, values)))
+                self._stated_shaded(tag, values),
+                self._stated_bordered(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
                      "dl"):

@@ -366,6 +366,23 @@ def _shaded_declarations(block: object) -> list:
     return []
 
 
+def _bordered_declarations(block: object) -> list:
+    """The block's stated border as fixed style declarations:
+    a sidebar or warning box set apart by a rule shows at
+    one fixed border with padding, so the rule reads as a
+    panel. Extraction already reduces the border to one bit
+    and never keeps the stated width, style, color, or side;
+    this checks again so the declarations are uninjectable
+    by construction, whatever a hand-built block carries.
+    A shaded block already carries the same padding."""
+    if getattr(block, "bordered", False) is True:
+        declarations = ["border:1px solid #b8a888"]
+        if getattr(block, "shaded", False) is not True:
+            declarations.append("padding:.5rem .75rem")
+        return declarations
+    return []
+
+
 def _align_attr(block: object) -> str:
     """The block's stated alignment, first-line indent, and
     preserved line breaks as one style attribute, or "".
@@ -386,6 +403,7 @@ def _align_attr(block: object) -> str:
     declarations.extend(_line_height_declarations(block))
     declarations.extend(_inset_declarations(block))
     declarations.extend(_shaded_declarations(block))
+    declarations.extend(_bordered_declarations(block))
     declarations.extend(_break_declarations(block))
     if declarations:
         return ' style="' + ";".join(declarations) + '"'
@@ -999,6 +1017,8 @@ class Reader:
                                 _inset_declarations(block))
                             declarations.extend(
                                 _shaded_declarations(block))
+                            declarations.extend(
+                                _bordered_declarations(block))
                             declarations.extend(
                                 _break_declarations(block))
                             list_style = getattr(
