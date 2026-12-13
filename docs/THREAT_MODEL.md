@@ -329,7 +329,7 @@ says plainly which is which.
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
   ``line-height``/
-  ``display``/``visibility``
+  ``display``/``visibility``/``opacity``
   properties
   are read, so alignment/position/marker/emphasis cannot
   smuggle declarations —
@@ -372,7 +372,12 @@ says plainly which is which.
   ``visible``/``hidden``/``collapse`` are read; withheld
   words and pictures are dropped at extraction, never
   rendered, and a descendant stating ``visible`` shows only
-  itself), and
+  itself), and ``opacity`` declarations reduced to fully
+  transparent or shown (only whether the stated value is
+  zero or below is read, the number itself never kept;
+  transparent words and pictures are dropped at
+  extraction, never rendered, and no descendant statement
+  brings them back), and
   ``dir``/``direction`` reduced to one of two fixed
   direction words, all rebuilt by the reader itself
   (other attributes and values are never read)

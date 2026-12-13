@@ -989,6 +989,11 @@ def _parse_css_rules(text: str, order: int) -> list:
         value, important = _font_family_declaration(declarations)
         if value:
             stated.append(("font-family", value, important))
+        # opacity likewise: the rule keeps only the reduced
+        # "gone"/"shown".
+        value, important = _opacity_declaration(declarations)
+        if value:
+            stated.append(("opacity", value, important))
         position = closing + 1
         if not stated:
             continue
@@ -1352,13 +1357,90 @@ def _element_hidden(element, rules: list | None = None) -> bool:
 _VISIBILITIES = {"visible", "hidden", "collapse"}
 _COLLAPSE_TAGS = {"tr", "td", "th", "thead", "tbody", "tfoot"}
 
+# A stated ``opacity`` of zero hides the same way — the
+# element keeps its place — with one difference: opacity
+# multiplies down the tree, so nothing inside a fully
+# transparent element can show again, whatever it states
+# (``visibility: visible`` or its own ``opacity: 1``), as in
+# a browser. Only zero (or a negative value, which a browser
+# clamps to zero) is read as hiding; a partial opacity shows
+# at full strength here — fading is a showing this reader
+# does not render — and the stated number itself is never
+# kept. ``initial``/``unset`` state the default full opacity;
+# ``inherit`` (the parent's computed value) and ``calc()``
+# are not read.
+_OPACITY_VALUE = re.compile(
+    r"^([+-]?(?:\d+(?:\.\d+)?|\.\d+)"
+    r"(?:e[+-]?\d+)?)(%)?$")
+
+
+def _opacity_value(value: str) -> str:
+    """One ``opacity`` value reduced to "gone" (zero or
+    below, clamped), "shown" (stated above zero), or ""
+    when it states nothing this reader honours."""
+    if value in ("initial", "unset"):
+        return "shown"
+    match = _OPACITY_VALUE.match(value)
+    if match is None:
+        return ""
+    return "gone" if float(match.group(1)) <= 0 else "shown"
+
+
+def _opacity_declaration(
+        declarations: str) -> tuple[str, bool]:
+    """The ``opacity`` a declaration block states, as
+    (value, important) with the value already reduced by
+    ``_opacity_value``, or ("", False) — the same
+    ``!important``/last-valid-wins reading as
+    ``_spacing_declaration``."""
+    found = ("", False)
+    for declaration in declarations[:8192].split(";"):
+        name, sep, value = declaration.partition(":")
+        if not sep or name.strip().lower() != "opacity":
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        reduced = _opacity_value(value)
+        if reduced and (important or not found[1]):
+            found = (reduced, important)
+    return found
+
+
+def _opacity(style: str | None,
+             rules: list | None = None, tag: str = "",
+             class_attr: str | None = None,
+             element_id: str | None = None) -> str:
+    """An element's stated CSS ``opacity``, reduced to
+    "gone", "shown", or "" when it states none this reader
+    honours, under the same cascade as alignment. "shown"
+    is stated, not absent: an inline ``opacity: 1`` beats a
+    stylesheet's ``opacity: 0`` on the same element — but
+    it cannot bring back words an ancestor made fully
+    transparent."""
+    inline, inline_important = _opacity_declaration(style or "")
+    sheet, sheet_important = _sheet_value(
+        rules or [], "opacity", tag, class_attr, element_id)
+    if inline and inline_important:
+        return inline
+    if sheet and sheet_important:
+        return sheet
+    return inline or sheet
+
 
 def _visibility(style: str | None, rules: list | None = None,
                 tag: str = "", class_attr: str | None = None,
                 element_id: str | None = None) -> str:
     """The ``visibility`` an element states (inline or
     stylesheet, same cascade as alignment), or "" when it
-    states none this reader honours and inherits."""
+    states none this reader honours and inherits. A stated
+    ``opacity`` of zero states "gone" instead, whatever
+    ``visibility`` the element also states: fully
+    transparent words do not show."""
+    if _opacity(style, rules, tag, class_attr,
+                element_id) == "gone":
+        return "gone"
     return _cascaded(style, "visibility", _VISIBILITIES,
                      rules, tag, class_attr, element_id)
 
@@ -1370,9 +1452,18 @@ def _element_visibility(element, rules: list | None = None) -> str:
                        element.get("class"), element.get("id"))
 
 
-def _effective_visible(stated: str, inherited: bool) -> bool:
+def _effective_visible(stated: str,
+                       inherited: bool | None) -> bool | None:
     """Whether an element shows, from its stated visibility
-    and the state it inherits."""
+    and the state it inherits: True shows, False is
+    ``visibility: hidden`` (a descendant may state
+    ``visible`` and show again), and None is fully
+    transparent (``opacity: 0`` on this element or an
+    ancestor), which no descendant statement undoes. Both
+    False and None are falsy, so callers asking only
+    "does it show" read either as no."""
+    if inherited is None or stated == "gone":
+        return None
     if stated == "visible":
         return True
     if stated in ("hidden", "collapse"):

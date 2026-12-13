@@ -427,7 +427,15 @@ that a work they care about has enough copies. Those are the product.
   item still consumes its number and a hidden cell stays in
   the grid empty; ``visibility: collapse`` removes a table
   row, row group, or cell from the grid and elsewhere reads
-  as hidden. Multi-keyword display values are not read.
+  as hidden. A stated CSS ``opacity`` of zero (inline or
+  stylesheet class, same cascade) likewise keeps its words
+  and pictures out while keeping its place, and nothing
+  inside it shows again — opacity multiplies down the tree,
+  so a descendant stating ``visibility: visible`` or its
+  own ``opacity: 1`` stays out, as in a browser; a partial
+  opacity shows at full strength (fading is not rendered)
+  and the stated number is never kept. Multi-keyword
+  display values are not read.
   A stated text direction (``dir="rtl"``/
   ``dir="ltr"`` or CSS ``direction: rtl``/``ltr``, inline or
   stylesheet class, same cascade with CSS beating the

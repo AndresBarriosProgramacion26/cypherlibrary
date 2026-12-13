@@ -457,8 +457,17 @@ words and pictures and inherits until a descendant states
 hidden list item still consumes its number and a hidden
 cell stays in the grid empty; ``visibility: collapse``
 removes a table row, row group, or cell from the grid with
-its subtree and elsewhere reads as hidden; multi-keyword
-display values are not read), and a stated text direction (``dir="rtl"``/
+its subtree and elsewhere reads as hidden; a stated CSS
+``opacity`` of zero (or below, clamped as a browser clamps
+it), inline or stylesheet class under the same cascade,
+withholds the element's words and pictures while keeping
+its place the same way, and nothing inside it shows again
+— opacity multiplies down the tree, so a descendant
+stating ``visibility: visible`` or its own ``opacity: 1``
+stays out; a partial opacity shows at full strength,
+fading not being rendered, and the stated number is never
+kept; ``inherit`` and ``calc()`` are not read;
+multi-keyword display values are not read), and a stated text direction (``dir="rtl"``/
 ``dir="ltr"`` or CSS ``direction: rtl``/``ltr`` inline or
 stylesheet class under the same cascade, CSS beating the
 ``dir`` hint as a presentational hint; inherited from the
