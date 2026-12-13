@@ -254,8 +254,13 @@ def _row_html(block: object, inner: str) -> str:
                 span = 1
             if span > 1:
                 attrs += f' {name}="{min(cap, span)}"'
+        # A cell whose author broke its lines with ``<br>``
+        # shows them at one fixed ``white-space:pre-line``
+        # around its escaped text, as a paragraph does.
+        style = (' style="white-space:pre-line"'
+                 if "\n" in getattr(cell, "text", "") else "")
         rendered.append(
-            f"<{tag}{_dir_attr(cell)}{attrs}>"
+            f"<{tag}{_dir_attr(cell)}{attrs}{style}>"
             f"{_segments_html(cell.segments)}</{tag}>")
     return "<tr>" + "".join(rendered) + "</tr>"
 
@@ -278,6 +283,29 @@ def _indent_declarations(block: object) -> list:
     return []
 
 
+def _break_declarations(block: object) -> list:
+    """The block's author line breaks as one fixed style
+    declaration: a preserved block (verse or code set by
+    class) shows at ``white-space:pre-wrap``, so its breaks
+    and indentation survive and long lines still wrap to the
+    column; a block whose author broke its lines with
+    ``<br>`` shows at ``white-space:pre-line``, so the breaks
+    survive while space runs still collapse. A ``pre`` block
+    needs no declaration, the page's own stylesheet already
+    sets it. Extraction already reduces white-space to one of
+    four preserved words; this checks again so the declaration
+    is uninjectable by construction, whatever a hand-built
+    block carries."""
+    if getattr(block, "kind", "p") == "pre":
+        return []
+    if getattr(block, "white_space", "") in (
+            "pre", "pre-wrap", "pre-line", "break-spaces"):
+        return ["white-space:pre-wrap"]
+    if "\n" in str(block):
+        return ["white-space:pre-line"]
+    return []
+
+
 def _align_attr(block: object) -> str:
     """The block's stated alignment, first-line indent, and
     preserved line breaks as one style attribute, or "".
@@ -286,22 +314,16 @@ def _align_attr(block: object) -> str:
     browser against the block's stated direction), indent to
     one of two, and white-space to one of four preserved
     words; this checks again so the attribute is uninjectable
-    by construction, whatever a hand-built block carries. A
-    preserved block (verse or code set by class) shows at one
-    fixed ``white-space:pre-wrap`` around its escaped text,
-    so its author's lines survive and long lines still wrap
-    to the column; a ``pre`` block needs no declaration, the
-    page's own stylesheet already sets it."""
+    by construction, whatever a hand-built block carries; the
+    line-break declaration is ``_break_declarations``' fixed
+    one around the escaped text."""
     declarations = []
     align = getattr(block, "align", "")
     if align in ("left", "right", "center", "justify",
                  "start", "end"):
         declarations.append(f"text-align:{align}")
     declarations.extend(_indent_declarations(block))
-    if getattr(block, "kind", "p") != "pre" and getattr(
-            block, "white_space", "") in (
-            "pre", "pre-wrap", "pre-line", "break-spaces"):
-        declarations.append("white-space:pre-wrap")
+    declarations.extend(_break_declarations(block))
     if declarations:
         return ' style="' + ";".join(declarations) + '"'
     return ""
@@ -828,6 +850,8 @@ class Reader:
                                     f"text-align:{align}")
                             declarations.extend(
                                 _indent_declarations(block))
+                            declarations.extend(
+                                _break_declarations(block))
                             list_style = getattr(
                                 block, "list_style", "")
                             if list_style in (

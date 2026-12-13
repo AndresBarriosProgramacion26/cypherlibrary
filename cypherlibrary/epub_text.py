@@ -115,6 +115,16 @@ _BLOCK_TAGS = {
     "pre", "dt", "dd", "figcaption", "caption", "tr", "address",
 }
 _HEADING_TAGS = {"h1", "h2"}
+# A ``<br>`` in a run, before the paragraph is built: the
+# author's own line break (verse, an address, a signature),
+# which must survive as a break in the extracted text while a
+# source-formatting newline in the same run still collapses to
+# a space, as in a browser. U+2028 LINE SEPARATOR carries it —
+# a book stating that character itself states a line break
+# too, so the two readings agree. ``_paragraph_from_runs``
+# turns it into ``\n`` between cleaned lines; it never reaches
+# the page as itself.
+_LINE_BREAK = "\u2028"
 
 
 class EpubTextError(ValueError):
@@ -1233,7 +1243,8 @@ def _clean_preserved(value: str, collapse_spaces: bool) -> str:
     where runs of spaces collapse to one and a line's leading
     space goes, as in a browser. A run's edge spaces mid-line
     are kept — they separate its words from the next run's."""
-    value = value.replace("\r\n", "\n").replace("\r", "\n")
+    value = (value.replace(_LINE_BREAK, "\n")
+             .replace("\r\n", "\n").replace("\r", "\n"))
     cleaned = "".join(
         ch if ch.isprintable() or ch in "\n\t" else " "
         for ch in value)
@@ -1318,7 +1329,9 @@ def _prepare_xml(data: bytes) -> bytes | None:
 def _inline_text(element: ElementTree.Element) -> str:
     parts = [element.text or ""]
     for child in element:
-        if _local_name(child.tag) not in _SKIP_TAGS:
+        if _local_name(child.tag) == "br":
+            parts.append(" ")  # a break separates, never glues
+        elif _local_name(child.tag) not in _SKIP_TAGS:
             parts.append(_inline_text(child))
         parts.append(child.tail or "")
     return "".join(parts)
@@ -1535,17 +1548,64 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
     one empty line, so a hostile block cannot flood the page
     with emptiness. ``white_space="normal"`` is a stated
     switch-off, not an absence: it flattens even a ``pre``
-    block, as the book stated."""
+    block, as the book stated.
+
+    A ``<br>`` (the ``_LINE_BREAK`` sentinel in a run) breaks
+    the block into the author's lines the same way even when
+    no ``white-space`` preserves them: each line is cleaned as
+    flowing prose, the lines join with ``\\n`` in the plain
+    text and the segments alike, breaks at the block's edges
+    are dropped, and a run of breaks inside it is at most one
+    empty line, so a hostile block cannot flood the page with
+    emptiness either. The reader shows such a block at one
+    fixed ``white-space:pre-line``."""
     if white_space in _PRESERVED_WHITE_SPACES or (
             kind == "pre" and not white_space):
         return _preserved_paragraph(
             runs, kind, align, list_info, direction, indent,
             white_space if white_space in _PRESERVED_WHITE_SPACES
             else "pre")
+    if any(_LINE_BREAK in raw for raw, _, _ in runs):
+        lines: list = [[]]
+        for raw, href, emphasis in runs:
+            pieces = raw.split(_LINE_BREAK)
+            for position, piece in enumerate(pieces):
+                if position:
+                    lines.append([])
+                if piece:
+                    lines[-1].append((piece, href, emphasis))
+        built = [_paragraph_from_runs(line) for line in lines]
+        while built and built[0] is None:
+            built.pop(0)
+        while built and built[-1] is None:
+            built.pop()
+        if not any(built):
+            return None
+        text_parts: list = []
+        segments: list = []
+        empty = 0
+        for line in built:
+            if line is None:
+                empty += 1
+                continue
+            if text_parts:
+                separator = "\n" * (2 if empty else 1)
+                text_parts.append(separator)
+                segments.append(separator)
+            empty = 0
+            text_parts.append(str(line))
+            segments.extend(line.segments)
+        return EpubParagraph(
+            "".join(text_parts), segments, kind, align=align,
+            list_kind=list_info[0] if list_info else "",
+            list_value=list_info[1] if len(list_info) > 1 else None,
+            list_new=bool(len(list_info) > 2 and list_info[2]),
+            list_style=list_info[3] if len(list_info) > 3 else "",
+            direction=direction, indent=indent)
     text = _clean_text("".join(raw for raw, _, _ in runs))
     if not text:
         return None
-    segments: list = []
+    segments = []
     previous_raw = ""
     for raw, href, emphasis in runs:
         cleaned = _clean_text(raw)
@@ -1747,6 +1807,12 @@ def _inline_flow(
     if _local_name(element.tag) == "a":
         href = _link_href(element) or href
     tag = _local_name(element.tag)
+    if tag == "br":
+        # The author's own line break, carried as the sentinel
+        # under whatever link/emphasis surrounds it; its
+        # attributes state nothing this reader honours.
+        _append_text(buffer, _LINE_BREAK, href, emphasis)
+        return
     emphasis = _emphasis_for(
         tag, emphasis,
         _vertical_align(element.get("style"), rules, tag,
@@ -1858,6 +1924,11 @@ def _cell_runs(element, images: list, href: str | None = None,
                 runs.extend(_nested_table_runs(
                     child, images, href, emphasis, rules))
                 runs.append((" ", href, emphasis))
+            elif tag == "br":
+                # A break inside a cell is the author's line
+                # there, as in a paragraph — not the space a
+                # flattened block boundary becomes.
+                runs.append((_LINE_BREAK, href, emphasis))
             elif tag in _CELL_BLOCK_TAGS:
                 runs.append((" ", href, emphasis))
                 walk(child, href, emphasis)
@@ -2970,6 +3041,8 @@ class _TextHTMLParser(HTMLParser):
             self._skip_depth += 1
         elif tag == "title":
             self._in_title = True
+        elif tag == "br" and not self._skip_depth:
+            self._add_line_break()
         elif tag in _EMPHASIS_TAGS and not self._skip_depth:
             self._push_emphasis(tag, dict(attrs))
         elif (tag in ("table", "tr", "td", "th", "caption", "thead",
@@ -3134,7 +3207,7 @@ class _TextHTMLParser(HTMLParser):
                     values.get("style"), self._css_rules, tag,
                     values.get("class"), values.get("id"))))
             self._push_emphasis(tag, values)
-        elif tag in ("br", "div", "section", "article", "ul", "ol",
+        elif tag in ("div", "section", "article", "ul", "ol",
                      "dl"):
             self._flush()
         elif not self._skip_depth:
@@ -3159,7 +3232,10 @@ class _TextHTMLParser(HTMLParser):
                 and tag not in ("table", "tr", "td", "th", "caption",
                                 "thead", "tbody", "tfoot")):
             self._tables.pop()
-        if tag == "a":
+        if tag == "br" and not self._skip_depth:
+            # A browser reads a stray ``</br>`` as a ``<br>``.
+            self._add_line_break()
+        elif tag == "a":
             if self._link_stack:
                 self._link_stack.pop()
             self._pop_emphasis(tag)
@@ -3218,6 +3294,31 @@ class _TextHTMLParser(HTMLParser):
                     break
         else:
             self._pop_emphasis(tag)
+
+    def _add_line_break(self) -> None:
+        """A ``<br>`` where the words around it are going: the
+        author's line break inside the block, cell, or caption
+        being built, under the link/emphasis around it — never
+        a paragraph split, as the XML path reads it. A break
+        stray in a table outside any cell states no line and is
+        dropped, as stray block boundaries there are."""
+        href = self._link_stack[-1] if self._link_stack else None
+        run = (_LINE_BREAK, href, self._current_emphasis())
+        if self._caption_depth:
+            self._buffer.append(run)
+        elif self._tables:
+            context = self._tables[-1]
+            if context["caption_runs"] is not None:
+                context["caption_runs"].append(run)
+            elif context["cell"] is not None:
+                context["cell"][1].append(run)
+            elif context["flatten"]:
+                target = self._flatten_target(context)
+                if target is not None:
+                    target.append(run)
+            # else: stray in the table, outside any cell
+        else:
+            self._buffer.append(run)
 
     def handle_data(self, data):
         if self._style_capture is not None:

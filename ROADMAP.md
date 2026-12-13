@@ -419,8 +419,18 @@ that a work they care about has enough copies. Those are the product.
   one empty line stands in a row inside it. A ``white-space``
   on an inline element or a table cell and the
   ``white-space-collapse``/``text-wrap`` longhands are not
-  read, and a line break stated with ``<br>`` is not read as
-  a break either. Font
+  read. A line break stated with ``<br>`` (verse, addresses,
+  and signatures marked with ``<br/>`` and no CSS) is the
+  author's own break inside the block: each line cleaned as
+  flowing prose while a source-formatting newline still
+  collapses to a space, the lines joining with a break in
+  the extracted text and its segments, shown at one fixed
+  ``white-space:pre-line`` — in links, emphasis, list items,
+  and table cells, XHTML and HTML-fallback alike, a stray
+  ``</br>`` included as a browser reads it; breaks at a
+  block's edges are dropped and a run of breaks inside it is
+  at most one empty line, and no attribute of the element is
+  read. Font
   families,
   colours, and sizes from the book are still not read.
   Still

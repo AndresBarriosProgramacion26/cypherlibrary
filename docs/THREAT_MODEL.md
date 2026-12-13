@@ -312,7 +312,12 @@ says plainly which is which.
   around escaped text; a ``white-space`` on an inline
   element or a table cell and the
   ``white-space-collapse``/``text-wrap`` longhands state
-  nothing);
+  nothing), and an author's ``<br>`` line breaks only as
+  breaks between cleaned lines in the extracted text (edge
+  breaks dropped, a run of breaks at most one empty line,
+  so a hostile block cannot flood the page with emptiness;
+  the reader emits one fixed ``white-space:pre-line`` around
+  escaped text and no attribute of the element is read);
   the book's CSS text itself is never copied to the page, a
   linked sheet loads only from inside the archive under count
   and byte caps (external/escaping references and

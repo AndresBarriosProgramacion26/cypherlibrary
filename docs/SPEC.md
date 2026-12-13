@@ -451,8 +451,18 @@ preserved block's edges are dropped and at most one empty
 line stands in a row inside it; a ``white-space`` on an
 inline element or a table cell and the
 ``white-space-collapse``/``text-wrap`` longhands state
-nothing, and a line break stated with ``<br>`` is not read
-as a break)
+nothing), and the author's own ``<br>`` line breaks (verse,
+addresses, and signatures marked with ``<br/>`` and no CSS;
+each line cleaned as flowing prose while a
+source-formatting newline still collapses to a space, the
+lines joining with a break in the plain text and the
+segments, the reader showing one fixed
+``white-space:pre-line`` per such block or table cell; in
+links, emphasis, and list items, XHTML and HTML-fallback
+alike, a stray ``</br>`` included as a browser reads it;
+breaks at a block's edges dropped, a run of breaks inside
+it at most one empty line, no attribute of the element
+read)
 for footnote
 markers and formula indices, nested,
 around and inside links and table cells, wrapping whole
