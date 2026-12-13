@@ -327,7 +327,8 @@ says plainly which is which.
   ``font-style``/``font-weight``/``text-decoration``/
   ``text-transform``/``font-variant``/``font-variant-caps``/
   ``letter-spacing``/``word-spacing``/``direction``/
-  ``text-indent``/``white-space``/``font-size``/``line-height``/
+  ``text-indent``/``white-space``/``font-size``/``font-family``/
+  ``line-height``/
   ``display``/``visibility``
   properties
   are read, so alignment/position/marker/emphasis cannot
@@ -338,7 +339,7 @@ says plainly which is which.
   ``q``, ``abbr``, ``dfn``, ``cite``, ``kbd``, ``var``,
   ``ins``, ``samp``, ``upper``, ``lower``, ``capitalize``,
   ``small-caps``, ``all-small-caps``, ``spaced``,
-  ``word-spaced``, ``large``, ``rtl``, ``ltr``}
+  ``word-spaced``, ``large``, ``mono``, ``rtl``, ``ltr``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -357,7 +358,10 @@ says plainly which is which.
   spacing/gap each (the stated length never kept), and
   relative ``font-size`` declarations reduced to one fixed
   step up/down each (the stated size never kept; absolute
-  lengths are not read), and ``line-height`` declarations
+  lengths are not read), and ``font-family`` declarations
+  reduced to monospace or not by the first generic family
+  alone (no named font is kept, so no font name reaches the
+  page), and ``line-height`` declarations
   reduced to one fixed tight/loose leading each (the stated
   value never kept; absolute lengths are not read), and
   ``display`` declarations reduced to hidden or shown (only

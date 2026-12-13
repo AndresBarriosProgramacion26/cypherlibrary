@@ -120,7 +120,7 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     "mark", "q", "abbr", "dfn", "cite", "kbd", "var",
     "ins", "samp", "upper", "lower", "capitalize",
     "small-caps", "all-small-caps", "spaced",
-    "word-spaced", "large", "rtl", "ltr"}; this
+    "word-spaced", "large", "mono", "rtl", "ltr"}; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -133,7 +133,7 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
                               "upper", "lower", "capitalize",
                               "small-caps", "all-small-caps",
                               "spaced", "word-spaced",
-                              "large", "rtl", "ltr"}
+                              "large", "mono", "rtl", "ltr"}
              if isinstance(emphasis, (set, frozenset, list, tuple))
              else set())
     if "em" in kinds:
@@ -194,6 +194,11 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     # (A stated smaller size rides as ``small`` above.)
     if "large" in kinds:
         escaped = (f'<span style="font-size: 1.25em">'
+                   f"{escaped}</span>")
+    # A stated monospace family is shown at the reader's own
+    # monospace; no font name from the book reaches the page.
+    if "mono" in kinds:
+        escaped = (f'<span style="font-family: monospace">'
                    f"{escaped}</span>")
     if "sub" in kinds:
         escaped = f"<sub>{escaped}</sub>"

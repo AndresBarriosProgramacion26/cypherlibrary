@@ -424,7 +424,17 @@ size over inheritance and over a ``<small>`` tag; shown at one
 fixed step each way, the stated size never kept; absolute
 lengths — a size against a base this reader does not share —
 unitless/negative/zero values, and the ``font`` shorthand are
-not read), and a stated CSS ``line-height`` (inline or
+not read), and a stated CSS ``font-family`` (inline or
+stylesheet class under the same cascade; carried as ``mono``
+when the first generic family in the list is
+``monospace``/``ui-monospace``, a stated family whose first
+generic is another kind — or ``initial`` — stated, not
+absent, switching monospace off over inheritance and over a
+``<code>``/``<kbd>``/``<samp>`` tag; shown at the reader's
+own monospace, only the generic word read and no named font
+kept; a named family alone, a quoted ``"monospace"``, and
+the ``font`` shorthand are not read), and a stated CSS
+``line-height`` (inline or
 stylesheet class under the same cascade; inherited from the
 html/body or a container, a stated ``normal`` or an ordinary
 leading switching a tight/loose leading off; carried as

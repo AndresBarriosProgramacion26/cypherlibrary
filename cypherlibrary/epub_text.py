@@ -189,7 +189,9 @@ class EpubEmphasis:
     for a stated positive CSS ``word-spacing``, ``large`` for
     a stated relative CSS ``font-size`` above the surrounding
     text (a stated smaller size is ``small``, as ``<small>``
-    states), and
+    states), ``mono`` for a stated CSS ``font-family`` whose
+    first generic family is ``monospace`` (a typewriter letter
+    or terminal transcript set by class), and
     ``rtl``/``ltr`` for a stated text direction (the ``dir``
     attribute or CSS ``direction``), combined
     when nested. Only the allowlisted words can ride here — the book's
@@ -245,21 +247,29 @@ class EpubEmphasis:
 # as ``large``/``small`` — the stated size itself is not kept,
 # only that the words are larger or smaller than the text
 # around them, shown at one fixed step each way; and a stated
-# text direction — ``dir="rtl"`` on
+# CSS ``font-family`` whose first
+# generic family is ``monospace``/``ui-monospace`` (the
+# typewriter letter, the terminal transcript set by class) as
+# ``mono`` — only the generic word is read, never a named
+# family, so no font name from the book reaches the page, and
+# a stated family whose first generic is another kind (or
+# ``initial``) switches monospace off over inheritance and
+# over a ``<code>``/``<kbd>``/``<samp>`` tag, as in a browser;
+# and a stated text direction — ``dir="rtl"`` on
 # an Arabic/Hebrew/Persian/Urdu chapter or quotation, or CSS
 # ``direction: rtl`` by class, and ``ltr`` where a nested
 # passage switches back — as ``rtl``/``ltr``, so the reader
 # can set the run (and its block) in the direction the book
 # states instead of flattening it left-to-right; everything
 # else
-# about the book's inline markup (font families, colours)
-# stays unread.
+# about the book's inline markup (named font families,
+# colours) stays unread.
 _EMPHASIS_KINDS = frozenset(
     {"em", "strong", "sub", "sup", "code", "small", "s",
      "mark", "q", "abbr", "dfn", "cite", "kbd", "var",
      "ins", "samp", "upper", "lower", "capitalize",
      "small-caps", "all-small-caps", "spaced", "word-spaced",
-     "large", "rtl", "ltr"})
+     "large", "mono", "rtl", "ltr"})
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
     "sub": "sub", "sup": "sup", "code": "code", "small": "small",
@@ -283,7 +293,8 @@ def _emphasis_for(tag: str, current: frozenset,
                   spacing: str = "",
                   word_spacing: str = "",
                   direction: str = "",
-                  font_size: str = "") -> frozenset:
+                  font_size: str = "",
+                  font_family: str = "") -> frozenset:
     """The emphasis/position inside one element: its tag's kind,
     with a stated CSS ``vertical-align`` winning over both the
     tag's default position and any inherited one, as in a
@@ -310,18 +321,24 @@ def _emphasis_for(tag: str, current: frozenset,
     and a stated relative CSS ``font-size`` replaces any
     inherited size the same way (``medium`` returns the words
     to the surrounding size, over a ``<small>`` tag too, as in
-    a browser).
+    a browser), and a stated CSS ``font-family`` the same way
+    (``mono`` sets the words monospaced; ``other`` — a stated
+    family whose first generic is not monospace, or
+    ``initial`` — takes monospace away over inheritance and
+    over a ``<code>``/``<kbd>``/``<samp>`` tag).
     ``vertical`` is "", "sup", "sub", or "baseline", ``font``
     is (em, strong, s) states of "", "on", or "off",
     ``transform`` is "", "upper", "lower", "capitalize", or
     "none", ``caps`` is "", "small-caps", "all-small-caps",
     or "normal", ``spacing``/``word_spacing`` are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
-    "ltr", and ``font_size`` is "", "large", "small", or
-    "medium" — already reduced from the book's markup/CSS
+    "ltr", ``font_size`` is "", "large", "small", or
+    "medium", and ``font_family`` is "", "mono", or "other"
+    — already reduced from the book's markup/CSS
     by ``_vertical_align``/``_font_emphasis``/
     ``_text_transform``/``_font_variant_caps``/
-    ``_stated_spacing``/``_direction``/``_font_size``."""
+    ``_stated_spacing``/``_direction``/``_font_size``/
+    ``_font_family``."""
     kind = _EMPHASIS_TAGS.get(tag)
     result = current | {kind} if kind else current
     if vertical == "baseline":
@@ -355,6 +372,10 @@ def _emphasis_for(tag: str, current: frozenset,
         result = result - {"large", "small"}
         if font_size in ("large", "small"):
             result = result | {font_size}
+    if font_family == "mono":
+        result = result | {"mono"}
+    elif font_family == "other":
+        result = result - {"mono", "code", "kbd", "samp"}
     return result
 
 
@@ -622,6 +643,83 @@ def _font_size_declaration(
     return found
 
 
+# The only font families a run may carry: a stated
+# ``font-family`` whose first generic family is
+# ``monospace``/``ui-monospace`` (the typewriter letter or
+# terminal transcript set by class,
+# ``.typewriter { font-family: "My Typewriter", monospace; }``)
+# is "mono", and one whose first generic is another kind
+# (``serif``, ``sans-serif``, ``cursive``, ``fantasy``,
+# ``system-ui``, the ``ui-*`` kinds, ``math``, ``emoji``,
+# ``fangsong``) — or ``initial``, the browser's own default
+# family — is "other": stated, not absent, so it switches
+# monospace off over inheritance and over a
+# ``<code>``/``<kbd>``/``<samp>`` tag, as ``font-family``
+# inherits in a browser. Only the generic word is read: a
+# named family alone states nothing here (whether that font
+# is monospaced, or even present, is the reading machine's
+# business, and no font name from the book reaches the
+# page), a quoted ``"monospace"`` is a named family, not the
+# generic, and ``inherit``/``unset`` state the inheritance
+# already in effect. The ``font`` shorthand is not read.
+_GENERIC_FAMILIES = {
+    "monospace": "mono", "ui-monospace": "mono",
+    "serif": "other", "sans-serif": "other",
+    "cursive": "other", "fantasy": "other",
+    "system-ui": "other", "ui-serif": "other",
+    "ui-sans-serif": "other", "ui-rounded": "other",
+    "math": "other", "emoji": "other", "fangsong": "other",
+}
+_FAMILY_NAME = re.compile(
+    r"""^(?:'[^'\\]{1,64}'|"[^"\\]{1,64}"|"""
+    r"""-?[a-z_][a-z0-9_-]*(?:\s+-?[a-z_][a-z0-9_-]*)*)$""")
+
+
+def _font_family_value(value: str) -> str:
+    """One ``font-family`` value reduced to "mono", "other",
+    or "" when it states nothing this reader honours. The
+    first generic family in the list decides: a stack ending
+    in ``monospace`` states monospaced words whatever named
+    fonts precede it, and one whose first generic is another
+    kind states those words instead, even if ``monospace``
+    trails it as a last resort."""
+    if value == "initial":
+        return "other"
+    if value in ("inherit", "unset"):
+        return ""
+    if not value or len(value) > 256:
+        return ""
+    for family in value.split(","):
+        family = family.strip()
+        if _FAMILY_NAME.match(family) is None:
+            return ""
+        if family in _GENERIC_FAMILIES:
+            return _GENERIC_FAMILIES[family]
+    return ""
+
+
+def _font_family_declaration(
+        declarations: str) -> tuple[str, bool]:
+    """The ``font-family`` a declaration block states, as
+    (value, important) with the value already reduced by
+    ``_font_family_value``, or ("", False) — the same
+    ``!important``/last-valid-wins reading as
+    ``_spacing_declaration``."""
+    found = ("", False)
+    for declaration in declarations[:8192].split(";"):
+        name, sep, value = declaration.partition(":")
+        if not sep or name.strip().lower() != "font-family":
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        reduced = _font_family_value(value)
+        if reduced and (important or not found[1]):
+            found = (reduced, important)
+    return found
+
+
 # The only line heights a block may carry: a stated tight
 # leading (verse or a title block set ``line-height: 1.1``) is
 # "tight", a stated spacious one (large-print or a children's
@@ -773,7 +871,8 @@ class _CssAlignRule:
     ``text-decoration-line``, ``text-transform``,
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
-    ``white-space``, ``font-size``, or ``line-height``) and its
+    ``white-space``, ``font-size``, ``font-family``, or
+    ``line-height``) and its
     allowlisted
     value, and its place in the cascade. Nothing else of the
     stylesheet is kept."""
@@ -885,6 +984,11 @@ def _parse_css_rules(text: str, order: int) -> list:
         value, important = _line_height_declaration(declarations)
         if value:
             stated.append(("line-height", value, important))
+        # font-family likewise: the rule keeps only the reduced
+        # "mono"/"other".
+        value, important = _font_family_declaration(declarations)
+        if value:
+            stated.append(("font-family", value, important))
         position = closing + 1
         if not stated:
             continue
@@ -1149,6 +1253,26 @@ def _font_size(style: str | None,
         return sheet
     return inline or sheet
 
+
+
+def _font_family(style: str | None,
+                 rules: list | None = None, tag: str = "",
+                 class_attr: str | None = None,
+                 element_id: str | None = None) -> str:
+    """An element's stated CSS ``font-family``, reduced to
+    "mono", "other", or "" when it states none this reader
+    honours, under the same cascade as alignment. "other" is
+    stated, not absent: it switches monospace off over
+    inheritance and over a ``<code>`` tag."""
+    inline, inline_important = _font_family_declaration(
+        style or "")
+    sheet, sheet_important = _sheet_value(
+        rules or [], "font-family", tag, class_attr, element_id)
+    if inline and inline_important:
+        return inline
+    if sheet and sheet_important:
+        return sheet
+    return inline or sheet
 
 def _line_height(style: str | None,
                  rules: list | None = None, tag: str = "",
@@ -2163,7 +2287,10 @@ def _inline_flow(
                    rules, tag, element.get("class"),
                    element.get("id")),
         _font_size(element.get("style"), rules, tag,
-                   element.get("class"), element.get("id")))
+                   element.get("class"), element.get("id")),
+        _font_family(element.get("style"), rules, tag,
+                     element.get("class"),
+                     element.get("id")))
     if visible:
         _append_text(buffer, element.text or "", href, emphasis)
     for child in element:
@@ -2247,7 +2374,10 @@ def _cell_runs(element, images: list, href: str | None = None,
                        rules, node_tag, node.get("class"),
                        node.get("id")),
             _font_size(node.get("style"), rules, node_tag,
-                       node.get("class"), node.get("id")))
+                       node.get("class"), node.get("id")),
+            _font_family(node.get("style"), rules, node_tag,
+                         node.get("class"),
+                         node.get("id")))
         if node.text and visible:
             runs.append((node.text, href, emphasis))
         for child in node:
@@ -2598,7 +2728,10 @@ def _blocks_from_xml(root: ElementTree.Element,
                        rules, tag, element.get("class"),
                        element.get("id")),
             _font_size(element.get("style"), rules, tag,
-                       element.get("class"), element.get("id")))
+                       element.get("class"), element.get("id")),
+            _font_family(element.get("style"), rules, tag,
+                         element.get("class"),
+                         element.get("id")))
         # Alignment inherits: a centred container centres the
         # blocks inside it unless a block states its own.
         align = _alignment(element.get("style"),
@@ -3122,6 +3255,11 @@ class _TextHTMLParser(HTMLParser):
                 result = result - {"large", "small"}
                 if kind != "fs-medium":
                     result = result | {kind[3:]}
+            elif kind == "ff-mono":
+                result = result | {"mono"}
+            elif kind == "ff-other":
+                result = result - {"mono", "code", "kbd",
+                                   "samp"}
             elif kind.endswith("-on"):
                 result = result | {kind[:-3]}
             elif kind.endswith("-off"):
@@ -3190,6 +3328,12 @@ class _TextHTMLParser(HTMLParser):
             values.get("class"), values.get("id"))
         if font_size:
             self._emphasis_stack.append((tag, f"fs-{font_size}"))
+        font_family = _font_family(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if font_family:
+            self._emphasis_stack.append(
+                (tag, f"ff-{font_family}"))
 
     def _pop_emphasis(self, tag) -> None:
         # Remove only the innermost open element of this tag:
