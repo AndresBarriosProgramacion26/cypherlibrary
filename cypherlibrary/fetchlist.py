@@ -502,24 +502,30 @@ def apply_fetch_list(node, identity: Identity, plan: FetchPlan, *,
             report.notes.append(
                 f"{entry.url}: entry license {entry.license!r} kept, "
                 f"but the file states {found.rights!r}")
-        record = node.add_work(
-            data, identity, title=title,
-            author=entry.author or (found.author if found else ""),
-            year=entry.year if entry.year is not None
-            else (found.year if found else None),
-            language=entry.language or (found.language if found else "")
-            or language,
-            edition=entry.edition,
-            isbn=entry.isbn or (found.isbn if found else ""),
-            doi=entry.doi or (found.doi if found else ""),
-            license=license_text,
-            provenance=entry.provenance or provenance
-            or _default_provenance(entry.url),
-            tags=_merge_tags(
-                [*entry.tags, *(found.tags if found else [])],
-                list(tags or [])),
-            format=entry.format,
-        )
+        try:
+            record = node.add_work(
+                data, identity, title=title,
+                author=entry.author or (found.author if found else ""),
+                year=entry.year if entry.year is not None
+                else (found.year if found else None),
+                language=entry.language or (found.language if found else "")
+                or language,
+                edition=entry.edition,
+                isbn=entry.isbn or (found.isbn if found else ""),
+                doi=entry.doi or (found.doi if found else ""),
+                license=license_text,
+                provenance=entry.provenance or provenance
+                or _default_provenance(entry.url),
+                tags=_merge_tags(
+                    [*entry.tags, *(found.tags if found else [])],
+                    list(tags or [])),
+                format=entry.format,
+            )
+        except ValueError as error:
+            # e.g. the entry's title carries terminal controls:
+            # skip this entry, keep fetching the rest.
+            report.skipped.append((entry.url, str(error)))
+            continue
         seen.add(work_id)
         report.added.append((record.title, record.work_id))
     return report

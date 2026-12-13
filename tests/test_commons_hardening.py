@@ -130,13 +130,12 @@ def test_embedded_unknown_fields_and_lying_ids_refused():
 def test_invisible_license_and_provenance_state_nothing():
     origin = Node("origin")
     identity = Identity.generate()
-    work = origin.add_work(
-        ONE, identity, title="Ghost Rights",
-        license="\u200b\u200d\ufeff", provenance="\x01\x02")
-    collection = origin.publish_collection(
-        identity, "Ghost Shelf", [work.work_id])
-    with pytest.raises(CommonsError, match="license and a provenance"):
-        build_commons(origin, collection.follow_id)
+    # Refused even earlier now: catalog validation will not sign a
+    # license/provenance made of invisible/control characters.
+    with pytest.raises(ValueError):
+        origin.add_work(
+            ONE, identity, title="Ghost Rights",
+            license="\u200b\u200d\ufeff", provenance="\x01\x02")
 
     # Signed into a package by hand, it still does not verify.
     origin2, identity2, _, _, collection2 = origin_with_commons()
@@ -153,11 +152,16 @@ def test_report_is_bounded_and_summary_licenses_cleaned():
     identity = Identity.generate()
     work = origin.add_work(
         ONE, identity, title="Escape Artist",
-        license="CC0\x1b[31mRED", provenance="written for the test")
+        license="CC0", provenance="written for the test")
     collection = origin.publish_collection(
         identity, "Escapes", [work.work_id])
     data, _ = build_commons(origin, collection.follow_id)
-    assert verify_commons(data)["summary"]["licenses"] == ["CC0?[31mRED"]
+    # A hand-edited package smuggling an escape into the license:
+    # the summary still cleans it before any terminal sees it.
+    edited = json.loads(data)
+    edited["works"][0]["license"] = "CC0\x1b[31mRED"
+    summary = verify_commons(json.dumps(edited).encode())["summary"]
+    assert summary["licenses"] == ["CC0?[31mRED"]
 
     payload = json.loads(data)
     payload["totals"]["works"] = "x" * 200000

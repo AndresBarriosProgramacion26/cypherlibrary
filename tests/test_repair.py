@@ -207,8 +207,9 @@ def test_bad_state_entries_dropped_valid_kept(tmp_path):
     report = repair_shelf(shelf, apply=True, now=now)
     assert report.exit_code == 0
     by_file = {s.filename: s for s in report.state_files}
-    assert by_file["records.json"].dropped == {
-        "malformed": 2, "invalid signature": 1}
+    # The forged record's title carries an escape sequence, so it
+    # is now malformed structurally, before signature checking.
+    assert by_file["records.json"].dropped == {"malformed": 3}
     assert by_file["collections.json"].dropped == {"malformed": 1}
     assert by_file["peers.json"].dropped == {
         "malformed": 1, "invalid signature": 1, "expired": 1}

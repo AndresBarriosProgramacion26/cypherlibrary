@@ -66,6 +66,18 @@ A catalog record is a signed JSON object describing one work:
 - Metadata claims (license, provenance, authorship) are claims, not
   proofs. The hash proves the *bytes*; judgement about the *record*
   belongs to curators and readers.
+- Text fields carry no terminal or direction controls: escape
+  sequences, other C0/C1 controls, and bidirectional
+  override/isolate characters in any field make the record
+  structurally invalid, however valid its signature — catalog text
+  is printed in terminals and shown in the reader on every shelf
+  that syncs it. Single-line fields also refuse newlines; license
+  and provenance may carry newlines and tabs. Ordinary Unicode
+  spaces and the zero-width joiner/non-joiner (needed by Indic and
+  Persian/Arabic script and emoji sequences) stay allowed, and a
+  title or tag with no visible character at all is refused. A
+  shelf likewise refuses to sign such a record itself, before
+  storing or pinning anything.
 
 ## 4. Collections
 
@@ -91,7 +103,10 @@ follow ID, `series@curator-key` (current version, updated on sync),
 or by a version ID (that version only); the bare series string
 selects nothing, because another key can copy it. Collections
 signed before versioning have none of the three fields in their
-signed payload and still verify as legacy, unversioned lists.
+signed payload and still verify as legacy, unversioned lists. The
+name and description obey the same text rule as catalog records
+(no terminal/direction controls; the description may be
+multiline), and a name with no visible character is refused.
 
 ## 5. Nodes, pinning, and sync
 

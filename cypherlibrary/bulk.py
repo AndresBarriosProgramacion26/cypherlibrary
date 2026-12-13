@@ -251,12 +251,18 @@ def apply_bulk_import(node, identity: Identity, plan: BulkPlan) -> BulkReport:
             report.skipped.append(
                 (item.path, "changed since the plan; re-plan before signing"))
             continue
-        record = node.add_work(
-            data, identity, title=item.title, author=item.author,
-            year=item.year, language=item.language, isbn=item.isbn,
-            doi=item.doi, license=item.license,
-            provenance=item.provenance, tags=item.tags,
-            format=item.format,
-        )
+        try:
+            record = node.add_work(
+                data, identity, title=item.title, author=item.author,
+                year=item.year, language=item.language, isbn=item.isbn,
+                doi=item.doi, license=item.license,
+                provenance=item.provenance, tags=item.tags,
+                format=item.format,
+            )
+        except ValueError as error:
+            # e.g. a filename carrying terminal controls became the
+            # title: skip this file, keep importing the rest.
+            report.skipped.append((item.path, str(error)))
+            continue
         report.added.append(record.work_id)
     return report

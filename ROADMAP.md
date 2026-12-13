@@ -1173,7 +1173,15 @@ whether the world uses it is the next goal, not this one.
   report, the size cap is decided before hashing, the entry cap
   is read from the zip tail before the central directory is
   parsed, and a target that appears or fills during extraction
-  is never silently replaced.
+  is never silently replaced. Catalog-text hardening
+  (2026-12-13, `tests/test_catalog_text_controls.py`): signed
+  catalog/collection text carrying terminal escape sequences or
+  bidirectional overrides verified, synced, and printed raw in
+  `search`/`list`; structural validation now refuses controls in
+  every text field (Unicode spaces and joiners stay allowed,
+  license/provenance/description may be multiline), invisible-only
+  titles/names/tags are refused, `add_work` validates before
+  touching the shelf, and the CLI sanitizes what it prints.
 - [ ] Starter-commons tooling: import and curate a public-domain /
   open-license starter collection with provenance, ready for
   shelves to pin (the collection existing is software; enough

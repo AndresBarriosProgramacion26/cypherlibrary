@@ -972,12 +972,22 @@ class Node:
         """
         self._refuse_dead_key(identity, "records")
         manifest, chunks = split_work(data, chunk_size=chunk_size)
+        record = record_for_work(manifest, identity, title=title, **metadata)
+        if not record.validate():
+            # Refuse before touching the shelf: a record other
+            # shelves would reject at ingest (oversized fields,
+            # terminal/bidi controls in the title) must not be
+            # signed, stored, and pinned here either.
+            raise ValueError(
+                "the catalog fields failed validation (a field is "
+                "oversized, or the title/author/tags carry control "
+                "or direction-override characters); fix the fields "
+                "and add the work again")
         self.pending.pop(manifest.work_id, None)
         self.declined.discard(manifest.work_id)
         self.manifests[manifest.work_id] = manifest
         self.chunks.update(chunks)
         self.pinned.add(manifest.work_id)
-        record = record_for_work(manifest, identity, title=title, **metadata)
         self.records[record.record_id] = record
         self._save()
         return record

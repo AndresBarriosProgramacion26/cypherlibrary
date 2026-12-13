@@ -25,6 +25,7 @@ import hashlib
 import json
 import secrets
 import time
+import unicodedata
 from dataclasses import asdict, dataclass, field
 
 from .identity import Identity, pseudonym_for, verify_signature
@@ -71,8 +72,42 @@ def _is_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def _text(value: object, limit: int) -> bool:
-    return isinstance(value, str) and len(value) <= limit
+def _text(value: object, limit: int, *, multiline: bool = False) -> bool:
+    """Bounded text with no terminal or direction controls.
+
+    Catalog fields are untrusted even when signed: they are printed
+    in terminals and shown in the reader on every shelf that syncs
+    them. An escape sequence in a title could repaint the operator's
+    screen (clear it, forge lines, set a window title or clipboard
+    through OSC), and a bidirectional override could make a title or
+    author read as something it is not. Both are refused here, at
+    ingest, rather than relying on every display to sanitize.
+
+    What stays allowed: ordinary Unicode spaces (a non-breaking
+    space in a French title is not an attack) and the zero-width
+    joiner/non-joiner that Indic and Persian/Arabic script and
+    emoji sequences legitimately need. Long fields (license,
+    provenance, a collection description) may also carry newlines
+    and tabs; single-line fields may not.
+    """
+    if not isinstance(value, str) or len(value) > limit:
+        return False
+    for char in value:
+        if char in "\u200c\u200d":
+            continue
+        if multiline and char in "\n\t":
+            continue
+        if unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp"):
+            return False
+    return True
+
+
+def _visible(value: str) -> bool:
+    """At least one character a reader can actually see: a title or
+    name made only of spaces and joiners is a blank card that still
+    occupies the catalog."""
+    return any(char.isprintable() and not char.isspace()
+               for char in value)
 
 
 def _canonical(payload: dict) -> bytes:
@@ -138,10 +173,13 @@ class CatalogRecord:
         """
         if not is_valid_work_id(self.work_id):
             return False
-        if not _text(self.title, MAX_TEXT_FIELD) or not self.title.strip():
+        if not _text(self.title, MAX_TEXT_FIELD) or not _visible(self.title):
             return False
-        for value in (self.author, self.edition, self.license, self.provenance):
+        for value in (self.author, self.edition):
             if not _text(value, MAX_TEXT_FIELD):
+                return False
+        for value in (self.license, self.provenance):
+            if not _text(value, MAX_TEXT_FIELD, multiline=True):
                 return False
         for value in (self.language, self.isbn, self.doi, self.format):
             if not _text(value, MAX_SHORT_FIELD):
@@ -150,7 +188,8 @@ class CatalogRecord:
             return False
         if not isinstance(self.tags, list) or len(self.tags) > MAX_TAGS:
             return False
-        if not all(_text(tag, MAX_TAG_LENGTH) for tag in self.tags):
+        if not all(_text(tag, MAX_TAG_LENGTH) and _visible(tag)
+                   for tag in self.tags):
             return False
         if not _is_int(self.size) or not 0 <= self.size <= MAX_WORK_SIZE:
             return False
@@ -299,9 +338,10 @@ class Collection:
 
     def validate(self) -> bool:
         """Structural sanity of an untrusted collection (see record)."""
-        if not _text(self.name, MAX_COLLECTION_NAME) or not self.name.strip():
+        if not _text(self.name, MAX_COLLECTION_NAME) or not _visible(self.name):
             return False
-        if not _text(self.description, MAX_COLLECTION_DESCRIPTION):
+        if not _text(self.description, MAX_COLLECTION_DESCRIPTION,
+                     multiline=True):
             return False
         if not isinstance(self.work_ids, list) or len(self.work_ids) > MAX_COLLECTION_WORKS:
             return False

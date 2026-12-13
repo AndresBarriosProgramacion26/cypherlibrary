@@ -25,6 +25,7 @@ import tempfile
 import sys
 import threading
 import time
+import unicodedata
 import webbrowser
 from pathlib import Path
 
@@ -125,10 +126,17 @@ def _load_or_create_identity(
 
 
 def _printable(text: str) -> str:
-    """Untrusted names (a directory's, a peer's) reach the terminal:
-    strip control characters so a hostile file cannot repaint the
-    operator's screen with escape sequences."""
-    return "".join(char if char.isprintable() else "?" for char in text)
+    """Untrusted names (a directory's, a peer's, a record's) reach
+    the terminal: strip control characters so a hostile file cannot
+    repaint the operator's screen with escape sequences. Unicode
+    spaces and the zero-width joiner/non-joiner stay: they are
+    ordinary typography, not controls. Defense in depth — catalog
+    validation already refuses these characters at ingest, but a
+    shelf written by an older version may still hold them."""
+    return "".join(
+        char if char.isprintable()
+        or unicodedata.category(char) == "Zs"
+        or char in "\u200c\u200d" else "?" for char in text)
 
 
 def _date_of(timestamp: int) -> str:
@@ -1232,7 +1240,7 @@ def main(argv: list[str] | None = None) -> int:
                 ("tags", ", ".join(found.tags)),
             ):
                 if value:
-                    print(f"  {label}: {value}")
+                    print(f"  {label}: {_printable(str(value))}")
         if not title.strip():
             print("add needs --title, or --use-epub-metadata / "
                   "--use-pdf-metadata on a file that states one",
@@ -1279,12 +1287,14 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Refused bulk import: {error}", file=sys.stderr)
             return 1
         for item in plan.ready:
-            print(f"  add  {item.path.name}: {item.title!r}"
-                  f"{f' — {item.author}' if item.author else ''}"
+            print(f"  add  {_printable(item.path.name)}: "
+                  f"{_printable(item.title)!r}"
+                  f"{f' — {_printable(item.author)}' if item.author else ''}"
                   f" [{item.format}, title from {item.title_source}]"
-                  f" license: {item.license or '(none stated)'}")
+                  f" license: {_printable(item.license) or '(none stated)'}")
         for item in plan.skipped:
-            print(f"  skip {item.path.name}: {item.reason}")
+            print(f"  skip {_printable(item.path.name)}: "
+                  f"{_printable(item.reason)}")
         print(f"Plan: {len(plan.ready)} to add "
               f"({plan.ready_bytes} bytes), {len(plan.skipped)} skipped.")
         if not args.apply:
@@ -1297,7 +1307,7 @@ def main(argv: list[str] | None = None) -> int:
         identity = _load_or_create_identity(data_dir)
         report = apply_bulk_import(node, identity, plan)
         for path, reason in report.skipped:
-            print(f"  skip {path.name}: {reason}")
+            print(f"  skip {_printable(path.name)}: {_printable(reason)}")
         print(f"Bulk import: {report}. Records are signed by "
               f"{identity.pseudonym}; works are pinned on {node.name}.")
         return 0
@@ -1321,14 +1331,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Refused fetch list: {error}", file=sys.stderr)
             return 1
         for entry in plan.ready:
-            print(f"  fetch {entry.url}: "
-                  f"{entry.title or '(title from file metadata)'!r}"
-                  f"{f' — {entry.author}' if entry.author else ''}"
+            print(f"  fetch {_printable(entry.url)}: "
+                  f"{_printable(entry.title) or '(title from file metadata)'!r}"
+                  f"{f' — {_printable(entry.author)}' if entry.author else ''}"
                   f" [{entry.format}]"
-                  f" license: {entry.license or args.license or '(from file, or skipped)'}"
+                  f" license: {_printable(entry.license or args.license) or '(from file, or skipped)'}"
                   f"{' sha256-pinned' if entry.sha256 else ''}")
         for entry in plan.skipped:
-            print(f"  skip {entry.url or '(no url)'}: {entry.problem}")
+            print(f"  skip {_printable(entry.url) or '(no url)'}: "
+                  f"{_printable(entry.problem)}")
         print(f"Plan: {len(plan.ready)} to fetch, "
               f"{len(plan.skipped)} skipped.")
         if not args.apply:
@@ -1362,11 +1373,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Refused fetch list: {error}", file=sys.stderr)
             return 1
         for title, work_id in report.added:
-            print(f"  added {title!r} {work_id}")
+            print(f"  added {_printable(title)!r} {work_id}")
         for url, reason in report.skipped:
-            print(f"  skip {url}: {reason}")
+            print(f"  skip {_printable(url)}: {_printable(reason)}")
         for note in report.notes:
-            print(f"  note: {note}")
+            print(f"  note: {_printable(note)}")
         print(f"Fetch list: {report}. Records are signed by "
               f"{identity.pseudonym}; works are pinned on {node.name}.")
         return 0 if report.added else 1
@@ -1404,8 +1415,9 @@ def main(argv: list[str] | None = None) -> int:
         for hit in report.hits:
             record = hit.record
             where = f" ({hit.location})" if hit.location else ""
-            print(f"{record.title} — {record.author or 'unknown author'}"
-                  f" [{record.format or '?'}]{where}, "
+            print(f"{_printable(record.title)} — "
+                  f"{_printable(record.author) or 'unknown author'}"
+                  f" [{_printable(record.format) or '?'}]{where}, "
                   f"{hit.occurrences} matching word(s)")
             print(f"  {record.work_id}")
             print(f"  {hit.snippet}")
@@ -1423,8 +1435,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         for record in results:
             held = "held here" if node.has_work(record.work_id) else "catalog only"
-            print(f"{record.title} — {record.author or 'unknown author'}"
-                  f"{f' ({record.year})' if record.year else ''} [{record.format or '?'}] ({held})")
+            print(f"{_printable(record.title)} — "
+                  f"{_printable(record.author) or 'unknown author'}"
+                  f"{f' ({record.year})' if record.year else ''} "
+                  f"[{_printable(record.format) or '?'}] ({held})")
             print(f"  {record.work_id}")
             print(f"  catalogued by {record.curator_pseudonym} "
                   f"({record.curator})")
@@ -1829,7 +1843,8 @@ def main(argv: list[str] | None = None) -> int:
             print("Catalog is empty. Add a work or sync from a peer.")
             return 0
         for record in sorted(node.records.values(), key=lambda r: r.title.lower()):
-            print(f"{record.title} — {record.author or 'unknown author'}  "
+            print(f"{_printable(record.title)} — "
+                  f"{_printable(record.author) or 'unknown author'}  "
                   f"{record.work_id}  by {record.curator_pseudonym}")
         return 0
 

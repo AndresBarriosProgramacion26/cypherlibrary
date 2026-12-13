@@ -263,7 +263,13 @@ says plainly which is which.
   included) so a planted file cannot make startup verify an
   unbounded list. Signed peer names and policy entries carrying
   terminal control or bidi characters are refused before they can
-  reach the operator's screen.
+  reach the operator's screen — and so is signed catalog text
+  itself (record title/author/tags/license, collection
+  name/description), which every syncing shelf prints in its
+  terminal and reader; the CLI also sanitizes what it prints, so
+  a shelf written before that validation cannot repaint the
+  screen either. Unicode spaces and joiners stay allowed: they
+  are typography, not controls.
   Saving replaces each file atomically through an exclusively
   created temporary file, so a symlink planted at a state or chunk
   file's name is replaced itself rather than followed onto another

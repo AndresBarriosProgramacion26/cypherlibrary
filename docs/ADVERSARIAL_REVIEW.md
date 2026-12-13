@@ -462,3 +462,23 @@ audit — that remains a v1.0 roadmap item.
   the final rename itself can still win that last instant, modes
   other than the private files are not preserved, and whoever can
   write the shelf directory can replace its files outright.
+- **Catalog text carried terminal controls (catalog-text slice,
+  2026-12-13).** Peer names and policy entries had been hardened,
+  but the catalog itself had not: a signed record whose title held
+  an escape sequence and a bidirectional override verified,
+  synced, and printed raw in `search`/`list` — a hostile curator
+  could clear the operator's screen, forge output lines, drive
+  OSC sequences, and make a title read as something it is not;
+  collection names/descriptions had the same hole, and `add_work`
+  stored such a record locally without validating it (other
+  shelves would have refused it). Fix: structural validation
+  refuses C0/C1 controls and bidi override/isolate characters in
+  every catalog/collection text field (newlines/tabs only in
+  license, provenance, and descriptions; Unicode spaces and the
+  zero-width joiner/non-joiner stay allowed), titles/names/tags
+  must contain a visible character, `add_work` validates before
+  touching the shelf, bulk/fetch-list imports skip a refused item
+  instead of crashing, and the CLI sanitizes record text it
+  prints as defense in depth. Remaining: homoglyph look-alikes
+  and other purely visual spoofing are not detectable this way —
+  the curator key, not the title's appearance, is the identity.
