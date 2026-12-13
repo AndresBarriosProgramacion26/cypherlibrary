@@ -196,7 +196,9 @@ that a work they care about has enough copies. Those are the product.
   and jumps land on the page, not an exact spot. Still missing:
   EPUB/PDF layout (CSS layout/positioning and visual
   positioning), PDF JPEG 2000/JBIG2/
-  CCITT/LZW images (not listed rather than shown broken), and a
+  CCITT images (not listed rather than shown broken; LZW content
+  streams and images decode since 2026-12-13, EarlyChange 0 and 1,
+  predictors undone, output capped like Flate), and a
   signed installer / package-index release a non-technical person
   uses without Python. Reproducible release archive done
   (2026-12-12): `scripts/build_release.py` builds a byte-identical

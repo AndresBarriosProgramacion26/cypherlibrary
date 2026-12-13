@@ -87,7 +87,7 @@ metadata/reader extraction — both fixed, with regression tests in
   punching or relay, and carrier-grade NAT still wins unless its
   gateway grants a public mapping.
 - The reader extracts EPUB/PDF text and raster images under caps;
-  it is not a layout engine, and PDF JPEG 2000/JBIG2/CCITT/LZW
+  it is not a layout engine, and PDF JPEG 2000/JBIG2/CCITT
   images are not decoded.
 - Backups are unencrypted; a backup containing keys is as sensitive
   as the keys. Manifest hashes prove consistency, not authenticity.

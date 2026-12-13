@@ -304,14 +304,14 @@ says plainly which is which.
   Painted images are listed only when servable (invoked by the
   page, supported codec, header within dimension/pixel/count
   caps); JPEG bytes must agree with their magic before serving,
-  raw/Flate samples are decoded under a cap derived from the
+  raw/Flate/LZW samples are decoded under a cap derived from the
   declared dimensions and re-encoded as PNG here, and served
   images carry `nosniff` and a sandbox policy, addressed by index
   — no object number or name from the book or the request selects
   bytes. Encrypted PDFs are refused rather than guessed at. What
   remains is the content itself — a hostile book can still *say*
-  and *show* anything — plus honest gaps: JPEG 2000/JBIG2/CCITT/
-  LZW images and images inside form XObjects are not shown,
+  and *show* anything — plus honest gaps: JPEG 2000/JBIG2/CCITT
+  images and images inside form XObjects are not shown,
   subset fonts without a ToUnicode map may decode as noise,
   image position follows the page rather than the layout, and
   links are listed by target page (an annotation carries no

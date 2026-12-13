@@ -343,13 +343,13 @@ when it can be served: invoked from the page's content stream (an
 image merely sitting in resources is not shown), in invocation
 order, one index per image object however many pages paint it,
 under a 200-image cap. JPEG streams (DCTDecode) are served as they
-are once their magic bytes agree; raw/Flate samples (gray, RGB,
+are once their magic bytes agree; raw/Flate/LZW samples (gray, RGB,
 CMYK, indexed; 1–16 bits per component; PNG/TIFF predictors undone;
 an SMask of matching size kept as alpha; an inverted `/Decode`
 range flipped) are re-encoded as PNG by the reader itself, under
 dimension (20,000), pixel (16M), and served-size (8 MiB) caps
 derived from the declared header before any stream is decoded.
-JPEG 2000, JBIG2, CCITT, and LZW images, image masks, inline
+JPEG 2000, JBIG2, and CCITT images, image masks, inline
 images, and images inside form XObjects are not listed rather than
 shown broken; a stream that does not decode as its header claims
 is refused at serve time. Images are addressed by index
@@ -1019,7 +1019,7 @@ and hold the pin), no
 encryption of works, no storage proofs or replication incentives, no
 in-place PDF/EPUB layout or EPUB SVG (EPUB raster images show
 where the chapter places them in reading order, not CSS layout or
-positioning; PDF raster images show where the page paints them in content-stream order, not visual position; PDF JPEG 2000/JBIG2/CCITT/LZW images are not decoded), no signed
+positioning; PDF raster images show where the page paints them in content-stream order, not visual position; PDF JPEG 2000/JBIG2/CCITT images are not decoded), no signed
 installer or package-index release yet (installing
 the package provides a `cypherlibrary` command and
 `read --open`, but Python 3.10+ is still required;

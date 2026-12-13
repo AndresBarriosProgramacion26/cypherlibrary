@@ -36,8 +36,8 @@ Honest limits: text and images inside form XObjects are not
 followed, subset fonts without a ToUnicode map decode as
 best-effort single-byte text (their glyph codes may not be
 characters at all), multi-column layout comes out in content-stream
-order, image codecs beyond JPEG (DCTDecode) and raw/Flate samples
-(JPEG 2000, JBIG2, CCITT fax, LZW) are not decoded — such an image
+order, image codecs beyond JPEG (DCTDecode) and raw/Flate/LZW samples
+(JPEG 2000, JBIG2, CCITT fax) are not decoded — such an image
 is simply not listed — inline images are not read, and nothing
 here does OCR. A link annotation carries no text and this module
 recovers no rectangle, so links are listed by the page they jump
@@ -329,19 +329,118 @@ def _filters(body: bytes) -> list[str]:
     return [name.decode("latin-1") for name in _NAME_RE.findall(match.group(1))]
 
 
-def _decode_stream(obj: _PdfObject, budget: list[int]) -> bytes:
+def _early_change(body: bytes) -> int:
+    """The LZW ``/EarlyChange`` value stated inline, default 1 (the
+    PDF default). Anything but 0 or 1 is a corrupt claim, refused
+    rather than guessed at."""
+    match = re.search(rb"/EarlyChange\s+(-?\d+)", body)
+    if not match:
+        return 1
+    value = int(match.group(1))
+    if value not in (0, 1):
+        raise _StreamProblem("bad LZW EarlyChange value")
+    return value
+
+
+def _lzw_decode(data: bytes, cap: int, early_change: int = 1) -> bytes:
+    """Decode a PDF LZWDecode stream under an output cap.
+
+    Codes are packed most-significant-bit first, starting at 9 bits
+    and growing to 12; 256 clears the table, 257 ends the data, and
+    the first free code is 258. ``early_change`` 1 (the PDF and TIFF
+    convention) widens codes one entry before the table fills the
+    current width; 0 widens exactly when it fills. A code naming an
+    entry the table does not hold yet — other than the one entry
+    being built right now, the classic repeated-pattern case — is
+    corrupt, as is a first code after a clear that is not a literal
+    byte. Output past ``cap`` is refused, never truncated into a
+    silently wrong page or picture."""
+    out = bytearray()
+    table: list[bytes | None] = [bytes((value,)) for value in range(256)]
+    table += [None, None]  # 256 clear, 257 end of data
+    code_width = 9
+    next_code = 258
+    previous: bytes | None = None
+    accumulator = 0
+    held_bits = 0
+    pos = 0
+    while True:
+        while held_bits < code_width and pos < len(data):
+            accumulator = (accumulator << 8) | data[pos]
+            held_bits += 8
+            pos += 1
+        if held_bits < code_width:
+            break  # ran out of bits; padding after end-of-data, or
+            # a truncated stream whose partial output is all we have
+        held_bits -= code_width
+        code = (accumulator >> held_bits) & ((1 << code_width) - 1)
+        accumulator &= (1 << held_bits) - 1 if held_bits else 0
+        if code == 256:
+            table = [bytes((value,)) for value in range(256)]
+            table += [None, None]
+            code_width = 9
+            next_code = 258
+            previous = None
+            continue
+        if code == 257:
+            break
+        if previous is None:
+            if code >= 256:
+                raise _StreamProblem("corrupt LZW stream")
+            entry = table[code]
+            assert entry is not None
+            out += entry
+            if len(out) > cap:
+                raise _StreamProblem("stream larger than the reading cap")
+            previous = entry
+            continue
+        if code < len(table) and table[code] is not None:
+            entry = table[code]
+            assert entry is not None
+        elif code == next_code:
+            entry = previous + previous[:1]
+        else:
+            raise _StreamProblem("corrupt LZW stream")
+        out += entry
+        if len(out) > cap:
+            raise _StreamProblem("stream larger than the reading cap")
+        if next_code < 4096:
+            built = previous + entry[:1]
+            if next_code == len(table):
+                table.append(built)
+            else:
+                table[next_code] = built
+            next_code += 1
+            if code_width < 12 \
+                    and next_code == (1 << code_width) - early_change:
+                code_width += 1
+        previous = entry
+    return bytes(out)
+
+
+def _decode_stream(obj: _PdfObject, budget: list[int],
+                   objects: dict[int, _PdfObject] | None = None) -> bytes:
     """Decode a stream under the per-stream and total caps. Only the
     filters content streams legitimately use are supported; anything
-    else (image codecs, LZW, …) is a per-page note, not a guess."""
+    else (image codecs, …) is a per-page note, not a guess."""
     if obj.stream is None:
         raise _StreamProblem("no stream")
     if re.search(rb"/Predictor\s+([2-9]|\d{2,})", obj.body):
         raise _StreamProblem("predicted stream data is not read here")
     data = obj.stream
     cap = min(MAX_STREAM_BYTES, budget[0])
-    for name in _filters(obj.body):
+    filters = _filters(obj.body)
+    parms = _decode_parms(objects, obj.body) if objects else []
+    for index, name in enumerate(filters):
         if name in ("FlateDecode", "Fl"):
             data = _inflate(data, cap)
+        elif name in ("LZWDecode", "LZW"):
+            # DecodeParms may live in another object; when they do,
+            # EarlyChange is read from there, not defaulted.
+            stated = parms[index] if index < len(parms) else None
+            data = _lzw_decode(
+                data, cap,
+                _early_change(stated if stated else obj.body))
         elif name in ("ASCIIHexDecode", "AHx"):
             digits = re.sub(rb"\s+", b"", data.split(b">", 1)[0])
             if len(digits) % 2:
@@ -871,7 +970,7 @@ def _cmap(objects: dict[int, _PdfObject], font_body: bytes,
         return cache[ref]
     mapping: dict[bytes, str] = {}
     try:
-        text = _decode_stream(objects[ref], budget)
+        text = _decode_stream(objects[ref], budget, objects)
     except _StreamProblem:
         cache[ref] = mapping
         return mapping
@@ -1246,10 +1345,10 @@ def _page_flow(content: bytes, fonts: dict[str, dict[bytes, str]],
 # invoking it (``/Im1 Do``) in the content stream. Only invoked
 # images are listed, in invocation order, and only when this module
 # can serve them: JPEG streams (DCTDecode) as they are, and raw or
-# Flate samples (gray / RGB / CMYK / indexed, 1–16 bits per
+# Flate or LZW samples (gray / RGB / CMYK / indexed, 1–16 bits per
 # component, PNG/TIFF predictors undone, an SMask kept as alpha)
 # re-encoded as PNG here. Everything else — JPEG 2000, JBIG2, CCITT,
-# LZW, image masks, inline images, images inside form XObjects —
+# image masks, inline images, images inside form XObjects —
 # is not listed rather than shown broken. Listing reads only the
 # image dictionary; the stream is decoded on request, under caps
 # derived from the declared dimensions, so a hostile header cannot
@@ -1257,6 +1356,7 @@ def _page_flow(content: bytes, fonts: dict[str, dict[bytes, str]],
 
 _SIMPLE_FILTERS = {"ASCIIHexDecode", "AHx", "ASCII85Decode", "A85"}
 _FLATE_FILTERS = {"FlateDecode", "Fl"}
+_LZW_FILTERS = {"LZWDecode", "LZW"}
 _JPEG_FILTERS = {"DCTDecode", "DCT"}
 _COLOR_COMPONENTS = {
     "DeviceGray": 1, "G": 1,
@@ -1276,6 +1376,7 @@ class _ImageSpec:
     invert: bool = False
     filters: list[str] = field(default_factory=list)
     predictor: int = 1
+    early_change: int = 1
 
 
 def _int_after(body: bytes, *keys: bytes) -> int | None:
@@ -1419,7 +1520,7 @@ def _color_space(
                 return None
             try:
                 lookup = _decode_stream(
-                    target, [(hival + 1) * base_components])
+                    target, [(hival + 1) * base_components], objects)
             except _StreamProblem:
                 return None
         needed = (hival + 1) * base_components
@@ -1456,11 +1557,12 @@ def _image_spec(objects: dict[int, _PdfObject],
     for index, name in enumerate(filters):
         if name in _SIMPLE_FILTERS:
             continue
-        if name in _FLATE_FILTERS or name in _JPEG_FILTERS:
+        if name in _FLATE_FILTERS or name in _LZW_FILTERS \
+                or name in _JPEG_FILTERS:
             if index != len(filters) - 1:
                 return None  # a codec filter is the last step
             continue
-        return None  # JPX/JBIG2/CCITT/LZW/…: not decoded here
+        return None  # JPX/JBIG2/CCITT/…: not decoded here
     if filters and filters[-1] in _JPEG_FILTERS:
         if len(obj.stream) > MAX_IMAGE_BYTES:
             return None
@@ -1480,18 +1582,24 @@ def _image_spec(objects: dict[int, _PdfObject],
     if bits != 8 and kind in ("rgb", "cmyk"):
         return None
     predictor = 1
-    if filters and filters[-1] in _FLATE_FILTERS:
+    early_change = 1
+    if filters and filters[-1] in _FLATE_FILTERS | _LZW_FILTERS:
         parms = _decode_parms(objects, body)
-        flate_parms = parms[-1] if len(parms) == len(filters) else None
-        if flate_parms:
-            predictor = _int_after(flate_parms, b"Predictor") or 1
-            columns = _int_after(flate_parms, b"Columns")
+        codec_parms = parms[-1] if len(parms) == len(filters) else None
+        if codec_parms:
+            predictor = _int_after(codec_parms, b"Predictor") or 1
+            columns = _int_after(codec_parms, b"Columns")
             if columns is not None and columns != width:
                 return None
             if predictor not in (1, 2) and not 10 <= predictor <= 15:
                 return None
             if predictor == 2 and bits != 8:
                 return None
+            stated = re.search(rb"/EarlyChange\s+(-?\d+)", codec_parms)
+            if stated:
+                early_change = int(stated.group(1))
+                if early_change not in (0, 1):
+                    return None
     invert = False
     decode = _value_after(body, b"Decode")
     if decode.startswith(b"[") and kind != "indexed":
@@ -1501,7 +1609,7 @@ def _image_spec(objects: dict[int, _PdfObject],
             invert = True
     return _ImageSpec(width, height, bits, components, kind,
                       palette=palette, invert=invert, filters=filters,
-                      predictor=predictor)
+                      predictor=predictor, early_change=early_change)
 
 
 def _apply_simple_filter(name: str, data: bytes, cap: int) -> bytes:
@@ -1529,7 +1637,7 @@ def _apply_simple_filter(name: str, data: bytes, cap: int) -> bytes:
 
 
 def _unpredict(data: bytes, spec: _ImageSpec) -> bytes:
-    """Undo a Flate predictor, returning packed sample rows.
+    """Undo a Flate/LZW predictor, returning packed sample rows.
     PNG predictors 10–14 name one filter for every row; whether
     rows also carry a filter byte is decided by the data length,
     which cannot match both shapes."""
@@ -1657,7 +1765,7 @@ def _png(width: int, height: int, color_type: int, rows: bytes) -> bytes:
 
 def _image_rows(objects: dict[int, _PdfObject], obj: _PdfObject,
                 spec: _ImageSpec) -> bytes:
-    """8-bit samples for a raw/Flate image, decoded under a cap
+    """8-bit samples for a raw/Flate/LZW image, decoded under a cap
     derived from its declared dimensions."""
     row_bytes = (spec.width * spec.components * spec.bits + 7) // 8
     cap = (row_bytes + 1) * spec.height
@@ -1667,6 +1775,8 @@ def _image_rows(objects: dict[int, _PdfObject], obj: _PdfObject,
             data = _apply_simple_filter(name, data, cap)
         elif name in _FLATE_FILTERS:
             data = _inflate(data, cap)
+        elif name in _LZW_FILTERS:
+            data = _lzw_decode(data, cap, spec.early_change)
     return _samples(_unpredict(data, spec), spec)
 
 
@@ -1926,7 +2036,7 @@ def extract_pdf_text(data: bytes) -> PdfText:
                 notes.append("a content stream is missing")
                 continue
             try:
-                content = _decode_stream(content_obj, budget)
+                content = _decode_stream(content_obj, budget, objects)
             except _StreamProblem as problem:
                 notes.append(str(problem))
                 if "cap" in str(problem):
@@ -2002,7 +2112,8 @@ def extract_pdf_image(data: bytes, index: int) -> tuple[bytes, str] | None:
             if content_obj is None or content_obj.stream is None:
                 continue
             try:
-                contents.append(_decode_stream(content_obj, budget))
+                contents.append(
+                    _decode_stream(content_obj, budget, objects))
             except _StreamProblem:
                 continue
         _assign_page_images(objects, resources, contents, registry, sink)
