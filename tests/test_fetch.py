@@ -86,10 +86,14 @@ def test_multi_peer_one_round_and_corrupt_chunk_routed_around():
     reader = Node("reader")
     report = reader.sync_from_many([corrupt, honest])
     assert report["works"] == 1
-    # First choice for chunk 0 is the corrupt peer (load-spreading
-    # weights the best-known source most); its offer is counted and
-    # the honest fallback serves the chunk.
-    assert report["rejected"] == 1
+    # Chunk 0 is claimed by both peers, so rarest-first asks the
+    # honest-only chunks first and load-spreading may give chunk 0
+    # to either claimant first: if the corrupt peer is asked, its
+    # offer is counted and the honest fallback serves the chunk;
+    # if not, it is never asked at all. Either way the work is
+    # intact — corrupt offers being counted and routed around is
+    # pinned directly in test_load_spreading.
+    assert report["rejected"] in (0, 1)
     assert reader.get_work(record.work_id) == DATA
 
 

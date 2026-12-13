@@ -105,6 +105,8 @@ def test_missing_first_choice_falls_back_in_order():
     report = reader.sync_from_many([empty, honest])
     assert report["works"] == 1 and report["rejected"] == 0
     assert reader.get_work(record.work_id) == data
-    # Empty was first choice for its share, honest served everything.
-    assert len(empty.chunks.fetched) == 8
+    # Availability is known in-process, so the empty shelf — which
+    # states (by observation) that it lacks every chunk — is never
+    # asked while a claiming shelf serves; honest served all.
+    assert empty.chunks.fetched == []
     assert len(honest.chunks.fetched) == 12

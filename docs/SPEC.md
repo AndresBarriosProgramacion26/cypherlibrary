@@ -126,9 +126,22 @@ signed payload and still verify as legacy, unversioned lists.
   (sightings are a scheduling hint only; an unknown work counts as
   one claimed copy, verified-rare before unknown, pending partial
   before fresh start, work ID breaks ties), so the offering peer's
-  catalog order cannot starve a rare work of disk budget. There is
-  no chunk-level rarest-first (per-chunk availability is not known,
-  so spreading balances by rank weight, not actual rarity or load). A work no peer completes stays
+  catalog order cannot starve a rare work of disk budget. Chunks
+  within a work are fetched rarest-first too, from per-chunk
+  availability: `/catalog` carries an `availability` bitmap per
+  manifest (`1`/`0` per chunk, in manifest order, total capped —
+  past the cap a work is omitted and its status is unknown, never
+  guessed), and in-process holding is directly observable. The
+  chunk fewest sources claim is asked first (nobody-claims-but-
+  somebody-might just after proven single-holder; stated-lacking
+  everywhere last), first choice spreads by rank weight among the
+  sources claiming the chunk, then unknown-status sources, then
+  sources stating they lack it. Availability is a scheduling hint
+  only: a peer may lie either way, so every source stays a
+  fallback, malformed bitmaps are ignored entry by entry (an
+  older peer stating nothing leaves every status unknown, never
+  absence), and verification is unchanged. Spreading still does
+  not know actual load or speed. A work no peer completes stays
   *pending* (`pending.json` plus its verified chunks): never pinned
   or served as held, and the next sync fetches only its missing
   chunks. Pending storage has its own caps (work count and
@@ -143,7 +156,8 @@ signed payload and still verify as legacy, unversioned lists.
 - Sync runs in-process between node objects and over HTTP between
   machines:
   - `GET /info` — node name, protocol version, statistics.
-  - `GET /catalog` — records, collections, manifests as JSON.
+  - `GET /catalog` — records, collections, manifests, key
+    statements, and per-manifest chunk-availability bitmaps as JSON.
   - `GET /chunk/<chunk-id>` — one chunk, base64-encoded.
   - `GET /peers` — peer announcements this node knows, as JSON.
 

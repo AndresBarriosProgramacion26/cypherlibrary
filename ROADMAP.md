@@ -239,13 +239,22 @@ that a work they care about has enough copies. Those are the product.
   (unknown counts as one claimed copy, verified-rare before unknown,
   a pending partial before a fresh start, work ID breaks ties), so
   catalog order — the offering peer's choice — cannot fill the disk
-  budget with common works before the rare one is safe. Still
-  missing: rarest-first at chunk level (no per-chunk availability is
-  known). Load-spreading done (2026-12-13): chunk first choice
+  budget with common works before the rare one is safe.
+  Load-spreading done (2026-12-13): chunk first choice
   rotates across sources by rank weight (best-known shelf asked
   most, never exclusively; fallbacks in reputation order), so
   parallelism balances load between shelves instead of hammering
-  the best-known one.
+  the best-known one. Chunk-level rarest-first done (2026-12-13):
+  `/catalog` states per-chunk availability as a bitmap per
+  manifest (total capped; omitted past the cap means unknown,
+  never absence), chunks are asked fewest-claimed-holders first,
+  claiming shelves before unknown-status shelves before shelves
+  stating they lack the chunk, first choice spreading among the
+  claimants. A lying statement changes only the order — every
+  source stays a fallback and every byte is hash-verified;
+  malformed bitmaps are ignored entry by entry. Still missing:
+  load/speed-aware scheduling (spreading knows rank weight and
+  stated availability, not actual load).
 - [x] Catalog import/export (2026-12-12). First slice done (2026-12-12): catalog
   bundles (`export-catalog`/`import-catalog`, format
   `cypherlibrary-catalog-bundle/1`) move signed records, collections,

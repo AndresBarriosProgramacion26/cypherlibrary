@@ -140,8 +140,19 @@ MAX_RATE_LIMIT_ATTEMPTS = 60
 # order. Which *work* is fetched
 # first is rarest-first (see Node._fetch_order): when disk budget or
 # a dying peer cuts a sync short, the work with the fewest known
-# copies is the one that must already be safe.
+# copies is the one that must already be safe. Within a work,
+# chunks are rarest-first too, from per-chunk availability each
+# peer states in its catalog (a bitmap per manifest, below): the
+# chunk only one shelf claims is asked for before chunks every
+# shelf claims, and a shelf that states it lacks a chunk is asked
+# last, not first. Availability is a scheduling hint only — a peer
+# may lie either way, so every source stays a fallback and every
+# byte is hash-verified exactly as before.
 MAX_PARALLEL_CHUNK_FETCHES = 8
+# Availability bitmaps in one catalog: total characters a peer may
+# make this node parse (and the most this node will serve). Past
+# the cap a work's availability is simply unknown, never guessed.
+MAX_AVAILABILITY_CHARS = 4_000_000
 
 
 def _first_choice_pattern(source_count: int) -> list[int]:
@@ -175,6 +186,86 @@ def _first_choice_pattern(source_count: int) -> list[int]:
         current[best] -= total
         pattern.append(best)
     return pattern
+
+
+def _availability_bitmap(manifest, chunks) -> str:
+    """``1``/``0`` per chunk of ``manifest``, in manifest order:
+    which of its chunks this shelf actually holds right now."""
+    return "".join("1" if cid in chunks else "0"
+                   for cid in manifest.chunk_ids)
+
+
+def _parse_availability(catalog, manifests):
+    """One peer's stated per-chunk availability, defensively.
+
+    ``catalog`` is the peer's raw catalog object; ``manifests`` the
+    manifests parsed from that same catalog. Returns
+    ``(held, known)`` — chunk IDs the peer claims to hold, and
+    chunk IDs whose status it stated at all — or ``None`` when it
+    stated nothing usable (an older peer, or garbage): unknown,
+    never read as absence. A bitmap is believed as a hint only
+    when it is a ``0``/``1`` string exactly as long as its
+    manifest's chunk list; anything else is ignored entry by
+    entry, as is a work the peer sent two different manifests for
+    (which manifest the bitmap describes would be a guess), and
+    entries past ``MAX_AVAILABILITY_CHARS`` in total.
+    """
+    raw = catalog.get("availability") if isinstance(catalog, dict) else None
+    if not isinstance(raw, dict):
+        return None
+    by_work: dict[str, list] = {}
+    for manifest in manifests:
+        if manifest.validate():
+            by_work.setdefault(manifest.work_id, []).append(manifest)
+    held: set[str] = set()
+    known: set[str] = set()
+    budget = MAX_AVAILABILITY_CHARS
+    for work_id, bitmap in raw.items():
+        candidates = by_work.get(work_id) or []
+        if len({tuple(m.chunk_ids) for m in candidates}) != 1:
+            continue
+        chunk_ids = candidates[0].chunk_ids
+        if (not isinstance(bitmap, str)
+                or len(bitmap) != len(chunk_ids)
+                or len(bitmap) > budget
+                or set(bitmap) - {"0", "1"}):
+            continue
+        budget -= len(bitmap)
+        known.update(chunk_ids)
+        held.update(cid for cid, bit in zip(chunk_ids, bitmap)
+                    if bit == "1")
+    if not known:
+        return None
+    return held, known
+
+
+def _chunk_rarity(cid, availability) -> float:
+    """Scheduling rarity of one chunk across sources.
+
+    ``availability`` aligns with the sources: ``None`` (status
+    unknown), or ``(held, known)`` with ``known`` a set of chunk
+    IDs whose status was stated, or ``None`` for "every status
+    known" (in-process, where holding is directly observable).
+    Fewer claimed holders sorts earlier. A chunk nobody claims but
+    somebody might hold sorts just after a proven single-holder
+    chunk (it may be the rarest of all, or nobody's); a chunk
+    every source states it lacks sorts last — still asked, since
+    a statement can lie, but never before a chunk somebody claims.
+    """
+    holders = 0
+    unknown = 0
+    for entry in availability:
+        if entry is None:
+            unknown += 1
+            continue
+        held, known = entry
+        if cid in held:
+            holders += 1
+        elif known is not None and cid not in known:
+            unknown += 1
+    if holders:
+        return float(holders)
+    return 1.5 if unknown else float("inf")
 
 
 def _rate_limit_wait(error: urllib.error.HTTPError) -> float | None:
@@ -1846,7 +1937,8 @@ class Node:
 
     def _ingest(self, records, collections, manifests, chunk_source,
                 source_labels=None, claimed_holders=None,
-                served_holders=None, key_statements=()) -> dict:
+                served_holders=None, key_statements=(),
+                chunk_availability=None) -> dict:
         """Shared ingest path for in-process and HTTP sync.
 
         ``chunk_source`` is one callable ``(chunk_id) -> bytes | None``
@@ -1869,6 +1961,12 @@ class Node:
         """
         sources = [chunk_source] if callable(chunk_source) else list(chunk_source)
         labels = list(source_labels) if source_labels else [None] * len(sources)
+        # Per-source stated chunk availability (see
+        # _parse_availability), aligned with sources; missing or
+        # short means unknown. A scheduling hint only: ordering
+        # changes, verification and fallbacks do not.
+        availability = list(chunk_availability or [])
+        availability += [None] * (len(sources) - len(availability))
         # Sources seen serving verified chunks, per work. Committed
         # only when the manifest was not proven poisoning: chunks
         # fetched for a false manifest prove nothing about the work.
@@ -1921,7 +2019,6 @@ class Node:
         # Chunk first-choice spreading continues across works in one
         # sync, so many small works do not each restart on the best
         # peer (see _first_choice_pattern).
-        spread_pattern = _first_choice_pattern(len(sources))
         spread_offset = 0
         poisoned_works: set[str] = set()
         for work_id in self._fetch_order(wanted, pledged_works):
@@ -1964,11 +2061,15 @@ class Node:
             for manifest in usable:
                 staged: dict[str, bytes] = {}
                 missing = 0
-                # Distinct chunks this shelf still needs, in manifest
-                # order. A chunk ID repeated in the manifest is
-                # fetched once; chunks already held or fetched for an
-                # earlier candidate manifest are never re-asked.
-                todo: list[tuple[int, int, str]] = []
+                # Distinct chunks this shelf still needs, rarest
+                # first by stated availability (manifest order
+                # breaks ties, so no peer controls the order): if
+                # the round is cut short, the chunk only one shelf
+                # claims is already safe. A chunk ID repeated in
+                # the manifest is fetched once; chunks already held
+                # or fetched for an earlier candidate manifest are
+                # never re-asked.
+                needed: list[tuple[int, str]] = []
                 seen: set[str] = set()
                 for index, cid in enumerate(manifest.chunk_ids):
                     if cid in seen or cid in self.chunks:
@@ -1979,21 +2080,43 @@ class Node:
                         if label:
                             served_sightings.setdefault(work_id, set()).add(label)
                         continue
-                    todo.append((spread_offset + len(todo), index, cid))
+                    needed.append((index, cid))
+                needed.sort(key=lambda item: (
+                    _chunk_rarity(item[1], availability), item[0]))
+                todo = [(spread_offset + position, index, cid)
+                        for position, (index, cid) in enumerate(needed)]
 
                 spread_offset += len(todo)
 
                 def fetch_one(task, manifest=manifest):
-                    """One chunk, first choice spread across sources,
-                    fallbacks in reputation order. Runs in a worker
-                    thread: it touches no node state — the caller
-                    folds the result (staged bytes, corrupt-offer
-                    count, serving label) in on the main thread."""
+                    """One chunk, first choice spread across the
+                    sources that claim it (or, when none claim it,
+                    those whose status is unknown), fallbacks after
+                    that in reputation order, sources stating they
+                    lack it last — a statement can lie, so they are
+                    still asked when nobody else serves it. Runs in
+                    a worker thread: it touches no node state — the
+                    caller folds the result (staged bytes,
+                    corrupt-offer count, serving label) in on the
+                    main thread."""
                     ordinal, index, cid = task
                     rejected = 0
-                    first = spread_pattern[ordinal % len(spread_pattern)]
+                    claiming, unknown, lacking = [], [], []
+                    for i, entry in enumerate(availability):
+                        if entry is None:
+                            unknown.append(i)
+                        elif cid in entry[0]:
+                            claiming.append(i)
+                        elif entry[1] is not None and cid not in entry[1]:
+                            unknown.append(i)
+                        else:
+                            lacking.append(i)
+                    pool = claiming or unknown or lacking
+                    pattern = _first_choice_pattern(len(pool))
+                    first = pool[pattern[ordinal % len(pattern)]]
                     order = [first] + [
-                        i for i in range(len(sources)) if i != first
+                        i for i in claiming + unknown + lacking
+                        if i != first
                     ]
                     for i in order:
                         source, label = sources[i], labels[i]
@@ -2172,6 +2295,11 @@ class Node:
             source_labels=[f"node:{other.name}" for other in others],
             served_holders=observed,
             key_statements=statements,
+            # In-process, holding is directly observable: every
+            # chunk status is known, not merely claimed.
+            chunk_availability=[
+                (set(other.chunks), None) for other in others
+            ],
         )
         announcements = [
             announcement
@@ -2288,11 +2416,29 @@ class Node:
                 elif self.path == "/catalog":
                     # Never serve structurally invalid state: a bad
                     # entry must not crash /catalog for every peer.
+                    # Availability bitmaps state which chunks of
+                    # each manifest this shelf holds, so a syncing
+                    # peer can fetch rarest chunks first and ask
+                    # shelves that claim a chunk before shelves
+                    # that state they lack it. Past the total cap
+                    # a work is omitted — unknown, never guessed.
+                    # (This reveals partial holdings of works whose
+                    # manifests are already in the catalog; the
+                    # chunk endpoint itself was always probeable.)
+                    availability = {}
+                    budget = MAX_AVAILABILITY_CHARS
+                    for m in node.manifests.values():
+                        if not m.validate() or len(m.chunk_ids) > budget:
+                            continue
+                        budget -= len(m.chunk_ids)
+                        availability[m.work_id] = _availability_bitmap(
+                            m, node.chunks)
                     self._json({
                         "records": [r.to_dict() for r in node.records.values() if r.validate()],
                         "collections": [c.to_dict() for c in node.collections.values() if c.validate()],
                         "manifests": [m.to_dict() for m in node.manifests.values() if m.validate()],
                         "key_statements": [s.to_dict() for s in node.key_statements.values() if s.validate()],
+                        "availability": availability,
                     })
                 elif self.path.startswith("/chunk/"):
                     cid = self.path.removeprefix("/chunk/")
@@ -2430,6 +2576,7 @@ class Node:
         records, collections, statements = [], [], []
         manifests: dict[str, list[Manifest]] = {}
         claimed: dict[str, list[str]] = {}
+        availability_by_base: dict[str, object] = {}
         bases = []
         first_error = None
         peers_failed = 0
@@ -2471,7 +2618,13 @@ class Node:
             # Older peers do not send key_statements; parse_list
             # treats a missing section as empty.
             statements.extend(parse_list("key_statements", KeyStatement.from_dict))
-            for manifest in parse_list("manifests", Manifest.from_dict):
+            peer_manifests = parse_list("manifests", Manifest.from_dict)
+            # Stated per-chunk availability: a scheduling hint,
+            # parsed as hostile input; an older peer stating
+            # nothing leaves every chunk status unknown.
+            availability_by_base[base] = _parse_availability(
+                catalog, peer_manifests)
+            for manifest in peer_manifests:
                 candidates = manifests.setdefault(manifest.work_id, [])
                 if manifest not in candidates:
                     candidates.append(manifest)
@@ -2519,6 +2672,9 @@ class Node:
             source_labels=list(ordered_bases),
             claimed_holders=claimed,
             key_statements=statements,
+            chunk_availability=[
+                availability_by_base.get(base) for base in ordered_bases
+            ],
         )
         report["peers_failed"] = peers_failed
         # Discovery gossip, best-effort: an older peer without /peers,
