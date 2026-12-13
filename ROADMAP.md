@@ -170,8 +170,13 @@ that a work they care about has enough copies. Those are the product.
   (alt from `aria-label`/`title`/`<desc>`); an `<svg>` wrapping an
   `<image>` stays the cover shape and yields the raster it points
   at, and an empty or over-cap inline drawing shows nothing, its
-  words never leaking as a paragraph. Inline SVG in a chapter
-  that falls back to the HTML parse is still not rendered.
+  words never leaking as a paragraph. Inline SVG in HTML-fallback
+  chapters done (2026-12-13): a chapter that is sloppy HTML rather
+  than XHTML shows its inline drawings under the same sanitized
+  rebuild (camelCase SVG names restored after HTML parsing
+  lowercases them, cover-wrapper raster and skipped-markup rules
+  as in the XML path, an unclosed drawing still shows at chapter
+  end, an over-cap one is refused whole without leaking words).
   EPUB internal
   links done (2026-12-13): footnote markers and cross-references
   that resolve inside the book to a chapter of the reading order

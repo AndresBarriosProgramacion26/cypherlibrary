@@ -235,3 +235,92 @@ def test_empty_or_refused_inline_svg_shows_nothing():
     book = extract_epub_text(data)
     assert book.images == []
     assert book.chapters[0].paragraphs == ["Texto."]
+
+
+def test_inline_svg_in_html_fallback_chapter_shows_sanitized():
+    # Sloppy HTML (unclosed <p>/<br>, named entity) is not XHTML, so
+    # the chapter takes the HTML fallback — its inline drawing must
+    # still show, sanitized, with camelCase SVG names restored
+    # (HTML parsing lowercases viewBox/linearGradient/clipPath).
+    sloppy = (
+        "<html><head><title>Solto</title></head><body>"
+        "<h1>Solto</h1><p>Antes&nbsp;do mapa<br>"
+        '<svg viewBox="0 0 10 10" onload="alert(1)">'
+        "<title>Mapa da ilha</title><script>alert(2)</script>"
+        '<defs><linearGradient id="mar">'
+        '<stop offset="0" stop-color="navy"></stop>'
+        "</linearGradient>"
+        '<clipPath id="corte"><rect width="5" height="5"></rect>'
+        "</clipPath></defs>"
+        '<rect width="10" height="10" fill="url(#mar)" '
+        'clip-path="url(#corte)" onclick="alert(3)">'
+        "<text x=\"5\" y=\"5\">Ilha</text></svg>"
+        "<p>Depois do mapa"
+        "</body></html>"
+    )
+    data = make_book([("c1", "cap1.html", sloppy)])
+    book = extract_epub_text(data)
+    chapter1 = book.chapters[0]
+    assert chapter1.title == "Solto"
+    assert [type(b).__name__ for b in chapter1.blocks] == [
+        "EpubParagraph", "EpubImage", "EpubParagraph"]
+    # The drawing's words are the picture's, not paragraph text,
+    # and its <title> does not become the chapter title.
+    assert chapter1.paragraphs == ["Antes do mapa", "Depois do mapa"]
+    image = book.images[0]
+    assert image.path == "" and image.media_type == "image/svg+xml"
+    assert image.alt == "Mapa da ilha"
+    served, media_type = extract_epub_image(data, 0)
+    assert media_type == "image/svg+xml"
+    text = served.decode("utf-8")
+    assert 'viewBox="0 0 10 10"' in text
+    assert "linearGradient" in text and "clipPath" in text
+    assert "Ilha" in text
+    assert "script" not in text and "alert" not in text
+    assert "onload" not in text and "onclick" not in text
+
+
+def test_html_fallback_svg_cover_wrapper_and_skipped_svg():
+    from test_epub_images import PNG
+    sloppy = (
+        "<html><body><p>Capa<br>"
+        '<svg viewBox="0 0 100 140">'
+        '<image xlink:href="images/capa.png" width="100" '
+        'height="140"></image></svg>'
+        "<nav><svg viewBox=\"0 0 4 4\"><rect width=\"4\" "
+        'height="4"></rect><text>menu</text></svg></nav>'
+        "<p>Fim</body></html>"
+    )
+    data = make_book(
+        [("c1", "cap1.html", sloppy)],
+        manifest_extra=(
+            '<item id="capa" href="images/capa.png" '
+            'media-type="image/png"/>'),
+        files_extra={"OEBPS/images/capa.png": PNG},
+    )
+    book = extract_epub_text(data)
+    # The cover wrapper yields its raster; the drawing inside
+    # skipped <nav> markup shows nothing and leaks no words.
+    assert [(i.path, i.media_type) for i in book.images] == [
+        ("OEBPS/images/capa.png", "image/png")]
+    assert book.chapters[0].paragraphs == ["Capa", "Fim"]
+    assert extract_epub_image(data, 0)[1] == "image/png"
+
+
+def test_html_fallback_unclosed_and_oversized_svg():
+    sloppy = (
+        "<html><body><p>Texto<br>"
+        # Past the element cap: refused whole, words do not leak,
+        # and the rest of the chapter still reads.
+        '<svg viewBox="0 0 4 4">' + "<g></g>" * 20_000
+        + '<rect width="1" height="1"></rect><text>grande</text>'
+        "</svg><p>Meio<br>"
+        # Never closed: the drawing still shows at chapter end.
+        '<svg viewBox="0 0 4 4"><circle r="2"></circle>'
+        "</body></html>"
+    )
+    data = make_book([("c1", "cap1.html", sloppy)])
+    book = extract_epub_text(data)
+    assert len(book.images) == 1
+    assert book.images[0].media_type == "image/svg+xml"
+    assert book.chapters[0].paragraphs == ["Texto", "Meio"]

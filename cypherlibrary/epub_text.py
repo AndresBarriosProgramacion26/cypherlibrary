@@ -544,11 +544,61 @@ def _drop_title_heading(
     return blocks
 
 
+# HTML parsing lowercases tag and attribute names; SVG names are
+# camelCase and the sanitizer's allowlist is case-sensitive, so an
+# inline drawing captured from an HTML chapter gets its names back.
+_HTML_SVG_TAGS = {
+    "lineargradient": "linearGradient",
+    "radialgradient": "radialGradient",
+    "clippath": "clipPath",
+    "textpath": "textPath",
+    "foreignobject": "foreignObject",
+}
+_HTML_SVG_ATTRS = {
+    "viewbox": "viewBox",
+    "preserveaspectratio": "preserveAspectRatio",
+    "gradientunits": "gradientUnits",
+    "gradienttransform": "gradientTransform",
+    "patternunits": "patternUnits",
+    "patterntransform": "patternTransform",
+    "patterncontentunits": "patternContentUnits",
+    "markerunits": "markerUnits",
+    "markerwidth": "markerWidth",
+    "markerheight": "markerHeight",
+    "refx": "refX", "refy": "refY",
+    "clippathunits": "clipPathUnits",
+    "maskunits": "maskUnits",
+    "maskcontentunits": "maskContentUnits",
+    "pathlength": "pathLength",
+    "textlength": "textLength",
+    "basefrequency": "baseFrequency",
+    "numoctaves": "numOctaves",
+    "kernelmatrix": "kernelMatrix",
+    "kernelunitlength": "kernelUnitLength",
+    "preservealpha": "preserveAlpha",
+    "surfacescale": "surfaceScale",
+    "diffuseconstant": "diffuseConstant",
+    "specularconstant": "specularConstant",
+    "specularexponent": "specularExponent",
+    "limitingconeangle": "limitingConeAngle",
+    "pointsatx": "pointsAtX", "pointsaty": "pointsAtY",
+    "pointsatz": "pointsAtZ",
+    "stddeviation": "stdDeviation",
+    "stitchtiles": "stitchTiles",
+    "xchannelselector": "xChannelSelector",
+    "ychannelselector": "yChannelSelector",
+}
+
+
 class _TextHTMLParser(HTMLParser):
     """Text fallback for chapters that are HTML, not XHTML.
     Collects block text, link runs, and raw image references in
     document order (``blocks``: an image inside a paragraph splits
-    it there, as in the XML path); other markup is dropped."""
+    it there, as in the XML path); other markup is dropped. An
+    inline ``<svg>`` drawing is captured as a tree and handed to
+    the same sanitized-rebuild path as the XML chapters, so a
+    sloppy-HTML chapter shows its diagrams too — and the drawing's
+    words never leak into the paragraphs."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -560,6 +610,11 @@ class _TextHTMLParser(HTMLParser):
         self._link_stack: list = []
         self._skip_depth = 0
         self._in_title = False
+        self._svg_stack: list = []  # elements of the drawing being read
+        self._svg_root = None
+        self._svg_discard = False  # drawing inside skipped markup
+        self._svg_refused = False  # past the element cap: show nothing
+        self._svg_count = 0
 
     def _flush(self) -> None:
         paragraph = _paragraph_from_runs(self._buffer)
@@ -568,8 +623,59 @@ class _TextHTMLParser(HTMLParser):
             self.paragraphs.append(paragraph)
             self.blocks.append(paragraph)
 
+    def _svg_element(self, tag, attrs):
+        element = ElementTree.Element(_HTML_SVG_TAGS.get(tag, tag))
+        for name, value in attrs:
+            if name == "xlink:href":
+                name = "{http://www.w3.org/1999/xlink}href"
+            elif ":" in name or not name.replace("-", "").isalnum():
+                continue  # a name the rebuild could not carry safely
+            else:
+                name = _HTML_SVG_ATTRS.get(name, name)
+            element.set(name, value or "")
+        return element
+
+    def _finish_svg(self) -> None:
+        root, self._svg_stack, self._svg_root = self._svg_root, [], None
+        discard, refused = self._svg_discard, self._svg_refused
+        self._svg_discard = self._svg_refused = False
+        if discard or refused:
+            return
+        image = _raw_inline_svg(root)
+        if image is not None:
+            self._flush()
+            self.images.append(image)
+            self.blocks.append(image)
+            return
+        # Cover shape (<svg><image .../></svg>): the raster it
+        # points at is the picture, as in the XML path.
+        for descendant in root.iter():
+            if _svg_local(descendant.tag) == "image":
+                raster = _raw_image(descendant)
+                if raster is not None:
+                    self._flush()
+                    self.images.append(raster)
+                    self.blocks.append(raster)
+
     def handle_starttag(self, tag, attrs):
-        if tag == "a" and not self._skip_depth:
+        if self._svg_stack:
+            if len(self._svg_stack) > MAX_SVG_DEPTH:
+                self._svg_refused = True
+            self._svg_count += 1
+            if self._svg_count > MAX_SVG_ELEMENTS:
+                self._svg_refused = True
+            element = self._svg_element(tag, attrs)
+            if not self._svg_refused:
+                self._svg_stack[-1].append(element)
+            self._svg_stack.append(element)
+            return
+        if tag == "svg":
+            self._svg_discard = bool(self._skip_depth)
+            self._svg_refused = False
+            self._svg_count = 1
+            self._svg_root = self._svg_element(tag, attrs)
+            self._svg_stack = [self._svg_root]
+        elif tag == "a" and not self._skip_depth:
             href = (dict(attrs).get("href") or "").strip()
             self._link_stack.append(
                 href if href and len(href) <= MAX_LINK_HREF else None)
@@ -592,6 +698,15 @@ class _TextHTMLParser(HTMLParser):
             self._flush()
 
     def handle_endtag(self, tag):
+        if self._svg_stack:
+            wanted = _HTML_SVG_TAGS.get(tag, tag)
+            for position in range(len(self._svg_stack) - 1, -1, -1):
+                if self._svg_stack[position].tag == wanted:
+                    del self._svg_stack[position:]
+                    break
+            if not self._svg_stack:
+                self._finish_svg()
+            return
         if tag == "a":
             if self._link_stack:
                 self._link_stack.pop()
@@ -603,7 +718,15 @@ class _TextHTMLParser(HTMLParser):
             self._flush()
 
     def handle_data(self, data):
-        if self._in_title:
+        if self._svg_stack:
+            if not self._svg_refused:
+                current = self._svg_stack[-1]
+                if len(current):
+                    last = current[-1]
+                    last.tail = (last.tail or "") + data
+                else:
+                    current.text = (current.text or "") + data
+        elif self._in_title:
             self.title += data  # <title> lives inside the skipped <head>
         elif not self._skip_depth:
             href = self._link_stack[-1] if self._link_stack else None
@@ -611,6 +734,9 @@ class _TextHTMLParser(HTMLParser):
 
     def close(self):
         super().close()
+        if self._svg_stack:  # a drawing the chapter never closed
+            self._svg_stack = []
+            self._finish_svg()
         self._flush()
 
 
