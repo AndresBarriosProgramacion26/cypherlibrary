@@ -364,9 +364,13 @@ attribute is a hint any rule beats) — at-rules, combinators,
 pseudo-classes, and every other property are not read, alignment
 inherits from a container unless the block states its own;
 emphasis/position survives only as a subset of {``em``,
-``strong``, ``sub``, ``sup``, ``code``, ``small``, ``s``} —
+``strong``, ``sub``, ``sup``, ``code``, ``small``, ``s``,
+``mark``, ``q``} —
 ``<em>``/``<i>``, ``<strong>``/``<b>``, ``<sub>``/``<sup>``,
-``<code>``, ``<small>``, ``<s>``/``<del>``/``<strike>``, a
+``<code>``, ``<small>``, ``<s>``/``<del>``/``<strike>``,
+``<mark>`` (highlighted text), ``<q>`` (an inline quotation;
+its ``cite`` attribute is never read, and the browser shows
+the quotation marks, so the plain text gains none), a
 stated CSS ``text-decoration``/``text-decoration-line`` of
 ``line-through`` (``none`` switches ``s`` off; underline and
 overline are not read), and a stated CSS

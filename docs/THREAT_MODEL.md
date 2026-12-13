@@ -294,9 +294,11 @@ says plainly which is which.
   smuggle declarations —
   or a fetch — into the reader. Emphasis
   likewise survives only as a subset of {``em``, ``strong``,
-  ``sub``, ``sup``, ``code``, ``small``, ``s``} parsed out of
+  ``sub``, ``sup``, ``code``, ``small``, ``s``, ``mark``,
+  ``q``} parsed out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
-  ``<code>``/``<small>``/``<s>``/``<del>``/``<strike>`` tags,
+  ``<code>``/``<small>``/``<s>``/``<del>``/``<strike>``/
+  ``<mark>``/``<q>`` tags (a ``cite`` attribute is never read),
   ``vertical-align: super``/``sub``/``baseline``,
   ``text-decoration: line-through``/``none``, and
   ``font-style``/``font-weight`` declarations reduced to

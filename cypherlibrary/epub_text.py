@@ -154,7 +154,8 @@ class EpubLink:
     href: str = ""
     chapter: int | None = None
     # Emphasis/position the book states around the link text: a
-    # subset of {"em", "strong", "sub", "sup", "code", "small", "s"},
+    # subset of {"em", "strong", "sub", "sup", "code", "small", "s",
+    # "mark", "q"},
     # never markup
     # copied from the book.
     emphasis: frozenset = frozenset()
@@ -168,8 +169,9 @@ class EpubEmphasis:
     """One run of emphasized or raised/lowered words inside a
     paragraph: ``em`` for ``<em>``/``<i>``, ``strong`` for
     ``<strong>``/``<b>``, ``sub``/``sup`` for ``<sub>``/``<sup>``
-    (a footnote marker, a formula's exponent), combined when
-    nested. Only those four words can ride here — the book's
+    (a footnote marker, a formula's exponent), ``code``/``small``/
+    ``s``/``mark``/``q`` for their tags, combined when
+    nested. Only the allowlisted words can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
 
@@ -194,15 +196,20 @@ class EpubEmphasis:
 # literal the reader must copy exactly), ``<small>`` (fine print),
 # and ``<s>``/``<del>``/``<strike>`` (text struck through — a price
 # crossed out is not the price) state meaning the same way, as
-# does CSS ``text-decoration: line-through``; everything else
+# does CSS ``text-decoration: line-through``; ``<mark>``
+# (highlighted/relevant text) and ``<q>`` (an inline quotation —
+# the browser shows the quotation marks, so the extracted plain
+# text gains none; a ``cite`` attribute is never read) do too;
+# everything else
 # about the book's inline markup (font families, colours, sizes)
 # stays unread.
 _EMPHASIS_KINDS = frozenset(
-    {"em", "strong", "sub", "sup", "code", "small", "s"})
+    {"em", "strong", "sub", "sup", "code", "small", "s",
+     "mark", "q"})
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
     "sub": "sub", "sup": "sup", "code": "code", "small": "small",
-    "s": "s", "del": "s", "strike": "s",
+    "s": "s", "del": "s", "strike": "s", "mark": "mark", "q": "q",
 }
 
 

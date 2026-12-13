@@ -103,6 +103,7 @@ th,td{border:1px solid #ccc;padding:.35rem .6rem;text-align:left;
 vertical-align:top}
 th{background:#f0ead8}
 dt{font-weight:bold;margin-top:.6rem} dd{margin-left:1.5rem}
+mark{background:#f7e08b;color:inherit;padding:0 .1rem}
 """.strip()
 
 
@@ -115,7 +116,8 @@ def _esc(value: object) -> str:
 def _emphasized_html(escaped: str, emphasis: object) -> str:
     """Escaped words wrapped in the emphasis/position the book
     stated. Extraction already reduces it to a subset of
-    {"em", "strong", "sub", "sup", "code", "small", "s"}; this
+    {"em", "strong", "sub", "sup", "code", "small", "s",
+    "mark", "q"}; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -123,7 +125,7 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     a run carrying both ``sub`` and ``sup`` — nested in the book —
     keeps both, stacked as the book nested them in effect."""
     kinds = (set(emphasis) & {"em", "strong", "sub", "sup",
-                              "code", "small", "s"}
+                              "code", "small", "s", "mark", "q"}
              if isinstance(emphasis, (set, frozenset, list, tuple))
              else set())
     if "em" in kinds:
@@ -136,6 +138,10 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
         escaped = f"<small>{escaped}</small>"
     if "s" in kinds:
         escaped = f"<s>{escaped}</s>"
+    if "mark" in kinds:
+        escaped = f"<mark>{escaped}</mark>"
+    if "q" in kinds:
+        escaped = f"<q>{escaped}</q>"
     if "sub" in kinds:
         escaped = f"<sub>{escaped}</sub>"
     if "sup" in kinds:

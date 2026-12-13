@@ -338,7 +338,12 @@ that a work they care about has enough copies. Those are the product.
   ``text-decoration-line`` longhand, which wins over the
   shorthand) states the strikethrough under the same cascade
   and ``none`` switches it off over a tag or inheritance,
-  while underline/overline are not read. Font families,
+  while underline/overline are not read. ``<mark>``
+  (highlighted text) and ``<q>`` (an inline quotation) keep
+  their meaning the same way, as the allowlisted words
+  ``mark``/``q``; a ``cite`` attribute is never read, and the
+  browser shows the quotation marks, so the plain text gains
+  none. Font families,
   colours, and sizes from the book are still not read.
   Still
   missing: EPUB/PDF layout (CSS layout/positioning, visual
