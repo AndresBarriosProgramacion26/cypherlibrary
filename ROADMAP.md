@@ -24,7 +24,8 @@ backup/restore, safe shelf repair (`repair`), bad-days drills (`drill`), local p
 the reader, a first security-review package slice with a
 deterministic parser fuzzer, EPUB internal links, PDF
 internal links with the document outline, PDF inline
-images, and parallel chunk fetching).
+images, parallel chunk fetching, and speed-aware chunk
+scheduling).
 
 ## v0.1 — The seed (done; ~20% of the way to software v1.0)
 
@@ -252,9 +253,15 @@ that a work they care about has enough copies. Those are the product.
   stating they lack the chunk, first choice spreading among the
   claimants. A lying statement changes only the order — every
   source stays a fallback and every byte is hash-verified;
-  malformed bitmaps are ignored entry by entry. Still missing:
-  load/speed-aware scheduling (spreading knows rank weight and
-  stated availability, not actual load).
+  malformed bitmaps are ignored entry by entry. Speed-aware
+  first choice done (2026-12-13): stride scheduling by rank
+  weight scaled by each source's measured time to serve verified
+  chunks in this sync (EWMA seconds per byte, sub-5ms floored as
+  noise, at most a fourfold cut so a slow shelf keeps being
+  probed, unmeasured sources explored at full weight, in-flight
+  requests counting against the effective pass, solo choices
+  advancing no pass); measurements are per-sync only, never
+  persisted or gossiped.
 - [x] Catalog import/export (2026-12-12). First slice done (2026-12-12): catalog
   bundles (`export-catalog`/`import-catalog`, format
   `cypherlibrary-catalog-bundle/1`) move signed records, collections,

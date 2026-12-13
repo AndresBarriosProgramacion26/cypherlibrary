@@ -188,6 +188,110 @@ def _first_choice_pattern(source_count: int) -> list[int]:
     return pattern
 
 
+# A chunk served faster than this is "fast" full stop: below a few
+# milliseconds the measurement is scheduler noise (an in-process or
+# same-machine shelf), not a speed difference worth scheduling on.
+MIN_MEASURED_CHUNK_SECONDS = 0.005
+# How far measured slowness may cut a source's first-choice weight.
+# Bounded so a slow shelf is asked less, never starved: it keeps
+# being probed, its speed keeps being measured, and if it is the
+# only holder of a chunk nothing here delays asking it (fallbacks
+# and claiming order are unchanged).
+MAX_SPEED_PENALTY = 4.0
+
+
+class _FirstChoiceScheduler:
+    """Stride scheduling of chunk first choices, speed-aware.
+
+    Replaces asking by a fixed rank-weight pattern: each source
+    carries a pass value, the pool member with the smallest pass
+    is asked first, and its pass advances by ``1 / weight``.
+    Weight is rank weight (best-known source in the pool heaviest,
+    as ``_first_choice_pattern``) scaled by a measured-speed
+    factor: the time each source actually took to serve verified
+    chunks in this sync, as an exponentially weighted average of
+    seconds per byte. A source slower than the fastest measured
+    one is asked proportionally less, down to ``1 /
+    MAX_SPEED_PENALTY`` of its rank weight; a source not yet
+    measured (or measured once) keeps full weight, so every shelf
+    is explored before it is judged. Measurements live only for
+    this sync — speed is a property of the moment and the path,
+    not a reputation to persist — and only verified chunks count,
+    so a fast corrupt offer buys no speed credit. Thread-safe:
+    fetch workers choose and record concurrently.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._passes: dict[int, float] = {}
+        self._outstanding: dict[int, int] = {}
+        self._seconds_per_byte: dict[int, float] = {}
+        self._samples: dict[int, int] = {}
+
+    def record(self, source: int, seconds: float, nbytes: int) -> None:
+        if nbytes <= 0 or not math.isfinite(seconds) or seconds < 0:
+            return
+        sample = max(seconds, MIN_MEASURED_CHUNK_SECONDS) / nbytes
+        with self._lock:
+            previous = self._seconds_per_byte.get(source)
+            self._seconds_per_byte[source] = (
+                sample if previous is None
+                else 0.7 * previous + 0.3 * sample)
+            self._samples[source] = self._samples.get(source, 0) + 1
+
+    def _speed_factor(self, source: int) -> float:
+        # Caller holds the lock. Judged only once at least two
+        # sources have two samples each; until then everyone is
+        # explored at full rank weight.
+        qualified = [value for index, value
+                     in self._seconds_per_byte.items()
+                     if self._samples.get(index, 0) >= 2]
+        if len(qualified) < 2 or self._samples.get(source, 0) < 2:
+            return 1.0
+        fastest = min(qualified)
+        return max(1.0 / MAX_SPEED_PENALTY,
+                   min(1.0, fastest / self._seconds_per_byte[source]))
+
+    def choose(self, pool: list[int]) -> int:
+        """First choice among ``pool`` (source indices in
+        reputation order); only the first
+        ``MAX_PARALLEL_CHUNK_FETCHES`` take first choices, the
+        rest remain fallbacks. The caller must call ``done`` when
+        the first-choice attempt finishes: requests still in
+        flight count against a source's effective pass, so a slow
+        shelf does not collect a queue of first choices before its
+        first measured sample lands. A forced solo choice advances
+        no pass — serving alone is not a scheduling win to repay
+        when a competitor appears."""
+        candidates = pool[:MAX_PARALLEL_CHUNK_FETCHES]
+        with self._lock:
+            weights = [(len(candidates) - position)
+                       * self._speed_factor(source)
+                       for position, source in enumerate(candidates)]
+
+            def key(position_source):
+                position, source = position_source
+                effective = (
+                    self._passes.get(source, 0.0)
+                    + self._outstanding.get(source, 0)
+                    / weights[position])
+                return (effective, position)
+            position, chosen = min(enumerate(candidates), key=key)
+            if len(candidates) > 1:
+                self._passes[chosen] = (
+                    self._passes.get(chosen, 0.0)
+                    + 1.0 / weights[position])
+            self._outstanding[chosen] = (
+                self._outstanding.get(chosen, 0) + 1)
+            return chosen
+
+    def done(self, source: int) -> None:
+        """The first-choice attempt on ``source`` finished."""
+        with self._lock:
+            if self._outstanding.get(source, 0) > 0:
+                self._outstanding[source] -= 1
+
+
 def _availability_bitmap(manifest, chunks) -> str:
     """``1``/``0`` per chunk of ``manifest``, in manifest order:
     which of its chunks this shelf actually holds right now."""
@@ -2018,8 +2122,9 @@ class Node:
         stored_bytes = sum(len(c) for c in self.chunks.values())
         # Chunk first-choice spreading continues across works in one
         # sync, so many small works do not each restart on the best
-        # peer (see _first_choice_pattern).
-        spread_offset = 0
+        # peer, and speed measured on one work informs the next
+        # (see _FirstChoiceScheduler).
+        first_choice = _FirstChoiceScheduler()
         poisoned_works: set[str] = set()
         for work_id in self._fetch_order(wanted, pledged_works):
             candidates = wanted[work_id]
@@ -2083,10 +2188,7 @@ class Node:
                     needed.append((index, cid))
                 needed.sort(key=lambda item: (
                     _chunk_rarity(item[1], availability), item[0]))
-                todo = [(spread_offset + position, index, cid)
-                        for position, (index, cid) in enumerate(needed)]
-
-                spread_offset += len(todo)
+                todo = list(needed)
 
                 def fetch_one(task, manifest=manifest):
                     """One chunk, first choice spread across the
@@ -2099,7 +2201,7 @@ class Node:
                     caller folds the result (staged bytes,
                     corrupt-offer count, serving label) in on the
                     main thread."""
-                    ordinal, index, cid = task
+                    index, cid = task
                     rejected = 0
                     claiming, unknown, lacking = [], [], []
                     for i, entry in enumerate(availability):
@@ -2112,18 +2214,21 @@ class Node:
                         else:
                             lacking.append(i)
                     pool = claiming or unknown or lacking
-                    pattern = _first_choice_pattern(len(pool))
-                    first = pool[pattern[ordinal % len(pattern)]]
+                    first = first_choice.choose(pool)
                     order = [first] + [
                         i for i in claiming + unknown + lacking
                         if i != first
                     ]
                     for i in order:
                         source, label = sources[i], labels[i]
+                        started = time.monotonic()
                         try:
                             offered_chunk = source(cid)
                         except Exception:
                             offered_chunk = None
+                        elapsed = time.monotonic() - started
+                        if i == first:
+                            first_choice.done(first)
                         if offered_chunk is None:
                             continue
                         if (
@@ -2134,6 +2239,10 @@ class Node:
                             # Corrupt offer: count it, try the next peer.
                             rejected += 1
                             continue
+                        # Only a verified chunk earns speed credit:
+                        # a fast corrupt offer must not look fast.
+                        first_choice.record(
+                            i, elapsed, len(offered_chunk))
                         return cid, bytes(offered_chunk), label, rejected
                     return cid, None, None, rejected
 

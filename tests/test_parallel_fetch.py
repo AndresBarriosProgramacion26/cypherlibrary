@@ -88,11 +88,14 @@ def test_parallel_fetch_routes_around_corrupt_and_missing():
     reader = Node("reader")
     report = reader.sync_from_many([corrupt, honest])
     assert report["works"] == 1
-    # Corrupt offers are counted when that peer is asked: first
-    # choice rotates by rank weight (corrupt, honest, corrupt, ...),
-    # so of its six corrupt chunks it is asked first for four; the
-    # other two are served by honest without touching it.
-    assert report["rejected"] == 4
+    # Corrupt offers are counted when that peer is asked. First
+    # choice rotates by rank weight, shifted by requests still in
+    # flight (honest is also serving the chunks corrupt lacks), so
+    # of its six corrupt chunks it is asked first for most but not
+    # necessarily all; chunks where honest is first choice never
+    # touch it. The exact split is timing-dependent under parallel
+    # fetching; routing around every corrupt offer is not.
+    assert 4 <= report["rejected"] <= 6
     assert reader.get_work(record.work_id) == data
 
 

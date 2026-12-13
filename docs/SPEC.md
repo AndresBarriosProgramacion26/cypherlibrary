@@ -140,8 +140,16 @@ signed payload and still verify as legacy, unversioned lists.
   only: a peer may lie either way, so every source stays a
   fallback, malformed bitmaps are ignored entry by entry (an
   older peer stating nothing leaves every status unknown, never
-  absence), and verification is unchanged. Spreading still does
-  not know actual load or speed. A work no peer completes stays
+  absence), and verification is unchanged. First choice is
+  speed-aware within the sync: stride scheduling by rank weight
+  scaled by each source's measured time to serve verified chunks
+  (exponentially weighted seconds per byte, sub-5ms serves floored
+  as noise, a slower source's weight cut at most fourfold, an
+  unmeasured source explored at full weight, requests in flight
+  counting against the effective pass, a forced solo choice
+  advancing no pass). Only verified chunks earn speed credit, and
+  measurements are not persisted — speed is a property of the
+  moment and the path, not a reputation. A work no peer completes stays
   *pending* (`pending.json` plus its verified chunks): never pinned
   or served as held, and the next sync fetches only its missing
   chunks. Pending storage has its own caps (work count and
