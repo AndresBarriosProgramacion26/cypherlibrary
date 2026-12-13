@@ -258,7 +258,8 @@ that a work they care about has enough copies. Those are the product.
   style; the ``align`` attribute is a hint any rule beats), in
   XHTML and HTML-fallback chapters alike. At-rules (``@media``,
   ``@import``), combinators, pseudo-classes, attribute
-  selectors, and every property but ``text-align`` are not read,
+  selectors, and every property but ``text-align``/
+  ``vertical-align`` (below) are not read,
   so no book CSS text reaches the page and no sheet can make the
   reader fetch anything. EPUB emphasis done (2026-12-13):
   ``<em>``/``<i>`` and ``<strong>``/``<b>`` keep their emphasis
@@ -274,8 +275,18 @@ that a work they care about has enough copies. Those are the product.
   table cells, nested with emphasis and with each other, XHTML
   and HTML-fallback alike, an unclosed tag ending with its
   block — as the allowlisted words ``sub``/``sup`` rebuilt
-  around escaped text. CSS ``vertical-align`` (how some books
-  raise a marker without ``<sup>``) is not read yet. EPUB
+  around escaped text. EPUB CSS vertical-align done
+  (2026-12-13): a marker raised by ``vertical-align: super``
+  (or lowered by ``sub``) — inline or as a stylesheet class,
+  the shape many books use instead of ``<sup>`` — keeps its
+  position under the same cascade as alignment (specificity,
+  source order, ``!important``), in links and table cells,
+  XHTML and HTML-fallback alike, an unclosed span ending with
+  its block; ``baseline`` puts a raised/lowered run back on
+  the line and a stated position wins over the tag's default
+  and any inherited one, while lengths, percentages, and
+  table-cell values (``top``/``middle``/…) state layout this
+  reader does not render and are not read. EPUB
   ordered lists done (2026-12-13): steps and references keep
   their numbers in the reader instead of flattening into
   bullets — ``ol start``, ``li value``, and ``reversed``

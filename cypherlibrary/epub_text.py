@@ -77,9 +77,10 @@ MAX_LINK_HREF = 2_048
 MAX_CELLS_PER_ROW = 64
 MAX_COLSPAN = 64
 MAX_ROWSPAN = 1000
-# Stylesheets are read only to recover stated text alignment (see
-# _parse_css_alignment): bounded in count, per-sheet and total
-# bytes, and rules kept, like every other hostile input here.
+# Stylesheets are read only to recover stated text alignment and
+# raised/lowered position (see _parse_css_rules): bounded in
+# count, per-sheet and total bytes, and rules kept, like every
+# other hostile input here.
 MAX_STYLESHEETS_PER_CHAPTER = 16
 MAX_STYLESHEET_BYTES = 512 * 1024
 MAX_TOTAL_STYLESHEET_BYTES = 4 * 1024 * 1024
@@ -183,8 +184,10 @@ class EpubEmphasis:
 # title, a thought, a foreign word — and a raised footnote marker
 # or a lowered formula index is not the same text flattened onto
 # the line, so losing them loses information a screen reader also
-# announces; everything else about the book's inline markup
-# (fonts, colours, sizes, CSS ``vertical-align``) stays unread.
+# announces; a marker raised by CSS ``vertical-align`` instead of
+# a ``<sup>`` tag states the same position and is read the same
+# way (see _vertical_align); everything else about the book's
+# inline markup (fonts, colours, sizes) stays unread.
 _EMPHASIS_KINDS = frozenset({"em", "strong", "sub", "sup"})
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
@@ -198,9 +201,22 @@ def _clean_emphasis(emphasis) -> frozenset:
     return frozenset(emphasis) & _EMPHASIS_KINDS
 
 
-def _emphasis_for(tag: str, current: frozenset) -> frozenset:
+def _emphasis_for(tag: str, current: frozenset,
+                  vertical: str = "") -> frozenset:
+    """The emphasis/position inside one element: its tag's kind,
+    with a stated CSS ``vertical-align`` winning over both the
+    tag's default position and any inherited one, as in a
+    browser (``<sup style="vertical-align: baseline">`` sits on
+    the line; a ``super`` span inside a ``<sub>`` is raised, not
+    both). ``vertical`` is "", "sup", "sub", or "baseline" —
+    already reduced from the book's CSS by ``_vertical_align``."""
     kind = _EMPHASIS_TAGS.get(tag)
-    return current | {kind} if kind else current
+    result = current | {kind} if kind else current
+    if vertical == "baseline":
+        return result - {"sub", "sup"}
+    if vertical in ("sub", "sup"):
+        return (result - {"sub", "sup"}) | {vertical}
+    return result
 
 
 _PARAGRAPH_KINDS = {
@@ -234,34 +250,52 @@ def _list_int(value) -> int | None:
     return number if -1_000_000 <= number <= 1_000_000 else None
 
 
-def _text_align_declaration(declarations: str) -> tuple[str, bool]:
-    """The ``text-align`` a declaration block states, as
-    (alignment, important), or ("", False). An ``!important``
-    declaration beats a normal one wherever it sits; within one
-    importance the last valid declaration wins and invalid ones are
-    ignored, as in a browser. Every other property is dropped —
-    alignment is the only thing read from a book's CSS."""
+def _css_declaration(declarations: str, prop: str,
+                     allowed) -> tuple[str, bool]:
+    """The ``prop`` a declaration block states, as (value,
+    important), or ("", False), keeping only values in
+    ``allowed``. An ``!important`` declaration beats a normal one
+    wherever it sits; within one importance the last valid
+    declaration wins and invalid ones are ignored, as in a
+    browser. Every other property is dropped — ``text-align``
+    and ``vertical-align`` are the only things read from a
+    book's CSS, and only as allowlisted words."""
     found = ("", False)
     for declaration in declarations[:8192].split(";"):
-        prop, sep, value = declaration.partition(":")
-        if not sep or prop.strip().lower() != "text-align":
+        name, sep, value = declaration.partition(":")
+        if not sep or name.strip().lower() != prop:
             continue
         value = value.strip().lower()
         important = value.endswith("!important")
         if important:
             value = value[:-len("!important")].strip()
-        if value in _ALIGNMENTS and (important or not found[1]):
+        if value in allowed and (important or not found[1]):
             found = (value, important)
     return found
 
 
+def _text_align_declaration(declarations: str) -> tuple[str, bool]:
+    return _css_declaration(declarations, "text-align", _ALIGNMENTS)
+
+
+# The only vertical positions a run may carry: ``super`` and
+# ``sub`` raise/lower it like ``<sup>``/``<sub>``; ``baseline``
+# puts a raised/lowered run back on the line. Lengths,
+# percentages, and the table-cell values (top/middle/bottom/…)
+# state layout this reader does not render and are not read.
+_VERTICAL_ALIGNMENTS = {"super": "sup", "sub": "sub",
+                        "baseline": "baseline"}
+
+
 @dataclass(frozen=True)
 class _CssAlignRule:
-    """One stylesheet rule reduced to what alignment needs: a
-    simple selector (element, classes, id — no combinators,
-    pseudo-classes, or attribute selectors; a rule using those is
-    not read), the alignment it states, and its place in the
-    cascade. Nothing else of the stylesheet is kept."""
+    """One stylesheet rule reduced to what alignment/position
+    needs: a simple selector (element, classes, id — no
+    combinators, pseudo-classes, or attribute selectors; a rule
+    using those is not read), the property it states
+    (``text-align`` or ``vertical-align``) and its allowlisted
+    value, and its place in the cascade. Nothing else of the
+    stylesheet is kept."""
 
     tag: str  # element name, "*" or "" for any element
     classes: frozenset
@@ -269,6 +303,7 @@ class _CssAlignRule:
     value: str
     important: bool
     order: int
+    prop: str = "text-align"
 
     @property
     def specificity(self) -> tuple[int, int, int]:
@@ -281,14 +316,15 @@ _CSS_SELECTOR = re.compile(
 _CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 
 
-def _parse_css_alignment(text: str, order: int) -> list:
-    """The alignment rules in one stylesheet, in source order
-    starting at ``order`` (so later sheets cascade after earlier
-    ones). At-rules (``@media``, ``@import``, …) are skipped
-    whole — nothing is fetched and no conditional layout is
-    evaluated — as is any rule whose selector is not a simple
+def _parse_css_rules(text: str, order: int) -> list:
+    """The alignment/position rules in one stylesheet, in source
+    order starting at ``order`` (so later sheets cascade after
+    earlier ones). At-rules (``@media``, ``@import``, …) are
+    skipped whole — nothing is fetched and no conditional layout
+    is evaluated — as is any rule whose selector is not a simple
     element/class/id selector or which states no valid
-    ``text-align``. Bounded at ``MAX_CSS_RULES`` rules."""
+    ``text-align``/``vertical-align``. Bounded at
+    ``MAX_CSS_RULES`` rules across both properties."""
     text = _CSS_COMMENT.sub("", text[:MAX_STYLESHEET_BYTES])
     rules: list = []
     position = 0
@@ -318,10 +354,17 @@ def _parse_css_alignment(text: str, order: int) -> list:
         closing = text.find("}", opening)
         if closing < 0:
             break
-        value, important = _text_align_declaration(
-            text[opening + 1:closing])
+        declarations = text[opening + 1:closing]
+        stated = []
+        for prop, allowed in (("text-align", _ALIGNMENTS),
+                              ("vertical-align",
+                               _VERTICAL_ALIGNMENTS)):
+            value, important = _css_declaration(
+                declarations, prop, allowed)
+            if value:
+                stated.append((prop, value, important))
         position = closing + 1
-        if not value:
+        if not stated:
             continue
         for selector in selector_text.split(",")[:32]:
             match = _CSS_SELECTOR.match(selector.strip())
@@ -334,25 +377,32 @@ def _parse_css_alignment(text: str, order: int) -> list:
                 r"#[A-Za-z0-9_-]+", match.group(2))]
             if len(ids) > 1:
                 continue
-            rules.append(_CssAlignRule(
-                tag=(match.group(1) or "").lower(), classes=classes,
-                element_id=ids[0] if ids else "", value=value,
-                important=important, order=order))
-            order += 1
+            for prop, value, important in stated:
+                rules.append(_CssAlignRule(
+                    tag=(match.group(1) or "").lower(),
+                    classes=classes,
+                    element_id=ids[0] if ids else "", value=value,
+                    important=important, order=order, prop=prop))
+                order += 1
+                if len(rules) >= MAX_CSS_RULES:
+                    break
             if len(rules) >= MAX_CSS_RULES:
                 break
     return rules
 
 
-def _sheet_alignment(rules: list, tag: str, class_attr: str | None,
-                     element_id: str | None) -> tuple[str, bool]:
-    """The alignment the chapter's stylesheets state for one
+def _sheet_value(rules: list, prop: str, tag: str,
+                 class_attr: str | None,
+                 element_id: str | None) -> tuple[str, bool]:
+    """The ``prop`` value the chapter's stylesheets state for one
     element: ``!important`` first, then specificity (id over class
     over element), then source order, as in a browser."""
     classes = frozenset((class_attr or "").split()[:64])
     best: tuple | None = None
     found = ("", False)
     for rule in rules:
+        if rule.prop != prop:
+            continue
         if rule.tag not in ("", "*") and rule.tag != tag:
             continue
         if rule.element_id and rule.element_id != (element_id or ""):
@@ -377,8 +427,8 @@ def _alignment(style: str | None, align_attr: str | None,
     ``!important`` beats a normal inline style; an inline
     ``!important`` beats everything."""
     inline, inline_important = _text_align_declaration(style or "")
-    sheet, sheet_important = _sheet_alignment(
-        rules or [], tag, class_attr, element_id)
+    sheet, sheet_important = _sheet_value(
+        rules or [], "text-align", tag, class_attr, element_id)
     if inline and inline_important:
         return inline
     if sheet and sheet_important:
@@ -389,6 +439,31 @@ def _alignment(style: str | None, align_attr: str | None,
         return sheet
     attr = (align_attr or "").strip().lower()
     return attr if attr in _ALIGNMENTS else ""
+
+
+def _vertical_align(style: str | None,
+                    rules: list | None = None, tag: str = "",
+                    class_attr: str | None = None,
+                    element_id: str | None = None) -> str:
+    """An element's stated CSS ``vertical-align``, reduced to
+    "sup", "sub", "baseline", or "" when it states none this
+    reader honours, under the same cascade as alignment: a
+    normal inline style beats normal rules, a stylesheet
+    ``!important`` beats a normal inline style, an inline
+    ``!important`` beats everything."""
+    inline, inline_important = _css_declaration(
+        style or "", "vertical-align", _VERTICAL_ALIGNMENTS)
+    sheet, sheet_important = _sheet_value(
+        rules or [], "vertical-align", tag, class_attr, element_id)
+    if inline and inline_important:
+        value = inline
+    elif sheet and sheet_important:
+        value = sheet
+    elif inline:
+        value = inline
+    else:
+        value = sheet
+    return _VERTICAL_ALIGNMENTS.get(value, "")
 
 
 @dataclass
@@ -897,6 +972,7 @@ def _inline_flow(
     buffer: _FlowBuffer,
     href: str | None = None,
     emphasis: frozenset = frozenset(),
+    rules: list | None = None,
 ) -> None:
     """Append an inline element's text, links, and images to
     ``buffer`` in document order. The element has no block
@@ -908,7 +984,11 @@ def _inline_flow(
     paragraph there as any image does."""
     if _local_name(element.tag) == "a":
         href = _link_href(element) or href
-    emphasis = _emphasis_for(_local_name(element.tag), emphasis)
+    tag = _local_name(element.tag)
+    emphasis = _emphasis_for(
+        tag, emphasis,
+        _vertical_align(element.get("style"), rules, tag,
+                        element.get("class"), element.get("id")))
     _append_text(buffer, element.text or "", href, emphasis)
     for child in element:
         tag = _local_name(child.tag)
@@ -924,10 +1004,10 @@ def _inline_flow(
                 buffer.append(image)
             elif any(_local_name(d.tag) == "image"
                      for d in child.iter()):
-                _inline_flow(child, buffer, href, emphasis)
+                _inline_flow(child, buffer, href, emphasis, rules)
             # else: a refused/empty drawing shows nothing
         else:
-            _inline_flow(child, buffer, href, emphasis)
+            _inline_flow(child, buffer, href, emphasis, rules)
         _append_text(buffer, child.tail or "", href, emphasis)
 
 
@@ -938,7 +1018,8 @@ _CELL_BLOCK_TAGS = _BLOCK_TAGS | {
 
 
 def _cell_runs(element, images: list, href: str | None = None,
-               emphasis: frozenset = frozenset()) -> list:
+               emphasis: frozenset = frozenset(),
+               rules: list | None = None) -> list:
     """A cell's words as raw (text, href, emphasis) runs. Blocks inside a
     cell (paragraphs, list items, quotations) flatten into the
     cell separated by spaces — a cell is one place in the grid,
@@ -952,7 +1033,11 @@ def _cell_runs(element, images: list, href: str | None = None,
     def walk(node, href, emphasis) -> None:
         if _local_name(node.tag) == "a":
             href = _link_href(node) or href
-        emphasis = _emphasis_for(_local_name(node.tag), emphasis)
+        node_tag = _local_name(node.tag)
+        emphasis = _emphasis_for(
+            node_tag, emphasis,
+            _vertical_align(node.get("style"), rules, node_tag,
+                            node.get("class"), node.get("id")))
         if node.text:
             runs.append((node.text, href, emphasis))
         for child in node:
@@ -973,7 +1058,7 @@ def _cell_runs(element, images: list, href: str | None = None,
             elif tag == "table":
                 runs.append((" ", href, emphasis))
                 runs.extend(_nested_table_runs(
-                    child, images, href, emphasis))
+                    child, images, href, emphasis, rules))
                 runs.append((" ", href, emphasis))
             elif tag in _CELL_BLOCK_TAGS:
                 runs.append((" ", href, emphasis))
@@ -989,7 +1074,8 @@ def _cell_runs(element, images: list, href: str | None = None,
 
 
 def _row_cells_xml(tr, images: list,
-                   emphasis: frozenset = frozenset()) -> list:
+                   emphasis: frozenset = frozenset(),
+                   rules: list | None = None) -> list:
     """A ``tr`` element's ``(header, runs, colspan, rowspan)``
     cells. Words sitting
     in the row outside any cell become a plain cell of their own
@@ -1011,14 +1097,14 @@ def _row_cells_xml(tr, images: list,
             flush_stray()
             cells.append((tag == "th",
                           _cell_runs(child, images,
-                                     emphasis=emphasis),
+                                     emphasis=emphasis, rules=rules),
                           _span(child.get("colspan"), MAX_COLSPAN),
                           _span(child.get("rowspan"), MAX_ROWSPAN)))
         elif tag == "table":
             flush_stray()
             cells.append((False,
                           _nested_table_runs(child, images, None,
-                                             emphasis),
+                                             emphasis, rules),
                           1, 1))
         elif tag in _SKIP_TAGS:
             pass
@@ -1032,7 +1118,7 @@ def _row_cells_xml(tr, images: list,
                 images.append(image)
         else:
             stray.extend(_cell_runs(child, images,
-                                    emphasis=emphasis))
+                                    emphasis=emphasis, rules=rules))
         if child.tail:
             stray.append((child.tail, None, emphasis))
     flush_stray()
@@ -1040,7 +1126,8 @@ def _row_cells_xml(tr, images: list,
 
 
 def _table_parts_xml(table,
-                     emphasis: frozenset = frozenset()) -> list:
+                     emphasis: frozenset = frozenset(),
+                     rules: list | None = None) -> list:
     """A table's parts in order: ``("caption", runs, images)`` and
     ``("row", raw_cells, images)``. Sections (thead/tbody/tfoot)
     are transparent, a caption stays a paragraph of its own, a
@@ -1065,21 +1152,21 @@ def _table_parts_xml(table,
                 images: list = []
                 parts.append(("caption",
                               _cell_runs(child, images,
-                                         emphasis=emphasis),
+                                         emphasis=emphasis, rules=rules),
                               images))
             elif tag in ("thead", "tbody", "tfoot", "table"):
                 walk(child)
             elif tag == "tr":
                 images = []
                 parts.append(("row",
-                              _row_cells_xml(child, images, emphasis),
+                              _row_cells_xml(child, images, emphasis, rules),
                               images))
             elif tag in ("td", "th"):
                 images = []
                 parts.append(("row", [(tag == "th",
                                         _cell_runs(
                                             child, images,
-                                            emphasis=emphasis),
+                                            emphasis=emphasis, rules=rules),
                                         _span(child.get("colspan"),
                                               MAX_COLSPAN),
                                         _span(child.get("rowspan"),
@@ -1092,7 +1179,7 @@ def _table_parts_xml(table,
             else:
                 images = []
                 stray_part(_cell_runs(child, images,
-                                      emphasis=emphasis), images)
+                                      emphasis=emphasis, rules=rules), images)
             if child.tail and child.tail.strip():
                 stray_part([(child.tail, None, emphasis)], [])
 
@@ -1101,7 +1188,8 @@ def _table_parts_xml(table,
 
 
 def _nested_table_runs(table, images: list, href,
-                       emphasis: frozenset = frozenset()) -> list:
+                       emphasis: frozenset = frozenset(),
+                       rules: list | None = None) -> list:
     """A table inside a cell, flattened to runs for that cell:
     caption and rows separated with ``"; "``, cells with
     ``" | "``, empty rows skipped, images handed to the outer
@@ -1109,7 +1197,7 @@ def _nested_table_runs(table, images: list, href,
     reads as text, which is the honest limit here."""
     runs: list = []
     for kind, payload, part_images in _table_parts_xml(
-            table, emphasis):
+            table, emphasis, rules):
         images.extend(part_images)
         if kind == "caption":
             part_runs = list(payload)
@@ -1135,9 +1223,11 @@ def _nested_table_runs(table, images: list, href,
 
 
 def _table_blocks_xml(table,
-                      emphasis: frozenset = frozenset()) -> list:
+                      emphasis: frozenset = frozenset(),
+                      rules: list | None = None) -> list:
     blocks: list = []
-    for kind, payload, images in _table_parts_xml(table, emphasis):
+    for kind, payload, images in _table_parts_xml(
+            table, emphasis, rules):
         if kind == "caption":
             paragraph = _paragraph_from_runs(payload)
             if paragraph is not None:
@@ -1156,7 +1246,11 @@ def _blocks_from_xml(root: ElementTree.Element,
                 list_ctx: list | None = None,
                 pending: list | None = None) -> list:
         tag = _local_name(element.tag)
-        emphasis = _emphasis_for(tag, emphasis)
+        emphasis = _emphasis_for(
+            tag, emphasis,
+            _vertical_align(element.get("style"), rules, tag,
+                            element.get("class"),
+                            element.get("id")))
         # Alignment inherits: a centred container centres the
         # blocks inside it unless a block states its own.
         align = _alignment(element.get("style"),
@@ -1190,21 +1284,23 @@ def _blocks_from_xml(root: ElementTree.Element,
             pending = [list_ctx[0], value, False, list_ctx[3]]
             list_ctx[3] = False
         if tag == "table":
-            return _table_blocks_xml(element, emphasis)
+            return _table_blocks_xml(element, emphasis, rules)
         if tag == "tr":
             images: list = []
             return _row_blocks(
-                _row_cells_xml(element, images, emphasis), images)
+                _row_cells_xml(element, images, emphasis, rules),
+                images)
         if tag in ("td", "th"):
             # A cell with no row around it reads as a paragraph.
             images = []
             paragraph = _paragraph_from_runs(
-                _cell_runs(element, images, emphasis=emphasis),
+                _cell_runs(element, images, emphasis=emphasis, rules=rules),
                 _resolve_kind("p", context), align)
             return ([paragraph] if paragraph is not None else []) + images
         if tag in _BLOCK_TAGS and not _has_block_descendant(element):
             buffer: _FlowBuffer = []
-            _inline_flow(element, buffer, emphasis=emphasis)
+            _inline_flow(element, buffer, emphasis=emphasis,
+                         rules=rules)
             blocks: list = []
             _flush_flow(buffer, blocks, _resolve_kind(tag, context),
                         align, pending)
@@ -1236,9 +1332,11 @@ def _blocks_from_xml(root: ElementTree.Element,
                     buffer.append(image)
                 elif any(_local_name(d.tag) == "image"
                          for d in child.iter()):
-                    _inline_flow(child, buffer, emphasis=emphasis)
+                    _inline_flow(child, buffer, emphasis=emphasis,
+                                 rules=rules)
             else:
-                _inline_flow(child, buffer, emphasis=emphasis)
+                _inline_flow(child, buffer, emphasis=emphasis,
+                                 rules=rules)
             _append_text(buffer, child.tail or "", emphasis=emphasis)
         _flush_flow(buffer, blocks, context, align,
                     pending if context == "li" else None)
@@ -1339,7 +1437,10 @@ class _TextHTMLParser(HTMLParser):
         self.title = ""
         self._buffer: list = []  # raw (text, href, emphasis) runs
         self._link_stack: list = []
-        self._emphasis_stack: list = []  # open em/strong kinds
+        # Open emphasis/position entries, (tag, kind): kind is
+        # em/strong/sub/sup from a tag, or vsup/vsub/baseline
+        # from a stated CSS vertical-align on that element.
+        self._emphasis_stack: list = []
         self._skip_depth = 0
         self._in_title = False
         self._svg_stack: list = []  # elements of the drawing being read
@@ -1370,6 +1471,46 @@ class _TextHTMLParser(HTMLParser):
             if align:
                 return align
         return ""
+
+    def _current_emphasis(self) -> frozenset:
+        """The emphasis/position open elements state, in order:
+        a CSS-raised/lowered run replaces any inherited position
+        and ``baseline`` returns to the line, while nested
+        ``<sub>``/``<sup>`` tags keep both, as in the XML path."""
+        result: frozenset = frozenset()
+        for _tag, kind in self._emphasis_stack:
+            if kind == "baseline":
+                result = result - {"sub", "sup"}
+            elif kind in ("vsup", "vsub"):
+                result = (result - {"sub", "sup"}) | {kind[1:]}
+            else:
+                result = result | {kind}
+        return result
+
+    def _push_emphasis(self, tag, values: dict) -> None:
+        kind = _EMPHASIS_TAGS.get(tag)
+        if kind:
+            self._emphasis_stack.append((tag, kind))
+        vertical = _vertical_align(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if vertical:
+            marker = {"sup": "vsup", "sub": "vsub"}.get(
+                vertical, vertical)
+            self._emphasis_stack.append((tag, marker))
+
+    def _pop_emphasis(self, tag) -> None:
+        # Remove the innermost element's entries (its tag kind
+        # and/or vertical marker, pushed together).
+        for position in range(
+                len(self._emphasis_stack) - 1, -1, -1):
+            if self._emphasis_stack[position][0] == tag:
+                start = position
+                while (start > 0 and self._emphasis_stack[
+                        start - 1][0] == tag):
+                    start -= 1
+                del self._emphasis_stack[start:position + 1]
+                return
 
     def _flush(self, kind: str | None = None) -> None:
         effective = kind or self._effective_kind()
@@ -1607,7 +1748,7 @@ class _TextHTMLParser(HTMLParser):
         self._sheet_count += 1
         order = (self._css_rules[-1].order + 1
                  if self._css_rules else 0)
-        self._css_rules.extend(_parse_css_alignment(text, order))
+        self._css_rules.extend(_parse_css_rules(text, order))
         del self._css_rules[MAX_CSS_RULES:]
 
     def handle_starttag(self, tag, attrs):
@@ -1635,9 +1776,11 @@ class _TextHTMLParser(HTMLParser):
             self._svg_root = self._svg_element(tag, attrs)
             self._svg_stack = [self._svg_root]
         elif tag == "a" and not self._skip_depth:
-            href = (dict(attrs).get("href") or "").strip()
+            values = dict(attrs)
+            href = (values.get("href") or "").strip()
             self._link_stack.append(
                 href if href and len(href) <= MAX_LINK_HREF else None)
+            self._push_emphasis(tag, values)
         elif tag in ("img", "image") and not self._skip_depth:
             values = dict(attrs)
             src = (values.get("src") or values.get("href")
@@ -1648,7 +1791,8 @@ class _TextHTMLParser(HTMLParser):
                     -1, src, _clean_text(alt)[:MAX_IMAGE_ALT]))
         elif tag == "link":
             # A linked stylesheet inside the archive, read only
-            # for its alignment rules; the loader refuses anything
+            # for its alignment/position rules; the loader
+            # refuses anything
             # outside the book. Met in the head, so it is in force
             # before the first block.
             values = dict(attrs)
@@ -1665,7 +1809,7 @@ class _TextHTMLParser(HTMLParser):
         elif tag == "title":
             self._in_title = True
         elif tag in _EMPHASIS_TAGS and not self._skip_depth:
-            self._emphasis_stack.append(_EMPHASIS_TAGS[tag])
+            self._push_emphasis(tag, dict(attrs))
         elif (tag in ("table", "tr", "td", "th", "caption", "thead",
                       "tbody", "tfoot", "col", "colgroup")
               and not self._skip_depth):
@@ -1710,6 +1854,7 @@ class _TextHTMLParser(HTMLParser):
                 values.get("style"), values.get("align"),
                 self._css_rules, tag, values.get("class"),
                 values.get("id")), pending))
+            self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
                 and not self._tables:
             self._flush()
@@ -1737,9 +1882,15 @@ class _TextHTMLParser(HTMLParser):
                 values.get("style"), values.get("align"),
                 self._css_rules, tag, values.get("class"),
                 values.get("id")), None))
+            self._push_emphasis(tag, values)
         elif tag in ("br", "div", "section", "article", "ul", "ol",
                      "dl"):
             self._flush()
+        elif not self._skip_depth:
+            # Any other inline element (span, code, small, …)
+            # states nothing unless its class/style raises or
+            # lowers it — the footnote-marker shape.
+            self._push_emphasis(tag, dict(attrs))
 
     def handle_endtag(self, tag):
         if self._svg_stack:
@@ -1760,13 +1911,9 @@ class _TextHTMLParser(HTMLParser):
         if tag == "a":
             if self._link_stack:
                 self._link_stack.pop()
+            self._pop_emphasis(tag)
         elif tag in _EMPHASIS_TAGS:
-            kind = _EMPHASIS_TAGS[tag]
-            for position in range(
-                    len(self._emphasis_stack) - 1, -1, -1):
-                if self._emphasis_stack[position] == kind:
-                    del self._emphasis_stack[position]
-                    break
+            self._pop_emphasis(tag)
         elif tag == "style" and self._style_capture is not None:
             self._add_stylesheet("".join(self._style_capture))
             self._style_capture = None
@@ -1810,11 +1957,14 @@ class _TextHTMLParser(HTMLParser):
         elif tag in ("div", "section", "article", "dl"):
             # A definition list ends any term/description it left
             # unclosed, as a list ends its items.
+            self._pop_emphasis(tag)
             self._flush()
             for position in range(len(self._block_stack) - 1, -1, -1):
                 if self._block_stack[position][0] == tag:
                     del self._block_stack[position:]
                     break
+        else:
+            self._pop_emphasis(tag)
 
     def handle_data(self, data):
         if self._style_capture is not None:
@@ -1833,7 +1983,7 @@ class _TextHTMLParser(HTMLParser):
             self.title += data  # <title> lives inside the skipped <head>
         elif not self._skip_depth:
             href = self._link_stack[-1] if self._link_stack else None
-            emphasis = frozenset(self._emphasis_stack)
+            emphasis = self._current_emphasis()
             if (self._tables and self._tables[-1]["implicit"]
                     and self._tables[-1]["row"] is None
                     and self._tables[-1]["cell"] is None):
@@ -1897,7 +2047,7 @@ def _xml_stylesheet_rules(root, stylesheet_loader) -> list:
             continue
         sheets += 1
         order = rules[-1].order + 1 if rules else 0
-        rules.extend(_parse_css_alignment(text, order))
+        rules.extend(_parse_css_rules(text, order))
         del rules[MAX_CSS_RULES:]
     return rules
 

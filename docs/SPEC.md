@@ -365,8 +365,13 @@ pseudo-classes, and every other property are not read, alignment
 inherits from a container unless the block states its own;
 emphasis/position survives only as a subset of {``em``,
 ``strong``, ``sub``, ``sup``} — ``<em>``/``<i>``,
-``<strong>``/``<b>``, and ``<sub>``/``<sup>`` (footnote markers,
-formula indices; CSS ``vertical-align`` is not read), nested,
+``<strong>``/``<b>``, ``<sub>``/``<sup>``, and a stated CSS
+``vertical-align`` of ``super``/``sub``/``baseline`` (inline or
+stylesheet class, same cascade as alignment; lengths,
+percentages, and table-cell values are not read; a stated
+position wins over the tag's default and any inherited one,
+``baseline`` returning the run to the line) for footnote
+markers and formula indices, nested,
 around and inside links and table cells, wrapping whole
 blocks, in XHTML and HTML-fallback chapters alike (an unclosed
 tag ends with its block or cell) — and the reader rebuilds it around

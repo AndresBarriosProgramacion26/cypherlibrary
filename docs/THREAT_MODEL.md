@@ -288,12 +288,15 @@ says plainly which is which.
   and byte caps (external/escaping references and
   manifest-contradicted members load nothing, ``@import`` is
   skipped whole), and only simple element/class/id selectors
-  and the ``text-align`` property are read, so alignment cannot
-  smuggle declarations — or a fetch — into the reader. Emphasis
+  and the ``text-align``/``vertical-align`` properties are
+  read, so alignment/position cannot smuggle declarations —
+  or a fetch — into the reader. Emphasis
   likewise survives only as a subset of {``em``, ``strong``,
   ``sub``, ``sup``} parsed out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>`` tags
-  (attributes on them are never read) and rebuilt around
+  and ``vertical-align: super``/``sub``/``baseline``
+  declarations (other attributes and values are never read)
+  and rebuilt around
   escaped text, so a hostile book cannot turn emphasis into
   markup; an unclosed tag ends with its block or cell instead
   of restyling the chapter. A list marker likewise survives
