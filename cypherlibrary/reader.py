@@ -604,7 +604,8 @@ class Reader:
             # the extraction cap does — text past the budget and
             # everything placed after it stays out.
             cut = False
-            in_list = False
+            in_list = ""  # "ul"/"ol" while a list is open
+            list_numbered = False  # an item carried its number
             in_table = False
             for block in chapter.blocks:
                 is_item = (isinstance(block, str)
@@ -612,8 +613,9 @@ class Reader:
                 is_row = (isinstance(block, str)
                           and getattr(block, "kind", "p") == "tr")
                 if in_list and not is_item:
-                    parts.append("</ul>")
-                    in_list = False
+                    parts.append(f"</{in_list}>")
+                    in_list = ""
+                    list_numbered = False
                 if in_table and not is_row:
                     parts.append("</table></div>")
                     in_table = False
@@ -640,11 +642,46 @@ class Reader:
                             in_table = True
                         parts.append(_row_html(block, inner))
                     elif is_item:
-                        if not in_list:
-                            parts.append("<ul>")
-                            in_list = True
-                        parts.append(
-                            f"<li{_align_attr(block)}>{inner}</li>")
+                        # An ordered list keeps its numbers: the
+                        # extraction counted each item (start,
+                        # value, reversed), and the value rides
+                        # here so a screen reader announces the
+                        # book's own numbering. A continuation
+                        # paragraph of a numbered item reads as a
+                        # paragraph, never as a renumbered item.
+                        list_kind = getattr(block, "list_kind", "")
+                        if list_kind not in ("ul", "ol"):
+                            list_kind = "ul"
+                        value = getattr(block, "list_value", None)
+                        if not isinstance(value, int) or isinstance(
+                                value, bool):
+                            value = None
+                        if (list_kind == "ol" and value is None
+                                and in_list == "ol" and list_numbered):
+                            parts.append("</ol>")
+                            in_list = ""
+                            list_numbered = False
+                            parts.append(
+                                f"<p{_align_attr(block)}>{inner}</p>")
+                        else:
+                            if in_list and (in_list != list_kind
+                                            or getattr(block,
+                                                       "list_new",
+                                                       False)):
+                                parts.append(f"</{in_list}>")
+                                in_list = ""
+                                list_numbered = False
+                            if not in_list:
+                                parts.append(f"<{list_kind}>")
+                                in_list = list_kind
+                            marker = (f' value="{value}"'
+                                      if list_kind == "ol"
+                                      and value is not None else "")
+                            if value is not None:
+                                list_numbered = True
+                            parts.append(
+                                f"<li{marker}{_align_attr(block)}>"
+                                f"{inner}</li>")
                     else:
                         # A row the budget cuts mid-way reads as
                         # its escaped plain text, never as half a
@@ -672,7 +709,7 @@ class Reader:
                         "</figure>"
                     )
             if in_list:
-                parts.append("</ul>")
+                parts.append(f"</{in_list}>")
             if in_table:
                 parts.append("</table></div>")
             if cut:

@@ -296,7 +296,11 @@ says plainly which is which.
   (attributes on them are never read) and rebuilt around
   escaped text, so a hostile book cannot turn emphasis into
   markup; an unclosed tag ends with its block or cell instead
-  of restyling the chapter. An embedded raster image is shown only when it is a
+  of restyling the chapter. A list marker likewise survives
+  only as ``ul``/``ol`` plus a bounded integer counted at
+  extraction from ``start``/``value``/``reversed`` — the
+  attribute text itself never reaches the page, so a hostile
+  ``value`` cannot become markup. An embedded raster image is shown only when it is a
   PNG/JPEG/GIF/WebP member of the archive, the manifest does not
   contradict its type, and its magic bytes match the claimed type
   (200 images / 8 MiB each at most, served `nosniff` under a sandbox

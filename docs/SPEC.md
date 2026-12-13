@@ -370,7 +370,15 @@ formula indices; CSS ``vertical-align`` is not read), nested,
 around and inside links and table cells, wrapping whole
 blocks, in XHTML and HTML-fallback chapters alike (an unclosed
 tag ends with its block or cell) — and the reader rebuilds it around
-escaped text, plain text for search unchanged — under
+escaped text, plain text for search unchanged; a list item
+carries only ``ul``/``ol``, whether it opens its list, and for an
+ordered list the marker number counted at extraction from
+``start``/``value``/``reversed`` (nested lists count separately;
+a multi-paragraph item counts once, later paragraphs are
+continuations; a reversed HTML-fallback list with no start
+numbers in order; marker styles are not read), the reader
+rendering the bounded integer, never the book's attribute text —
+under
 chapter/byte/text caps, with hrefs confined to the archive, entity
 declarations refused per chapter, and bad chapters skipped with a
 note; each chapter's embedded PNG/JPEG/GIF/WebP/SVG images are shown

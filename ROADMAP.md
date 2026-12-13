@@ -275,7 +275,19 @@ that a work they care about has enough copies. Those are the product.
   and HTML-fallback alike, an unclosed tag ending with its
   block — as the allowlisted words ``sub``/``sup`` rebuilt
   around escaped text. CSS ``vertical-align`` (how some books
-  raise a marker without ``<sup>``) is not read yet.
+  raise a marker without ``<sup>``) is not read yet. EPUB
+  ordered lists done (2026-12-13): steps and references keep
+  their numbers in the reader instead of flattening into
+  bullets — ``ol start``, ``li value``, and ``reversed``
+  (counting down from the item count in XHTML; a reversed
+  HTML-fallback list with no start numbers in order, since a
+  streaming parse cannot know the count yet) are counted at
+  extraction, nested lists count separately, two lists back to
+  back stay two, and a multi-paragraph item is counted once
+  with its later paragraphs as continuations — only ``ul``/``ol``
+  and a bounded integer reach the page, never the book's
+  attribute text. List marker styles (letters, roman numerals)
+  are not read yet.
   Fonts, colours, and sizes from the book are still not read.
   Still
   missing: EPUB/PDF layout (CSS layout/positioning, visual

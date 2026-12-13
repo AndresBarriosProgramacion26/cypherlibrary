@@ -219,6 +219,21 @@ _PARAGRAPH_KINDS = {
 _ALIGNMENTS = {"left", "right", "center", "justify"}
 
 
+def _list_int(value) -> int | None:
+    """An ``ol start`` / ``li value`` attribute as a bounded
+    integer, or None. Only a plain signed run of digits counts;
+    anything else — words, markup, a number long enough to be a
+    payload — is not a marker the book gets to state."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    digits = text[1:] if text[:1] in ("+", "-") else text
+    if not digits.isdigit() or len(digits) > 7:
+        return None
+    number = int(text)
+    return number if -1_000_000 <= number <= 1_000_000 else None
+
+
 def _text_align_declaration(declarations: str) -> tuple[str, bool]:
     """The ``text-align`` a declaration block states, as
     (alignment, important), or ("", False). An ``!important``
@@ -418,10 +433,15 @@ class EpubParagraph(str):
     kind: str
     cells: list
     align: str
+    list_kind: str
+    list_value: int | None
+    list_new: bool
 
     def __new__(cls, text: str, segments: list | None = None,
                 kind: str = "p", cells: list | None = None,
-                align: str = ""):
+                align: str = "", list_kind: str = "",
+                list_value: int | None = None,
+                list_new: bool = False):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
@@ -430,6 +450,23 @@ class EpubParagraph(str):
         # for this block (its own, or inherited from a container),
         # never CSS text copied from the book.
         paragraph.align = align if align in _ALIGNMENTS else ""
+        # A list item also carries which list it sits in and, for
+        # an ordered list, the marker number the book counts it
+        # as — steps and references lose their meaning flattened
+        # into bullets. Only "ul"/"ol" and a bounded integer ride
+        # here, never book markup; a continuation paragraph of a
+        # multi-paragraph item keeps the list kind with no number.
+        paragraph.list_kind = (
+            list_kind if paragraph.kind == "li"
+            and list_kind in ("ul", "ol") else "")
+        paragraph.list_value = (
+            list_value if paragraph.list_kind == "ol"
+            and isinstance(list_value, int)
+            and not isinstance(list_value, bool)
+            and -1_000_000 <= list_value <= 1_000_000 else None)
+        # True on the first item of a list, so two lists back to
+        # back stay two lists in the reader.
+        paragraph.list_new = bool(list_new and paragraph.list_kind)
         return paragraph
 
 
@@ -666,7 +703,8 @@ def _append_text(
 
 
 def _paragraph_from_runs(runs: list, kind: str = "p",
-                         align: str = "") -> EpubParagraph | None:
+                         align: str = "",
+                         list_info: tuple = ()) -> EpubParagraph | None:
     """One paragraph from raw (text, href-or-None, emphasis) runs,
     or None when the runs hold no words. The paragraph's plain
     text is the runs cleaned together, exactly as before links
@@ -711,7 +749,11 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
         else:
             segments.append(cleaned)
         previous_raw = raw
-    return EpubParagraph(text, segments, kind, align=align)
+    return EpubParagraph(
+        text, segments, kind, align=align,
+        list_kind=list_info[0] if list_info else "",
+        list_value=list_info[1] if len(list_info) > 1 else None,
+        list_new=bool(len(list_info) > 2 and list_info[2]))
 
 
 def _span(value, cap: int) -> int:
@@ -800,11 +842,22 @@ def _resolve_kind(tag: str, context: str) -> str:
 
 
 def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
-                align: str = "") -> None:
+                align: str = "", pending: list | None = None) -> None:
     runs: list = []
 
     def flush_runs() -> None:
-        paragraph = _paragraph_from_runs(runs, kind, align)
+        # The first paragraph an item produces carries its marker
+        # number; later paragraphs of the same item are
+        # continuations (list kind, no number), so one item is
+        # never counted twice.
+        list_info: tuple = ()
+        if pending is not None and kind == "li":
+            list_info = (pending[0],
+                         None if pending[2] else pending[1],
+                         pending[3] and not pending[2])
+        paragraph = _paragraph_from_runs(runs, kind, align, list_info)
+        if paragraph is not None and pending is not None:
+            pending[2] = True
         if paragraph is not None:
             out.append(paragraph)
         runs.clear()
@@ -1093,7 +1146,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                      rules: list | None = None) -> list:
     def collect(element: ElementTree.Element, context: str = "p",
                 align: str = "",
-                emphasis: frozenset = frozenset()) -> list:
+                emphasis: frozenset = frozenset(),
+                list_ctx: list | None = None,
+                pending: list | None = None) -> list:
         tag = _local_name(element.tag)
         emphasis = _emphasis_for(tag, emphasis)
         # Alignment inherits: a centred container centres the
@@ -1104,6 +1159,30 @@ def _blocks_from_xml(root: ElementTree.Element,
                            element.get("id")) or align
         if tag in _SKIP_TAGS:
             return []
+        if tag in ("ul", "ol"):
+            # A new list counts from its own start; nested items
+            # never consume the outer list's numbers. A reversed
+            # list with no start counts down from its item count,
+            # as a browser reads it.
+            if tag == "ol":
+                step = -1 if element.get("reversed") is not None else 1
+                start = _list_int(element.get("start"))
+                if start is None:
+                    start = (sum(1 for child in element
+                                 if _local_name(child.tag) == "li")
+                             if step < 0 else 1)
+                list_ctx = ["ol", start, step, True]
+            else:
+                list_ctx = ["ul", None, 0, True]
+        elif tag == "li" and list_ctx is not None:
+            value = None
+            if list_ctx[0] == "ol":
+                value = _list_int(element.get("value"))
+                if value is None:
+                    value = list_ctx[1]
+                list_ctx[1] = value + list_ctx[2]
+            pending = [list_ctx[0], value, False, list_ctx[3]]
+            list_ctx[3] = False
         if tag == "table":
             return _table_blocks_xml(element, emphasis)
         if tag == "tr":
@@ -1122,7 +1201,7 @@ def _blocks_from_xml(root: ElementTree.Element,
             _inline_flow(element, buffer, emphasis=emphasis)
             blocks: list = []
             _flush_flow(buffer, blocks, _resolve_kind(tag, context),
-                        align)
+                        align, pending)
             return blocks
         # A container that is itself a list item or quotation lends
         # its kind to the paragraphs and loose words inside it.
@@ -1137,8 +1216,10 @@ def _blocks_from_xml(root: ElementTree.Element,
             elif (child_tag in _BLOCK_TAGS
                   or child_tag in ("table", "td", "th")
                   or _has_block_descendant(child)):
-                _flush_flow(buffer, blocks, context, align)
-                blocks.extend(collect(child, context, align, emphasis))
+                _flush_flow(buffer, blocks, context, align,
+                            pending if context == "li" else None)
+                blocks.extend(collect(child, context, align, emphasis,
+                                      list_ctx, pending))
             elif child_tag in ("img", "image"):
                 image = _raw_image(child)
                 if image is not None:
@@ -1153,7 +1234,8 @@ def _blocks_from_xml(root: ElementTree.Element,
             else:
                 _inline_flow(child, buffer, emphasis=emphasis)
             _append_text(buffer, child.tail or "", emphasis=emphasis)
-        _flush_flow(buffer, blocks, context, align)
+        _flush_flow(buffer, blocks, context, align,
+                    pending if context == "li" else None)
         return blocks
 
     body = next(
@@ -1259,7 +1341,8 @@ class _TextHTMLParser(HTMLParser):
         self._svg_discard = False  # drawing inside skipped markup
         self._svg_refused = False  # past the element cap: show nothing
         self._svg_count = 0
-        self._block_stack: list = []  # (tag, align), outermost first
+        self._block_stack: list = []  # (tag, align, pending), outermost first
+        self._list_stack: list = []  # [kind, next value, step] per open list
         # Open tables, outermost first. Each context holds the row
         # and cell being read (``cell`` is [header, runs, colspan,
         # rowspan]), images
@@ -1271,21 +1354,35 @@ class _TextHTMLParser(HTMLParser):
 
     def _effective_kind(self) -> str:
         kind = "p"
-        for tag, _align in self._block_stack:
+        for tag, _align, _pending in self._block_stack:
             kind = _resolve_kind(tag, kind)
         return kind
 
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
-        for _tag, align in reversed(self._block_stack):
+        for _tag, align, _pending in reversed(self._block_stack):
             if align:
                 return align
         return ""
 
     def _flush(self, kind: str | None = None) -> None:
+        effective = kind or self._effective_kind()
+        list_info: tuple = ()
+        pending = None
+        if effective == "li":
+            for tag, _align, candidate in reversed(self._block_stack):
+                if tag == "li" and candidate is not None:
+                    pending = candidate
+                    break
+            if pending is not None:
+                list_info = (pending[0],
+                             None if pending[2] else pending[1],
+                             pending[3] and not pending[2])
         paragraph = _paragraph_from_runs(
-            self._buffer, kind or self._effective_kind(),
-            self._effective_align())
+            self._buffer, effective, self._effective_align(),
+            list_info)
+        if paragraph is not None and pending is not None:
+            pending[2] = True
         self._buffer = []
         if paragraph is not None:
             self.paragraphs.append(paragraph)
@@ -1589,10 +1686,38 @@ class _TextHTMLParser(HTMLParser):
                 self._block_stack.pop()
             self._flush()
             values = dict(attrs)
+            pending = None
+            if tag == "li" and self._list_stack:
+                ctx = self._list_stack[-1]
+                value = None
+                if ctx[0] == "ol":
+                    value = _list_int(values.get("value"))
+                    if value is None:
+                        value = ctx[1]
+                    if value is not None:
+                        ctx[1] = value + ctx[2]
+                pending = [ctx[0], value, False, ctx[3]]
+                ctx[3] = False
             self._block_stack.append((tag, _alignment(
                 values.get("style"), values.get("align"),
                 self._css_rules, tag, values.get("class"),
-                values.get("id"))))
+                values.get("id")), pending))
+        elif tag in ("ul", "ol") and not self._skip_depth \
+                and not self._tables:
+            self._flush()
+            values = dict(attrs)
+            if tag == "ol":
+                step = -1 if "reversed" in values else 1
+                start = _list_int(values.get("start"))
+                # A reversed list with no start counts down from
+                # its item count, which a streaming parse cannot
+                # know yet; its items carry no number and the
+                # reader numbers them in order (documented limit).
+                if start is None and step > 0:
+                    start = 1
+                self._list_stack.append(["ol", start, step, True])
+            else:
+                self._list_stack.append(["ul", None, 0, True])
         elif tag in ("div", "section", "article") and not self._skip_depth:
             self._emphasis_stack = []
             # A container: flush what precedes it, then lend its
@@ -1602,7 +1727,7 @@ class _TextHTMLParser(HTMLParser):
             self._block_stack.append((tag, _alignment(
                 values.get("style"), values.get("align"),
                 self._css_rules, tag, values.get("class"),
-                values.get("id"))))
+                values.get("id")), None))
         elif tag in ("br", "div", "section", "article", "ul", "ol"):
             self._flush()
 
@@ -1664,6 +1789,10 @@ class _TextHTMLParser(HTMLParser):
         elif tag in ("ul", "ol") and not self._skip_depth:
             # The list ends any item it left unclosed.
             self._flush()
+            for position in range(len(self._list_stack) - 1, -1, -1):
+                if self._list_stack[position][0] == tag:
+                    del self._list_stack[position:]
+                    break
             for position in range(len(self._block_stack) - 1, -1, -1):
                 if self._block_stack[position][0] == "li":
                     del self._block_stack[position:]
