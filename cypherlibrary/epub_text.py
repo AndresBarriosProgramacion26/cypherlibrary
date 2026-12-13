@@ -520,6 +520,57 @@ def _spacing_declaration(
     return found
 
 
+# The only first-line indents a block may carry: a stated
+# positive length/percentage (the classic book paragraph,
+# ``p { text-indent: 1.5em }``) is "indent", a stated negative
+# one (the hanging indent of a bibliography entry, first line
+# out, the rest in) is "hanging", and a stated zero is "none" —
+# stated, not absent, so it switches off an indent an enclosing
+# element stated, as ``text-indent`` inherits in a browser. The
+# stated length itself is never kept, only its sign, shown at
+# one fixed indent. A unitless nonzero value is not a CSS
+# length and states nothing; the ``hanging``/``each-line``
+# keywords (which change which lines indent, a showing this
+# reader does not render) are not read, alone or combined.
+_INDENTS = {"indent", "hanging"}
+
+
+def _indent_value(value: str) -> str:
+    """One ``text-indent`` value reduced to "indent", "hanging",
+    "none", or "" when it states nothing this reader honours."""
+    match = _SPACING_LENGTH.match(value)
+    if match is None:
+        return ""
+    amount = float(match.group(1))
+    if amount != 0 and not match.group(2):
+        return ""
+    if amount > 0:
+        return "indent"
+    return "hanging" if amount < 0 else "none"
+
+
+def _indent_declaration(
+        declarations: str) -> tuple[str, bool]:
+    """The ``text-indent`` a declaration block states, as
+    (value, important) with the value already reduced by
+    ``_indent_value``, or ("", False) — the same
+    ``!important``/last-valid-wins reading as
+    ``_spacing_declaration``."""
+    found = ("", False)
+    for declaration in declarations[:8192].split(";"):
+        name, sep, value = declaration.partition(":")
+        if not sep or name.strip().lower() != "text-indent":
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        reduced = _indent_value(value)
+        if reduced and (important or not found[1]):
+            found = (reduced, important)
+    return found
+
+
 @dataclass(frozen=True)
 class _CssAlignRule:
     """One stylesheet rule reduced to what alignment/position
@@ -530,7 +581,7 @@ class _CssAlignRule:
     ``font-style``, ``font-weight``, ``text-decoration``,
     ``text-decoration-line``, ``text-transform``,
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
-    ``word-spacing``, or ``direction``) and its
+    ``word-spacing``, ``direction``, or ``text-indent``) and its
     allowlisted
     value, and its place in the cascade. Nothing else of the
     stylesheet is kept."""
@@ -624,6 +675,11 @@ def _parse_css_rules(text: str, order: int) -> list:
                 declarations, prop)
             if value:
                 stated.append((prop, value, important))
+        # text-indent likewise: the rule keeps only the reduced
+        # "indent"/"hanging"/"none".
+        value, important = _indent_declaration(declarations)
+        if value:
+            stated.append(("text-indent", value, important))
         position = closing + 1
         if not stated:
             continue
@@ -833,6 +889,25 @@ def _stated_spacing(prop: str, style: str | None,
     return inline or sheet
 
 
+def _text_indent(style: str | None,
+                 rules: list | None = None, tag: str = "",
+                 class_attr: str | None = None,
+                 element_id: str | None = None) -> str:
+    """An element's stated CSS ``text-indent``, reduced to
+    "indent", "hanging", "none", or "" when it states none this
+    reader honours, under the same cascade as alignment.
+    "none" (a stated zero) is stated, not absent: it switches
+    off an indent an enclosing element stated."""
+    inline, inline_important = _indent_declaration(style or "")
+    sheet, sheet_important = _sheet_value(
+        rules or [], "text-indent", tag, class_attr, element_id)
+    if inline and inline_important:
+        return inline
+    if sheet and sheet_important:
+        return sheet
+    return inline or sheet
+
+
 # The only text directions a block or run may carry. A chapter
 # in a right-to-left language states it with ``dir="rtl"`` (on
 # the html/body, a container, a paragraph, or an inline span)
@@ -972,6 +1047,7 @@ class EpubParagraph(str):
     cells: list
     align: str
     direction: str
+    indent: str
     list_kind: str
     list_value: int | None
     list_new: bool
@@ -982,7 +1058,7 @@ class EpubParagraph(str):
                 align: str = "", list_kind: str = "",
                 list_value: int | None = None,
                 list_new: bool = False, list_style: str = "",
-                direction: str = ""):
+                direction: str = "", indent: str = ""):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
@@ -998,6 +1074,12 @@ class EpubParagraph(str):
         # left-to-right as stated. Never book markup.
         paragraph.direction = (
             direction if direction in _DIRECTIONS else "")
+        # One of _INDENTS or "": the first-line indent the book
+        # states for this block (its own, or inherited from a
+        # container) — "indent" for a stated positive
+        # ``text-indent``, "hanging" for a stated negative one —
+        # never the stated length or any CSS text.
+        paragraph.indent = indent if indent in _INDENTS else ""
         # A list item also carries which list it sits in and, for
         # an ordered list, the marker number the book counts it
         # as — steps and references lose their meaning flattened
@@ -1259,7 +1341,8 @@ def _append_text(
 def _paragraph_from_runs(runs: list, kind: str = "p",
                          align: str = "",
                          list_info: tuple = (),
-                         direction: str = "") -> EpubParagraph | None:
+                         direction: str = "",
+                         indent: str = "") -> EpubParagraph | None:
     """One paragraph from raw (text, href-or-None, emphasis) runs,
     or None when the runs hold no words. The paragraph's plain
     text is the runs cleaned together, exactly as before links
@@ -1310,7 +1393,7 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
         list_value=list_info[1] if len(list_info) > 1 else None,
         list_new=bool(len(list_info) > 2 and list_info[2]),
         list_style=list_info[3] if len(list_info) > 3 else "",
-        direction=direction)
+        direction=direction, indent=indent)
 
 
 def _span(value, cap: int) -> int:
@@ -1406,7 +1489,7 @@ def _resolve_kind(tag: str, context: str) -> str:
 
 def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
                 align: str = "", pending: list | None = None,
-                direction: str = "") -> None:
+                direction: str = "", indent: str = "") -> None:
     runs: list = []
 
     def flush_runs() -> None:
@@ -1421,7 +1504,7 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
                          pending[3] and not pending[2],
                          pending[4] if len(pending) > 4 else "")
         paragraph = _paragraph_from_runs(
-            runs, kind, align, list_info, direction)
+            runs, kind, align, list_info, direction, indent)
         if paragraph is not None and pending is not None:
             pending[2] = True
         if paragraph is not None:
@@ -1813,7 +1896,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                 align: str = "",
                 emphasis: frozenset = frozenset(),
                 list_ctx: list | None = None,
-                pending: list | None = None) -> list:
+                pending: list | None = None,
+                indent: str = "") -> list:
         tag = _local_name(element.tag)
         emphasis = _emphasis_for(
             tag, emphasis,
@@ -1846,6 +1930,15 @@ def _blocks_from_xml(root: ElementTree.Element,
                            element.get("align"), rules, tag,
                            element.get("class"),
                            element.get("id")) or align
+        # First-line indent inherits the same way, except a
+        # stated zero ("none") switches an inherited indent
+        # off instead of leaving it in place.
+        stated_indent = _text_indent(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id"))
+        if stated_indent:
+            indent = ("" if stated_indent == "none"
+                      else stated_indent)
         if tag in _SKIP_TAGS:
             return []
         if tag in ("ul", "ol"):
@@ -1903,7 +1996,7 @@ def _blocks_from_xml(root: ElementTree.Element,
             blocks: list = []
             _flush_flow(buffer, blocks, _resolve_kind(tag, context),
                         align, pending,
-                        _stated_direction(emphasis))
+                        _stated_direction(emphasis), indent)
             return blocks
         # A container that is itself a list item or quotation lends
         # its kind to the paragraphs and loose words inside it.
@@ -1920,9 +2013,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                   or _has_block_descendant(child)):
                 _flush_flow(buffer, blocks, context, align,
                             pending if context == "li" else None,
-                            _stated_direction(emphasis))
+                            _stated_direction(emphasis), indent)
                 blocks.extend(collect(child, context, align, emphasis,
-                                      list_ctx, pending))
+                                      list_ctx, pending, indent))
             elif child_tag in ("img", "image"):
                 image = _raw_image(child)
                 if image is not None:
@@ -1941,7 +2034,7 @@ def _blocks_from_xml(root: ElementTree.Element,
             _append_text(buffer, child.tail or "", emphasis=emphasis)
         _flush_flow(buffer, blocks, context, align,
                     pending if context == "li" else None,
-                    _stated_direction(emphasis))
+                    _stated_direction(emphasis), indent)
         return blocks
 
     body = next(
@@ -1952,12 +2045,17 @@ def _blocks_from_xml(root: ElementTree.Element,
     # by the body and everything in it, unless the body or a
     # nearer element states its own.
     seed = frozenset()
+    seed_indent = ""
     if body is not root:
         seed = _with_direction(seed, _direction(
             root.get("style"), root.get("dir"), rules,
             _local_name(root.tag), root.get("class"),
             root.get("id")))
-    return collect(body, emphasis=seed)
+        stated = _text_indent(
+            root.get("style"), rules, _local_name(root.tag),
+            root.get("class"), root.get("id"))
+        seed_indent = "" if stated == "none" else stated
+    return collect(body, emphasis=seed, indent=seed_indent)
 
 
 def _drop_title_heading(
@@ -2065,7 +2163,7 @@ class _TextHTMLParser(HTMLParser):
         self._svg_discard = False  # drawing inside skipped markup
         self._svg_refused = False  # past the element cap: show nothing
         self._svg_count = 0
-        # (tag, align, pending, direction), outermost first
+        # (tag, align, pending, direction, indent), outermost first
         self._block_stack: list = []
         # [kind, next value, step, new, style, direction] per list
         self._list_stack: list = []
@@ -2087,13 +2185,13 @@ class _TextHTMLParser(HTMLParser):
 
     def _effective_kind(self) -> str:
         kind = "p"
-        for tag, _align, _pending, _dir in self._block_stack:
+        for tag, _align, _pending, _dir, _ind in self._block_stack:
             kind = _resolve_kind(tag, kind)
         return kind
 
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
-        for _tag, align, _pending, _dir in reversed(
+        for _tag, align, _pending, _dir, _ind in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -2118,7 +2216,7 @@ class _TextHTMLParser(HTMLParser):
         # The innermost stated direction wins, as in a browser:
         # block/container first, then the enclosing list, then
         # the document's own.
-        for _tag, _align, _pending, direction in reversed(
+        for _tag, _align, _pending, direction, _ind in reversed(
                 self._block_stack):
             if direction:
                 return direction
@@ -2126,6 +2224,31 @@ class _TextHTMLParser(HTMLParser):
             if self._list_stack[-1][5]:
                 return self._list_stack[-1][5]
         return self._document_direction()
+
+    def _document_indent(self) -> str:
+        # An indent stated on the body wins over one stated on
+        # the html element; either is inherited by every block
+        # that states none nearer. A stated zero on the body
+        # switches the html element's indent off.
+        for tag, attrs in (("body", self._body_attrs),
+                           ("html", self._html_attrs)):
+            if attrs is not None:
+                stated = _text_indent(
+                    attrs.get("style"), self._css_rules, tag,
+                    attrs.get("class"), attrs.get("id"))
+                if stated:
+                    return "" if stated == "none" else stated
+        return ""
+
+    def _effective_indent(self) -> str:
+        # The innermost stated indent wins, as in a browser; a
+        # stated zero ("none") switches an inherited indent
+        # off rather than leaving it in place.
+        for _tag, _align, _pending, _dir, indent in reversed(
+                self._block_stack):
+            if indent:
+                return "" if indent == "none" else indent
+        return self._document_indent()
 
     def _current_emphasis(self) -> frozenset:
         """The emphasis/position open elements state, in order:
@@ -2255,7 +2378,7 @@ class _TextHTMLParser(HTMLParser):
         list_info: tuple = ()
         pending = None
         if effective == "li":
-            for tag, _align, candidate, _dir in reversed(
+            for tag, _align, candidate, _dir, _ind in reversed(
                     self._block_stack):
                 if tag == "li" and candidate is not None:
                     pending = candidate
@@ -2269,7 +2392,8 @@ class _TextHTMLParser(HTMLParser):
             self._buffer, effective, self._effective_align(),
             list_info,
             direction=(self._effective_direction()
-                       if direction is None else direction))
+                       if direction is None else direction),
+            indent=self._effective_indent())
         if paragraph is not None and pending is not None:
             pending[2] = True
         self._buffer = []
@@ -2681,7 +2805,9 @@ class _TextHTMLParser(HTMLParser):
                 values.get("id")), pending, _direction(
                     values.get("style"), values.get("dir"),
                     self._css_rules, tag, values.get("class"),
-                    values.get("id"))))
+                    values.get("id")), _text_indent(
+                    values.get("style"), self._css_rules, tag,
+                    values.get("class"), values.get("id"))))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
                 and not self._tables:
@@ -2745,7 +2871,9 @@ class _TextHTMLParser(HTMLParser):
                 values.get("id")), None, _direction(
                     values.get("style"), values.get("dir"),
                     self._css_rules, tag, values.get("class"),
-                    values.get("id"))))
+                    values.get("id")), _text_indent(
+                    values.get("style"), self._css_rules, tag,
+                    values.get("class"), values.get("id"))))
             self._push_emphasis(tag, values)
         elif tag in ("br", "div", "section", "article", "ul", "ol",
                      "dl"):

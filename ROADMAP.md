@@ -383,7 +383,15 @@ that a work they care about has enough copies. Those are the product.
   as ``rtl``/``ltr`` on the block, the table cell, and the
   inline run, so a right-to-left chapter reads
   right-to-left; ``dir="auto"``/invalid values and
-  ``unicode-bidi``/``<bdi>``/``<bdo>`` are not read. Font
+  ``unicode-bidi``/``<bdi>``/``<bdo>`` are not read. A stated
+  CSS ``text-indent`` (the classic book paragraph's first-line
+  indent by class, or a bibliography's negative hanging indent;
+  inline or stylesheet class, same cascade; inherited from the
+  html/body or a container, a stated zero switching it off; a
+  unitless nonzero value and the ``hanging``/``each-line``
+  keywords not read) is kept as ``indent``/``hanging`` on the
+  block and shown at one fixed indent — the stated length
+  itself is never kept. Font
   families,
   colours, and sizes from the book are still not read.
   Still

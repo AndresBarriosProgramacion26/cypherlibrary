@@ -289,7 +289,12 @@ says plainly which is which.
   ``dir="auto"`` and invalid values state nothing, and
   ``unicode-bidi``/``<bdi>``/``<bdo>`` are never read), the
   reader emitting one fixed ``dir`` attribute on the block,
-  cell, or run;
+  cell, or run, and a stated first-line indent only as
+  ``indent``/``hanging``, parsed out of a CSS ``text-indent``
+  declaration under the same cascade (only the sign survives,
+  shown at one fixed indent; a stated zero switches an
+  inherited indent off, a unitless nonzero value and the
+  ``hanging``/``each-line`` keywords state nothing);
   the book's CSS text itself is never copied to the page, a
   linked sheet loads only from inside the archive under count
   and byte caps (external/escaping references and
@@ -298,7 +303,8 @@ says plainly which is which.
   and the ``text-align``/``vertical-align``/``list-style-type``/
   ``font-style``/``font-weight``/``text-decoration``/
   ``text-transform``/``font-variant``/``font-variant-caps``/
-  ``direction``
+  ``letter-spacing``/``word-spacing``/``direction``/
+  ``text-indent``
   properties
   are read, so alignment/position/marker/emphasis cannot
   smuggle declarations —

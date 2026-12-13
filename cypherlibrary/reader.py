@@ -260,14 +260,37 @@ def _row_html(block: object, inner: str) -> str:
     return "<tr>" + "".join(rendered) + "</tr>"
 
 
+def _indent_declarations(block: object) -> list:
+    """The block's stated first-line indent as fixed style
+    declarations: "indent" (a stated positive ``text-indent``,
+    the classic book paragraph) shows at one fixed indent and
+    "hanging" (a stated negative one, the bibliography entry)
+    as a fixed hanging indent. Extraction already reduces the
+    indent to one of two words and never keeps the stated
+    length; this checks again so the declarations are
+    uninjectable by construction, whatever a hand-built block
+    carries."""
+    indent = getattr(block, "indent", "")
+    if indent == "indent":
+        return ["text-indent:1.5em"]
+    if indent == "hanging":
+        return ["padding-left:1.5em", "text-indent:-1.5em"]
+    return []
+
+
 def _align_attr(block: object) -> str:
-    """The block's stated alignment as a style attribute, or "".
-    Extraction already reduces alignment to one of four words;
+    """The block's stated alignment and first-line indent as one
+    style attribute, or "". Extraction already reduces
+    alignment to one of four words and indent to one of two;
     this checks again so the attribute is uninjectable by
     construction, whatever a hand-built block carries."""
+    declarations = []
     align = getattr(block, "align", "")
     if align in ("left", "right", "center", "justify"):
-        return f' style="text-align:{align}"'
+        declarations.append(f"text-align:{align}")
+    declarations.extend(_indent_declarations(block))
+    if declarations:
+        return ' style="' + ";".join(declarations) + '"'
     return ""
 
 
@@ -789,6 +812,8 @@ class Reader:
                                          "justify"):
                                 declarations.append(
                                     f"text-align:{align}")
+                            declarations.extend(
+                                _indent_declarations(block))
                             list_style = getattr(
                                 block, "list_style", "")
                             if list_style in (

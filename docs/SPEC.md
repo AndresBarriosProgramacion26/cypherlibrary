@@ -421,7 +421,15 @@ table cell as well as the inline run, the reader emitting
 one fixed ``dir`` attribute per allowlisted word;
 ``dir="auto"`` — a guess from the first strong character —
 and invalid values state nothing, and ``unicode-bidi`` and
-``<bdi>``/``<bdo>`` are not read)
+``<bdi>``/``<bdo>`` are not read), and a stated CSS
+``text-indent`` (inline or stylesheet class under the same
+cascade; inherited from the html/body or a container, a stated
+zero switching an inherited indent off; carried as ``indent``
+for a stated positive length/percentage or ``hanging`` for a
+stated negative one — the bibliography shape — on the block,
+the reader showing one fixed indent per allowlisted word and
+never keeping the stated length; a unitless nonzero value and
+the ``hanging``/``each-line`` keywords state nothing)
 for footnote
 markers and formula indices, nested,
 around and inside links and table cells, wrapping whole
