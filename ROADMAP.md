@@ -6,7 +6,7 @@ shelf and a reader needs to read, built and tested. A *living
 network* — many independent volunteers, an independent security
 review, a starter commons preserved by enough shelves — is the
 post-1.0 goal below; software alone cannot produce it, so it no
-longer sets the percentage. Current estimate: **~73%** (seed,
+longer sets the percentage. Current estimate: **~74%** (seed,
 adversarial ingest hardening, discovery with peer directory files,
 reader with local progress/bookmarks, resumable multi-peer fetching,
 catalog bundles, operator policy, EPUB/PDF metadata prefill, bulk
@@ -145,7 +145,16 @@ that a work they care about has enough copies. Those are the product.
   caps bound decompression, pages in compressed object streams are
   read, one bad page is noted while the rest reads, encrypted PDFs
   are refused, and a scanned PDF honestly extracts to no text.
-  Installable command done (2026-12-12): installing the package
+  First-run reader guide done (2026-12-13): an empty shelf no
+  longer dead-ends at "add a work or sync from a peer" — the
+  reader home shows the three ways works arrive (add a book
+  file / folder, sync from another shelf, import a catalog
+  bundle or starter-commons package) with exact commands
+  (single-file `.pyz` form included) and why there is no
+  central catalogue to browse; a `/help` page linked from
+  every page explains catalog-only vs held, local-only
+  progress, and `doctor`/`backup`. The reader still dials
+  nobody itself. Installable command done (2026-12-12): installing the package
   (`pip install .`) provides a `cypherlibrary` command (and
   `python -m cypherlibrary`), `--version`, and `read --open` to
   open the local reader in the default browser. Single-file app

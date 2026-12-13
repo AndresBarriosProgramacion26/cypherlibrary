@@ -340,6 +340,11 @@ signature.
 
 The reader (`cypherlibrary/reader.py`, CLI `read`) is a local web
 front end over one node's own catalog and chunks: browse, search,
+a `/help` page on every page's navigation, and — on an empty
+shelf — a first-run guide naming the three ways works arrive
+(add a file/folder, sync from another shelf, import a bundle or
+starter-commons package) with exact commands, since the reader
+itself never adds, syncs, or dials anything,
 work/collection/curator pages, TXT/MD opened in place, EPUB opened
 in place as plain text extracted in spine order (`epub_text`:
 chapter markup is parsed only to recover its words, image

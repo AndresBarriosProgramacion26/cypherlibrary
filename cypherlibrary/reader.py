@@ -104,6 +104,8 @@ vertical-align:top}
 th{background:#f0ead8}
 dt{font-weight:bold;margin-top:.6rem} dd{margin-left:1.5rem}
 mark{background:#f7e08b;color:inherit;padding:0 .1rem}
+code{font-family:ui-monospace,monospace;font-size:.92em;background:#f0ead8;
+padding:.05rem .3rem;border-radius:.25rem}
 """.strip()
 
 
@@ -427,7 +429,7 @@ def _page(title: str, body: str) -> bytes:
     return (
         "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
         f"<title>{_esc(title)} — CypherLibrary</title><style>{_STYLE}</style></head>"
-        "<body><nav><a href=\"/\">Shelf</a><a href=\"/collections\">Collections</a></nav>"
+        "<body><nav><a href=\"/\">Shelf</a><a href=\"/collections\">Collections</a><a href=\"/help\">Help</a></nav>"
         f"{body}</body></html>"
     ).encode("utf-8")
 
@@ -604,6 +606,86 @@ class Reader:
             return ""
         return "<h2>Continue reading</h2>" + "".join(parts)
 
+
+    def _first_run_guide(self) -> str:
+        """What an empty shelf shows instead of a dead end.
+
+        The reader deliberately never adds, syncs, or dials anything
+        itself, so a first-time reader who only opens the browser
+        needs the three honest ways works arrive here, with the exact
+        commands, and the reason there is no built-in catalogue to
+        browse: no central server holds one.
+        """
+        return (
+            "<h2>Getting your first works</h2>"
+            "<p>This shelf is empty, and that is expected on a first "
+            "run: CypherLibrary (LIV) has no central catalogue and no "
+            "account to sign into, so nothing arrives until you bring "
+            "works in one of these three ways. Run the commands in a "
+            "terminal, with the same <code>--data</code> folder this "
+            "reader was started with; if you run the single-file app, "
+            "replace <code>cypherlibrary</code> with "
+            "<code>python3 cypherlibrary.pyz</code>. Then reload this "
+            "page.</p>"
+            "<ol>"
+            "<li><strong>Add a book file you already have</strong> "
+            "(EPUB, PDF, TXT, or MD):<br>"
+            "<code>cypherlibrary add --use-epub-metadata book.epub</code>"
+            "<br>For a PDF use <code>--use-pdf-metadata</code>; for a "
+            "whole folder, <code>cypherlibrary add-many folder</code> "
+            "shows a plan first and signs nothing until you add "
+            "<code>--apply</code>.</li>"
+            "<li><strong>Sync from another shelf</strong> whose "
+            "address someone gave you:<br>"
+            "<code>cypherlibrary sync https://shelf.example</code>"
+            "<br>Syncing is always your explicit action — opening "
+            "this reader never contacts anyone.</li>"
+            "<li><strong>Import a file someone handed you</strong> — "
+            "a catalog bundle or a starter-commons package:<br>"
+            "<code>cypherlibrary import-catalog bundle.json</code> or "
+            "<code>cypherlibrary commons adopt commons.json</code>"
+            "<br>Importing dials nobody; a later sync fetches the "
+            "works themselves.</li>"
+            "</ol>"
+            "<p>Works marked <em>catalog only</em> are known to this "
+            "shelf but their bytes are not here yet; works marked "
+            "<em>on your shelf</em> read offline, with no network at "
+            "all. More detail on the <a href=\"/help\">help page</a>.</p>"
+        )
+
+    def help_page(self) -> bytes:
+        body = (
+            "<h1>Help</h1>"
+            "<p>CypherLibrary (LIV) is a library kept on volunteers' "
+            "own shelves. There is no central server, no account, and "
+            "no delete switch: a work survives while at least one "
+            "shelf keeps a copy, and every copy is verified against "
+            "the work's content hash before it is read.</p>"
+            "<h2>Finding and reading</h2>"
+            "<p>Search above runs only over the catalog this shelf "
+            "has already seen, on this machine — nothing you search "
+            "for leaves it. Tick <em>inside held works</em> to search "
+            "the words inside books held here. A work marked "
+            "<em>on your shelf</em> opens in place (TXT, MD, EPUB, "
+            "and PDF) and reads offline; a work marked "
+            "<em>catalog only</em> is known by its signed catalog "
+            "record, but its bytes are not on this shelf yet, so it "
+            "cannot be opened until a sync fetches it from a peer "
+            "that holds it.</p>"
+            "<h2>Bringing works in</h2>"
+            + self._first_run_guide().split("</h2>", 1)[1]
+            + "<h2>Your reading progress</h2>"
+            "<p>Status, percent, and bookmark notes are kept only on "
+            "this machine and are never synced or shared.</p>"
+            "<h2>If something looks wrong</h2>"
+            "<p><code>cypherlibrary doctor</code> audits this shelf "
+            "read-only and names any problem with a suggested next "
+            "step; <code>cypherlibrary backup backup.zip</code> "
+            "copies the shelf into one archive first. Neither dials "
+            "anyone.</p>"
+        )
+        return _page("Help", body)
+
     def home(self) -> bytes:
         records = _dedupe_by_work(
             sorted(self.node.records.values(), key=lambda r: r.title.lower())
@@ -619,7 +701,7 @@ class Reader:
             + self._continue_reading()
             + "<h2>Catalog</h2>"
             + ("".join(_record_line(self.node, r) for r in records)
-               or "<p>The catalog is empty. Add a work or sync from a peer.</p>")
+               or self._first_run_guide())
         )
         return _page("Your shelf", body)
 
@@ -1201,7 +1283,9 @@ class Reader:
         return _page("Collections",
                      "<h1>Collections</h1><p class=\"meta\">Signed reading lists. "
                      "Following one is your choice; none is canonical.</p>"
-                     + (items or "<p>No collections on this shelf yet.</p>"))
+                     + (items or "<p>No collections on this shelf yet. Collections arrive "
+                     "with the works — see <a href=\"/help\">help</a> for "
+                     "the ways works get here.</p>"))
 
     def collection_page(self, collection_id: str) -> bytes | None:
         collection: Collection | None = self.node.collections.get(collection_id)
@@ -1447,6 +1531,8 @@ def make_reader_server(
                 else:
                     self._html(reader.search(
                         query, full_text=full, filters=filters))
+            elif path == "/help":
+                self._html(reader.help_page())
             elif path == "/collections":
                 self._html(reader.collections_page())
             elif path.startswith("/work/"):
