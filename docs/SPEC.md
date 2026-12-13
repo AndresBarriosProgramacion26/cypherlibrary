@@ -370,7 +370,13 @@ emphasis/position survives only as a subset of {``em``,
 stylesheet class, same cascade as alignment; lengths,
 percentages, and table-cell values are not read; a stated
 position wins over the tag's default and any inherited one,
-``baseline`` returning the run to the line) for footnote
+``baseline`` returning the run to the line), and stated CSS
+``font-style``/``font-weight`` (``italic``/``oblique`` and
+``bold``/``bolder``/600-900 switch ``em``/``strong`` on,
+``normal`` and numeric weights below 600 switch them off over
+a tag or inheritance, same cascade; ``lighter``, an
+``oblique`` angle, and a variable-font weight are not read)
+for footnote
 markers and formula indices, nested,
 around and inside links and table cells, wrapping whole
 blocks, in XHTML and HTML-fallback chapters alike (an unclosed

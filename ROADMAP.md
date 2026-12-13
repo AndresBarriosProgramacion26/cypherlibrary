@@ -259,7 +259,8 @@ that a work they care about has enough copies. Those are the product.
   XHTML and HTML-fallback chapters alike. At-rules (``@media``,
   ``@import``), combinators, pseudo-classes, attribute
   selectors, and every property but ``text-align``/
-  ``vertical-align``/``list-style-type`` (below) are not read,
+  ``vertical-align``/``list-style-type``/``font-style``/
+  ``font-weight`` (below) are not read,
   so no book CSS text reaches the page and no sheet can make the
   reader fetch anything. EPUB emphasis done (2026-12-13):
   ``<em>``/``<i>`` and ``<strong>``/``<b>`` keep their emphasis
@@ -315,7 +316,19 @@ that a work they care about has enough copies. Those are the product.
   browsers read sloppy HTML, XHTML and HTML-fallback alike, and
   only the allowlisted kinds reach the page; plain text for
   search is unchanged.
-  Fonts, colours, and sizes from the book are still not read.
+  EPUB CSS font emphasis done (2026-12-13): emphasis stated
+  by a class instead of a tag — ``.italic { font-style: italic;
+  }``, ``.bold { font-weight: bold; }``, the shape many books
+  use — keeps its emphasis under the same cascade as alignment
+  (inline or stylesheet, specificity, source order,
+  ``!important``), in links and table cells, XHTML and
+  HTML-fallback alike, an unclosed span ending with its block;
+  ``font-style``/``font-weight: normal`` (and numeric weights
+  below 600) switch the emphasis off over a tag or inheritance,
+  while ``lighter``, an ``oblique`` angle, and a variable-font
+  weight state a degree this reader does not render and are
+  not read. Font families, colours, and sizes from the book
+  are still not read.
   Still
   missing: EPUB/PDF layout (CSS layout/positioning, visual
   positioning), PDF JPEG 2000/JBIG2/

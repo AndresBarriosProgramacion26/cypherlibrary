@@ -186,8 +186,12 @@ class EpubEmphasis:
 # the line, so losing them loses information a screen reader also
 # announces; a marker raised by CSS ``vertical-align`` instead of
 # a ``<sup>`` tag states the same position and is read the same
-# way (see _vertical_align); everything else about the book's
-# inline markup (fonts, colours, sizes) stays unread.
+# way (see _vertical_align), and emphasis stated by CSS
+# ``font-style``/``font-weight`` instead of ``<em>``/``<strong>``
+# tags — the ``.italic``/``.bold`` classes many books use — is
+# read the same way (see _font_emphasis); everything else about
+# the book's inline markup (font families, colours, sizes) stays
+# unread.
 _EMPHASIS_KINDS = frozenset({"em", "strong", "sub", "sup"})
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
@@ -202,20 +206,32 @@ def _clean_emphasis(emphasis) -> frozenset:
 
 
 def _emphasis_for(tag: str, current: frozenset,
-                  vertical: str = "") -> frozenset:
+                  vertical: str = "",
+                  font: tuple = ("", "")) -> frozenset:
     """The emphasis/position inside one element: its tag's kind,
     with a stated CSS ``vertical-align`` winning over both the
     tag's default position and any inherited one, as in a
     browser (``<sup style="vertical-align: baseline">`` sits on
     the line; a ``super`` span inside a ``<sub>`` is raised, not
-    both). ``vertical`` is "", "sup", "sub", or "baseline" —
-    already reduced from the book's CSS by ``_vertical_align``."""
+    both), and stated CSS ``font-style``/``font-weight`` winning
+    the same way over the tag and inheritance (``<em
+    style="font-style: normal">`` is not italic; a ``.bold`` span
+    inside plain text is strong, a ``font-weight: normal`` span
+    inside ``<strong>`` is not). ``vertical`` is "", "sup",
+    "sub", or "baseline" and ``font`` is (em, strong) states of
+    "", "on", or "off" — already reduced from the book's CSS by
+    ``_vertical_align``/``_font_emphasis``."""
     kind = _EMPHASIS_TAGS.get(tag)
     result = current | {kind} if kind else current
     if vertical == "baseline":
-        return result - {"sub", "sup"}
-    if vertical in ("sub", "sup"):
-        return (result - {"sub", "sup"}) | {vertical}
+        result = result - {"sub", "sup"}
+    elif vertical in ("sub", "sup"):
+        result = (result - {"sub", "sup"}) | {vertical}
+    for state, word in zip(font, ("em", "strong")):
+        if state == "on":
+            result = result | {word}
+        elif state == "off":
+            result = result - {word}
     return result
 
 
@@ -278,9 +294,9 @@ def _css_declaration(declarations: str, prop: str,
     ``allowed``. An ``!important`` declaration beats a normal one
     wherever it sits; within one importance the last valid
     declaration wins and invalid ones are ignored, as in a
-    browser. Every other property is dropped — ``text-align``
-    and ``vertical-align`` are the only things read from a
-    book's CSS, and only as allowlisted words."""
+    browser. Every other property is dropped — only the few
+    properties this reader honours are read from a book's CSS,
+    and only as allowlisted words."""
     found = ("", False)
     for declaration in declarations[:8192].split(";"):
         name, sep, value = declaration.partition(":")
@@ -307,6 +323,19 @@ def _text_align_declaration(declarations: str) -> tuple[str, bool]:
 _VERTICAL_ALIGNMENTS = {"super": "sup", "sub": "sub",
                         "baseline": "baseline"}
 
+# The only font styles/weights a run may carry: ``italic``/
+# ``oblique`` state the emphasis ``<em>`` states and ``normal``
+# takes it away; ``bold``/``bolder`` and the numeric weights a
+# browser renders bold (600 and up) state ``<strong>``'s
+# emphasis and ``normal``/lighter numeric weights take it away.
+# ``lighter`` is relative to the inherited weight and an
+# ``oblique`` angle or a variable-font weight (350) states a
+# degree this reader does not render, so none of those is read.
+_FONT_STYLES = {"italic", "oblique", "normal"}
+_FONT_WEIGHTS = {"bold", "bolder", "normal",
+                 "100", "200", "300", "400", "500",
+                 "600", "700", "800", "900"}
+
 
 @dataclass(frozen=True)
 class _CssAlignRule:
@@ -314,7 +343,8 @@ class _CssAlignRule:
     needs: a simple selector (element, classes, id — no
     combinators, pseudo-classes, or attribute selectors; a rule
     using those is not read), the property it states
-    (``text-align`` or ``vertical-align``) and its allowlisted
+    (``text-align``, ``vertical-align``, ``list-style-type``,
+    ``font-style``, or ``font-weight``) and its allowlisted
     value, and its place in the cascade. Nothing else of the
     stylesheet is kept."""
 
@@ -343,10 +373,9 @@ def _parse_css_rules(text: str, order: int) -> list:
     earlier ones). At-rules (``@media``, ``@import``, …) are
     skipped whole — nothing is fetched and no conditional layout
     is evaluated — as is any rule whose selector is not a simple
-    element/class/id selector or which states no valid
-    ``text-align``/``vertical-align``/``list-style-type``.
-    Bounded at
-    ``MAX_CSS_RULES`` rules across both properties."""
+    element/class/id selector or which states no valid value
+    of a property this reader honours. Bounded at
+    ``MAX_CSS_RULES`` rules across all of them."""
     text = _CSS_COMMENT.sub("", text[:MAX_STYLESHEET_BYTES])
     rules: list = []
     position = 0
@@ -381,7 +410,9 @@ def _parse_css_rules(text: str, order: int) -> list:
         for prop, allowed in (("text-align", _ALIGNMENTS),
                               ("vertical-align",
                                _VERTICAL_ALIGNMENTS),
-                              ("list-style-type", _LIST_STYLES)):
+                              ("list-style-type", _LIST_STYLES),
+                              ("font-style", _FONT_STYLES),
+                              ("font-weight", _FONT_WEIGHTS)):
             value, important = _css_declaration(
                 declarations, prop, allowed)
             if value:
@@ -487,6 +518,47 @@ def _vertical_align(style: str | None,
     else:
         value = sheet
     return _VERTICAL_ALIGNMENTS.get(value, "")
+
+
+def _cascaded(style: str | None, prop: str, allowed,
+              rules: list | None, tag: str,
+              class_attr: str | None,
+              element_id: str | None) -> str:
+    """One CSS property's stated value for an element under the
+    browser cascade (inline ``!important`` > sheet ``!important``
+    > inline > sheet), or "" when nothing states a value this
+    reader honours."""
+    inline, inline_important = _css_declaration(
+        style or "", prop, allowed)
+    sheet, sheet_important = _sheet_value(
+        rules or [], prop, tag, class_attr, element_id)
+    if inline and inline_important:
+        return inline
+    if sheet and sheet_important:
+        return sheet
+    return inline or sheet
+
+
+def _font_emphasis(style: str | None,
+                   rules: list | None = None, tag: str = "",
+                   class_attr: str | None = None,
+                   element_id: str | None = None) -> tuple:
+    """An element's stated CSS emphasis as (em, strong) states,
+    each "", "on", or "off": ``font-style: italic``/``oblique``
+    is "on" and ``normal`` is "off"; ``font-weight: bold``/
+    ``bolder``/600-900 is "on" and ``normal``/100-500 is "off",
+    under the same cascade as alignment. "" states nothing, so
+    the tag and inheritance hold."""
+    font_style = _cascaded(style, "font-style", _FONT_STYLES,
+                           rules, tag, class_attr, element_id)
+    font_weight = _cascaded(style, "font-weight", _FONT_WEIGHTS,
+                            rules, tag, class_attr, element_id)
+    em = ("on" if font_style in ("italic", "oblique")
+          else "off" if font_style == "normal" else "")
+    strong = ("on" if font_weight in ("bold", "bolder", "600",
+                                      "700", "800", "900")
+              else "off" if font_weight else "")
+    return (em, strong)
 
 
 def _list_style(style: str | None, type_attr: str | None,
@@ -1049,7 +1121,9 @@ def _inline_flow(
     emphasis = _emphasis_for(
         tag, emphasis,
         _vertical_align(element.get("style"), rules, tag,
-                        element.get("class"), element.get("id")))
+                        element.get("class"), element.get("id")),
+        _font_emphasis(element.get("style"), rules, tag,
+                       element.get("class"), element.get("id")))
     _append_text(buffer, element.text or "", href, emphasis)
     for child in element:
         tag = _local_name(child.tag)
@@ -1098,7 +1172,9 @@ def _cell_runs(element, images: list, href: str | None = None,
         emphasis = _emphasis_for(
             node_tag, emphasis,
             _vertical_align(node.get("style"), rules, node_tag,
-                            node.get("class"), node.get("id")))
+                            node.get("class"), node.get("id")),
+            _font_emphasis(node.get("style"), rules, node_tag,
+                           node.get("class"), node.get("id")))
         if node.text:
             runs.append((node.text, href, emphasis))
         for child in node:
@@ -1311,7 +1387,10 @@ def _blocks_from_xml(root: ElementTree.Element,
             tag, emphasis,
             _vertical_align(element.get("style"), rules, tag,
                             element.get("class"),
-                            element.get("id")))
+                            element.get("id")),
+            _font_emphasis(element.get("style"), rules, tag,
+                           element.get("class"),
+                           element.get("id")))
         # Alignment inherits: a centred container centres the
         # blocks inside it unless a block states its own.
         align = _alignment(element.get("style"),
@@ -1508,8 +1587,9 @@ class _TextHTMLParser(HTMLParser):
         self._buffer: list = []  # raw (text, href, emphasis) runs
         self._link_stack: list = []
         # Open emphasis/position entries, (tag, kind): kind is
-        # em/strong/sub/sup from a tag, or vsup/vsub/baseline
-        # from a stated CSS vertical-align on that element.
+        # em/strong/sub/sup from a tag, vsup/vsub/baseline from a
+        # stated CSS vertical-align, or em-on/em-off/strong-on/
+        # strong-off from stated font-style/font-weight.
         self._emphasis_stack: list = []
         self._skip_depth = 0
         self._in_title = False
@@ -1545,7 +1625,9 @@ class _TextHTMLParser(HTMLParser):
     def _current_emphasis(self) -> frozenset:
         """The emphasis/position open elements state, in order:
         a CSS-raised/lowered run replaces any inherited position
-        and ``baseline`` returns to the line, while nested
+        and ``baseline`` returns to the line, a stated
+        font-style/font-weight switches its emphasis on or off
+        over the tag and inheritance, while nested
         ``<sub>``/``<sup>`` tags keep both, as in the XML path."""
         result: frozenset = frozenset()
         for _tag, kind in self._emphasis_stack:
@@ -1553,6 +1635,10 @@ class _TextHTMLParser(HTMLParser):
                 result = result - {"sub", "sup"}
             elif kind in ("vsup", "vsub"):
                 result = (result - {"sub", "sup"}) | {kind[1:]}
+            elif kind.endswith("-on"):
+                result = result | {kind[:-3]}
+            elif kind.endswith("-off"):
+                result = result - {kind[:-4]}
             else:
                 result = result | {kind}
         return result
@@ -1568,6 +1654,15 @@ class _TextHTMLParser(HTMLParser):
             marker = {"sup": "vsup", "sub": "vsub"}.get(
                 vertical, vertical)
             self._emphasis_stack.append((tag, marker))
+        for state, word in zip(
+                _font_emphasis(values.get("style"),
+                               self._css_rules, tag,
+                               values.get("class"),
+                               values.get("id")),
+                ("em", "strong")):
+            if state:
+                self._emphasis_stack.append(
+                    (tag, f"{word}-{state}"))
 
     def _pop_emphasis(self, tag) -> None:
         # Remove the innermost element's entries (its tag kind
