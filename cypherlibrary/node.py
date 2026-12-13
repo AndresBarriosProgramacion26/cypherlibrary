@@ -53,6 +53,7 @@ from .fulltext import (
 )
 from .health import prune_holdings, record_observation, sanitize_holdings
 from .holders import HolderStatement
+from .httpserver import HANDLER_TIMEOUT_SECONDS, BoundedThreadingHTTPServer
 from .identity import Identity
 from .keystatements import KIND_REVOKE, KeyStatement, supersedes
 from .peers import PeerAnnouncement, PeerDirectory, is_public_address
@@ -2587,18 +2588,25 @@ class Node:
         serve without limits (a trusted LAN only — a reachable
         shelf otherwise lets anyone spend the volunteer's bandwidth
         and CPU at full speed). ``max_concurrent_requests`` caps
-        simultaneous handler threads; excess requests get 503.
-        ``tls_context`` (see tls.py) wraps the listening socket so
-        peers sync over HTTPS; without it the shelf serves plain
+        simultaneous connections — partial requests and TLS
+        handshakes included, not just parsed requests (see
+        httpserver.py); excess plain-HTTP connections get 503,
+        excess HTTPS connections are closed. ``tls_context`` (see
+        tls.py) serves HTTPS; without it the shelf serves plain
         HTTP, readable to anyone on the path.
         """
-        if max_concurrent_requests < 1:
+        if isinstance(max_concurrent_requests, bool) \
+                or not isinstance(max_concurrent_requests, int) \
+                or max_concurrent_requests < 1:
             raise ValueError("max_concurrent_requests must be at least 1")
         node = self
         limiter = RateLimiter() if rate_limiter is None else rate_limiter or None
-        slots = threading.BoundedSemaphore(max_concurrent_requests)
 
         class Handler(BaseHTTPRequestHandler):
+            # A client that stops sending or reading loses its
+            # thread after this much socket inactivity.
+            timeout = HANDLER_TIMEOUT_SECONDS
+
             def log_message(self, *args):  # keep test/demo output clean
                 pass
 
@@ -2613,43 +2621,62 @@ class Node:
                 self.end_headers()
                 self.wfile.write(body)
 
-            def do_GET(self):
-                if not slots.acquire(blocking=False):
-                    self._json(
-                        {"error": "shelf busy", "retry_after_seconds": 1},
-                        status=503, retry_after=1,
-                    )
-                    return
-                try:
-                    if limiter is not None:
-                        kind = (
-                            RATE_CHUNK
-                            if self.path.startswith("/chunk/")
-                            else RATE_CATALOG
-                        )
-                        wait = limiter.check(self.client_address[0], kind)
-                        if wait is not None:
-                            self._json(
-                                {
-                                    "error": "rate limited",
-                                    "retry_after_seconds": round(wait, 3),
-                                },
-                                status=429, retry_after=wait,
-                            )
-                            return
-                    self._handle()
-                finally:
-                    slots.release()
+            def _rate_limited(self, kind) -> bool:
+                if limiter is None:
+                    return False
+                wait = limiter.check(self.client_address[0], kind)
+                if wait is None:
+                    return False
+                self._json(
+                    {
+                        "error": "rate limited",
+                        "retry_after_seconds": round(wait, 3),
+                    },
+                    status=429, retry_after=wait,
+                )
+                return True
 
-            def _handle(self):
+            def do_GET(self):
+                kind = (
+                    RATE_CHUNK
+                    if self.path.startswith("/chunk/")
+                    else RATE_CATALOG
+                )
+                if self._rate_limited(kind):
+                    return
                 status, payload = node.handle_get(self.path)
                 self._json(payload, status=status)
 
-        server = ThreadingHTTPServer((host, port), Handler)
-        if tls_context is not None:
-            server.socket = tls_context.wrap_socket(
-                server.socket, server_side=True)
-        return server
+            def _method_not_allowed(self):
+                # The shelf is read-only.  Answer other methods
+                # ourselves, inside the rate limit, instead of the
+                # stock 501 that bypassed it.
+                if self._rate_limited(RATE_CATALOG):
+                    return
+                body = json.dumps(
+                    {"error": "method not allowed"}).encode("utf-8")
+                self.send_response(405)
+                self.send_header("Allow", "GET")
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(body)
+
+            do_POST = _method_not_allowed
+            do_PUT = _method_not_allowed
+            do_DELETE = _method_not_allowed
+            do_PATCH = _method_not_allowed
+            do_HEAD = _method_not_allowed
+            do_OPTIONS = _method_not_allowed
+            do_TRACE = _method_not_allowed
+
+        return BoundedThreadingHTTPServer(
+            (host, port), Handler,
+            max_connections=max_concurrent_requests,
+            tls_context=tls_context,
+            busy_error="shelf busy",
+        )
 
     def serve(
         self,

@@ -948,8 +948,14 @@ that a work they care about has enough copies. Those are the product.
   small budget (burst 20, one per two seconds per client), chunks
   on a generous one (burst 300, 30/second), global ceilings so
   address rotation cannot multiply the load, a bounded client
-  table, and a cap of 32 simultaneous handler threads; excess
-  gets `429` (or `503` when full) with `Retry-After`, and this
+  table, and a cap of 32 simultaneous connections taken before a
+  handler thread exists (hardened 2026-12-13: partial requests and
+  TLS handshakes count against the cap, the handshake runs in the
+  handler thread under a 60-second socket-inactivity bound shared
+  by shelf/reader/relay instead of stalling the accept loop, and
+  non-GET shelf methods answer `405` inside the limit); excess
+  gets `429` (or `503` when full over plain HTTP, closed over
+  HTTPS) with `Retry-After`, and this
   library's sync client waits out the pacing with bounded
   retries and capped waits, so an honest sync completes and a
   hostile peer cannot stall it with long demanded sleeps.

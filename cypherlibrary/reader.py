@@ -52,6 +52,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
 from .catalog import CatalogRecord, Collection
+from .httpserver import HANDLER_TIMEOUT_SECONDS, BoundedThreadingHTTPServer
 from .epub_text import (
     EpubDetails,
     EpubEmphasis,
@@ -1736,13 +1737,27 @@ def _host_header_is_loopback(header: str | None) -> bool:
     return _is_loopback_name(name)
 
 
+# Simultaneous reader connections, partial requests included (see
+# httpserver.py).  The reader is normally one person on loopback;
+# the cap is what keeps a hostile page or a beyond-loopback bind
+# from pinning unbounded threads with half-sent requests.
+MAX_CONCURRENT_REQUESTS = 32
+
+
 def make_reader_server(
-    node: Node, host: str = "127.0.0.1", port: int = 0
+    node: Node, host: str = "127.0.0.1", port: int = 0,
+    max_concurrent_requests: int = MAX_CONCURRENT_REQUESTS,
 ) -> ThreadingHTTPServer:
+    if isinstance(max_concurrent_requests, bool) \
+            or not isinstance(max_concurrent_requests, int) \
+            or max_concurrent_requests < 1:
+        raise ValueError("max_concurrent_requests must be at least 1")
     reader = Reader(node)
     loopback_only = _is_loopback_bind(host)
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = HANDLER_TIMEOUT_SECONDS
+
         def log_message(self, *args):  # keep output clean
             pass
 
@@ -1898,7 +1913,11 @@ def make_reader_server(
             else:
                 self._html(None)
 
-    return ThreadingHTTPServer((host, port), Handler)
+    return BoundedThreadingHTTPServer(
+        (host, port), Handler,
+        max_connections=max_concurrent_requests,
+        busy_error="reader busy",
+    )
 
 
 def serve_reader(node: Node, host: str = "127.0.0.1", port: int = 8789) -> None:

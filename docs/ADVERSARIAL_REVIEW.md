@@ -520,3 +520,24 @@ audit — that remains a v1.0 roadmap item.
   address in any resolver spelling; bind and header share the test.
   Remaining: binding beyond loopback publishes the shelf
   unauthenticated, by the operator's explicit choice.
+
+- **HTTP connection cap was checked after parsing; TLS handshake
+  ran in the accept loop.** Reproduced: forty partial requests
+  against a shelf cap of four pinned forty threads indefinitely
+  (the slot was taken inside `do_GET`, after headers, and shelf/
+  reader handlers had no socket timeout — a client that stopped
+  reading a large catalog pinned its slot the same way, and every
+  disconnect printed a traceback). Worse, wrapping the listening
+  socket for TLS made `accept()` perform each handshake, so one
+  raw connection that never spoke TLS blocked every later HTTPS
+  peer to a shelf or relay. Fix: one bounded server
+  (`httpserver.py`) for shelf, reader, and relay — connection slot
+  taken before a thread exists, excess plain-HTTP connections get
+  `503` + `Retry-After` and excess HTTPS connections are closed,
+  handshake deferred to the handler thread, 60-second socket
+  inactivity bound on all three handlers, connection errors end
+  quietly, non-GET shelf methods answer `405` inside the rate
+  limit instead of the stock unmetered `501`. Remaining: a flood
+  can fill every slot for one inactivity window, and a client
+  trickling a byte just inside each window holds its slot longer,
+  bounded by the existing header/body caps.

@@ -1156,10 +1156,20 @@ requests (`/catalog`, `/peers`, `/info`, unknown paths; default
 burst 20, refill 0.5/second per client, global burst 100 at
 5/second) separately from chunk requests (`/chunk/<id>`; burst
 300, 30/second per client, global burst 1,500 at 150/second),
-plus a cap of 32 simultaneous handler threads. A request both
-buckets allow consumes one token from each; a denied request
-consumes nothing and is answered `429` with `Retry-After` and a
-JSON `retry_after_seconds`; a full thread cap answers `503`. The
+plus a cap of 32 simultaneous connections (`httpserver.py`, shared
+by the shelf, reader, and relay servers). The connection slot is
+taken before a handler thread exists, so partial requests and TLS
+handshakes count against the cap — a slow-loris client cannot pin
+threads outside it — and the TLS handshake runs in the handler
+thread under a 60-second socket-inactivity bound, never in the
+accept loop, where one idle raw connection would stall every later
+peer. A request both buckets allow consumes one token from each; a
+denied request consumes nothing and is answered `429` with
+`Retry-After` and a JSON `retry_after_seconds`; an excess
+connection answers `503` over plain HTTP and is closed over HTTPS
+(answering it would mean handshaking with a stranger in the accept
+loop). Non-GET methods on the shelf answer `405` inside the same
+rate limit. The
 sync client honours a `429` by waiting the asked time (capped at
 5 seconds) and retrying at most 3 times per request — a peer
 demanding a longer or nonsensical wait is not obeyed, and

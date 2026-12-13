@@ -55,6 +55,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from .httpserver import HANDLER_TIMEOUT_SECONDS, BoundedThreadingHTTPServer
 from .ratelimit import CATALOG as RATE_CATALOG
 from .ratelimit import CHUNK as RATE_CHUNK
 from .ratelimit import RateLimiter
@@ -68,11 +69,11 @@ MAX_QUEUED_PER_SHELF = 32
 # finish a request) pin unbounded threads. The default leaves room
 # for every carried shelf to long-poll at once plus peer traffic.
 MAX_CONCURRENT_REQUESTS = 256
-# Socket inactivity bound per handler: a client that stops sending
-# mid-headers or mid-body loses its thread instead of holding it
-# forever. Long-polls and peer waits are not socket reads, so this
-# does not cut them short.
-HANDLER_TIMEOUT_SECONDS = 60
+# Socket inactivity bound per handler lives in httpserver.py
+# (HANDLER_TIMEOUT_SECONDS, imported above): a client that stops
+# sending mid-headers or mid-body loses its thread instead of
+# holding it forever. Long-polls and peer waits are not socket
+# reads, so this does not cut them short.
 MAX_RESPONSE_BYTES = 64 * 1024**2
 # A response travels base64 inside JSON, so the POST cap is larger.
 MAX_POST_BYTES = MAX_RESPONSE_BYTES * 4 // 3 + 65536
@@ -270,7 +271,6 @@ def make_relay_server(relay: Relay, host: str = "127.0.0.1",
             or max_concurrent_requests < 1:
         raise RelayError("max_concurrent_requests must be at least 1")
     limiter = RateLimiter() if rate_limiter is None else rate_limiter or None
-    slots = threading.BoundedSemaphore(max_concurrent_requests)
 
     class Handler(BaseHTTPRequestHandler):
         timeout = HANDLER_TIMEOUT_SECONDS
@@ -311,28 +311,16 @@ def make_relay_server(relay: Relay, host: str = "127.0.0.1",
             header = self.headers.get("Authorization", "")
             return header[7:] if header.startswith("Bearer ") else ""
 
+        # The connection cap (httpserver.py) is taken before a
+        # thread exists, so peer waits, long-polls, partial
+        # requests, and TLS handshakes all count against it;
+        # excess connections get an honest 503 (plain HTTP) or a
+        # closed socket (HTTPS), not a new thread.
         def do_GET(self):
-            self._bounded(self._get)
+            self._get()
 
         def do_POST(self):
-            self._bounded(self._post)
-
-        def _bounded(self, handle):
-            # Excess requests get an honest 503, not a new thread:
-            # peer waits and long-polls hold their handler, so the
-            # cap is what bounds a flood's thread/memory cost.
-            if not slots.acquire(blocking=False):
-                try:
-                    self._json(503, {"error": "relay busy",
-                                     "retry_after_seconds": 1},
-                               retry_after=1)
-                except (BrokenPipeError, ConnectionResetError):
-                    pass
-                return
-            try:
-                handle()
-            finally:
-                slots.release()
+            self._post()
 
         def _get(self):
             try:
@@ -406,12 +394,12 @@ def make_relay_server(relay: Relay, host: str = "127.0.0.1",
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
-    server = ThreadingHTTPServer((host, port), Handler)
-    server.daemon_threads = True
-    if tls_context is not None:
-        server.socket = tls_context.wrap_socket(server.socket,
-                                                server_side=True)
-    return server
+    return BoundedThreadingHTTPServer(
+        (host, port), Handler,
+        max_connections=max_concurrent_requests,
+        tls_context=tls_context,
+        busy_error="relay busy",
+    )
 
 
 # -- shelf side ----------------------------------------------------------

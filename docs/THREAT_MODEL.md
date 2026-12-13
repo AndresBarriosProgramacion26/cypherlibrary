@@ -142,9 +142,17 @@ says plainly which is which.
 - **Serving abuse.** `/catalog` and `/chunk/` are public by design
   (a shelf anyone may copy), so a reachable shelf paces clients:
   per-IP and global token buckets (catalog requests small, chunks
-  generous), a cap on simultaneous handler threads, `429`/`503`
-  with `Retry-After` for excess, and a sync client that waits out
-  pacing with bounded retries. Loopback is exempt by default —
+  generous), a cap on simultaneous connections taken before a
+  handler thread exists (partial requests and TLS handshakes count
+  against it, so slow-loris clients cannot pin unbounded threads;
+  the handshake runs in the handler thread under a 60-second
+  socket-inactivity bound shared by shelf, reader, and relay, never
+  in the accept loop, where one idle raw connection would stall
+  every later HTTPS peer), `429`/`503` with `Retry-After` for
+  excess (excess HTTPS connections are closed instead), and a sync
+  client that waits out pacing with bounded retries. A flood can
+  still fill every connection slot for one inactivity window;
+  honest peers get `503`/closed connections until it passes. Loopback is exempt by default —
   behind a same-machine reverse proxy every remote client looks
   like loopback, so use `serve --rate-limit-loopback` there.
   Limits bound request rate, not a day's total transfer, and a
