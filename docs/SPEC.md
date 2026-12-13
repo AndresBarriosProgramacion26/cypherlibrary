@@ -116,8 +116,14 @@ signed payload and still verify as legacy, unversioned lists.
   bounded by cumulative wait (15 seconds) rather than count alone,
   so parallel workers cannot contend with each other past a tight
   chunk budget while a hostile peer still cannot stall a sync.
-  There is no rarest-first scheduling and no load-spreading across
-  peers yet. A work no peer completes stays
+  Works are fetched rarest-first: pledged works first, then fewest
+  sources this shelf has itself seen serving verified chunks
+  (sightings are a scheduling hint only; an unknown work counts as
+  one claimed copy, verified-rare before unknown, pending partial
+  before fresh start, work ID breaks ties), so the offering peer's
+  catalog order cannot starve a rare work of disk budget. There is
+  no chunk-level rarest-first (per-chunk availability is not known)
+  and no load-spreading across peers yet. A work no peer completes stays
   *pending* (`pending.json` plus its verified chunks): never pinned
   or served as held, and the next sync fetches only its missing
   chunks. Pending storage has its own caps (work count and

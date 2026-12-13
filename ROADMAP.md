@@ -233,9 +233,17 @@ that a work they care about has enough copies. Those are the product.
   workers; a peer answering 429 switches to serialized chunk
   requests for the rest of the sync, with 429 retries bounded by
   cumulative wait so workers cannot contend with each other past a
-  tight chunk budget). Still missing: rarest-first scheduling and spreading
-  one work's requests across peers — parallelism speeds up fetching
-  from the best-known shelf rather than balancing load.
+  tight chunk budget). Rarest-first scheduling across works done
+  (2026-12-13): a sync fetches pledged works first, then works by
+  fewest sources this shelf has itself seen serving verified chunks
+  (unknown counts as one claimed copy, verified-rare before unknown,
+  a pending partial before a fresh start, work ID breaks ties), so
+  catalog order — the offering peer's choice — cannot fill the disk
+  budget with common works before the rare one is safe. Still
+  missing: rarest-first at chunk level (no per-chunk availability is
+  known) and spreading one work's requests across peers —
+  parallelism speeds up fetching from the best-known shelf rather
+  than balancing load.
 - [x] Catalog import/export (2026-12-12). First slice done (2026-12-12): catalog
   bundles (`export-catalog`/`import-catalog`, format
   `cypherlibrary-catalog-bundle/1`) move signed records, collections,

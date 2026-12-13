@@ -136,8 +136,10 @@ MAX_RATE_LIMIT_ATTEMPTS = 60
 # 300, 30/second per client) and bounding the unverified bytes held
 # at once to about 2 MiB. Sources are still tried in reputation
 # order for each chunk, so parallelism does not spread load across
-# peers or change which peer is asked first — rarest-first
-# scheduling remains future work.
+# peers or change which peer is asked first. Which *work* is fetched
+# first is rarest-first (see Node._fetch_order): when disk budget or
+# a dying peer cuts a sync short, the work with the fewest known
+# copies is the one that must already be safe.
 MAX_PARALLEL_CHUNK_FETCHES = 8
 
 
@@ -1774,6 +1776,40 @@ class Node:
                 freed += len(self.chunks.pop(cid))
         return freed
 
+    def _fetch_order(self, wanted: dict, pledged_works) -> list:
+        """Work IDs in the order this sync should fetch them.
+
+        Rarest-first across works: catalog order is the offering
+        peer's choice, so a peer (honest or hostile) listing common
+        works first could fill this shelf's disk budget — or outlast
+        a dying connection — before the one work nobody else holds
+        is reached. Order: pledged works first (the operator's own
+        commitment), then fewest sources this shelf has itself seen
+        serving verified chunks, a verified-rare work before an
+        unknown one (unknown is not rare: the offering peer is at
+        least one claimed copy, so unknown counts as one), a pending
+        partial before a fresh start at equal rarity (completing it
+        makes a new copy sooner), and work ID last so the order is
+        deterministic and no peer controls it. Sightings are a
+        scheduling hint only — verification, pinning policy, and
+        budgets are unchanged, and a stale sighting can at worst
+        fetch a common work early."""
+        prune_holdings(self.holdings, int(time.time()))
+
+        def key(work_id):
+            served = sum(
+                1 for entry in self.holdings.get(work_id, {}).values()
+                if entry.get("served_at") is not None)
+            return (
+                0 if work_id in pledged_works else 1,
+                max(1, served),
+                0 if served else 1,
+                0 if work_id in self.pending else 1,
+                work_id,
+            )
+
+        return sorted(wanted, key=key)
+
     def _ingest(self, records, collections, manifests, chunk_source,
                 source_labels=None, claimed_holders=None,
                 served_holders=None, key_statements=()) -> dict:
@@ -1849,7 +1885,8 @@ class Node:
                 wanted.setdefault(record.work_id, []).append(record)
         stored_bytes = sum(len(c) for c in self.chunks.values())
         poisoned_works: set[str] = set()
-        for work_id, candidates in wanted.items():
+        for work_id in self._fetch_order(wanted, pledged_works):
+            candidates = wanted[work_id]
             if self._holds_verified(work_id):
                 self.pending.pop(work_id, None)
                 if work_id not in self.pinned:
