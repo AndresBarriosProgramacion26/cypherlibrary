@@ -4,8 +4,8 @@ An illustrated book used to open as text alone. Now the reader shows
 the raster images each chapter embeds — but the book is untrusted, so
 a reference must resolve inside the archive, the manifest must not
 contradict the member's type, and the bytes' magic must match before
-anything is served. SVG (script-capable), external addresses, and
-disguised members never reach the page.
+anything is served. External addresses and disguised members never
+reach the page; SVG reaches it only sanitized (test_epub_svg.py).
 """
 
 import base64
@@ -148,8 +148,14 @@ def test_hostile_references_are_dropped_never_fetched():
         },
     )
     book = extract_epub_text(data)
-    assert [i.path for i in book.images] == ["OEBPS/images/boa.png"]
-    assert extract_epub_image(data, 0) == (PNG, "image/png")
+    # The SVG reference is vetted like the raster one, but what is
+    # served is the sanitized rebuild — the script is gone.
+    assert [i.path for i in book.images] == [
+        "OEBPS/images/vetor.svg", "OEBPS/images/boa.png"]
+    served, media_type = extract_epub_image(data, 0)
+    assert media_type == "image/svg+xml"
+    assert b"script" not in served and b"alert" not in served
+    assert extract_epub_image(data, 1) == (PNG, "image/png")
 
 
 def test_disguised_and_oversized_members_are_refused():
@@ -209,7 +215,7 @@ def test_reader_shows_figures_escaped_and_serves_only_vetted_images():
     assert f'<img src="/image/{record.work_id}/0"' in page
     assert 'alt="Mapa &quot; onmouseover=&quot;alert(1)"' in page
     assert "<figcaption>Mapa &quot;" in page
-    assert "raster images each chapter embeds" in page
+    assert "images each chapter embeds" in page
     assert reader.epub_image(record.work_id, 0) == (PNG, "image/png")
     assert reader.epub_image(record.work_id, 1) is None
 

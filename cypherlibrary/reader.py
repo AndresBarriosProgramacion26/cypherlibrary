@@ -5,12 +5,12 @@ actually opens. It serves the node's *local* catalog — search runs on
 this machine, over records this node already holds, so reading works
 offline and no search server sees what you look for. TXT/MD works open
 in place, EPUB works open in place as extracted plain text with the
-raster images their chapters embed (see ``epub_text``: chapters in
+images their chapters embed (see ``epub_text``: chapters in
 spine order, markup parsed only to recover its words, image
-references, and internal link targets — no scripts, layout, or
-SVG, and a link pointing outside the book is plain text, never
-clickable; image bytes are
-served only when their magic bytes match the claimed type), and PDF
+references, and internal link targets — no scripts or layout, and
+a link pointing outside the book is plain text, never
+clickable; raster bytes are served only when their magic bytes
+match the claimed type, and an SVG only as a sanitized rebuild), and PDF
 works open
 in place as the text their pages show plus the raster images each
 page paints (see ``pdf_text``: page-tree order, ToUnicode-decoded,
@@ -456,13 +456,13 @@ class Reader:
         return _page(title, body)
 
     def _epub_body(self, data: bytes, work_id: str) -> str:
-        """Chapters as escaped plain text, with the raster images
+        """Chapters as escaped plain text, with the images
         each chapter embeds shown where the chapter places them in
         reading order, a contents list, and the book's internal
         links (footnotes, cross-references) jumping between
         chapters. The book's markup was parsed only to recover its
         words, image references, and link targets (``epub_text``);
-        script, style, layout, and SVG never reach this page, a
+        script, style, and layout never reach this page, a
         link pointing outside the book is plain text here, and an
         image is addressed by its index in the book, never by a
         path the book or the requester chooses."""
@@ -477,7 +477,7 @@ class Reader:
             )
         parts = [
             "<p class=\"meta\">Read here as plain text extracted from "
-            "the EPUB: chapters in reading order, with the raster "
+            "the EPUB: chapters in reading order, with the "
             "images each chapter embeds shown where the chapter "
             "places them. Links inside the book jump between "
             "chapters; links pointing outside it are shown as text "
@@ -691,9 +691,10 @@ class Reader:
     def epub_image(
         self, work_id: str, index: int
     ) -> tuple[bytes, str] | None:
-        """One embedded raster image of a held EPUB work, verified
+        """One embedded image of a held EPUB work, verified
         like the work itself (``get_work`` re-checks the chunks) and
-        type-checked by magic bytes in ``extract_epub_image``. None
+        vetted in ``extract_epub_image`` (magic bytes for raster
+        types, sanitized rebuild for SVG). None
         when the work is not held, not catalogued as EPUB, or the
         index names no vetted image."""
         records = self.node.records_for(work_id)

@@ -156,8 +156,17 @@ that a work they care about has enough copies. Those are the product.
   flow), with their alt text, addressed by index and served
   only when the reference resolves inside the archive, the manifest
   does not contradict the member's type, and the magic bytes match
-  the claimed type (200 / 8 MiB caps, `nosniff`, sandbox policy);
-  SVG is never inline, since it can carry script. EPUB internal
+  the claimed type (200 / 8 MiB caps, `nosniff`, sandbox policy).
+  EPUB SVG images done (2026-12-13): an embedded `.svg` member
+  (cover, diagram) shows in the flow, served only as a rebuild
+  from an allowlist of drawing elements and presentation
+  attributes — script, event handlers, foreign content, animation,
+  filters, and external references stripped, links unwrapped,
+  references surviving only as same-document fragments, inert CSS
+  kept, bounded at 2 MiB / 10,000 elements / depth 64 and refused
+  whole past the caps; the book's own SVG bytes are never served.
+  Inline SVG written directly in a chapter is still not rendered.
+  EPUB internal
   links done (2026-12-13): footnote markers and cross-references
   that resolve inside the book to a chapter of the reading order
   jump to that chapter in the reader (which also gains a contents
@@ -196,8 +205,8 @@ that a work they care about has enough copies. Those are the product.
   carries no text and no rectangle is recovered, so links are
   listed by target page, not shown where the book places them,
   and jumps land on the page, not an exact spot. Still missing:
-  EPUB/PDF layout (CSS layout/positioning and visual
-  positioning), PDF JPEG 2000/JBIG2/
+  EPUB/PDF layout (CSS layout/positioning, visual
+  positioning, and inline chapter SVG), PDF JPEG 2000/JBIG2/
   CCITT images (not listed rather than shown broken; LZW content
   streams and images decode since 2026-12-13, EarlyChange 0 and 1,
   predictors undone, output capped like Flate; inline images

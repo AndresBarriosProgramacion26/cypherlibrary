@@ -4,10 +4,13 @@ The reader could open TXT/MD in place but handed every EPUB to a
 download, even though EPUB is one of the two focus formats. This
 module extracts the book's reading order (the OPF spine) as chapters
 of plain-text paragraphs, so the local reader can show the book
-itself, plus references to the raster images its chapters embed,
+itself, plus references to the images its chapters embed,
 kept in the chapter flow where the markup places them
-(PNG/JPEG/GIF/WebP members of the archive only — never SVG, which
-can carry script, and never anything outside the book), and the
+(PNG/JPEG/GIF/WebP members of the archive, and SVG members only
+after strict allowlist sanitizing — script, event handlers,
+foreign content, animation, and every external reference are
+stripped and the document is rebuilt from vetted elements, since
+raw SVG can carry script; never anything outside the book), and the
 book's internal links (footnotes, cross-references) resolved to
 the chapter they point at. It is
 deliberately *not* an EPUB renderer: no layout, no scripts, no
@@ -16,8 +19,10 @@ file the reading order does not include, is kept as plain text and
 never becomes clickable. The chapter markup is parsed only
 to recover its text, image references, and internal link targets,
 the reader escapes that
-text like any other untrusted field, and image bytes are served
-only after their magic bytes match the type the book claims. A
+text like any other untrusted field, raster image bytes are served
+only after their magic bytes match the type the book claims, and
+an SVG is served only as the sanitized rebuild, never as the
+book's own bytes. A
 hostile book therefore gets no more power than a hostile title:
 its words and pictures are displayed, never executed. The verified
 download remains the way to get the real file for a full reader app.
@@ -69,17 +74,22 @@ MAX_IMAGE_ALT = 500
 MAX_LINKS = 5_000
 MAX_LINK_HREF = 2_048
 
-# Raster types the reader will show. SVG is absent on purpose: it is
-# XML that can carry script and external references, so a book's SVG
-# stays in the verified download, never inline. Extension, manifest
-# media type, and the bytes' own magic must all agree before serving.
+# Image types the reader will show. For raster types, extension,
+# manifest media type, and the bytes' own magic must all agree
+# before serving. SVG is XML that can carry script and external
+# references, so it is served only after ``_sanitize_svg`` rebuilds
+# it from an allowlist of drawing elements and attributes.
 _IMAGE_MEDIA_TYPES = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
     ".gif": "image/gif",
     ".webp": "image/webp",
+    ".svg": "image/svg+xml",
 }
+MAX_SVG_BYTES = 2 * 1024 * 1024
+MAX_SVG_ELEMENTS = 10_000
+MAX_SVG_DEPTH = 64
 
 _READABLE_MEDIA_TYPES = {
     "application/xhtml+xml",
@@ -101,7 +111,7 @@ class EpubTextError(ValueError):
 
 @dataclass
 class EpubImage:
-    """One raster image a chapter embeds, resolved inside the
+    """One image a chapter embeds, resolved inside the
     archive. ``index`` is its position in the book (the reader's
     ``/image/<work>/<index>`` address — an index, never a path, so
     a request cannot name an arbitrary archive member). ``alt`` is
@@ -724,9 +734,9 @@ def extract_epub_text(data: bytes) -> EpubText:
             chapter.paragraphs = [
                 b for b in kept if isinstance(b, str)]
             # Vet the flow's raw image references: inside the
-            # archive, a member that exists, a raster extension the
+            # archive, a member that exists, an image extension the
             # manifest does not contradict. Anything else — external
-            # address, SVG, escaping path, missing member, or past
+            # address, escaping path, missing member, or past
             # the image cap — is dropped from the flow and the image
             # list alike, never fetched and never shown; the text
             # around it keeps its order. A vetted image in the flow
@@ -803,6 +813,175 @@ def extract_epub_text(data: bytes) -> EpubText:
     return result
 
 
+# --- SVG sanitizing -------------------------------------------------
+# An SVG cover or diagram is common in real EPUBs, but raw SVG is a
+# document: script, event handlers, <foreignObject> HTML, SMIL
+# animation, and external references (images, stylesheets, fonts)
+# all ride along. The reader therefore never serves a book's SVG
+# bytes. It rebuilds the picture from an allowlist of drawing
+# elements and presentation attributes, drops everything else
+# (links are unwrapped, keeping their drawing), and refuses the
+# image outright when the member is not a bounded SVG document.
+# References survive only as same-document fragments (``url(#id)``,
+# ``<use href="#id">``), so the rebuilt picture can fetch nothing.
+
+_SVG_NS = "http://www.w3.org/2000/svg"
+_SVG_ELEMENTS = {
+    "svg", "g", "defs", "symbol", "use", "path", "rect", "circle",
+    "ellipse", "line", "polyline", "polygon", "text", "tspan",
+    "title", "desc", "style", "marker", "clipPath", "mask",
+    "pattern", "linearGradient", "radialGradient", "stop",
+}
+_SVG_ATTRIBUTES = {
+    "id", "class", "style", "transform", "opacity", "display",
+    "visibility", "overflow", "color", "fill", "fill-opacity",
+    "fill-rule", "stroke", "stroke-width", "stroke-opacity",
+    "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
+    "stroke-dasharray", "stroke-dashoffset", "clip-rule",
+    "clip-path", "mask", "marker", "marker-start", "marker-mid",
+    "marker-end", "shape-rendering", "text-rendering",
+    "paint-order", "vector-effect", "x", "y", "dx", "dy", "rotate",
+    "width", "height", "viewBox", "preserveAspectRatio", "cx", "cy",
+    "r", "rx", "ry", "x1", "y1", "x2", "y2", "points", "d",
+    "pathLength", "font-family", "font-size", "font-weight",
+    "font-style", "text-anchor", "letter-spacing", "word-spacing",
+    "dominant-baseline", "alignment-baseline", "baseline-shift",
+    "text-decoration", "offset", "stop-color", "stop-opacity",
+    "gradientUnits", "gradientTransform", "spreadMethod", "fx",
+    "fy", "fr", "patternUnits", "patternTransform",
+    "patternContentUnits", "markerUnits", "markerWidth",
+    "markerHeight", "refX", "refY", "orient", "clipPathUnits",
+    "maskUnits", "maskContentUnits", "mask-type",
+}
+_FRAGMENT_URL = re.compile(r"url\(\s*['\"]?#[^)'\"\s]+['\"]?\s*\)")
+_CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+
+
+def _svg_local(tag: object) -> str:
+    """Case-preserving local name (SVG names are camelCase, unlike
+    the lowercased names chapter parsing compares)."""
+    if not isinstance(tag, str):
+        return ""
+    return tag.rsplit("}", 1)[-1]
+
+
+def _css_is_inert(css: str) -> bool:
+    """True when CSS can neither fetch nor script: no at-rules
+    (``@import``/``@font-face`` fetch), no legacy script vectors,
+    and every ``url(...)`` a same-document fragment."""
+    lowered = css.lower()
+    if "@" in css or "expression(" in lowered \
+            or "javascript:" in lowered or "behavior" in lowered \
+            or "-moz-binding" in lowered or "</" in css:
+        return False
+    return lowered.count("url(") == len(_FRAGMENT_URL.findall(css))
+
+
+def _svg_attribute_ok(name: str, value: str) -> bool:
+    if len(value) > 262_144 or any(
+            ord(ch) < 0x20 and ch not in "\t\n\r" for ch in value):
+        return False
+    if name == "style":
+        return _css_is_inert(_CSS_COMMENT.sub("", value))
+    lowered = value.lower()
+    if "javascript:" in lowered or "expression(" in lowered:
+        return False
+    return lowered.count("url(") == len(_FRAGMENT_URL.findall(value))
+
+
+def _sanitize_svg(data: bytes) -> bytes | None:
+    """The book's SVG rebuilt from vetted drawing markup, or None
+    when the member is not a bounded SVG document at all."""
+    if not data or len(data) > MAX_SVG_BYTES:
+        return None
+    prepared = _prepare_xml(data)
+    if prepared is None:
+        return None
+    try:
+        root = ElementTree.fromstring(prepared)
+    except ElementTree.ParseError:
+        return None
+    if _svg_local(root.tag) != "svg":
+        return None
+    count = [0]
+
+    class _TooBig(Exception):
+        pass
+
+    def rebuild(element, depth: int):
+        """A vetted copy of ``element``, a list of vetted children
+        for an unwrapped link, or None when dropped whole. Past
+        the element/depth caps the whole image is refused rather
+        than silently truncated."""
+        count[0] += 1
+        if count[0] > MAX_SVG_ELEMENTS or depth > MAX_SVG_DEPTH:
+            raise _TooBig
+        tag = _svg_local(element.tag)
+        if tag == "a":
+            children = []
+            for child in element:
+                kept = rebuild(child, depth + 1)
+                if isinstance(kept, list):
+                    children.extend(kept)
+                elif kept is not None:
+                    children.append(kept)
+            return children
+        if tag not in _SVG_ELEMENTS:
+            return None
+        clean = ElementTree.Element(f"{{{_SVG_NS}}}{tag}")
+        for raw_name, value in element.attrib.items():
+            name = _svg_local(raw_name)
+            if name == "href":
+                # Only <use> may reference, and only inside this
+                # document; an external use would fetch a file.
+                if tag == "use" and re.fullmatch(r"#[^\s\"'<>]+", value):
+                    clean.set("href", value)
+                continue
+            if name == "style":
+                # Keep the inert declarations, drop only the ones
+                # that would fetch or script.
+                kept = [decl.strip() for decl in
+                        _CSS_COMMENT.sub("", value).split(";")
+                        if decl.strip() and _css_is_inert(decl)]
+                if kept:
+                    clean.set(name, "; ".join(kept))
+                continue
+            if name in _SVG_ATTRIBUTES and _svg_attribute_ok(name, value):
+                clean.set(name, value)
+        if tag == "style":
+            css = _CSS_COMMENT.sub("", element.text or "")
+            if not _css_is_inert(css):
+                return None
+            clean.text = css
+            return clean
+        clean.text = element.text
+        for child in element:
+            kept = rebuild(child, depth + 1)
+            if isinstance(kept, list):
+                for node in kept:
+                    clean.append(node)
+            elif kept is not None:
+                clean.append(kept)
+            # A dropped child's tail text belongs to the parent
+            # flow (words after a dropped element still read).
+            if child.tail and len(clean):
+                last = clean[-1]
+                last.tail = (last.tail or "") + child.tail
+            elif child.tail:
+                clean.text = (clean.text or "") + child.tail
+        return clean
+
+    try:
+        clean_root = rebuild(root, 0)
+    except _TooBig:
+        return None
+    if not isinstance(clean_root, ElementTree.Element):
+        return None
+    ElementTree.register_namespace("", _SVG_NS)
+    return ElementTree.tostring(
+        clean_root, encoding="utf-8", xml_declaration=True)
+
+
 def _sniff_image(data: bytes) -> str:
     """The raster type ``data``'s magic bytes prove, or "". The book
     claims a type three ways (extension, manifest, chapter); the
@@ -821,13 +1000,15 @@ def _sniff_image(data: bytes) -> str:
 def extract_epub_image(
     data: bytes, index: int
 ) -> tuple[bytes, str] | None:
-    """The book's ``index``-th embedded raster image as
+    """The book's ``index``-th embedded image as
     ``(bytes, media_type)``, or None. The index names an image the
     chapters actually embed (``extract_epub_text`` vetted it inside
     the archive), never an arbitrary member; the member is read
-    under ``MAX_IMAGE_BYTES`` streaming, and served only when its
-    magic bytes match the claimed type — a member named ``.png``
-    holding HTML or script is refused, not relabelled."""
+    under ``MAX_IMAGE_BYTES`` streaming. A raster image is served
+    only when its magic bytes match the claimed type — a member
+    named ``.png`` holding HTML or script is refused, not
+    relabelled. An SVG is served only as ``_sanitize_svg``'s
+    rebuilt drawing, never as the book's own bytes."""
     if not isinstance(index, int) or isinstance(index, bool) or index < 0:
         return None
     try:
@@ -844,6 +1025,11 @@ def extract_epub_image(
     except (KeyError, zipfile.BadZipFile, zipfile.LargeZipFile,
                 RuntimeError, OSError, EOFError, NotImplementedError):
         return None
-    if len(raw) > MAX_IMAGE_BYTES or _sniff_image(raw) != image.media_type:
+    if len(raw) > MAX_IMAGE_BYTES:
+        return None
+    if image.media_type == "image/svg+xml":
+        clean = _sanitize_svg(raw)
+        return (clean, image.media_type) if clean is not None else None
+    if _sniff_image(raw) != image.media_type:
         return None
     return raw, image.media_type

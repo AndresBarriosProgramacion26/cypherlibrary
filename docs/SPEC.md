@@ -332,20 +332,28 @@ The reader (`cypherlibrary/reader.py`, CLI `read`) is a local web
 front end over one node's own catalog and chunks: browse, search,
 work/collection/curator pages, TXT/MD opened in place, EPUB opened
 in place as plain text extracted in spine order (`epub_text`:
-chapter markup is parsed only to recover its words, raster-image
-references, and internal link targets — no scripts, layout, or
-SVG — under
+chapter markup is parsed only to recover its words, image
+references, and internal link targets — no scripts or layout —
+under
 chapter/byte/text caps, with hrefs confined to the archive, entity
 declarations refused per chapter, and bad chapters skipped with a
-note; each chapter's embedded PNG/JPEG/GIF/WebP images are shown
+note; each chapter's embedded PNG/JPEG/GIF/WebP/SVG images are shown
 where the chapter places them in reading order (the chapter flow
 interleaves paragraphs and images; an image inside a paragraph
 splits it there, and a dropped or over-cap image vanishes from the
 flow), addressed by index (`GET /image/<work-id>/<index>`, never a
 path), and served only when the reference resolves inside the
-archive, the manifest does not contradict the member's type, and the
-member's magic bytes match the claimed type, under a 200-image /
-8 MiB-per-image cap with `nosniff` and a sandbox policy; the
+archive, the manifest does not contradict the member's type, and
+either the member's magic bytes match the claimed raster type or,
+for SVG, the member parses as a bounded SVG document (2 MiB,
+10,000 elements, depth 64) that is rebuilt from an allowlist of
+drawing elements and presentation attributes — script, event
+handlers, foreign content, animation, filters, and every external
+reference stripped, links unwrapped, references surviving only as
+same-document fragments, inert `<style>`/style declarations kept —
+and served only as that rebuild, never as the book's bytes, under
+a 200-image / 8 MiB-per-image cap with `nosniff` and a sandbox
+policy; the
 reader shows a contents list with chapter anchors, and a link
 inside the book is clickable only when it resolves, inside the
 archive, to a chapter of the reading order — a fragment-only
@@ -1070,8 +1078,9 @@ available, including generated self-signed material via
 choice, not silently switched because peers must dial `https://`
 and hold the pin), no
 encryption of works, no storage proofs or replication incentives, no
-in-place PDF/EPUB layout or EPUB SVG (EPUB raster images show
-where the chapter places them in reading order, not CSS layout or
+in-place PDF/EPUB layout (EPUB images, SVG included after
+sanitizing, show where the chapter places them in reading order,
+not CSS layout or
 positioning; PDF raster images show where the page paints them in content-stream order, not visual position; PDF JPEG 2000/JBIG2/CCITT images are not decoded), no signed
 installer or package-index release yet (installing
 the package provides a `cypherlibrary` command and

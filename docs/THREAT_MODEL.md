@@ -260,7 +260,7 @@ says plainly which is which.
   fields before signing.
 - **Hostile EPUB content in the reader.** Opening an EPUB in place
   parses chapter markup from a stranger's shelf, so extraction
-  recovers text, raster-image references, and internal link
+  recovers text, image references, and internal link
   targets only: scripts and styles never reach the page, nothing
   external is loaded, and a link is clickable only when it
   resolves inside the archive to a chapter of the reading order
@@ -272,17 +272,24 @@ says plainly which is which.
   metadata, chapter/byte/text caps bound decompression, spine and
   image hrefs may not escape the archive or point outside it, and
   entity declarations refuse that chapter while the rest of the
-  book reads. An embedded image is shown only when it is a
+  book reads. An embedded raster image is shown only when it is a
   PNG/JPEG/GIF/WebP member of the archive, the manifest does not
   contradict its type, and its magic bytes match the claimed type
   (200 images / 8 MiB each at most, served `nosniff` under a sandbox
   policy, addressed by index so a request cannot name an arbitrary
-  member); SVG is never shown inline, because it can carry script.
+  member). An embedded SVG — a document that can carry script — is
+  never served as the book's bytes: it is rebuilt from an allowlist
+  of drawing elements and presentation attributes (script, event
+  handlers, foreign content, animation, filters, and external
+  references stripped; links unwrapped; references only as
+  same-document fragments; CSS kept only when it can neither fetch
+  nor script), bounded at 2 MiB / 10,000 elements / depth 64, and
+  refused whole past those caps.
   What remains is the content itself: a hostile book can still *say*
   and *show* anything, images sit where the chapter markup places
   them in reading order rather than in CSS layout or positioning,
-  and a chapter built from SVG or CSS-positioned images still reads
-  as almost nothing here — the verified download
+  and a chapter built from inline SVG or CSS-positioned images
+  still reads as almost nothing here — the verified download
   in a full reader app is the complete book.
 - **Hostile PDF content in the reader.** Opening a PDF in place
   parses page content streams from a stranger's shelf, so
