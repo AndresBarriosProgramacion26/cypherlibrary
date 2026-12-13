@@ -333,7 +333,11 @@ front end over one node's own catalog and chunks: browse, search,
 work/collection/curator pages, TXT/MD opened in place, EPUB opened
 in place as plain text extracted in spine order (`epub_text`:
 chapter markup is parsed only to recover its words, image
-references, and internal link targets — no scripts or layout —
+references, and internal link targets — no scripts or CSS layout;
+each block keeps its kind from a fixed allowlist (paragraph,
+heading level, list item, quotation, preformatted), so the reader
+shows the book's own structure below the chapter title instead of
+flattening every block into one paragraph shape —
 under
 chapter/byte/text caps, with hrefs confined to the archive, entity
 declarations refused per chapter, and bad chapters skipped with a

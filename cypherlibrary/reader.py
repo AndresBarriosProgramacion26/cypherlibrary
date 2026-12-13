@@ -94,6 +94,8 @@ a{color:#5b3a8e} nav a{margin-right:1rem}
 .meta{color:#555;font-size:.92rem} pre{white-space:pre-wrap;word-wrap:break-word;
 font-family:Georgia,serif;font-size:1.02rem}
 input[type=search]{width:70%;padding:.4rem;font-size:1rem}
+blockquote{margin:1rem 0 1rem 1rem;padding-left:1rem;
+border-left:3px solid #ccc;color:#333}
 """.strip()
 
 
@@ -119,6 +121,24 @@ def _paragraph_html(paragraph: EpubParagraph) -> str:
         else:
             parts.append(_esc(segment))
     return "".join(parts)
+
+
+def _block_html(block: object, inner: str) -> str:
+    """One extracted block in the book's own structure: a heading
+    below the chapter title's level, a quotation, a preformatted
+    block, or a plain paragraph. List items are grouped by the
+    caller. The kind is extraction's allowlist, never book markup."""
+    kind = getattr(block, "kind", "p")
+    if kind in ("h1", "h2", "h3", "h4", "h5", "h6"):
+        level = min(6, int(kind[1]) + 2)
+        return f"<h{level}>{inner}</h{level}>"
+    if kind == "blockquote":
+        return f"<blockquote><p>{inner}</p></blockquote>"
+    if kind == "pre":
+        return f"<pre>{inner}</pre>"
+    return f"<p>{inner}</p>"
+
+
 def _page(title: str, body: str) -> bytes:
     return (
         "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
@@ -507,7 +527,13 @@ class Reader:
             # the extraction cap does — text past the budget and
             # everything placed after it stays out.
             cut = False
+            in_list = False
             for block in chapter.blocks:
+                is_item = (isinstance(block, str)
+                           and getattr(block, "kind", "p") == "li")
+                if in_list and not is_item:
+                    parts.append("</ul>")
+                    in_list = False
                 if isinstance(block, str):
                     if budget <= 0:
                         shown_truncated = True
@@ -515,10 +541,16 @@ class Reader:
                         break
                     if (isinstance(block, EpubParagraph)
                             and len(block) <= budget):
-                        parts.append(
-                            f"<p>{_paragraph_html(block)}</p>")
+                        inner = _paragraph_html(block)
                     else:
-                        parts.append(f"<p>{_esc(block[:budget])}</p>")
+                        inner = _esc(block[:budget])
+                    if is_item:
+                        if not in_list:
+                            parts.append("<ul>")
+                            in_list = True
+                        parts.append(f"<li>{inner}</li>")
+                    else:
+                        parts.append(_block_html(block, inner))
                     if len(block) > budget:
                         shown_truncated = True
                         cut = True
@@ -537,6 +569,8 @@ class Reader:
                         f'loading="lazy" style="max-width:100%">{caption}'
                         "</figure>"
                     )
+            if in_list:
+                parts.append("</ul>")
             if cut:
                 break
         if shown_truncated:

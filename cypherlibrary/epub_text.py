@@ -144,18 +144,32 @@ class EpubLink:
     chapter: int | None = None
 
 
+_PARAGRAPH_KINDS = {
+    "p", "h1", "h2", "h3", "h4", "h5", "h6",
+    "li", "blockquote", "pre",
+}
+
+
 class EpubParagraph(str):
     """A paragraph's plain text — a real ``str``, so search, the
     text cap, and equality with plain text work as before — carrying
     ``segments``: the same text split into plain runs and
     :class:`EpubLink` runs, in order, for the reader to render
-    internal links where the book places them."""
+    internal links where the book places them, and ``kind``: the
+    block the book placed it in (``p``, a heading level, ``li``,
+    ``blockquote``, ``pre``), so the reader can show the book's own
+    structure — headings, lists, quotations — instead of flattening
+    every block into the same paragraph. The kind is one of a fixed
+    allowlist, never markup copied from the book."""
 
     segments: list
+    kind: str
 
-    def __new__(cls, text: str, segments: list | None = None):
+    def __new__(cls, text: str, segments: list | None = None,
+                kind: str = "p"):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
+        paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
         return paragraph
 
 
@@ -382,7 +396,7 @@ def _append_text(
         buffer.append(EpubLink(raw, href))
 
 
-def _paragraph_from_runs(runs: list) -> EpubParagraph | None:
+def _paragraph_from_runs(runs: list, kind: str = "p") -> EpubParagraph | None:
     """One paragraph from raw (text, href-or-None) runs, or None
     when the runs hold no words. The paragraph's plain text is the
     runs cleaned together, exactly as before links existed; the
@@ -413,14 +427,25 @@ def _paragraph_from_runs(runs: list) -> EpubParagraph | None:
         else:
             segments.append(EpubLink(cleaned, href))
         previous_raw = raw
-    return EpubParagraph(text, segments)
+    return EpubParagraph(text, segments, kind)
 
 
-def _flush_flow(buffer: _FlowBuffer, out: list) -> None:
+def _resolve_kind(tag: str, context: str) -> str:
+    """The block kind a block element's words carry. A plain
+    paragraph inside a list item or quotation is that item or
+    quotation; a heading, item, quotation, or preformatted block
+    keeps its own kind wherever it sits; every other block tag
+    (caption, definition, table row, …) reads as a paragraph."""
+    if tag in _PARAGRAPH_KINDS and tag != "p":
+        return tag
+    return context if context in ("li", "blockquote") else "p"
+
+
+def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p") -> None:
     runs: list = []
 
     def flush_runs() -> None:
-        paragraph = _paragraph_from_runs(runs)
+        paragraph = _paragraph_from_runs(runs, kind)
         if paragraph is not None:
             out.append(paragraph)
         runs.clear()
@@ -485,7 +510,7 @@ def _inline_flow(
 
 
 def _blocks_from_xml(root: ElementTree.Element) -> list:
-    def collect(element: ElementTree.Element) -> list:
+    def collect(element: ElementTree.Element, context: str = "p") -> list:
         tag = _local_name(element.tag)
         if tag in _SKIP_TAGS:
             return []
@@ -493,8 +518,11 @@ def _blocks_from_xml(root: ElementTree.Element) -> list:
             buffer: _FlowBuffer = []
             _inline_flow(element, buffer)
             blocks: list = []
-            _flush_flow(buffer, blocks)
+            _flush_flow(buffer, blocks, _resolve_kind(tag, context))
             return blocks
+        # A container that is itself a list item or quotation lends
+        # its kind to the paragraphs and loose words inside it.
+        context = _resolve_kind(tag, context)
         blocks = []
         buffer = []
         _append_text(buffer, element.text or "")
@@ -503,8 +531,8 @@ def _blocks_from_xml(root: ElementTree.Element) -> list:
             if child_tag in _SKIP_TAGS:
                 pass
             elif child_tag in _BLOCK_TAGS or _has_block_descendant(child):
-                _flush_flow(buffer, blocks)
-                blocks.extend(collect(child))
+                _flush_flow(buffer, blocks, context)
+                blocks.extend(collect(child, context))
             elif child_tag in ("img", "image"):
                 image = _raw_image(child)
                 if image is not None:
@@ -519,7 +547,7 @@ def _blocks_from_xml(root: ElementTree.Element) -> list:
             else:
                 _inline_flow(child, buffer)
             _append_text(buffer, child.tail or "")
-        _flush_flow(buffer, blocks)
+        _flush_flow(buffer, blocks, context)
         return blocks
 
     body = next(
@@ -615,9 +643,17 @@ class _TextHTMLParser(HTMLParser):
         self._svg_discard = False  # drawing inside skipped markup
         self._svg_refused = False  # past the element cap: show nothing
         self._svg_count = 0
+        self._block_stack: list = []  # open block tags, outermost first
+
+    def _effective_kind(self) -> str:
+        kind = "p"
+        for tag in self._block_stack:
+            kind = _resolve_kind(tag, kind)
+        return kind
 
     def _flush(self) -> None:
-        paragraph = _paragraph_from_runs(self._buffer)
+        paragraph = _paragraph_from_runs(
+            self._buffer, self._effective_kind())
         self._buffer = []
         if paragraph is not None:
             self.paragraphs.append(paragraph)
@@ -694,7 +730,16 @@ class _TextHTMLParser(HTMLParser):
             self._skip_depth += 1
         elif tag == "title":
             self._in_title = True
-        elif tag in _BLOCK_TAGS or tag in ("br", "div", "section", "article"):
+        elif tag in _BLOCK_TAGS and not self._skip_depth:
+            # A new item or paragraph closes an unclosed one of the
+            # same kind, as browsers read sloppy HTML lists.
+            if (tag in ("li", "p") and self._block_stack
+                    and self._block_stack[-1] == tag):
+                self._flush()
+                self._block_stack.pop()
+            self._flush()
+            self._block_stack.append(tag)
+        elif tag in ("br", "div", "section", "article", "ul", "ol"):
             self._flush()
 
     def handle_endtag(self, tag):
@@ -714,7 +759,20 @@ class _TextHTMLParser(HTMLParser):
             self._skip_depth = max(0, self._skip_depth - 1)
         elif tag == "title":
             self._in_title = False
-        elif tag in _BLOCK_TAGS or tag in ("div", "section", "article"):
+        elif tag in _BLOCK_TAGS and not self._skip_depth:
+            self._flush()
+            for position in range(len(self._block_stack) - 1, -1, -1):
+                if self._block_stack[position] == tag:
+                    del self._block_stack[position:]
+                    break
+        elif tag in ("ul", "ol") and not self._skip_depth:
+            # The list ends any item it left unclosed.
+            self._flush()
+            for position in range(len(self._block_stack) - 1, -1, -1):
+                if self._block_stack[position] == "li":
+                    del self._block_stack[position:]
+                    break
+        elif tag in ("div", "section", "article"):
             self._flush()
 
     def handle_data(self, data):

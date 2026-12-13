@@ -215,7 +215,12 @@ that a work they care about has enough copies. Those are the product.
   hostile ``/Next``/``/First`` loops end. A link annotation
   carries no text and no rectangle is recovered, so links are
   listed by target page, not shown where the book places them,
-  and jumps land on the page, not an exact spot. Still missing:
+  and jumps land on the page, not an exact spot. EPUB block
+  structure done (2026-12-13): headings, list items, quotations,
+  and preformatted blocks keep their kind (a fixed allowlist, in
+  XHTML and HTML-fallback chapters alike) from extraction to the
+  reader, which shows them below the chapter title instead of
+  flattening every block into a paragraph. Still missing:
   EPUB/PDF layout (CSS layout/positioning, visual
   positioning), PDF JPEG 2000/JBIG2/
   CCITT images (not listed rather than shown broken; LZW content
