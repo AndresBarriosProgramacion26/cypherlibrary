@@ -264,9 +264,16 @@ says plainly which is which.
   signed collection and each work's signed record (license and
   provenance included), recomputes the totals, and refuses a
   bundle smuggling peer announcements, holder statements, key
-  statements, or material from other collections. Adopt refuses
+  statements, or material from other collections. Strictness
+  reaches inside the embedded entries (unknown fields, lying
+  derived IDs, malformed empty sections, forked history,
+  invisible license text), deeply nested JSON is reported rather
+  than crashing the parser, and the refusal report is bounded so
+  a hostile file cannot flood the terminal. Adopt refuses
   a problem package whole — nothing imported or pledged — and
-  dials nothing. What verify cannot do is make the claims true:
+  dials nothing; it also refuses a package the shelf has already
+  moved past or holds one fork branch of, since the pledge would
+  otherwise commit to a different list than the one described. What verify cannot do is make the claims true:
   a curator can sign a false "public domain" line, and the package
   then proves exactly who claimed it. Adopting is a pledge, so it
   also commits disk on the next sync; read the verified totals

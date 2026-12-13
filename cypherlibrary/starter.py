@@ -26,6 +26,24 @@ with the same name. Signing happens with the operator's curator
 key, because a collection is a curator's signed claim; the works'
 bytes are the bundled ones, identical on every shelf, so work IDs
 match across shelves and deduplication just works.
+
+Seeding refuses before touching anything when it cannot honestly
+finish: the operator's own key blocked, revoked, or rotated away
+on this shelf (signing would publish into the void, and adding
+the works first would leave a half-seeded shelf behind a refusal),
+or the operator's starter collection forked, duplicated across
+series, or renamed away (seeding must not silently start a second
+series with the same name and call it the starter commons). A
+work counts as already seeded only when the operator's newest
+record for it states the bundled metadata and the held bytes
+verify against the bundled text — a same-title record claiming
+different rights, or a tampered chunk, is repaired by signing and
+pinning afresh, never waved through as already current. The
+operator's own records for a bundled work that state different
+metadata are removed from this shelf when seeding, so a later
+``commons build`` cannot package the wrong rights claim for a
+seed work; removal is local — copies already replicated to other
+shelves are theirs to keep or drop.
 """
 
 from __future__ import annotations
@@ -223,28 +241,113 @@ STARTER_WORKS: tuple[StarterWork, ...] = (
 )
 
 
+
+def _starter_record_matches(record, work) -> bool:
+    """The fields a commons package copies from the record."""
+    return (
+        record.title == work.title
+        and record.author == STARTER_AUTHOR
+        and record.language == work.language
+        and record.format == "txt"
+        and record.license == STARTER_LICENSE
+        and record.provenance == STARTER_PROVENANCE
+    )
+
+
 def seed_starter(node, identity) -> dict:
     """Pin the bundled starter works and publish their collection.
 
     Returns a report: works added vs already recorded by this
     curator, the collection (new, updated, or already current),
     and its follow ID. Idempotent; signs nothing new on a re-run
-    that finds everything already in place.
+    that finds everything already in place. Refuses (ValueError,
+    nothing signed or pinned) when the operator's key is blocked
+    or dead on this shelf, or their starter collection is forked,
+    duplicated, or renamed — see the module docstring.
     """
+    own_key = identity.public_key_hex
+    # Preflight, before any signing or pinning: a refusal must
+    # leave the shelf exactly as it was, not half-seeded.
+    if node.trust_list.is_blocked(own_key):
+        raise ValueError(
+            "your curator key is on this shelf's blocklist; "
+            "unblock it ('trust unblock') or seed with another "
+            "key — nothing was signed or pinned")
+    statement = node.key_statement_for(own_key)
+    if statement is not None:
+        successor = (
+            f" Seed with the successor key {statement.successor} "
+            f"({statement.successor_pseudonym}) instead."
+            if statement.successor else "")
+        raise ValueError(
+            f"your curator key is "
+            f"{'revoked' if statement.kind == 'revoke' else 'rotated away'}"
+            f" on this shelf; refusing to sign the starter "
+            f"commons with it.{successor} Nothing was signed or "
+            "pinned")
+    own_named = [
+        collection for collection in node.collections.values()
+        if collection.curator == own_key
+        and collection.name == STARTER_COLLECTION_NAME
+    ]
+    own_series = {c.series for c in own_named if c.series}
+    legacy = [c for c in own_named if not c.series]
+    if len(own_series) > 1 or len(legacy) > 1 or (own_series and legacy):
+        raise ValueError(
+            "this shelf holds more than one starter collection "
+            f"under your key ({len(own_series)} series"
+            f"{', plus a legacy one' if legacy else ''}); seeding "
+            "cannot tell which one is the starter commons — "
+            "resolve that first; nothing was signed or pinned")
+    existing = [
+        collection
+        for collection in node.current_collections()
+        if collection.curator == own_key
+        and collection.name == STARTER_COLLECTION_NAME
+    ]
+    if own_named and not existing:
+        # Named starter history exists but nothing current carries
+        # the name: the series is forked at its newest version, or
+        # was renamed. Publishing a fresh series would duplicate
+        # the name and hide the fork/rename behind a success.
+        raise ValueError(
+            "your starter collection on this shelf is forked at "
+            "its newest version or was renamed, so no current "
+            "version carries its name; resolve that first "
+            "(a fork needs a new series) — seeding will not "
+            "silently start a second one; nothing was signed or "
+            "pinned")
+
     work_ids: list[str] = []
     added = 0
     already = 0
-    own_records = {
-        (record.work_id, record.title)
-        for record in node.records.values()
-        if record.curator == identity.public_key_hex
-    }
     for work in STARTER_WORKS:
         manifest, _ = split_work(work.data)
         work_ids.append(manifest.work_id)
-        if (manifest.work_id, work.title) in own_records and (
-            node.has_work(manifest.work_id)
-        ):
+        own = [
+            record for record in node.records_for(manifest.work_id)
+            if record.curator == own_key and record.verify()
+        ]
+        newest = max(
+            own, key=lambda r: (r.created_at, r.record_id),
+            default=None)
+        try:
+            bytes_verify = node.get_work(manifest.work_id) == work.data
+        except Exception:
+            bytes_verify = False
+        if newest is not None and _starter_record_matches(newest, work) \
+                and bytes_verify:
+            stale = [r for r in own
+                     if not _starter_record_matches(r, work)]
+            if manifest.work_id not in node.pinned or stale:
+                # Held and correctly recorded but unpinned (or
+                # declined): seeding is the operator asking to
+                # keep it, so pin without signing a duplicate.
+                node.pinned.add(manifest.work_id)
+                node.declined.discard(manifest.work_id)
+                for record in stale:
+                    node.records.pop(record.record_id, None)
+                node._save()
             already += 1
             continue
         node.add_work(
@@ -258,18 +361,25 @@ def seed_starter(node, identity) -> dict:
             provenance=STARTER_PROVENANCE,
             tags=list(work.tags),
         )
+        # Drop the operator's own superseded claims for this work
+        # locally, so building a package from the seeded
+        # collection cannot pick the wrong rights line (records
+        # signed in the same second cannot be ordered honestly).
+        for record in own:
+            if not _starter_record_matches(record, work):
+                node.records.pop(record.record_id, None)
+        node._save()
         added += 1
 
-    existing = [
-        collection
-        for collection in node.current_collections()
-        if collection.curator == identity.public_key_hex
-        and collection.name == STARTER_COLLECTION_NAME
-    ]
-    if existing and set(existing[0].work_ids) == set(work_ids):
+    if existing and existing[0].series \
+            and existing[0].work_ids == work_ids \
+            and existing[0].description == STARTER_DESCRIPTION:
         collection = existing[0]
         action = "already-current"
     elif existing:
+        # A legacy (unversioned) starter collection updates into
+        # a series even when its list already matches, so the
+        # report always carries a follow ID to hand on.
         collection = node.update_collection(
             identity,
             existing[0].collection_id,

@@ -1127,7 +1127,17 @@ whether the world uses it is the next goal, not this one.
   idempotently (a stale own starter collection is updated in its
   own series, never duplicated); identical bytes on every shelf,
   so work IDs match and deduplication works, and the seeded
-  collection builds a verifiable commons package. Still missing:
+  collection builds a verifiable commons package. Adversarial
+  hardening pass done (2026-12-13, `tests/test_commons_hardening.py`):
+  strict embedded-bundle validation (unknown fields, lying
+  derived IDs, malformed empty sections, forked history,
+  invisible license text, boolean totals, deeply nested JSON
+  reported not crashed on, bounded refusal reports), adopt
+  refuses a package the shelf has moved past or holds one fork
+  branch of instead of pledging a different list than described,
+  and seed preflights a blocked/revoked own key and a
+  forked/duplicated starter collection before touching anything
+  while repairing wrong-rights records and tampered chunks. Still missing:
   a curated collection of public-domain classics — choosing the
   works and checking their rights is the remaining work, so this
   item stays open; the seed is a starting point, not that

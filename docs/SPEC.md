@@ -1438,10 +1438,18 @@ asserts the at-risk flag, not knowledge of the loss itself.
   signed current collection, the works list matched against the
   signed list and against each work's record (license and
   provenance included), totals recomputed, duplicate works and
-  unlisted records/collections/manifests refused. A missing
-  manifest or a record signed by another curator is a warning.
-  Exit 1 on problems, 0 otherwise. Nothing is dialed, pinned, or
-  imported.
+  unlisted records/collections/manifests refused. Strictness
+  reaches inside the embedded bundle: unknown fields in an
+  embedded record/collection/manifest, a stated derived ID that
+  does not match its signed content, a non-list or non-empty
+  peers/key-statements/holders section, a forked version history
+  (two signed collections at one version, at any depth) or a
+  broken predecessor chain, boolean totals, and license or
+  provenance text with no visible character are all problems;
+  deeply nested JSON is reported, not crashed on, and the
+  problem/warning report is bounded. A missing manifest or a
+  record signed by another curator is a warning. Exit 1 on
+  problems, 0 otherwise. Nothing is dialed, pinned, or imported.
 - **Adopt** verifies first and refuses a problem package whole —
   nothing imported, nothing pledged — as it does when this shelf's
   blocklist or a known key statement refuses a signer. Otherwise
@@ -1449,7 +1457,11 @@ asserts the at-risk flag, not knowledge of the loss itself.
   follow ID (legacy: the version ID), reporting held/pending/
   missing works; the next sync does the fetching, subject to
   blocklist, revocation, and disk budget. Adopting twice is
-  idempotent. License and provenance remain curator-asserted
+  idempotent. A package the shelf has already moved past (it
+  knows a newer version of the series) or holds one fork branch
+  of is refused whole: the pledge tracks the current version, so
+  adopting would commit the shelf to a different list than the
+  package describes, or to nothing. License and provenance remain curator-asserted
   claims: verification proves they are present and signed, never
   that they are true.
 - **Seed** (`commons seed`) pins the bundled starter collection:
@@ -1457,9 +1469,18 @@ asserts the at-risk flag, not knowledge of the loss itself.
   public domain (CC0 stated in each work), published as a signed
   collection under the operator's curator key. Identical bytes on
   every shelf, so work IDs match; seeding is idempotent, and a
-  stale own starter collection is updated in its own series. It
-  is a starting point so a fresh shelf is not empty, not a curated
-  library of classics, which remains future curation work.
+  stale own starter collection is updated in its own series.
+  Seeding refuses before signing or pinning anything when the
+  operator's key is blocked, revoked, or rotated away on this
+  shelf, or their starter collection is forked, duplicated
+  across series, or renamed; a work counts as already seeded
+  only when the operator's newest record states the bundled
+  metadata and the held bytes verify, so a wrong-rights record
+  or a tampered chunk is repaired rather than called current
+  (the operator's superseded own records for a seed work are
+  removed locally). It is a starting point so a fresh shelf is
+  not empty, not a curated library of classics, which remains
+  future curation work.
 
 ## 23. What the protocol does not do yet
 

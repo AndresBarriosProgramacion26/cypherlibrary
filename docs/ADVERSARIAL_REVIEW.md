@@ -119,9 +119,25 @@ audit — that remains a v1.0 roadmap item.
   hostile package (signatures, header, works, totals; unknown
   fields and smuggled peers/holders/key statements are problems)
   without touching a shelf, and `commons adopt` refuses a problem
-  package whole before importing and pledging. Remaining limit:
-  presence and signature are verified, truth is not — and no
-  actual starter collection is bundled or curated yet.
+  package whole before importing and pledging. Dedicated
+  adversarial pass 2026-12-13 (`tests/test_commons_hardening.py`),
+  reproduced first: a falsy non-list bundle section verified
+  clean then failed mid-adopt leaving a partial import;
+  deeply nested JSON crashed verify; boolean totals passed as 1;
+  unknown fields and lying derived IDs inside embedded entries
+  were silently filtered; a zero-width license counted as
+  stated; adopting a superseded or fork-branch package pledged
+  a different list than described; seeding a forked starter
+  collection silently started a second series, seeding with a
+  blocked own key left works pinned behind the refusal, and
+  wrong-rights records or tampered chunks counted as already
+  seeded. All fixed: strict embedded-entry validation, bounded
+  reports, adopt refuses moved-past/fork-branch packages, seed
+  preflights key and collection state before touching anything
+  and repairs records/bytes instead of waving them through.
+  Remaining limit: presence and signature are verified, truth is
+  not, and the bundled seed is four original works, not yet a
+  curated collection of classics.
 - **Sync and serving abuse.** `/catalog` and `/chunk/` are public by
   design (a shelf anyone may copy). Serving rate limits added
   2026-12-12: per-client and global token buckets (catalog small,

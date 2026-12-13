@@ -36,7 +36,11 @@ Three verbs, in the order a volunteer meets them:
   whole, then imports the embedded bundle (catalog-only, exactly
   as ``import-catalog``) and pledges the collection, so the next
   sync pins its works. Nothing is dialed; adopting is a commitment,
-  fetching stays the operator's explicit sync.
+  fetching stays the operator's explicit sync. A package this
+  shelf has already moved past, or holds one fork branch of, is
+  refused whole too: the pledge tracks the current version, so
+  adopting would commit the shelf to a different list than the
+  package describes.
 
 Honest limits: license and provenance are curator-asserted claims.
 Verification proves they are present and signed by the key named,
@@ -60,6 +64,7 @@ from .bundle import (
     MAX_BUNDLE_COLLECTIONS,
     MAX_BUNDLE_MANIFESTS,
     MAX_BUNDLE_RECORDS,
+    BundleError,
     import_bundle,
 )
 from .catalog import (
@@ -103,6 +108,16 @@ _BUNDLE_FIELDS = {
 # claims about shelves, and key statements travel by sync/bundle —
 # none of them is part of describing one collection.
 _EMPTY_BUNDLE_SECTIONS = ("peers", "key_statements", "holders")
+# Embedded entries are held to the same strictness as the header:
+# the dataclass fields plus the derived ID the exporter writes,
+# which must then match the signed content it names. An unknown
+# field inside a record (a claimed key, pin, or chunk) is a
+# problem, not something to silently filter out on import.
+_RECORD_FIELDS = set(CatalogRecord.__dataclass_fields__) | {"record_id"}
+_COLLECTION_ENTRY_FIELDS = (
+    set(Collection.__dataclass_fields__) | {"collection_id"})
+_MANIFEST_FIELDS = {
+    "work_id", "size", "chunk_size", "chunk_ids", "merkle_root"}
 
 
 class CommonsError(ValueError):
@@ -128,6 +143,15 @@ def _clean(text: object, limit: int = 300) -> str:
 
 def _is_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _visible(text: object) -> bool:
+    """Text a human can actually read: at least one printable,
+    non-space character. ``strip()`` alone is not the test — a
+    license of zero-width joiners or control characters strips to
+    itself yet states nothing a volunteer can read."""
+    return isinstance(text, str) and any(
+        char.isprintable() and not char.isspace() for char in text)
 
 
 def _resolve_collection(node: "Node", target: str) -> Collection:
@@ -210,15 +234,37 @@ def _choose_record(
     candidates = [
         record for record in node.records_for(work_id)
         if record.verify()
-        and record.license.strip() and record.provenance.strip()
+        and _visible(record.license) and _visible(record.provenance)
         and not node.trust_list.is_blocked(record.curator)
         and node._statement_accepts(record.curator, record.created_at)
     ]
     if not candidates:
         return None
+    # The collection curator's own record first, and among one
+    # curator's records the newest: signing a corrected record is
+    # how a curator fixes a claim, so the package must stand behind
+    # the correction, not whichever record ID sorts first.
     candidates.sort(key=lambda r: (
-        r.curator != collection.curator, r.record_id))
-    return candidates[0]
+        r.curator != collection.curator, -r.created_at, r.record_id))
+    top = candidates[0]
+    copied = ("title", "author", "language", "format", "size",
+              "license", "provenance")
+    if any(
+            other.curator == top.curator
+            and other.created_at == top.created_at
+            and any(getattr(other, field) != getattr(top, field)
+                    for field in copied)
+            for other in candidates[1:]):
+        # Same curator, same second, different claims: timestamps
+        # cannot say which record is the correction, and picking
+        # by record ID would package a coin flip as the curator's
+        # rights claim. Refuse until a newer record settles it.
+        raise CommonsError([
+            f"{work_id} ({_clean(top.title)}): the curator has "
+            "signed conflicting records for this work in the same "
+            "second, so no record can be chosen honestly; sign a "
+            "fresh record stating the claim to stand behind"])
+    return top
 
 
 def build_commons(
@@ -236,6 +282,9 @@ def build_commons(
     rather than refused: the collection is signed as it is, and a
     duplicate listing is redundant, not dishonest.
     """
+    if built_at is not None and (
+            not _is_int(built_at) or not 0 <= built_at <= MAX_CREATED_AT):
+        raise CommonsError(["built_at is not a sane Unix timestamp"])
     collection = _resolve_collection(node, target)
     work_ids = list(dict.fromkeys(collection.work_ids))
     warnings: list[str] = []
@@ -294,6 +343,12 @@ def build_commons(
     if collection.series:
         versions = node.collection_history(
             collection.curator, collection.series)
+        if len({c.version for c in versions}) != len(versions):
+            raise CommonsError([
+                "this collection's history on this shelf is forked "
+                "(two signed collections at one version); packaging "
+                "it would hand volunteers a lineage that is not "
+                "settled — publish a new series to resolve it"])
     else:
         versions = [collection]
     works = [{
@@ -354,9 +409,13 @@ def _check_unknown(
 ) -> None:
     unknown = sorted(set(entry) - known)
     if unknown:
+        # Bounded: a hostile file with thousands of invented field
+        # names must not turn the refusal into a flood.
+        shown = ", ".join(_clean(name, 60) for name in unknown[:8])
+        if len(unknown) > 8:
+            shown += f", and {len(unknown) - 8} more"
         problems.append(
-            f"{where} has unknown field(s) "
-            f"{', '.join(_clean(name, 60) for name in unknown)}; "
+            f"{where} has unknown field(s) {shown}; "
             "refusing to guess what they claim")
 
 
@@ -391,6 +450,11 @@ def _verify_payload(data: object) -> tuple[dict | None, dict]:
         return None, report
     try:
         payload = json.loads(bytes(data).decode("utf-8"))
+    except RecursionError:
+        # Deeply nested JSON exhausts the parser's stack; that is a
+        # hostile package to report, not a crash to traceback.
+        problems.append("package JSON is nested too deeply to parse")
+        return None, report
     except (UnicodeDecodeError, ValueError) as error:
         problems.append(f"package is not valid JSON: {_clean(error)}")
         return None, report
@@ -424,8 +488,7 @@ def _verify_payload(data: object) -> tuple[dict | None, dict]:
     follow_id = header.get("follow_id")
     collection_id = header.get("collection_id")
     version = header.get("version")
-    if not isinstance(name, str) or not name.strip() \
-            or len(name) > MAX_COLLECTION_NAME:
+    if not _visible(name) or len(name) > MAX_COLLECTION_NAME:
         problems.append("collection name is missing or oversized")
         name = ""
     if not is_hex(curator, 64):
@@ -486,13 +549,16 @@ def _verify_payload(data: object) -> tuple[dict | None, dict]:
         if not _is_int(entry.get("size")) \
                 or not 0 <= entry["size"] <= MAX_WORK_SIZE:
             problems.append(f"{work_id}: size is not a sane byte count")
+        if isinstance(entry.get("title"), str) \
+                and not _visible(entry["title"]):
+            problems.append(f"{work_id}: title is blank")
         if isinstance(entry.get("license"), str) \
-                and not entry["license"].strip():
+                and not _visible(entry["license"]):
             problems.append(
                 f"{work_id}: license is blank; a starter commons "
                 "must say why each work may be kept")
         if isinstance(entry.get("provenance"), str) \
-                and not entry["provenance"].strip():
+                and not _visible(entry["provenance"]):
             problems.append(f"{work_id}: provenance is blank")
         listed[work_id] = entry
         listed_order.append(work_id)
@@ -506,14 +572,20 @@ def _verify_payload(data: object) -> tuple[dict | None, dict]:
     total_bytes = sum(
         entry["size"] for entry in listed.values()
         if _is_int(entry.get("size")))
-    if totals.get("works") != len(listed_order):
+    # Strict ints: True == 1 in Python, and a boolean total is a
+    # type lie even when the arithmetic happens to agree. The
+    # claimed value is shown bounded — it is hostile text.
+    if not _is_int(totals.get("works")) \
+            or totals["works"] != len(listed_order):
         problems.append(
-            f"totals claim {totals.get('works')!r} works but "
-            f"{len(listed_order)} are listed")
-    if totals.get("total_bytes") != total_bytes:
+            f"totals claim {_clean(repr(totals.get('works')), 80)} "
+            f"works but {len(listed_order)} are listed")
+    if not _is_int(totals.get("total_bytes")) \
+            or totals["total_bytes"] != total_bytes:
         problems.append(
-            f"totals claim {totals.get('total_bytes')!r} bytes but "
-            f"the listed works add up to {total_bytes}")
+            f"totals claim "
+            f"{_clean(repr(totals.get('total_bytes')), 80)} bytes "
+            f"but the listed works add up to {total_bytes}")
 
     bundle = payload.get("bundle")
     if not isinstance(bundle, dict):
@@ -523,9 +595,21 @@ def _verify_payload(data: object) -> tuple[dict | None, dict]:
         _check_unknown(problems, "embedded bundle", bundle, _BUNDLE_FIELDS)
         if bundle.get("format") != BUNDLE_FORMAT:
             problems.append("embedded bundle has the wrong format")
+        if not _is_int(bundle.get("exported_at")) or not (
+                0 <= bundle["exported_at"] <= MAX_CREATED_AT):
+            problems.append(
+                "embedded bundle exported_at is not a sane Unix "
+                "timestamp")
         for section in _EMPTY_BUNDLE_SECTIONS:
             entries = bundle.get(section, [])
-            if entries:
+            # Exactly an empty list: a falsy non-list (0, false, "")
+            # is not empty, it is malformed — and left through, it
+            # would fail inside the bundle importer mid-adopt,
+            # after records had already landed.
+            if not isinstance(entries, list):
+                problems.append(
+                    f"embedded bundle section {section!r} is not a list")
+            elif entries:
                 problems.append(
                     f"embedded bundle carries {section}; a commons "
                     "package describes one collection and must not "
@@ -539,6 +623,8 @@ def _verify_payload(data: object) -> tuple[dict | None, dict]:
         if not isinstance(entry, dict):
             problems.append("an embedded collection is not an object")
             continue
+        _check_unknown(problems, "an embedded collection", entry,
+                       _COLLECTION_ENTRY_FIELDS)
         try:
             collection = Collection.from_dict(entry)
         except TypeError:
@@ -548,6 +634,12 @@ def _verify_payload(data: object) -> tuple[dict | None, dict]:
             problems.append(
                 f"embedded collection {_clean(collection.name)!r} "
                 "does not verify under its curator key")
+            continue
+        if "collection_id" in entry and (
+                entry["collection_id"] != collection.collection_id):
+            problems.append(
+                "an embedded collection's stated collection_id does "
+                "not match its signed content")
             continue
         if collection.collection_id in seen_collections:
             problems.append("an embedded collection is repeated")
@@ -585,12 +677,26 @@ def _verify_payload(data: object) -> tuple[dict | None, dict]:
                 "the bundle carries a newer version than the "
                 "header names; package the current version")
     if series:
-        top = max((c.version for c in collections), default=0)
-        if sum(1 for c in collections if c.version == top) > 1:
+        versions = [c.version for c in collections]
+        if len(set(versions)) != len(versions):
+            # A fork below the top is still a forked history: two
+            # signed lists claim the same version, and adopting
+            # would import both as if the lineage were settled.
             problems.append(
-                "the collection's newest version is forked in "
-                "this package; it selects nothing until the "
-                "curator publishes a new series")
+                "the collection's history is forked in this "
+                "package (two signed collections at one version); "
+                "it selects nothing until the curator publishes a "
+                "new series")
+        by_version = {c.version: c for c in collections}
+        for collection in collections:
+            predecessor = by_version.get(collection.version - 1)
+            if predecessor is not None and (
+                    collection.previous != predecessor.collection_id):
+                problems.append(
+                    f"version {collection.version} does not name "
+                    f"version {collection.version - 1} in this "
+                    "package as its predecessor; the history chain "
+                    "is broken")
     elif len(collections) > 1:
         problems.append(
             "a legacy package must carry exactly its one collection")
@@ -601,6 +707,8 @@ def _verify_payload(data: object) -> tuple[dict | None, dict]:
         if not isinstance(entry, dict):
             problems.append("an embedded record is not an object")
             continue
+        _check_unknown(problems, "an embedded record", entry,
+                       _RECORD_FIELDS)
         try:
             record = CatalogRecord.from_dict(entry)
         except TypeError:
@@ -611,6 +719,11 @@ def _verify_payload(data: object) -> tuple[dict | None, dict]:
                 f"embedded record for {record.work_id} "
                 f"({_clean(record.title)}) does not verify under "
                 "its curator key")
+            continue
+        if "record_id" in entry and entry["record_id"] != record.record_id:
+            problems.append(
+                "an embedded record's stated record_id does not "
+                "match its signed content")
             continue
         if record.work_id not in listed:
             problems.append(
@@ -652,6 +765,8 @@ def _verify_payload(data: object) -> tuple[dict | None, dict]:
         if not isinstance(entry, dict):
             problems.append("an embedded manifest is not an object")
             continue
+        _check_unknown(problems, "an embedded manifest", entry,
+                       _MANIFEST_FIELDS)
         try:
             manifest = Manifest.from_dict(entry)
         except IntegrityError:
@@ -694,10 +809,21 @@ def _verify_payload(data: object) -> tuple[dict | None, dict]:
         "works": len(listed_order),
         "total_bytes": total_bytes,
         "built_at": built_at,
+        # Cleaned like every other untrusted string in the report:
+        # a signed license carrying terminal escapes must not
+        # repaint the volunteer's screen through the summary.
         "licenses": sorted({
-            entry["license"] for entry in listed.values()
+            _clean(entry["license"], MAX_TEXT_FIELD)
+            for entry in listed.values()
             if isinstance(entry.get("license"), str)}),
     }
+    # Bounded report: a package with a hundred thousand bad
+    # entries gets a refusal, not a hundred thousand lines.
+    for key in ("problems", "warnings"):
+        entries = report[key]
+        if len(entries) > 100:
+            report[key] = entries[:100] + [
+                f"...and {len(entries) - 100} more"]
     report["ok"] = not problems
     return payload, report
 
@@ -764,9 +890,48 @@ def adopt_commons(
             + ", ".join(refused)
             + " (blocked, revoked, or rotated away); nothing was "
             "imported or pledged"])
+    if summary["series"]:
+        # The pledge tracks the series' current version, so
+        # adopting a package this shelf has already moved past —
+        # or one branch of a fork it already holds — would commit
+        # the shelf to a different list than the package describes
+        # (or to nothing at all) while reporting success.
+        known = [
+            held for held in node.collections.values()
+            if held.curator == summary["curator"]
+            and held.series == summary["series"]]
+        newer = [held.version for held in known
+                 if held.version > summary["version"]]
+        if newer:
+            raise CommonsError([
+                f"this shelf already knows version {max(newer)} of "
+                f"this collection, newer than the package's "
+                f"version {summary['version']}; adopting would "
+                "pledge the newer list, not the one described — "
+                "pledge the follow ID directly if that is the "
+                "commitment you mean; nothing was imported or "
+                "pledged"])
+        if any(held.version == summary["version"]
+               and held.collection_id != summary["collection_id"]
+               for held in known):
+            raise CommonsError([
+                "this shelf already holds a different signed "
+                f"version {summary['version']} of this collection; "
+                "the series is forked here and a pledge would "
+                "select nothing until the curator publishes a new "
+                "series; nothing was imported or pledged"])
 
-    imported = import_bundle(
-        node, json.dumps(bundle).encode("utf-8"), now=now)
+    try:
+        imported = import_bundle(
+            node, json.dumps(bundle).encode("utf-8"), now=now)
+    except BundleError as error:
+        # Verification above is meant to make this unreachable; if
+        # the importer still refuses, say so honestly instead of
+        # tracebacking — the catalog may be partly imported, and
+        # no pledge was made.
+        raise CommonsError([
+            f"catalog import refused the embedded bundle "
+            f"({_clean(error)}); no pledge was made"]) from error
     note = _clean(f"starter commons: {summary['name']}", 200)
     pledged = node.pledge_collection(
         target, until=until, note=note, now=now)

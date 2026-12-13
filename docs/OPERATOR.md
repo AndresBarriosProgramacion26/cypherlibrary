@@ -123,7 +123,13 @@ your curator key, idempotently:
 ```
 
 It is a starting point so a fresh shelf is not empty, not a
-curated library of classics. From there, two reviewed passes turn existing collections into signed records
+curated library of classics. Seeding is safe to re-run: it
+repairs a tampered seed chunk or a record stating different
+rights instead of calling them current, and it refuses — before
+signing or pinning anything — if your key is blocked, revoked,
+or rotated away on this shelf, or your starter collection is
+forked or duplicated, rather than silently starting a second
+series with the same name. From there, two reviewed passes turn existing collections into signed records
 on your shelf. Both are dry runs until `--apply`; read the plan
 before your key vouches for it.
 
@@ -180,7 +186,12 @@ and the next sync pins the works subject to the blocklist, key
 revocation, and the disk budget. License and provenance in the
 package are the curator's signed claims — verified as present,
 never as true — so adopt collections from curators whose
-judgement you mean to take. The bundled `commons seed` collection
+judgement you mean to take. If your shelf already knows a newer
+version of the collection, or holds one branch of a fork at the
+package's version, adopt refuses whole: the pledge would track
+that newer or forked list, not the one the package describes —
+pledge the follow ID directly if that is the commitment you
+mean. The bundled `commons seed` collection
 can be packaged and handed on the same way.
 
 ## Be findable, sync, back up
