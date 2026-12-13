@@ -1353,8 +1353,15 @@ asserts the at-risk flag, not knowledge of the loss itself.
   blocklist, revocation, and disk budget. Adopting twice is
   idempotent. License and provenance remain curator-asserted
   claims: verification proves they are present and signed, never
-  that they are true. No starter collection is bundled with the
-  software; this is tooling for a curator to build one.
+  that they are true.
+- **Seed** (`commons seed`) pins the bundled starter collection:
+  four short works written for CypherLibrary and dedicated to the
+  public domain (CC0 stated in each work), published as a signed
+  collection under the operator's curator key. Identical bytes on
+  every shelf, so work IDs match; seeding is idempotent, and a
+  stale own starter collection is updated in its own series. It
+  is a starting point so a fresh shelf is not empty, not a curated
+  library of classics, which remains future curation work.
 
 ## 23. What the protocol does not do yet
 

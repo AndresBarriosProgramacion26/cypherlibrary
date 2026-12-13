@@ -1019,10 +1019,20 @@ whether the world uses it is the next goal, not this one.
   problems, signatures/header/works/totals cross-checked);
   `commons adopt [--until]` refuses a problem package whole, else
   imports the catalog and pledges the collection, dialing
-  nothing. Still missing: an actual curated starter collection —
-  no collection is bundled, and curating one (choosing the works,
-  checking their rights) is the remaining work, so this item
-  stays open.
+  nothing. Bundled seed collection done (2026-12-13): `commons
+  seed` pins four short works written for CypherLibrary (LIV) and
+  dedicated to the public domain (CC0 stated in each work; why
+  copies keep a library alive in English and Portuguese, a
+  volunteer's shelf guide, a short story) and publishes them as a
+  signed collection under the operator's curator key,
+  idempotently (a stale own starter collection is updated in its
+  own series, never duplicated); identical bytes on every shelf,
+  so work IDs match and deduplication works, and the seeded
+  collection builds a verifiable commons package. Still missing:
+  a curated collection of public-domain classics — choosing the
+  works and checking their rights is the remaining work, so this
+  item stays open; the seed is a starting point, not that
+  collection.
 - [~] A security-review package: protocol spec, threat model, and
   adversarial tests packaged so an independent reviewer can audit
   without reverse-engineering intent. (The independent review

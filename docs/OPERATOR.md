@@ -113,7 +113,17 @@ survives exactly as long as at least one shelf keeps it.
 
 ## Seed a starter shelf
 
-Two reviewed passes turn existing collections into signed records
+The fastest start is the bundled seed collection — four short
+works written for CypherLibrary and dedicated to the public
+domain (CC0), pinned and published as a signed collection under
+your curator key, idempotently:
+
+```bash
+.venv/bin/python -m cypherlibrary.cli --data ./shelf commons seed
+```
+
+It is a starting point so a fresh shelf is not empty, not a
+curated library of classics. From there, two reviewed passes turn existing collections into signed records
 on your shelf. Both are dry runs until `--apply`; read the plan
 before your key vouches for it.
 
@@ -170,8 +180,8 @@ and the next sync pins the works subject to the blocklist, key
 revocation, and the disk budget. License and provenance in the
 package are the curator's signed claims — verified as present,
 never as true — so adopt collections from curators whose
-judgement you mean to take. No starter collection ships with the
-software; a commons exists when a curator builds one.
+judgement you mean to take. The bundled `commons seed` collection
+can be packaged and handed on the same way.
 
 ## Be findable, sync, back up
 

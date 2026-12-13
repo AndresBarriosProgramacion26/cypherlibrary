@@ -79,6 +79,7 @@ from .portmap import (
 from .ratelimit import RateLimiter
 from .reader import serve_reader
 from .search import SearchFilters
+from .starter import seed_starter
 from .socks import parse_proxy
 from .tls import (
     TlsConfigError,
@@ -661,6 +662,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     commons_sub = commons.add_subparsers(
         dest="commons_command", required=True)
+    commons_sub.add_parser(
+        "seed",
+        help="pin the bundled starter commons on this shelf: a few "
+        "short works written for CypherLibrary and dedicated to "
+        "the public domain (CC0, stated in each work), published "
+        "as a signed collection under your curator key so a fresh "
+        "shelf is not empty and the commons handoff can be "
+        "rehearsed. Idempotent: re-running signs nothing new. "
+        "Seed works, not a great library yet; nothing is dialed")
     commons_build = commons_sub.add_parser(
         "build",
         help="package a collection on this shelf (follow ID, series "
@@ -1813,6 +1823,28 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "commons":
+        if args.commons_command == "seed":
+            identity = _load_or_create_identity(data_dir)
+            try:
+                report = seed_starter(node, identity)
+            except ValueError as error:
+                print(f"Refused: {_printable(str(error))}",
+                      file=sys.stderr)
+                return 1
+            print(f"Starter commons {report['collection_action']}: "
+                  f"{report['works']} work(s), "
+                  f"{report['total_bytes']} bytes "
+                  f"({report['added']} added, "
+                  f"{report['already']} already here), all pinned.")
+            print(f"  {report['follow_id']}")
+            print("Read them with 'read --open', hand the collection "
+                  "on with 'commons build "
+                  f"{report['follow_id']} starter.json', or serve "
+                  "this shelf so others can sync the works. These "
+                  "are seed works written for CypherLibrary and "
+                  "dedicated to the public domain (CC0) — a starting "
+                  "point, not a curated library of classics yet.")
+            return 0
         if args.commons_command == "build":
             dest = Path(args.file)
             if dest.exists():
