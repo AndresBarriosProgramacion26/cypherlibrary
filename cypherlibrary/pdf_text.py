@@ -1293,6 +1293,10 @@ _INLINE_KEYS = {
     b"D": b"Decode", b"Decode": b"Decode",
     b"IM": b"ImageMask", b"ImageMask": b"ImageMask",
     b"I": b"Interpolate", b"Interpolate": b"Interpolate",
+    # A colour-key /Mask array only: an inline dictionary cannot
+    # carry an indirect reference, and a stated reference breaks
+    # the dictionary parse, so no stencil can be smuggled in.
+    b"Mask": b"Mask",
 }
 _MAX_INLINE_DICT_BYTES = 128 * 1024
 _MAX_INLINE_VALUE_BYTES = 64 * 1024
@@ -1591,7 +1595,7 @@ def _page_flow(content: bytes, fonts: dict[str, dict[bytes, str]],
 # where it does not, and an explicit /Mask stencil on a picture
 # becomes its alpha; the fill colour a stencil was painted with
 # is not recovered, so the marks are black. Everything else —
-# JPEG 2000, JBIG2, colour-key masks, images inside form
+# JPEG 2000, JBIG2, images inside form
 # XObjects — is not listed rather than shown broken. Listing
 # reads only the
 # image dictionary; the stream is decoded on request, under caps
@@ -1628,6 +1632,9 @@ class _ImageSpec:
     ccitt_end_of_line: bool = False
     ccitt_byte_align: bool = False
     mask: bool = False  # an ImageMask stencil, not a picture
+    # A colour-key /Mask: per-component (min, max) in raw sample
+    # values; a pixel inside every range is not painted.
+    color_key: tuple[tuple[int, int], ...] = ()
 
 
 def _int_after(body: bytes, *keys: bytes) -> int | None:
@@ -1851,6 +1858,37 @@ def _ccitt_spec(objects: dict[int, _PdfObject], body: bytes,
                       ccitt_byte_align=bool(byte_align), mask=mask)
 
 
+def _color_key(body: bytes, components: int,
+               bits: int) -> tuple[tuple[int, int], ...]:
+    """A colour-key /Mask array, or () when there is none worth
+    reading: a reference is the stencil form (handled where the
+    picture is served), and a malformed array — wrong count,
+    non-integer, out of the sample range, min above max — is
+    ignored like a broken stencil, leaving the picture opaque
+    rather than taking it down."""
+    value = _value_after(body, b"Mask").lstrip()
+    if not value.startswith(b"["):
+        return ()
+    end = value.find(b"]")
+    if end == -1:
+        return ()
+    tokens = value[1:end].split()
+    if len(tokens) != 2 * components:
+        return ()
+    numbers = []
+    for token in tokens:
+        if not re.fullmatch(rb"-?\d+", token):
+            return ()
+        numbers.append(int(token))
+    limit = (1 << bits) - 1
+    ranges = tuple((numbers[i], numbers[i + 1])
+                   for i in range(0, len(numbers), 2))
+    if any(low < 0 or high > limit or low > high
+           for low, high in ranges):
+        return ()
+    return ranges
+
+
 def _image_spec(objects: dict[int, _PdfObject],
                 obj: _PdfObject) -> _ImageSpec | None:
     """Whether (and how) an XObject can be served as an image,
@@ -1947,7 +1985,9 @@ def _image_spec(objects: dict[int, _PdfObject],
     return _ImageSpec(width, height, bits, components, kind,
                       palette=palette, invert=invert, filters=filters,
                       predictor=predictor, early_change=early_change,
-                      mask=mask)
+                      mask=mask,
+                      color_key=() if mask else _color_key(
+                          body, components, bits))
 
 
 def _apply_simple_filter(name: str, data: bytes, cap: int) -> bytes:
@@ -2129,6 +2169,15 @@ def _image_rows(objects: dict[int, _PdfObject], obj: _PdfObject,
                 value = 255 if black == spec.ccitt_black_is_1 else 0
                 samples.append(255 - value if spec.invert else value)
         return bytes(samples)
+    return _samples(_packed_rows(obj, spec), spec)
+
+
+def _packed_rows(obj: _PdfObject, spec: _ImageSpec) -> bytes:
+    """A raw/Flate/LZW image's packed sample rows, predictors
+    undone, decoded under the dimension-derived cap."""
+    row_bytes = (spec.width * spec.components * spec.bits + 7) // 8
+    cap = (row_bytes + 1) * spec.height
+    data = obj.stream or b""
     for name in spec.filters:
         if name in _SIMPLE_FILTERS:
             data = _apply_simple_filter(name, data, cap)
@@ -2136,7 +2185,33 @@ def _image_rows(objects: dict[int, _PdfObject], obj: _PdfObject,
             data = _inflate(data, cap)
         elif name in _LZW_FILTERS:
             data = _lzw_decode(data, cap, spec.early_change)
-    return _samples(_unpredict(data, spec), spec)
+    return _unpredict(data, spec)
+
+
+def _raw_samples(rows: bytes, spec: _ImageSpec) -> list[int]:
+    """Sample values as stated, before scaling to 8 bits or
+    flipping an inverted /Decode range: the values a colour-key
+    /Mask ranges over."""
+    row_bytes = (spec.width * spec.components * spec.bits + 7) // 8
+    per_row = spec.width * spec.components
+    values: list[int] = []
+    for y in range(spec.height):
+        row = rows[y * row_bytes:(y + 1) * row_bytes]
+        if spec.bits == 8:
+            values += row[:per_row]
+        elif spec.bits == 16:
+            values += [int.from_bytes(row[i:i + 2], "big")
+                       for i in range(0, per_row * 2, 2)]
+        else:
+            mask = (1 << spec.bits) - 1
+            produced = 0
+            for byte in row:
+                for shift in range(8 - spec.bits, -1, -spec.bits):
+                    if produced >= per_row:
+                        break
+                    values.append((byte >> shift) & mask)
+                    produced += 1
+    return values
 
 
 def _serve_image(objects: dict[int, _PdfObject],
@@ -2190,8 +2265,8 @@ def _serve_image(objects: dict[int, _PdfObject],
         # An explicit /Mask stencil: the picture shows only where
         # the stencil paints. Both are mapped to the same square
         # on the page, so a differently sized stencil is sampled
-        # nearest-neighbour onto the picture. A colour-key /Mask
-        # array is not read. A broken stencil is ignored rather
+        # nearest-neighbour onto the picture. A broken stencil
+        # is ignored rather
         # than taking the picture down with it.
         mask_ref = _ref_after(obj.body, b"Mask")
         if mask_ref is not None and mask_ref in objects:
@@ -2210,6 +2285,26 @@ def _serve_image(objects: dict[int, _PdfObject],
                             + x * mask_spec.width // spec.width]
                         for y in range(spec.height)
                         for x in range(spec.width))
+    if not alpha and spec.color_key:
+        # A colour-key /Mask: a pixel whose every component
+        # falls inside its stated range is not painted (the
+        # classic white-background cutout). Ranges are over raw
+        # sample values, so an inverted /Decode or 16-bit depth
+        # cannot shift the key. JPEG/CCITT pictures never reach
+        # here with a key: their samples are not decoded to raw
+        # values, so they stay opaque.
+        try:
+            raw = _raw_samples(_packed_rows(obj, spec), spec)
+        except _StreamProblem:
+            raw = []
+        if len(raw) == spec.width * spec.height * spec.components:
+            alpha = bytes(
+                0 if all(low <= raw[pixel * spec.components + at]
+                         <= high
+                         for at, (low, high)
+                         in enumerate(spec.color_key))
+                else 255
+                for pixel in range(spec.width * spec.height))
     if spec.color_space == "indexed":
         palette = spec.palette
         rgb = bytearray()

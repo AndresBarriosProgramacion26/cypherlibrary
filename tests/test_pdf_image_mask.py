@@ -110,10 +110,8 @@ def test_explicit_mask_becomes_the_pictures_alpha():
                            0, 0, 255, 0, 255, 255, 0, 0))]
 
 
-def test_broken_or_colour_key_mask_leaves_picture_opaque():
+def test_broken_mask_leaves_picture_opaque():
     for extra, mask_obj in (
-        # A colour-key /Mask array is not read.
-        (b"/Mask [0 0 0 0 0 0]", None),
         # A stencil whose bytes are shorter than its header.
         (b"/Mask 31 0 R", stencil_obj(64, 64, b"\x00")),
         # A soft mask claiming to be a stencil is not an SMask.

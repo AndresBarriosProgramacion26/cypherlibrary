@@ -489,7 +489,7 @@ says plainly which is which.
   decode under the same caps, runs bounded by the stated
   width, a stream that does not decode as claimed refused;
   a stencil's marks are shown black, its fill colour not
-  recovered, and a colour-key mask is not read),
+  recovered, and a colour-key `/Mask` array becomes transparency only for pixels inside its stated ranges, malformed arrays ignored),
   subset fonts without a ToUnicode map may decode as noise,
   image position follows the page rather than the layout, and
   links are listed by target page (an annotation carries no

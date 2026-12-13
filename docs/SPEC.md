@@ -722,7 +722,7 @@ served as black where the stencil paints and transparent
 where it does not — the fill colour it was painted with is
 not recovered — and an explicit `/Mask` stencil on a picture
 becomes its alpha, sampled nearest-neighbour onto the
-picture's size; a colour-key `/Mask` array is not read, and
+picture's size; a colour-key `/Mask` array (per-component min/max ranges over raw sample values, indexed keys over the palette index, inline images included) becomes transparency for pixels inside every range, a malformed array ignored like a broken stencil and JPEG/CCITT pictures staying opaque, and
 a header claiming a stencil it cannot be (more than one bit,
 a colour space, a JPEG) is refused. JPEG 2000 and JBIG2
 images and images inside form XObjects are not listed rather

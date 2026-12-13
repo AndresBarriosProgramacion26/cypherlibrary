@@ -601,7 +601,7 @@ that a work they care about has enough copies. Those are the product.
   since 2026-12-13 — black where the stencil paints,
   transparent where it does not, `/Decode` honoured, fill
   colour not recovered, an explicit `/Mask` stencil kept as
-  the picture's alpha and a colour-key mask not read), and a
+  the picture's alpha; colour-key `/Mask` arrays decode since 2026-12-13 — a pixel inside every stated per-component range becomes transparent, ranged over raw sample values (indexed keys range over the palette index, inline images included), a malformed array ignored like a broken stencil, JPEG/CCITT pictures staying opaque), and a
   signed installer / package-index release a non-technical person
   uses without Python. Reproducible release archive done
   (2026-12-12): `scripts/build_release.py` builds a byte-identical
