@@ -31,6 +31,16 @@ design intends more than the code implements, it says so.
   pseudonym. The key can sign a statement about itself — revocation
   or rotation to a successor (§15) — which is the only succession
   path; there is no pre-committed successor or recovery key yet.
+- Signing and verification use the native Ed25519 library when it is
+  installed (fast, constant-time — the preferred path). The
+  single-file `cypherlibrary.pyz` cannot load native code from inside
+  a zip archive, so on a bare Python 3.10+ interpreter a
+  standard-library-only fallback (`cypherlibrary/_ed25519.py`) does
+  the same mathematics: identical keys and signatures, strict
+  verification (canonical encodings, `S` below the group order,
+  small-order keys/`R` refused), but slower and not constant-time.
+  The seed is the same 32 bytes either way, so an identity crosses
+  between the two paths unchanged.
 
 ## 3. Catalog records
 
@@ -1339,7 +1349,12 @@ not CSS layout or
 positioning; PDF raster images show where the page paints them in content-stream order, not visual position; PDF JPEG 2000/JBIG2/CCITT images are not decoded), no signed
 installer or package-index release yet (installing
 the package provides a `cypherlibrary` command and
-`read --open`, but Python 3.10+ is still required;
+`read --open`, and `scripts/build_zipapp.py` builds
+`cypherlibrary.pyz`, a deterministic single file that
+runs every command with no install and nothing beyond
+the Python 3.10+ standard library — but Python 3.10+
+is still required, there is no auto-update, and the
+fallback signing it relies on is not constant-time;
 releases are reproducible allowlisted source archives
 with a SHA-256 manifest, verified as hostile input —
 see RELEASE.md). See

@@ -1,9 +1,10 @@
 # Building and verifying a release
 
 There is no signed installer or package-index release yet, and Python
-3.10+ is still required. What exists is a reproducible source archive:
-the same tree always builds byte-identical output, so anyone can check
-that a downloaded archive is exactly what a checkout produces.
+3.10+ is still required. What exists is a reproducible source archive
+and a reproducible single-file app (`cypherlibrary.pyz`): the same
+tree always builds byte-identical output, so anyone can check that a
+downloaded archive or app file is exactly what a checkout produces.
 
 ## Build
 
@@ -33,6 +34,28 @@ no traversal or duplicate names, and every file must match the
 manifest — an unlisted extra file fails verification. To check the
 archive against source instead, rebuild it from a checkout of the same
 version and compare the SHA-256: reproducible means identical bytes.
+
+## Single-file app
+
+```bash
+.venv/bin/python scripts/build_zipapp.py    # writes dist/cypherlibrary.pyz
+python3 dist/cypherlibrary.pyz --help
+```
+
+`cypherlibrary.pyz` is a standard-library zipapp that runs every
+command with no install and nothing beyond Python 3.10+ — the native
+Ed25519 library cannot load from inside a zip archive, so signing
+falls back to a standard-library-only implementation with the same
+keys and signatures when the native library is absent (slower, not
+constant-time; the installed package remains the preferred path for
+regular publishing). The build is deterministic the same way the
+source archive is: an allowlist only (the package's `.py` files, a
+generated `__main__.py` entry point, `LICENSE` — no tests, caches,
+shelf data, or keys; a symlinked package file refuses the build),
+sorted entries, fixed timestamps, and the builder prints the
+SHA-256, so a downloaded `.pyz` is checked by rebuilding it from the
+same tree and comparing. It is still not a signed native installer:
+Python 3.10+ must already be present, and there is no auto-update.
 
 ## Signing (operator step, not automated)
 

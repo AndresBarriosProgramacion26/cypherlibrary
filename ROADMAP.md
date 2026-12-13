@@ -17,7 +17,7 @@ catalog search, curator key revocation/rotation, signed
 collection updates, preservation pledges, signed holder
 statements, SOCKS5 proxy sync/fetch/check, a persistent full-text
 index, TLS encrypted peer links, an installable `cypherlibrary`
-command, a read-only shelf integrity audit (`doctor`), full shelf
+command and a single-file app (`cypherlibrary.pyz`), a read-only shelf integrity audit (`doctor`), full shelf
 backup/restore, safe shelf repair (`repair`), bad-days drills (`drill`), local peer reputation, and self-signed
 `--tls-auto` encrypted serving, starter-commons packages
 (`commons build/verify/adopt`), EPUB/PDF raster images in
@@ -148,7 +148,21 @@ that a work they care about has enough copies. Those are the product.
   Installable command done (2026-12-12): installing the package
   (`pip install .`) provides a `cypherlibrary` command (and
   `python -m cypherlibrary`), `--version`, and `read --open` to
-  open the local reader in the default browser. EPUB raster images
+  open the local reader in the default browser. Single-file app
+  done (2026-12-13): `scripts/build_zipapp.py` builds
+  `cypherlibrary.pyz`, a deterministic standard-library zipapp
+  (allowlist only — package, generated entry point, license; sorted
+  entries, fixed timestamps, same tree byte-identical) that runs
+  every command with no install and nothing beyond Python 3.10+.
+  The package's one native dependency (Ed25519 signing) cannot load
+  from inside a zip archive, so a standard-library-only fallback
+  with the same keys and signatures (RFC 8032 vector and
+  cross-checked against the native library, malleable signatures
+  refused) covers a bare interpreter; the native library is still
+  preferred whenever installed, because the fallback is slower and
+  not constant-time. Still missing: a signed native installer for
+  someone without Python, and auto-update (a new version is a new
+  file). EPUB raster images
   done (2026-12-12): the PNG/JPEG/GIF/WebP images a chapter embeds
   show where the chapter places them in reading order (an image
   inside a paragraph splits it there; figure/div/SVG-cover shapes

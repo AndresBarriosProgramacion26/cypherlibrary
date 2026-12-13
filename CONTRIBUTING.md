@@ -29,7 +29,10 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 - Python 3.10+, standard library first. The one runtime dependency is
   the Ed25519 library pinned in `requirements.txt`; adding another
-  needs justification.
+  needs justification. (The single-file `cypherlibrary.pyz` runs
+  without it via the standard-library-only fallback in
+  `cypherlibrary/_ed25519.py`; the native library is preferred
+  whenever installed.)
 - Every behaviour change comes with a test. The demo must keep
   proving the core promise: replicate, lose the origin, retrieve
   verified, refuse a forgery.

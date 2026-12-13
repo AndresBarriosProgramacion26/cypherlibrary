@@ -3,7 +3,15 @@
 A shelf is one volunteer's node: a spare laptop or a small server,
 a data directory, and a standing choice about what to preserve.
 This guide covers that choice and its limits. Everything here runs
-from a checkout; there is no account and no central service.
+from a checkout; there is no account and no central service. The
+commands below also run unchanged from the single-file app —
+`python3 cypherlibrary.pyz --data ./shelf ...` in place of
+`.venv/bin/python -m cypherlibrary.cli --data ./shelf ...` — which
+needs no install and nothing beyond Python 3.10+ (build it with
+`scripts/build_zipapp.py`; it is not a signed native installer and
+has no auto-update, and its fallback signing is slower and not
+constant-time, so a shelf that publishes regularly is better served
+by the installed package).
 
 ## Start a shelf
 
