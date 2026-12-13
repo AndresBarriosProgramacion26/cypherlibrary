@@ -31,7 +31,16 @@ archive, `SHA256SUMS` lists every file with its SHA-256.
 Verification treats the archive as hostile input: size and member
 caps, regular files only under one `cypherlibrary-<version>/` prefix,
 no traversal or duplicate names, and every file must match the
-manifest — an unlisted extra file fails verification. To check the
+manifest — an unlisted extra file fails verification. The caps bind
+the work verification itself does, not only what it accepts: refused
+members count toward the member cap, the decompressed stream has its
+own budget so skipping a refused member cannot make verification
+inflate gigabytes of zeros, the problem list is capped, and the
+archive and checksum file must be regular files read under a cap (a
+FIFO or device is refused, never read). Building refuses anything
+verification would reject — too many files, an oversized file or
+total, or a compressed archive past the size cap — instead of
+emitting an unverifiable archive. To check the
 archive against source instead, rebuild it from a checkout of the same
 version and compare the SHA-256: reproducible means identical bytes.
 

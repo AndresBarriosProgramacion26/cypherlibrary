@@ -692,7 +692,11 @@ that a work they care about has enough copies. Those are the product.
   cannot enter it; symlinks refuse the build) with a `SHA256SUMS`
   manifest inside and a checksum file beside it, and verifies a
   downloaded archive as hostile input (caps, regular files under one
-  prefix, every file listed and matching — extras fail). Signing the
+  prefix, every file listed and matching — extras fail; hardened
+  2026-12-13 so the caps bind verify's own work — refused members
+  count, decompression is budgeted, the problem list is capped, and
+  non-regular archive/checksum files are refused unread — and the
+  build refuses anything verify would reject). Signing the
   checksum is a documented operator step with a key kept outside the
   tree (docs/RELEASE.md); an unsigned checksum proves integrity
   against the manifest, not who built it.

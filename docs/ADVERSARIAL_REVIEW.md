@@ -541,3 +541,24 @@ audit — that remains a v1.0 roadmap item.
   can fill every slot for one inactivity window, and a client
   trickling a byte just inside each window holds its slot longer,
   bounded by the existing header/body caps.
+
+- **Release verify caps counted only what was accepted.** Reproduced:
+  300,000 directory members produced 300,001 problems (the member cap
+  counted accepted members only and the problem list was uncapped), a
+  2 GiB member of zeros was decompressed in full while being skipped
+  for exceeding the size cap, duplicate members at the size cap were
+  decompressed without counting toward the total, and `/dev/zero` as
+  the archive or the checksum file hung verify forever (stat size 0
+  passed the cap, then the read never ended). A legit archive at the
+  member cap also failed, because the manifest pushed the accepted
+  count past it. Fix: every member header counts toward the cap
+  (entries plus manifest), the decompressed stream has its own
+  budget, the problem list is capped with terminal conditions always
+  reported, archive and checksum must be regular files read under a
+  cap, the reported version must match the version charset (a prefix
+  carrying terminal escapes is a problem, never printed raw), and the
+  build refuses what verify would reject (count/size/total/archive
+  caps judged before content is loaded, exclusive-create writes).
+  Remaining: verify still holds the archive and its accepted members
+  in memory, bounded by the caps; the checksum remains unsigned
+  until the operator signing step.

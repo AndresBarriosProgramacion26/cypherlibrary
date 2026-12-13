@@ -1654,6 +1654,8 @@ the Python 3.10+ standard library — but Python 3.10+
 is still required, there is no auto-update, and the
 fallback signing it relies on is not constant-time;
 releases are reproducible allowlisted source archives
-with a SHA-256 manifest, verified as hostile input —
-see RELEASE.md). See
+with a SHA-256 manifest, verified as hostile input with
+caps that bind verify's own work (refused members count,
+decompression budgeted, problem list capped, non-regular
+files refused unread) — see RELEASE.md). See
 [ROADMAP.md](../ROADMAP.md) and [THREAT_MODEL.md](THREAT_MODEL.md).
