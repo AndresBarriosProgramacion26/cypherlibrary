@@ -63,7 +63,7 @@ from pathlib import Path
 from .catalog import CatalogRecord, Collection
 from .statefile import MAX_STATE_FILE_BYTES, read_state_json
 from .holders import HolderStatement
-from .identity import Identity
+from .identity import load_identity_file
 from .keystatements import KeyStatement
 from .peers import PeerAnnouncement
 from .pledges import Pledge
@@ -76,7 +76,6 @@ _HASH_BLOCK = 1024 * 1024
 # then counted: a shelf with ten thousand orphans needs the count
 # and a few examples, not ten thousand lines.
 MAX_EXAMPLES = 20
-_MAX_KEY_FILE_BYTES = 4096
 
 # State files repair may rewrite, dropping only bad entries.
 _REWRITABLE = ("records.json", "collections.json", "peers.json",
@@ -395,10 +394,7 @@ class _Repair:
                           blocking=True)
                 continue
             try:
-                if info.st_size > _MAX_KEY_FILE_BYTES:
-                    raise ValueError("file is far larger than a key")
-                Identity.from_private_hex(
-                    file.read_text(encoding="utf-8").strip())
+                load_identity_file(file, tighten_permissions=False)
             except (OSError, ValueError):
                 self.issue("key-file",
                            f"{filename} is present but is not a "

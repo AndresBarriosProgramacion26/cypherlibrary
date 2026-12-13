@@ -1127,7 +1127,15 @@ whether the world uses it is the next goal, not this one.
   so over-nested JSON — including a deeply nested value inside
   an otherwise valid entry — is a named refusal or a counted
   failed peer, never a `RecursionError` traceback; `relay.json`
-  is size-capped before parsing.
+  is size-capped before parsing. Key-file hardening
+  (2026-12-13, `tests/test_keyfile_hardening.py`): `curator.key`/
+  `node.key` are loaded and created through one hardened path —
+  symlinks refused rather than followed (a dangling planted
+  link no longer receives the fresh secret), non-regular and
+  oversized files refused unread, loose modes tightened on
+  load, and a new key published atomically at 0600 by hard link
+  so racing first runs mint one key and nothing existing is
+  ever replaced.
 - [ ] Starter-commons tooling: import and curate a public-domain /
   open-license starter collection with provenance, ready for
   shelves to pin (the collection existing is software; enough

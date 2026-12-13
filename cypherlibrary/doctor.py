@@ -47,7 +47,7 @@ from pathlib import Path
 
 from .catalog import CatalogRecord, Collection
 from .holders import HolderStatement
-from .identity import Identity
+from .identity import load_identity_file
 from .keystatements import KeyStatement
 from .peers import PeerAnnouncement
 from .pledges import Pledge
@@ -346,11 +346,14 @@ class _Audit:
         for filename, label in (("curator.key", "curator"),
                                 ("node.key", "node")):
             file = self.path / filename
-            if not file.exists():
-                continue
             try:
-                Identity.from_private_hex(
-                    file.read_text(encoding="utf-8").strip())
+                # tighten_permissions=False: diagnosing must not
+                # quietly fix the mode before reporting it below.
+                # A dangling symlink counts as present and unusable,
+                # not as no key at all.
+                if load_identity_file(
+                        file, tighten_permissions=False) is None:
+                    continue
             except (OSError, ValueError):
                 self.add(PROBLEM, "key-file",
                          f"{filename} is present but is not a usable "
@@ -361,7 +364,7 @@ class _Audit:
                          f"pseudonym")
                 continue
             try:
-                mode = file.stat().st_mode
+                mode = file.lstat().st_mode
             except OSError:
                 continue
             if os.name == "posix" and mode & 0o077:

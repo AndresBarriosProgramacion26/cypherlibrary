@@ -595,7 +595,15 @@ says plainly which is which.
   unrecoverable. Steal it and the thief publishes as that curator.
   Guard `curator.key` like a diary key. `doctor` warns when a key
   file is readable by other users on the machine, but it cannot
-  tell whether a copy was already taken.
+  tell whether a copy was already taken. The file's handling is
+  hardened against a travelled shelf: a symlink planted at
+  `curator.key` is refused rather than followed (so the shelf
+  cannot be made to sign with a key the planter also holds, and
+  a fresh secret is never written through a dangling link),
+  non-regular and oversized key files are refused unread, a new
+  key is published atomically at 0600 with no readable window,
+  and a loose existing key is tightened on load. Whoever can
+  write the shelf directory can still replace the key outright.
 - **Silent local corruption.** Bit rot, a torn write, or a bad
   restore can damage chunks or state files while `stats` and
   `list` keep looking fine — a chunk that no longer hashes to its

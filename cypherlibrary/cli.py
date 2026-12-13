@@ -47,7 +47,12 @@ from .commons import (
 )
 from .doctor import audit_shelf, format_report
 from .drill import KNOWN_SCENARIOS, format_drill_report, run_drills
-from .identity import Identity, pseudonym_for
+from .identity import (
+    Identity,
+    load_identity_file,
+    load_or_create_identity_file,
+    pseudonym_for,
+)
 from .keystatements import (
     KIND_REVOKE,
     MAX_REASON_LENGTH,
@@ -104,16 +109,18 @@ def _load_or_create_identity(
     data_dir: Path, filename: str = "curator.key", label: str = "curator"
 ) -> Identity:
     key_file = data_dir / filename
-    if key_file.exists():
-        return Identity.from_private_hex(key_file.read_text(encoding="utf-8").strip())
-    identity = Identity.generate()
-    data_dir.mkdir(parents=True, exist_ok=True)
-    key_file.write_text(identity.private_key_hex + "\n", encoding="utf-8")
     try:
-        key_file.chmod(0o600)
-    except OSError:
-        pass
-    print(f"Created {label} identity {identity.pseudonym} (key in {key_file})")
+        identity, created = load_or_create_identity_file(key_file)
+    except (OSError, ValueError) as error:
+        # A planted link or damaged key refuses the command with a
+        # named reason, never a traceback and never a fresh key
+        # minted over the old pseudonym.
+        print(f"Refused: cannot use {filename}: {error}",
+              file=sys.stderr)
+        raise SystemExit(1) from error
+    if created:
+        print(f"Created {label} identity {identity.pseudonym} "
+              f"(key in {key_file})")
     return identity
 
 
@@ -1527,14 +1534,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Refused: {error}", file=sys.stderr)
                 return 1
             own_key = ""
-            key_file = Path(args.data) / "curator.key"
-            if key_file.exists():
-                try:
-                    own_key = Identity.from_private_hex(
-                        key_file.read_text(encoding="utf-8").strip()
-                    ).public_key_hex
-                except (OSError, ValueError):
-                    own_key = ""
+            try:
+                own = load_identity_file(Path(args.data) / "curator.key")
+            except (OSError, ValueError):
+                own = None
+            if own is not None:
+                own_key = own.public_key_hex
             new_keys = [k for k in blocklist.blocked
                         if not node.trust_list.is_blocked(k)
                         and k != own_key and k != blocklist.publisher]
@@ -1568,19 +1573,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Refused: {error}", file=sys.stderr)
             return 1
         if args.trust_command == "block":
-            key_file = Path(args.data) / "curator.key"
-            if key_file.exists():
-                try:
-                    own = Identity.from_private_hex(
-                        key_file.read_text(encoding="utf-8").strip())
-                except (OSError, ValueError):
-                    own = None
-                if own is not None and own.public_key_hex == key:
-                    print("Refused: that is this shelf's own curator "
-                          "key. Blocking it would purge your own "
-                          "records; rotate the key instead if it is "
-                          "compromised.", file=sys.stderr)
-                    return 1
+            try:
+                own = load_identity_file(Path(args.data) / "curator.key")
+            except (OSError, ValueError):
+                own = None
+            if own is not None and own.public_key_hex == key:
+                print("Refused: that is this shelf's own curator "
+                      "key. Blocking it would purge your own "
+                      "records; rotate the key instead if it is "
+                      "compromised.", file=sys.stderr)
+                return 1
             report = node.block_curator(key)
             print(f"Blocked {pseudonym_for(key)} ({key}) on this shelf: "
                   f"purged {report['records_purged']} record(s) and "
@@ -1629,21 +1631,19 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"Refused: {error}", file=sys.stderr)
                     return 1
             else:
-                key_file = data_dir / "curator.key"
-                if not key_file.exists():
+                try:
+                    own = load_identity_file(data_dir / "curator.key")
+                except (OSError, ValueError) as error:
+                    print(f"Refused: cannot read curator.key: {error}",
+                          file=sys.stderr)
+                    return 1
+                if own is None:
                     print("No curator key yet on this shelf (one is "
                           "created when you first add a work), so there "
                           "is no own key to report. Pass a curator key "
                           "to check someone else's, or 'key list'.")
                     return 0
-                try:
-                    key = Identity.from_private_hex(
-                        key_file.read_text(encoding="utf-8").strip()
-                    ).public_key_hex
-                except (OSError, ValueError) as error:
-                    print(f"Refused: cannot read curator.key: {error}",
-                          file=sys.stderr)
-                    return 1
+                key = own.public_key_hex
             statement = node.key_statement_for(key)
             if statement is None:
                 print(f"{pseudonym_for(key)} ({key}): no revocation or "
@@ -1654,17 +1654,15 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         # revoke / rotate sign with the existing curator key; never
         # mint a fresh key just to kill it.
-        key_file = data_dir / "curator.key"
-        if not key_file.exists():
+        try:
+            identity = load_identity_file(data_dir / "curator.key")
+        except (OSError, ValueError) as error:
+            print(f"Refused: cannot read curator.key: {error}", file=sys.stderr)
+            return 1
+        if identity is None:
             print("Refused: no curator.key in the data directory, so "
                   "there is no curator identity to revoke or rotate.",
                   file=sys.stderr)
-            return 1
-        try:
-            identity = Identity.from_private_hex(
-                key_file.read_text(encoding="utf-8").strip())
-        except (OSError, ValueError) as error:
-            print(f"Refused: cannot read curator.key: {error}", file=sys.stderr)
             return 1
         if len(args.reason) > MAX_REASON_LENGTH:
             print(f"Refused: --reason is over {MAX_REASON_LENGTH} characters.",
@@ -1772,14 +1770,17 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         # update: needs the existing curator key that signed it;
         # creating a fresh key here could only fail as not-the-owner.
-        key_file = data_dir / "curator.key"
-        if not key_file.exists():
+        try:
+            identity = load_identity_file(data_dir / "curator.key")
+        except (OSError, ValueError) as error:
+            print(f"Refused: cannot read curator.key: {error}",
+                  file=sys.stderr)
+            return 1
+        if identity is None:
             print("No curator key in this data directory, so there "
                   "is no collection of yours here to update.",
                   file=sys.stderr)
             return 1
-        identity = Identity.from_private_hex(
-            key_file.read_text(encoding="utf-8").strip())
         if (args.collection_name is None and args.description is None
                 and not args.add and not args.remove):
             print("Nothing to change: pass --add/--remove work IDs, "
@@ -2155,14 +2156,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "export-directory":
         peers = [peer for peer in node.known_peers() if peer.verify()]
         own_key = ""
-        node_key_file = data_dir / "node.key"
-        if node_key_file.exists():
-            try:
-                own_key = Identity.from_private_hex(
-                    node_key_file.read_text(encoding="utf-8").strip()
-                ).public_key_hex
-            except ValueError:
-                own_key = ""
+        try:
+            own_node = load_identity_file(data_dir / "node.key")
+        except (OSError, ValueError):
+            own_node = None
+        if own_node is not None:
+            own_key = own_node.public_key_hex
         own = [peer for peer in peers if peer.node_key == own_key] if own_key else []
         if own and not args.include_own:
             peers = [peer for peer in peers if peer.node_key != own_key]

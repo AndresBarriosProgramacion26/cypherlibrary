@@ -200,6 +200,26 @@ audit — that remains a v1.0 roadmap item.
   failed request now, not a crash in the poll loop. Remaining
   limit: within the size caps a large shallow document is still
   parsed whole into memory.
+- **Key-file creation and loading.** Following the state-file
+  pass, an audit of `curator.key`/`node.key` handling
+  (`tests/test_keyfile_hardening.py`) reproduced: a dangling
+  symlink planted at `curator.key` received the fresh secret at
+  its target (creation was `write_text` then `chmod`, so the
+  secret also sat at the umask's mode until the chmod landed,
+  and forever if it failed silently); reading an existing key
+  followed symlinks and read unbounded, so a FIFO would block
+  and a planted link could make the shelf sign with a key the
+  planter holds; two racing first runs could overwrite each
+  other's key; `doctor` skipped a dangling link entirely; a
+  malformed key crashed `collection update` with a traceback.
+  Fixed through one shared loader/creator in `identity.py`:
+  symlinks and non-regular files refused, 4 KiB cap, loose
+  modes tightened on load (doctor reports instead), creation
+  via an exclusively created 0600 temporary file published by
+  hard link so nothing existing is ever replaced and racing
+  first runs share one key. Remaining limit: whoever can write
+  the shelf directory can still replace a key outright, and a
+  key deliberately symlinked from a vault must now be copied in.
 - **Sync and serving abuse.** `/catalog` and `/chunk/` are public by
   design (a shelf anyone may copy). Serving rate limits added
   2026-12-12: per-client and global token buckets (catalog small,

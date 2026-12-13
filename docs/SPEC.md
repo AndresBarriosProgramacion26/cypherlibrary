@@ -126,6 +126,17 @@ signed payload and still verify as legacy, unversioned lists.
   traceback in parsing or in later recursive handling.
   `relay.json` is also size-capped (64 KiB) before parsing and
   refused unread past it, never overwritten.
+- **Key files.** `curator.key`/`node.key` are hostile input too:
+  reading refuses a symlink (never followed to a key stored
+  elsewhere), a non-regular file, and anything past 4 KiB, and a
+  group/world-readable key is tightened to 0600 as it loads
+  (`doctor` reports the loose mode instead of fixing it). A new
+  key is written to an exclusively created 0600 temporary file
+  and published by hard link, which fails rather than replacing
+  anything already at the name — racing first runs mint one key
+  between them, a planted link receives nothing, and the secret
+  is never briefly readable at the umask's mode. A damaged key
+  refuses the command by name; it is never silently replaced.
 - **Pinning policy**: catalog records and collections are always
   replicated (they are small). Chunks are fetched and kept only for
   works the node's policy accepts (`accept_work` predicate; default:

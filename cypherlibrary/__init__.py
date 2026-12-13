@@ -60,7 +60,14 @@ from .epub_text import (
     extract_epub_image,
     extract_epub_text,
 )
-from .identity import Identity, pseudonym_for, verify_signature
+from .identity import (
+    Identity,
+    KeyFileError,
+    load_identity_file,
+    load_or_create_identity_file,
+    pseudonym_for,
+    verify_signature,
+)
 from .keystatements import KeyStatement, revoke_statement, rotate_statement
 from .metadata import (
     ExtractedMetadata,
@@ -183,6 +190,7 @@ __all__ = [
     "DEFAULT_CHUNK_SIZE",
     "Identity",
     "IntegrityError",
+    "KeyFileError",
     "KeyStatement",
     "Manifest",
     "MetadataError",
@@ -248,6 +256,8 @@ __all__ = [
     "is_valid_series_id",
     "is_valid_peer_address",
     "is_valid_pledge_target",
+    "load_identity_file",
+    "load_or_create_identity_file",
     "is_valid_work_id",
     "make_proxy_opener",
     "make_reader_server",
