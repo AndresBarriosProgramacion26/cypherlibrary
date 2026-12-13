@@ -105,7 +105,19 @@ signed payload and still verify as legacy, unversioned lists.
   several peers in one round (`sync_from_many`, `sync_from_urls`),
   a corrupt or withheld chunk is routed around when another peer
   serves it, and competing candidate manifests are tried until one
-  assembles into the work ID. A work no peer completes stays
+  assembles into the work ID. Chunk requests pipeline up to eight
+  at a time per work (`MAX_PARALLEL_CHUNK_FETCHES`, windowed so a
+  huge manifest queues neither unbounded work nor unbounded
+  unverified bytes), with sources still tried in reputation order
+  for each chunk; worker threads touch no node state — results are
+  folded in on the sync thread, and reputation recording is
+  lock-serialized. A peer that answers 429 switches to serialized
+  chunk requests for the rest of that sync, and 429 retries are
+  bounded by cumulative wait (15 seconds) rather than count alone,
+  so parallel workers cannot contend with each other past a tight
+  chunk budget while a hostile peer still cannot stall a sync.
+  There is no rarest-first scheduling and no load-spreading across
+  peers yet. A work no peer completes stays
   *pending* (`pending.json` plus its verified chunks): never pinned
   or served as held, and the next sync fetches only its missing
   chunks. Pending storage has its own caps (work count and

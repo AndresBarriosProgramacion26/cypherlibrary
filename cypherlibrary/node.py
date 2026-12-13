@@ -16,7 +16,9 @@ machines (``serve`` + ``sync_from_url``).
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import math
 import ssl
 import threading
@@ -116,6 +118,27 @@ DEFAULT_MAX_CONCURRENT_REQUESTS = 32
 # peer cannot stall a sync by demanding long sleeps.
 MAX_RATE_LIMIT_RETRIES = 3
 MAX_RATE_LIMIT_WAIT_SECONDS = 5.0
+# The retry bound that matters against a hostile peer is total
+# stall, not retry count: three 5-second waits. A peer pacing at
+# sub-second intervals (a tight chunk budget under parallel
+# fetching) may legitimately need more, shorter waits to let every
+# worker through, so retries continue while the cumulative wait
+# stays within that same total — and never past a hard attempt
+# cap, so a peer answering instant 429s cannot keep a sync asking
+# forever either.
+MAX_RATE_LIMIT_TOTAL_WAIT_SECONDS = 15.0
+MAX_RATE_LIMIT_ATTEMPTS = 60
+# Chunk fetching pipelines a bounded number of requests per work:
+# sequential fetching pays a full round trip per 256 KiB chunk, so a
+# large book from a distant shelf crawls even when both ends have
+# bandwidth to spare. Eight in flight hides that latency while
+# staying well inside a serving shelf's chunk rate budget (burst
+# 300, 30/second per client) and bounding the unverified bytes held
+# at once to about 2 MiB. Sources are still tried in reputation
+# order for each chunk, so parallelism does not spread load across
+# peers or change which peer is asked first — rarest-first
+# scheduling remains future work.
+MAX_PARALLEL_CHUNK_FETCHES = 8
 
 
 def _rate_limit_wait(error: urllib.error.HTTPError) -> float | None:
@@ -143,6 +166,35 @@ def _rate_limit_wait(error: urllib.error.HTTPError) -> float | None:
         return None
     return wait
 
+
+
+class _RateLimitGate:
+    """Per-peer pacing for parallel chunk fetching.
+
+    Eight workers asking one shelf at once can outrun its chunk
+    budget even when each worker politely waits out its own 429:
+    they all wake together, most are refused again, and the bounded
+    retries run out — the sync starts contending with itself. So
+    the first 429 from a peer switches that peer to serialized
+    chunk requests for the rest of the sync (the pacing the
+    sequential client always had), while other peers keep
+    pipelining. The gate is per sync round, not remembered: a
+    shelf that was busy once is not throttled forever."""
+
+    def __init__(self):
+        self._limited = False
+        self._lock = threading.Lock()
+
+    def note_rate_limited(self) -> None:
+        self._limited = True
+
+    @contextlib.contextmanager
+    def attempt(self):
+        if not self._limited:
+            yield
+            return
+        with self._lock:
+            yield
 
 class Node:
     """One volunteer's shelf.
@@ -1836,16 +1888,30 @@ class Node:
             for manifest in usable:
                 staged: dict[str, bytes] = {}
                 missing = 0
+                # Distinct chunks this shelf still needs, in manifest
+                # order. A chunk ID repeated in the manifest is
+                # fetched once; chunks already held or fetched for an
+                # earlier candidate manifest are never re-asked.
+                todo: list[tuple[int, str]] = []
+                seen: set[str] = set()
                 for index, cid in enumerate(manifest.chunk_ids):
-                    if cid in self.chunks or cid in staged:
+                    if cid in seen or cid in self.chunks:
                         continue
+                    seen.add(cid)
                     if cid in fetched:
                         staged[cid], label = fetched[cid]
                         if label:
                             served_sightings.setdefault(work_id, set()).add(label)
                         continue
-                    data = None
-                    data_label = None
+                    todo.append((index, cid))
+
+                def fetch_one(task, manifest=manifest):
+                    """One chunk, sources in order. Runs in a worker
+                    thread: it touches no node state — the caller
+                    folds the result (staged bytes, corrupt-offer
+                    count, serving label) in on the main thread."""
+                    index, cid = task
+                    rejected = 0
                     for source, label in zip(sources, labels):
                         try:
                             offered_chunk = source(cid)
@@ -1859,18 +1925,52 @@ class Node:
                             or chunk_id_for(bytes(offered_chunk)) != cid
                         ):
                             # Corrupt offer: count it, try the next peer.
-                            report["rejected"] += 1
+                            rejected += 1
                             continue
-                        data = bytes(offered_chunk)
-                        data_label = label
-                        break
+                        return cid, bytes(offered_chunk), label, rejected
+                    return cid, None, None, rejected
+
+                def fold(result):
+                    nonlocal missing
+                    cid, data, label, rejected = result
+                    report["rejected"] += rejected
                     if data is None:
                         missing += 1
-                        continue
+                        return
                     staged[cid] = data
-                    fetched[cid] = (data, data_label)
-                    if data_label:
-                        served_sightings.setdefault(work_id, set()).add(data_label)
+                    fetched[cid] = (data, label)
+                    if label:
+                        served_sightings.setdefault(work_id, set()).add(label)
+
+                if len(todo) <= 1:
+                    for task in todo:
+                        fold(fetch_one(task))
+                else:
+                    # Windowed submission: at most
+                    # MAX_PARALLEL_CHUNK_FETCHES requests in flight,
+                    # the next chunk asked as one finishes, so a
+                    # huge manifest never queues unbounded work (or
+                    # unbounded unverified bytes) ahead of itself.
+                    with ThreadPoolExecutor(
+                        max_workers=MAX_PARALLEL_CHUNK_FETCHES,
+                        thread_name_prefix="cypherlibrary-fetch",
+                    ) as pool:
+                        pending_futures = {}
+                        tasks = iter(todo)
+                        for task in tasks:
+                            pending_futures[pool.submit(fetch_one, task)] = task
+                            if len(pending_futures) >= MAX_PARALLEL_CHUNK_FETCHES:
+                                break
+                        while pending_futures:
+                            done, _ = wait(
+                                pending_futures, return_when=FIRST_COMPLETED)
+                            for future in done:
+                                del pending_futures[future]
+                                fold(future.result())
+                            for task in tasks:
+                                pending_futures[pool.submit(fetch_one, task)] = task
+                                if len(pending_futures) >= MAX_PARALLEL_CHUNK_FETCHES:
+                                    break
                 if missing:
                     held = len(set(manifest.chunk_ids) & (set(self.chunks) | set(staged)))
                     if best_partial is None or held > best_partial[0]:
@@ -2207,25 +2307,38 @@ class Node:
         else:
             open_url = urllib.request.urlopen
 
-        def fetch_json(url: str, max_bytes: int):
+        def fetch_json(url: str, max_bytes: int, gate=None):
             # A rate-limited (429) peer is pacing us, not refusing:
             # wait as asked and retry, bounded, so a sync that
             # outruns a volunteer's chunk budget still completes
             # instead of leaving works pending. The wait is capped
             # and the retry count small, so a hostile peer cannot
-            # stall the sync with long demanded sleeps.
-            for attempt in range(MAX_RATE_LIMIT_RETRIES + 1):
+            # stall the sync with long demanded sleeps. ``gate``
+            # (chunk fetches) serializes requests to a peer that has
+            # answered 429, so parallel workers stop contending
+            # with each other for its budget.
+            attempt = 0
+            total_wait = 0.0
+            while True:
                 try:
-                    with open_url(url, timeout=timeout) as response:
-                        body = response.read(max_bytes + 1)
+                    with gate.attempt() if gate else contextlib.nullcontext():
+                        with open_url(url, timeout=timeout) as response:
+                            body = response.read(max_bytes + 1)
                     break
                 except urllib.error.HTTPError as error:
-                    if error.code != 429 or attempt == MAX_RATE_LIMIT_RETRIES:
+                    if error.code != 429:
                         raise
                     wait = _rate_limit_wait(error)
-                    if wait is None:
+                    if wait is None or attempt >= MAX_RATE_LIMIT_ATTEMPTS:
                         raise
+                    if attempt >= MAX_RATE_LIMIT_RETRIES and \
+                            total_wait + wait > MAX_RATE_LIMIT_TOTAL_WAIT_SECONDS:
+                        raise
+                    if gate is not None:
+                        gate.note_rate_limited()
                     time.sleep(wait)
+                    total_wait += wait
+                    attempt += 1
             if len(body) > max_bytes:
                 raise IntegrityError(f"peer response over {max_bytes} bytes")
             return json.loads(body.decode("utf-8"))
@@ -2292,9 +2405,13 @@ class Node:
             )
 
         def make_chunk_source(base: str):
+            gate = _RateLimitGate()
+
             def chunk_source(cid: str):
                 try:
-                    payload = fetch_json(f"{base}/chunk/{cid}", MAX_CHUNK_RESPONSE_BYTES)
+                    payload = fetch_json(
+                        f"{base}/chunk/{cid}", MAX_CHUNK_RESPONSE_BYTES,
+                        gate=gate)
                     data = base64.b64decode(payload["data_b64"], validate=True)
                 except Exception:
                     # Absence is not dishonesty: in multi-peer

@@ -28,6 +28,7 @@ loses only ordering, and a backup leaves it out.
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 
 from .peers import is_valid_peer_address
@@ -161,17 +162,24 @@ def sanitize_reputation(raw: object, now: int) -> dict[str, PeerReputation]:
 
 
 class ReputationBook:
-    """Per-address outcomes this shelf observed, capped in size."""
+    """Per-address outcomes this shelf observed, capped in size.
+
+    Chunk outcomes are recorded from the parallel fetch workers, so
+    every access is serialized on a lock: a lost increment would
+    quietly rewrite what this shelf observed a peer do."""
 
     def __init__(self, entries: dict[str, PeerReputation] | None = None):
         self.entries: dict[str, PeerReputation] = entries or {}
+        self._lock = threading.Lock()
 
     def __len__(self) -> int:
-        return len(self.entries)
+        with self._lock:
+            return len(self.entries)
 
     def get(self, address: str) -> PeerReputation | None:
         key = normalize_address(address)
-        return self.entries.get(key) if key else None
+        with self._lock:
+            return self.entries.get(key) if key else None
 
     def score(self, address: str) -> int:
         entry = self.get(address)
@@ -197,44 +205,50 @@ class ReputationBook:
         return entry
 
     def record_catalog_ok(self, address: str, now: int) -> None:
-        entry = self._entry(address, now)
-        if entry is not None:
-            entry.catalog_ok = min(entry.catalog_ok + 1, MAX_COUNT)
-            entry.consecutive_failures = 0
+        with self._lock:
+            entry = self._entry(address, now)
+            if entry is not None:
+                entry.catalog_ok = min(entry.catalog_ok + 1, MAX_COUNT)
+                entry.consecutive_failures = 0
 
     def record_catalog_failed(self, address: str, now: int) -> None:
-        entry = self._entry(address, now)
-        if entry is not None:
-            entry.catalog_failed = min(entry.catalog_failed + 1, MAX_COUNT)
-            entry.consecutive_failures = min(
-                entry.consecutive_failures + 1, MAX_COUNT)
-            entry.last_failure = now
+        with self._lock:
+            entry = self._entry(address, now)
+            if entry is not None:
+                entry.catalog_failed = min(entry.catalog_failed + 1, MAX_COUNT)
+                entry.consecutive_failures = min(
+                    entry.consecutive_failures + 1, MAX_COUNT)
+                entry.last_failure = now
 
     def record_chunk(self, address: str, good: bool, now: int) -> None:
-        entry = self._entry(address, now)
-        if entry is None:
-            return
-        if good:
-            entry.good_chunks = min(entry.good_chunks + 1, MAX_COUNT)
-        else:
-            entry.bad_chunks = min(entry.bad_chunks + 1, MAX_COUNT)
+        with self._lock:
+            entry = self._entry(address, now)
+            if entry is None:
+                return
+            if good:
+                entry.good_chunks = min(entry.good_chunks + 1, MAX_COUNT)
+            else:
+                entry.bad_chunks = min(entry.bad_chunks + 1, MAX_COUNT)
 
     def reset(self, address: str | None = None) -> int:
         """Forget one address, or all of them. Returns how many
         entries were dropped."""
-        if address is None:
-            dropped = len(self.entries)
-            self.entries.clear()
-            return dropped
-        key = normalize_address(address)
-        if key and self.entries.pop(key, None) is not None:
-            return 1
-        return 0
+        with self._lock:
+            if address is None:
+                dropped = len(self.entries)
+                self.entries.clear()
+                return dropped
+            key = normalize_address(address)
+            if key and self.entries.pop(key, None) is not None:
+                return 1
+            return 0
 
     def sorted_entries(self) -> list[PeerReputation]:
-        return sorted(self.entries.values(),
-                      key=lambda e: (-e.score, e.address))
+        with self._lock:
+            return sorted(self.entries.values(),
+                          key=lambda e: (-e.score, e.address))
 
     def to_list(self) -> list[dict]:
-        return [e.to_dict() for e in sorted(
-            self.entries.values(), key=lambda e: e.address)]
+        with self._lock:
+            return [e.to_dict() for e in sorted(
+                self.entries.values(), key=lambda e: e.address)]

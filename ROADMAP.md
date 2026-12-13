@@ -23,8 +23,8 @@ backup/restore, safe shelf repair (`repair`), bad-days drills (`drill`), local p
 (`commons build/verify/adopt`), EPUB/PDF raster images in
 the reader, a first security-review package slice with a
 deterministic parser fuzzer, EPUB internal links, PDF
-internal links with the document outline, and PDF inline
-images).
+internal links with the document outline, PDF inline
+images, and parallel chunk fetching).
 
 ## v0.1 — The seed (done; ~20% of the way to software v1.0)
 
@@ -224,8 +224,18 @@ that a work they care about has enough copies. Those are the product.
   that withholds or corrupts a chunk; competing manifests are tried
   until one assembles into the work ID, and a pending manifest that
   proves to be poisoning is discarded with its garbage. Still
-  missing: parallel (concurrent) chunk requests — fetching is
-  sequential per chunk — and rarest-first scheduling.
+  Parallel chunk requests done (2026-12-13): up to eight chunk
+  requests per work in flight at once, windowed so a huge manifest
+  never queues unbounded work or unverified bytes ahead of itself,
+  sources still tried in reputation order per chunk (corrupt offers
+  counted and routed around, a repeated chunk ID fetched once,
+  reputation outcomes recorded under a lock from the fetch
+  workers; a peer answering 429 switches to serialized chunk
+  requests for the rest of the sync, with 429 retries bounded by
+  cumulative wait so workers cannot contend with each other past a
+  tight chunk budget). Still missing: rarest-first scheduling and spreading
+  one work's requests across peers — parallelism speeds up fetching
+  from the best-known shelf rather than balancing load.
 - [x] Catalog import/export (2026-12-12). First slice done (2026-12-12): catalog
   bundles (`export-catalog`/`import-catalog`, format
   `cypherlibrary-catalog-bundle/1`) move signed records, collections,
