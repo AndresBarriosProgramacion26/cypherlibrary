@@ -160,20 +160,33 @@ def _row_html(block: object, inner: str) -> str:
     return "<tr>" + "".join(rendered) + "</tr>"
 
 
+def _align_attr(block: object) -> str:
+    """The block's stated alignment as a style attribute, or "".
+    Extraction already reduces alignment to one of four words;
+    this checks again so the attribute is uninjectable by
+    construction, whatever a hand-built block carries."""
+    align = getattr(block, "align", "")
+    if align in ("left", "right", "center", "justify"):
+        return f' style="text-align:{align}"'
+    return ""
+
+
 def _block_html(block: object, inner: str) -> str:
     """One extracted block in the book's own structure: a heading
     below the chapter title's level, a quotation, a preformatted
-    block, or a plain paragraph. List items are grouped by the
-    caller. The kind is extraction's allowlist, never book markup."""
+    block, or a plain paragraph, aligned as the book states.
+    List items are grouped by the caller. The kind and alignment
+    are extraction's allowlists, never book markup."""
     kind = getattr(block, "kind", "p")
+    align = _align_attr(block)
     if kind in ("h1", "h2", "h3", "h4", "h5", "h6"):
         level = min(6, int(kind[1]) + 2)
-        return f"<h{level}>{inner}</h{level}>"
+        return f"<h{level}{align}>{inner}</h{level}>"
     if kind == "blockquote":
-        return f"<blockquote><p>{inner}</p></blockquote>"
+        return f"<blockquote{align}><p>{inner}</p></blockquote>"
     if kind == "pre":
-        return f"<pre>{inner}</pre>"
-    return f"<p>{inner}</p>"
+        return f"<pre{align}>{inner}</pre>"
+    return f"<p{align}>{inner}</p>"
 
 
 def _page(title: str, body: str) -> bytes:
@@ -603,7 +616,8 @@ class Reader:
                         if not in_list:
                             parts.append("<ul>")
                             in_list = True
-                        parts.append(f"<li>{inner}</li>")
+                        parts.append(
+                            f"<li{_align_attr(block)}>{inner}</li>")
                     else:
                         # A row the budget cuts mid-way reads as
                         # its escaped plain text, never as half a

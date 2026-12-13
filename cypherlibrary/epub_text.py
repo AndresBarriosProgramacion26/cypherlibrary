@@ -152,6 +152,36 @@ _PARAGRAPH_KINDS = {
     "li", "blockquote", "pre", "tr",
 }
 
+# The only alignments a block may carry into the reader. The book
+# states alignment in an inline ``style`` (``text-align: center``,
+# the title-page and epigraph shape) or the older ``align``
+# attribute; either way only one of these four words survives, so
+# nothing of the book's CSS text itself reaches the page.
+_ALIGNMENTS = {"left", "right", "center", "justify"}
+
+
+def _alignment(style: str | None, align_attr: str | None) -> str:
+    """A block's stated alignment, or "" when it states none this
+    reader honours. Inline style wins over the ``align``
+    attribute, as in a browser; within the style the last valid
+    ``text-align`` declaration wins and invalid ones are ignored,
+    also as in a browser. Stylesheets and classes are not read —
+    alignment stated only there stays unstated here."""
+    found = ""
+    for declaration in (style or "")[:4096].split(";"):
+        prop, sep, value = declaration.partition(":")
+        if not sep or prop.strip().lower() != "text-align":
+            continue
+        value = value.strip().lower()
+        if value.endswith("!important"):
+            value = value[:-len("!important")].strip()
+        if value in _ALIGNMENTS:
+            found = value
+    if found:
+        return found
+    attr = (align_attr or "").strip().lower()
+    return attr if attr in _ALIGNMENTS else ""
+
 
 @dataclass
 class EpubCell:
@@ -193,13 +223,19 @@ class EpubParagraph(str):
     segments: list
     kind: str
     cells: list
+    align: str
 
     def __new__(cls, text: str, segments: list | None = None,
-                kind: str = "p", cells: list | None = None):
+                kind: str = "p", cells: list | None = None,
+                align: str = ""):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
         paragraph.cells = cells if cells is not None else []
+        # One of _ALIGNMENTS or "": the alignment the book states
+        # for this block (its own, or inherited from a container),
+        # never CSS text copied from the book.
+        paragraph.align = align if align in _ALIGNMENTS else ""
         return paragraph
 
 
@@ -426,7 +462,8 @@ def _append_text(
         buffer.append(EpubLink(raw, href))
 
 
-def _paragraph_from_runs(runs: list, kind: str = "p") -> EpubParagraph | None:
+def _paragraph_from_runs(runs: list, kind: str = "p",
+                         align: str = "") -> EpubParagraph | None:
     """One paragraph from raw (text, href-or-None) runs, or None
     when the runs hold no words. The paragraph's plain text is the
     runs cleaned together, exactly as before links existed; the
@@ -457,7 +494,7 @@ def _paragraph_from_runs(runs: list, kind: str = "p") -> EpubParagraph | None:
         else:
             segments.append(EpubLink(cleaned, href))
         previous_raw = raw
-    return EpubParagraph(text, segments, kind)
+    return EpubParagraph(text, segments, kind, align=align)
 
 
 def _span(value, cap: int) -> int:
@@ -545,11 +582,12 @@ def _resolve_kind(tag: str, context: str) -> str:
     return context if context in ("li", "blockquote") else "p"
 
 
-def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p") -> None:
+def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
+                align: str = "") -> None:
     runs: list = []
 
     def flush_runs() -> None:
-        paragraph = _paragraph_from_runs(runs, kind)
+        paragraph = _paragraph_from_runs(runs, kind, align)
         if paragraph is not None:
             out.append(paragraph)
         runs.clear()
@@ -810,8 +848,13 @@ def _table_blocks_xml(table) -> list:
 
 
 def _blocks_from_xml(root: ElementTree.Element) -> list:
-    def collect(element: ElementTree.Element, context: str = "p") -> list:
+    def collect(element: ElementTree.Element, context: str = "p",
+                align: str = "") -> list:
         tag = _local_name(element.tag)
+        # Alignment inherits: a centred container centres the
+        # blocks inside it unless a block states its own.
+        align = _alignment(element.get("style"),
+                           element.get("align")) or align
         if tag in _SKIP_TAGS:
             return []
         if tag == "table":
@@ -823,13 +866,15 @@ def _blocks_from_xml(root: ElementTree.Element) -> list:
             # A cell with no row around it reads as a paragraph.
             images = []
             paragraph = _paragraph_from_runs(
-                _cell_runs(element, images), _resolve_kind("p", context))
+                _cell_runs(element, images), _resolve_kind("p", context),
+                align)
             return ([paragraph] if paragraph is not None else []) + images
         if tag in _BLOCK_TAGS and not _has_block_descendant(element):
             buffer: _FlowBuffer = []
             _inline_flow(element, buffer)
             blocks: list = []
-            _flush_flow(buffer, blocks, _resolve_kind(tag, context))
+            _flush_flow(buffer, blocks, _resolve_kind(tag, context),
+                        align)
             return blocks
         # A container that is itself a list item or quotation lends
         # its kind to the paragraphs and loose words inside it.
@@ -844,8 +889,8 @@ def _blocks_from_xml(root: ElementTree.Element) -> list:
             elif (child_tag in _BLOCK_TAGS
                   or child_tag in ("table", "td", "th")
                   or _has_block_descendant(child)):
-                _flush_flow(buffer, blocks, context)
-                blocks.extend(collect(child, context))
+                _flush_flow(buffer, blocks, context, align)
+                blocks.extend(collect(child, context, align))
             elif child_tag in ("img", "image"):
                 image = _raw_image(child)
                 if image is not None:
@@ -860,7 +905,7 @@ def _blocks_from_xml(root: ElementTree.Element) -> list:
             else:
                 _inline_flow(child, buffer)
             _append_text(buffer, child.tail or "")
-        _flush_flow(buffer, blocks, context)
+        _flush_flow(buffer, blocks, context, align)
         return blocks
 
     body = next(
@@ -956,7 +1001,7 @@ class _TextHTMLParser(HTMLParser):
         self._svg_discard = False  # drawing inside skipped markup
         self._svg_refused = False  # past the element cap: show nothing
         self._svg_count = 0
-        self._block_stack: list = []  # open block tags, outermost first
+        self._block_stack: list = []  # (tag, align), outermost first
         # Open tables, outermost first. Each context holds the row
         # and cell being read (``cell`` is [header, runs, colspan,
         # rowspan]), images
@@ -968,13 +1013,21 @@ class _TextHTMLParser(HTMLParser):
 
     def _effective_kind(self) -> str:
         kind = "p"
-        for tag in self._block_stack:
+        for tag, _align in self._block_stack:
             kind = _resolve_kind(tag, kind)
         return kind
 
+    def _effective_align(self) -> str:
+        # The innermost stated alignment wins, as in a browser.
+        for _tag, align in reversed(self._block_stack):
+            if align:
+                return align
+        return ""
+
     def _flush(self, kind: str | None = None) -> None:
         paragraph = _paragraph_from_runs(
-            self._buffer, kind or self._effective_kind())
+            self._buffer, kind or self._effective_kind(),
+            self._effective_align())
         self._buffer = []
         if paragraph is not None:
             self.paragraphs.append(paragraph)
@@ -1241,11 +1294,20 @@ class _TextHTMLParser(HTMLParser):
             # A new item or paragraph closes an unclosed one of the
             # same kind, as browsers read sloppy HTML lists.
             if (tag in ("li", "p") and self._block_stack
-                    and self._block_stack[-1] == tag):
+                    and self._block_stack[-1][0] == tag):
                 self._flush()
                 self._block_stack.pop()
             self._flush()
-            self._block_stack.append(tag)
+            values = dict(attrs)
+            self._block_stack.append((tag, _alignment(
+                values.get("style"), values.get("align"))))
+        elif tag in ("div", "section", "article") and not self._skip_depth:
+            # A container: flush what precedes it, then lend its
+            # stated alignment to the blocks inside it.
+            self._flush()
+            values = dict(attrs)
+            self._block_stack.append((tag, _alignment(
+                values.get("style"), values.get("align"))))
         elif tag in ("br", "div", "section", "article", "ul", "ol"):
             self._flush()
 
@@ -1286,18 +1348,22 @@ class _TextHTMLParser(HTMLParser):
         elif tag in _BLOCK_TAGS and not self._skip_depth:
             self._flush()
             for position in range(len(self._block_stack) - 1, -1, -1):
-                if self._block_stack[position] == tag:
+                if self._block_stack[position][0] == tag:
                     del self._block_stack[position:]
                     break
         elif tag in ("ul", "ol") and not self._skip_depth:
             # The list ends any item it left unclosed.
             self._flush()
             for position in range(len(self._block_stack) - 1, -1, -1):
-                if self._block_stack[position] == "li":
+                if self._block_stack[position][0] == "li":
                     del self._block_stack[position:]
                     break
         elif tag in ("div", "section", "article"):
             self._flush()
+            for position in range(len(self._block_stack) - 1, -1, -1):
+                if self._block_stack[position][0] == tag:
+                    del self._block_stack[position:]
+                    break
 
     def handle_data(self, data):
         if self._svg_stack:

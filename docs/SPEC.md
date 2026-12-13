@@ -351,7 +351,11 @@ paragraph, a nested table flattens into the cell holding it
 a cell follows its row in the flow, unclosed cells and rows in an
 HTML-fallback chapter close the way browsers read them, and the
 reader renders consecutive rows as one table in a
-sideways-scrolling wrapper; CSS is not read — under
+sideways-scrolling wrapper; a block's stated alignment (inline
+``text-align`` or the ``align`` attribute, inherited from a
+container unless the block states its own) survives only as one
+of four allowlisted words — left, right, center, justify — and
+stylesheets/classes are not read — under
 chapter/byte/text caps, with hrefs confined to the archive, entity
 declarations refused per chapter, and bad chapters skipped with a
 note; each chapter's embedded PNG/JPEG/GIF/WebP/SVG images are shown

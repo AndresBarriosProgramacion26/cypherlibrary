@@ -238,8 +238,15 @@ that a work they care about has enough copies. Those are the product.
   rowspan is at most 1,000, a span that is not a plain positive
   integer (zero, negative, fractional, words, markup) reads as
   one, and the reader renders the integer, never the book's
-  attribute text. CSS is still not read. Still missing:
-  EPUB/PDF layout (CSS layout/positioning, visual
+  attribute text. EPUB text alignment done (2026-12-13): a
+  block aligned by inline ``text-align`` or the older ``align``
+  attribute keeps that alignment in the reader (a centred title
+  page reads centred), inherited from a container unless the
+  block states its own, in XHTML and HTML-fallback chapters
+  alike — reduced to one of four allowlisted words, so no book
+  CSS text reaches the page; stylesheets and classes are not
+  read, so alignment stated only there stays unstated. Still
+  missing: EPUB/PDF layout (CSS layout/positioning, visual
   positioning), PDF JPEG 2000/JBIG2/
   CCITT images (not listed rather than shown broken; LZW content
   streams and images decode since 2026-12-13, EarlyChange 0 and 1,
