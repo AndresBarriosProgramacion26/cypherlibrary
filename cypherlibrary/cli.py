@@ -78,6 +78,7 @@ from .portmap import (
 )
 from .ratelimit import RateLimiter
 from .reader import serve_reader
+from .relay import Relay, RelayClient, RelayError, make_relay_server
 from .search import SearchFilters
 from .starter import seed_starter
 from .socks import parse_proxy
@@ -913,17 +914,100 @@ def main(argv: list[str] | None = None) -> int:
              "hammered at full speed)",
     )
     serve.add_argument(
+        "--via-relay", default=None, metavar="URL",
+        help="serve through a relay instead of binding a port: "
+             "for a shelf behind carrier-grade/double NAT that no "
+             "inbound connection can reach. The shelf dials out to "
+             "the relay (run by someone reachable, see relay-serve) "
+             "and peers sync from <relay>/s/<shelf-id>, printed at "
+             "startup. The relay sees the catalog/chunks it carries "
+             "but cannot forge them (signatures/hashes still verify)",
+    )
+    serve.add_argument(
+        "--relay-token", default=None, metavar="TOKEN",
+        help="registration token the relay operator shared with "
+             "you (or set CYPHERLIBRARY_RELAY_TOKEN; the environment "
+             "keeps it out of the process list)",
+    )
+    serve.add_argument(
         "--rate-limit-loopback", action="store_true",
         help="also rate-limit loopback clients (use when the shelf "
              "sits behind a reverse proxy on this machine, so remote "
              "clients do not all look like loopback)",
     )
 
+    relay_serve = sub.add_parser(
+        "relay-serve",
+        help="run a relay carrying shelves no inbound connection "
+             "can reach (carrier-grade/double NAT): shelves dial "
+             "out to it with serve --via-relay, peers sync from "
+             "<relay>/s/<shelf-id>. Registration needs the token "
+             "you share with shelf owners you are willing to carry")
+    relay_serve.add_argument("--host", default="127.0.0.1")
+    relay_serve.add_argument("--port", type=int, default=8790)
+    relay_serve.add_argument(
+        "--tls-cert", default=None, metavar="FILE",
+        help="serve the relay over HTTPS (needs --tls-key); the "
+             "relay still sees what it carries, the path to it "
+             "does not")
+    relay_serve.add_argument("--tls-key", default=None, metavar="FILE")
+    relay_serve.add_argument(
+        "--no-rate-limit", action="store_true",
+        help="relay without per-client rate limits (trusted "
+             "network only)")
+
     args = parser.parse_args(argv)
     data_dir = Path(args.data)
     if args.max_storage_mb is not None and args.max_storage_mb <= 0:
         print("--max-storage-mb must be positive", file=sys.stderr)
         return 1
+    if args.command == "relay-serve":
+        # No shelf is opened: a relay carries other shelves and
+        # holds no catalog of its own.
+        if bool(args.tls_cert) != bool(args.tls_key):
+            print("--tls-cert and --tls-key must be given together",
+                  file=sys.stderr)
+            return 1
+        token = os.environ.get("CYPHERLIBRARY_RELAY_TOKEN", "")
+        generated = not token
+        if generated:
+            import secrets as _secrets
+            token = _secrets.token_hex(16)
+        try:
+            from .tls import server_context
+            context = (server_context(args.tls_cert, args.tls_key)
+                       if args.tls_cert else None)
+            server = make_relay_server(
+                Relay(token), host=args.host, port=args.port,
+                rate_limiter=False if args.no_rate_limit else None,
+                tls_context=context)
+        except (RelayError, TlsConfigError, OSError) as error:
+            print(f"Refused to run relay: {error}", file=sys.stderr)
+            return 1
+        scheme = "https" if context is not None else "http"
+        print(f"Relay serving on {scheme}://{args.host}:"
+              f"{server.server_address[1]} (Ctrl+C to stop)",
+              flush=True)
+        if generated:
+            print("Registration token (share only with shelf owners "
+                  f"you are willing to carry): {token}\n"
+                  "Set CYPHERLIBRARY_RELAY_TOKEN to keep the same "
+                  "token across restarts; a new token means shelves "
+                  "must be told it before they can re-register.",
+                  flush=True)
+        if not args.tls_cert and args.host not in (
+                "127.0.0.1", "localhost", "::1"):
+            print("Warning: plain HTTP relay — registration tokens, "
+                  "catalogs, and chunks are readable on the path. "
+                  "Serve with --tls-cert/--tls-key if that matters.",
+                  flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.server_close()
+        return 0
     if args.command == "drill":
         # Dispatched before any Node is constructed, like doctor:
         # a drill rehearses on temporary shelves of its own and
@@ -2338,6 +2422,31 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "serve":
+        if args.via_relay:
+            if args.tls_cert or args.tls_key or args.tls_auto \
+                    or args.tls_name:
+                print("--via-relay binds no port, so TLS options do "
+                      "not apply; the relay's own address decides "
+                      "whether the path to it is encrypted",
+                      file=sys.stderr)
+                return 1
+            token = args.relay_token or os.environ.get(
+                "CYPHERLIBRARY_RELAY_TOKEN", "")
+            if not token:
+                print("--via-relay needs the relay operator's "
+                      "registration token (--relay-token or "
+                      "CYPHERLIBRARY_RELAY_TOKEN)", file=sys.stderr)
+                return 1
+            try:
+                client = RelayClient(
+                    node, args.via_relay, token, data_dir,
+                    rate_limiter=False if args.no_rate_limit else None)
+                client.run()
+            except RelayError as error:
+                print(f"Refused to serve via relay: {error}",
+                      file=sys.stderr)
+                return 1
+            return 0
         if args.no_rate_limit and args.rate_limit_loopback:
             print("--no-rate-limit and --rate-limit-loopback conflict",
                   file=sys.stderr)

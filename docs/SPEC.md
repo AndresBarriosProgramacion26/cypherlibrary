@@ -1370,9 +1370,16 @@ asserts the at-risk flag, not knowledge of the loss itself.
 
 ## 23. What the protocol does not do yet
 
-No hole punching or relays (UPnP/NAT-PMP/PCP port mapping
-traverses one NAT; carrier-grade NAT still wins unless its
-gateway itself grants a public PCP mapping),
+No hole punching (UPnP/NAT-PMP/PCP port mapping traverses one
+NAT; a shelf carrier-grade/double NAT still defeats can serve
+through a relay instead — `relay-serve` run by someone reachable,
+registration token shared with shelf owners it carries,
+`serve --via-relay <url>` dialing out and long-polling for peer
+requests, peers syncing from `<relay>/s/<shelf-id>` with the same
+signed/hash-verified answers; the relay sees what it carries and
+can withhold it, but cannot forge it, peer paths are allowlisted
+to the five read-only shelf paths and rate-limited, and a shelf
+id re-registers only with its secret),
 encryption is not yet the default for every shelf (TLS serving is
 available, including generated self-signed material via
 `serve --tls-auto`; plain HTTP remains an explicit operator

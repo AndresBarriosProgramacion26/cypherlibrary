@@ -94,7 +94,10 @@ DERIVED_FILES = ("fulltext_index.json", "reputation.json")
 # nonce itself is kept owner-only on disk, so a plain backup
 # archive does not carry it. Re-running map-port makes a fresh
 # mapping; an old one expires with its lease.
-LOCAL_FILES = ("pcp-mapping.json",)
+# relay.json likewise: it holds the secret that claims this
+# shelf's relay address, so a plain backup does not carry it;
+# a restored shelf registers a fresh relay identity.
+LOCAL_FILES = ("pcp-mapping.json", "relay.json")
 
 # Restore caps, checked against declared sizes before anything is
 # extracted and against actual bytes while streaming. Generous —

@@ -190,6 +190,24 @@ says plainly which is which.
   shelf means; do not map a port for a shelf whose holdings must
   stay unlisted, and disable UPnP/NAT-PMP/PCP on the router (forwarding by
   hand instead) if LAN devices opening ports is not acceptable.
+- **Relay carrier.** A shelf behind carrier-grade/double NAT may
+  serve through a relay (`relay-serve` / `serve --via-relay`): it
+  dials out, long-polls for peer requests, and answers through the
+  relay, so peers sync from `<relay>/s/<shelf-id>`. The relay is
+  a carrier, not an authority: it sees the catalog and chunks it
+  carries (HTTPS to the relay encrypts the path, not the relay's
+  own view) and can withhold, delay, or drop answers, but forged
+  answers fail signature/hash verification at the syncing peer.
+  Registration requires the operator's token, so the relay is not
+  an open proxy; a shelf id re-registers only with its secret
+  (owner-only in `relay.json`, never in a backup), peer paths are
+  allowlisted to the five read-only shelf paths, and shelves,
+  queues, answer sizes, and per-client rates are capped at the
+  relay while the shelf applies its own limiter before answering.
+  It is not anonymity: the relay knows the shelf's address, and
+  peers learn the relay's. A relay operator who logs or censors
+  is a reason to choose another relay — or several shelves, so no
+  one carrier is load-bearing.
 - **Reader exposure.** The local reader serves full held works, not
   just the catalog. It binds loopback by default and refuses
   non-loopback `Host` headers there (DNS-rebinding guard), escapes

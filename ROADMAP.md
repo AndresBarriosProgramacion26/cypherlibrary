@@ -112,9 +112,21 @@ that a work they care about has enough copies. Those are the product.
   are reported by RFC name, retransmission follows the RFC
   schedule, an epoch going backwards reports a gateway reboot,
   and `unmap-port --protocol pcp` deletes by nonce and requires
-  the gateway to confirm. Still missing: hole punching and
-  relays — one NAT is traversed, carrier-grade NAT
-  still wins unless its gateway itself grants a public mapping; and a probe from the same LAN cannot prove the
+  the gateway to confirm. Relay serving done (2026-12-13): a
+  shelf no inbound connection can reach (carrier-grade/double
+  NAT) dials out to a relay someone reachable runs
+  (`relay-serve`, registration token shared only with shelf
+  owners it carries) with `serve --via-relay <url>`, long-polls
+  for peer requests, and peers sync from `<relay>/s/<shelf-id>`
+  with the same signed/hash-verified answers a direct shelf
+  gives (one `Node.handle_get` serves both transports). The
+  relay sees what it carries and can withhold it, but cannot
+  forge it; peer paths are allowlisted to the five read-only
+  shelf paths and rate-limited at the relay and the shelf, a
+  shelf id re-registers only with its secret (kept owner-only
+  in `relay.json`, never in a backup), and queues/shelves/
+  answers are capped. Still missing: hole punching (no carrier
+  at all); and a probe from the same LAN cannot prove the
   internet path (hairpin), so the honest check is from another
   network.
 - [~] A reader: browse/search the local catalog, follow curators and

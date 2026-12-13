@@ -2441,6 +2441,57 @@ class Node:
         return mine, theirs
 
     # -- HTTP serving ----------------------------------------------------
+    def handle_get(self, path: str):
+        """Answer one read-only shelf GET as ``(status, payload)``.
+
+        The single source of what a shelf serves: the HTTP server
+        below and the relay client (relay.py) both call this, so a
+        relayed shelf can serve nothing a direct shelf would not,
+        and no transport can invent an answer.
+        """
+        node = self
+        if path == "/info":
+            return 200, {"name": node.name, "protocol": "cypherlibrary/0.1", **node.stats()}
+        if path == "/peers":
+            return 200, {
+                "peers": [p.to_dict() for p in node.known_peers() if p.validate()],
+            }
+        if path == "/holders":
+            return 200, {
+                "holders": [s.to_dict() for s in node.known_holder_statements() if s.validate()],
+            }
+        if path == "/catalog":
+            # Never serve structurally invalid state: a bad entry
+            # must not crash /catalog for every peer. Availability
+            # bitmaps state which chunks of each manifest this
+            # shelf holds, so a syncing peer can fetch rarest
+            # chunks first. Past the total cap a work is omitted —
+            # unknown, never guessed. (This reveals partial
+            # holdings of works whose manifests are already in the
+            # catalog; the chunk endpoint was always probeable.)
+            availability = {}
+            budget = MAX_AVAILABILITY_CHARS
+            for m in node.manifests.values():
+                if not m.validate() or len(m.chunk_ids) > budget:
+                    continue
+                budget -= len(m.chunk_ids)
+                availability[m.work_id] = _availability_bitmap(m, node.chunks)
+            return 200, {
+                "records": [r.to_dict() for r in node.records.values() if r.validate()],
+                "collections": [c.to_dict() for c in node.collections.values() if c.validate()],
+                "manifests": [m.to_dict() for m in node.manifests.values() if m.validate()],
+                "key_statements": [s.to_dict() for s in node.key_statements.values() if s.validate()],
+                "availability": availability,
+            }
+        if path.startswith("/chunk/"):
+            cid = path.removeprefix("/chunk/")
+            data = node.chunks.get(cid)
+            if data is None:
+                return 404, {"error": "unknown chunk"}
+            return 200, {"chunk_id": cid,
+                         "data_b64": base64.b64encode(data).decode()}
+        return 404, {"error": "not found"}
+
     def make_server(
         self,
         host: str = "127.0.0.1",
@@ -2512,52 +2563,8 @@ class Node:
                     slots.release()
 
             def _handle(self):
-                if self.path == "/info":
-                    self._json({"name": node.name, "protocol": "cypherlibrary/0.1", **node.stats()})
-                elif self.path == "/peers":
-                    self._json({
-                        "peers": [p.to_dict() for p in node.known_peers() if p.validate()],
-                    })
-                elif self.path == "/holders":
-                    self._json({
-                        "holders": [s.to_dict() for s in node.known_holder_statements() if s.validate()],
-                    })
-                elif self.path == "/catalog":
-                    # Never serve structurally invalid state: a bad
-                    # entry must not crash /catalog for every peer.
-                    # Availability bitmaps state which chunks of
-                    # each manifest this shelf holds, so a syncing
-                    # peer can fetch rarest chunks first and ask
-                    # shelves that claim a chunk before shelves
-                    # that state they lack it. Past the total cap
-                    # a work is omitted — unknown, never guessed.
-                    # (This reveals partial holdings of works whose
-                    # manifests are already in the catalog; the
-                    # chunk endpoint itself was always probeable.)
-                    availability = {}
-                    budget = MAX_AVAILABILITY_CHARS
-                    for m in node.manifests.values():
-                        if not m.validate() or len(m.chunk_ids) > budget:
-                            continue
-                        budget -= len(m.chunk_ids)
-                        availability[m.work_id] = _availability_bitmap(
-                            m, node.chunks)
-                    self._json({
-                        "records": [r.to_dict() for r in node.records.values() if r.validate()],
-                        "collections": [c.to_dict() for c in node.collections.values() if c.validate()],
-                        "manifests": [m.to_dict() for m in node.manifests.values() if m.validate()],
-                        "key_statements": [s.to_dict() for s in node.key_statements.values() if s.validate()],
-                        "availability": availability,
-                    })
-                elif self.path.startswith("/chunk/"):
-                    cid = self.path.removeprefix("/chunk/")
-                    data = node.chunks.get(cid)
-                    if data is None:
-                        self._json({"error": "unknown chunk"}, status=404)
-                    else:
-                        self._json({"chunk_id": cid, "data_b64": base64.b64encode(data).decode()})
-                else:
-                    self._json({"error": "not found"}, status=404)
+                status, payload = node.handle_get(self.path)
+                self._json(payload, status=status)
 
         server = ThreadingHTTPServer((host, port), Handler)
         if tls_context is not None:

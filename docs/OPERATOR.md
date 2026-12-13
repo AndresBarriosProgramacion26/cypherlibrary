@@ -463,8 +463,19 @@ will keep saying *incomplete* until it does.
   to announce.
   Nothing maps a port on its own. Behind carrier-grade NAT or a
   second router it cannot help — the result warns instead of
-  claiming success — and there is no hole punching or relay yet,
-  so some shelves stay pull-only. Announce only an address that
+  claiming success. There is no hole punching yet, but a shelf
+  no inbound connection can reach can serve through a relay
+  someone reachable runs: the relay operator starts
+  `relay-serve` (HTTPS with `--tls-cert/--tls-key` if the path
+  matters) and shares its registration token only with shelf
+  owners they are willing to carry; the shelf runs
+  `serve --via-relay <relay-url>` with that token
+  (`CYPHERLIBRARY_RELAY_TOKEN` keeps it out of the process list),
+  dials out, and prints the `<relay>/s/<shelf-id>` address to
+  announce. The relay sees the catalog and chunks it carries and
+  can withhold them, but cannot forge them — signatures and
+  hashes verify at the syncing peer as usual. It is not
+  anonymity: the relay knows the shelf's address. Announce only an address that
   actually answers — and check before you announce:
 
   ```bash

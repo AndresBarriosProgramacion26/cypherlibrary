@@ -90,8 +90,12 @@ metadata/reader extraction — both fixed, with regression tests in
   certificates, SOCKS5 routing) but is not the default for every
   shelf; TLS hides content, not that two addresses talked.
 - One NAT can be traversed (UPnP/NAT-PMP/PCP); there is no hole
-  punching or relay, and carrier-grade NAT still wins unless its
-  gateway grants a public mapping.
+  punching. A shelf carrier-grade NAT defeats can serve through
+  a token-gated relay (`relay.py`, `tests/test_relay.py`): the
+  relay sees and can withhold what it carries, but forged answers
+  fail signature/hash verification at the peer, peer paths are
+  allowlisted and rate-limited, and a shelf id re-registers only
+  with its secret.
 - The reader extracts EPUB/PDF text and raster images under caps;
   it is not a layout engine, and PDF JPEG 2000/JBIG2
   images are not decoded (CCITT fax scanned pages are, under
