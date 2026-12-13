@@ -152,8 +152,9 @@ class EpubLink:
     text: str
     href: str = ""
     chapter: int | None = None
-    # Emphasis the book states around the link text: a subset of
-    # {"em", "strong"}, never markup copied from the book.
+    # Emphasis/position the book states around the link text: a
+    # subset of {"em", "strong", "sub", "sup"}, never markup
+    # copied from the book.
     emphasis: frozenset = frozenset()
 
     def __post_init__(self) -> None:
@@ -162,11 +163,13 @@ class EpubLink:
 
 @dataclass
 class EpubEmphasis:
-    """One run of emphasized words inside a paragraph: ``em`` for
-    ``<em>``/``<i>``, ``strong`` for ``<strong>``/``<b>``, both
-    when nested. Only those two words can ride here — the book's
-    markup itself never reaches the reader, which rebuilds the
-    emphasis from this allowlist around escaped text."""
+    """One run of emphasized or raised/lowered words inside a
+    paragraph: ``em`` for ``<em>``/``<i>``, ``strong`` for
+    ``<strong>``/``<b>``, ``sub``/``sup`` for ``<sub>``/``<sup>``
+    (a footnote marker, a formula's exponent), combined when
+    nested. Only those four words can ride here — the book's
+    markup itself never reaches the reader, which rebuilds them
+    from this allowlist around escaped text."""
 
     text: str
     emphasis: frozenset = frozenset()
@@ -175,14 +178,17 @@ class EpubEmphasis:
         self.emphasis = _clean_emphasis(self.emphasis)
 
 
-# The only emphasis a run may carry into the reader, and the tags
-# that state it. Italics carry meaning in a book — a title, a
-# thought, a foreign word — so flattening them loses information
-# a screen reader also announces; everything else about the
-# book's inline markup (fonts, colours, sizes) stays unread.
-_EMPHASIS_KINDS = frozenset({"em", "strong"})
+# The only emphasis/position a run may carry into the reader,
+# and the tags that state it. Italics carry meaning in a book — a
+# title, a thought, a foreign word — and a raised footnote marker
+# or a lowered formula index is not the same text flattened onto
+# the line, so losing them loses information a screen reader also
+# announces; everything else about the book's inline markup
+# (fonts, colours, sizes, CSS ``vertical-align``) stays unread.
+_EMPHASIS_KINDS = frozenset({"em", "strong", "sub", "sup"})
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
+    "sub": "sub", "sup": "sup",
 }
 
 

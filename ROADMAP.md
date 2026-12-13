@@ -268,6 +268,14 @@ that a work they care about has enough copies. Those are the product.
   cell, so one sloppy tag cannot italicize a chapter), reduced
   to the two allowlisted words ``em``/``strong`` and rebuilt
   around escaped text; plain text for search is unchanged.
+  EPUB sub/superscript done (2026-12-13): ``<sub>``/``<sup>``
+  keep their lowered/raised position the same way — footnote
+  markers inside and around internal links, formula indices in
+  table cells, nested with emphasis and with each other, XHTML
+  and HTML-fallback alike, an unclosed tag ending with its
+  block — as the allowlisted words ``sub``/``sup`` rebuilt
+  around escaped text. CSS ``vertical-align`` (how some books
+  raise a marker without ``<sup>``) is not read yet.
   Fonts, colours, and sizes from the book are still not read.
   Still
   missing: EPUB/PDF layout (CSS layout/positioning, visual

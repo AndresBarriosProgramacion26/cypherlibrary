@@ -290,11 +290,13 @@ says plainly which is which.
   skipped whole), and only simple element/class/id selectors
   and the ``text-align`` property are read, so alignment cannot
   smuggle declarations — or a fetch — into the reader. Emphasis
-  likewise survives only as a subset of {``em``, ``strong``}
-  parsed out of ``<em>``/``<i>``/``<strong>``/``<b>`` tags and
-  rebuilt around escaped text, so a hostile book cannot turn
-  emphasis into markup; an unclosed emphasis ends with its
-  block or cell instead of restyling the chapter. An embedded raster image is shown only when it is a
+  likewise survives only as a subset of {``em``, ``strong``,
+  ``sub``, ``sup``} parsed out of
+  ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>`` tags
+  (attributes on them are never read) and rebuilt around
+  escaped text, so a hostile book cannot turn emphasis into
+  markup; an unclosed tag ends with its block or cell instead
+  of restyling the chapter. An embedded raster image is shown only when it is a
   PNG/JPEG/GIF/WebP member of the archive, the manifest does not
   contradict its type, and its magic bytes match the claimed type
   (200 images / 8 MiB each at most, served `nosniff` under a sandbox

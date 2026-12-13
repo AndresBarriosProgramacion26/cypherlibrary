@@ -363,11 +363,13 @@ cascade (specificity, source order, ``!important``; the ``align``
 attribute is a hint any rule beats) — at-rules, combinators,
 pseudo-classes, and every other property are not read, alignment
 inherits from a container unless the block states its own;
-emphasis survives only as a subset of {``em``, ``strong``} —
-``<em>``/``<i>`` and ``<strong>``/``<b>``, nested, around and
-inside links and table cells, wrapping whole blocks, in XHTML
-and HTML-fallback chapters alike (an unclosed emphasis ends
-with its block or cell) — and the reader rebuilds it around
+emphasis/position survives only as a subset of {``em``,
+``strong``, ``sub``, ``sup``} — ``<em>``/``<i>``,
+``<strong>``/``<b>``, and ``<sub>``/``<sup>`` (footnote markers,
+formula indices; CSS ``vertical-align`` is not read), nested,
+around and inside links and table cells, wrapping whole
+blocks, in XHTML and HTML-fallback chapters alike (an unclosed
+tag ends with its block or cell) — and the reader rebuilds it around
 escaped text, plain text for search unchanged — under
 chapter/byte/text caps, with hrefs confined to the archive, entity
 declarations refused per chapter, and bad chapters skipped with a
