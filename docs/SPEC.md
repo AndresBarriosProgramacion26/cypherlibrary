@@ -335,9 +335,20 @@ in place as plain text extracted in spine order (`epub_text`:
 chapter markup is parsed only to recover its words, image
 references, and internal link targets — no scripts or CSS layout;
 each block keeps its kind from a fixed allowlist (paragraph,
-heading level, list item, quotation, preformatted), so the reader
-shows the book's own structure below the chapter title instead of
-flattening every block into one paragraph shape —
+heading level, list item, quotation, preformatted, table row), so
+the reader shows the book's own structure below the chapter title
+instead of flattening every block into one paragraph shape; a
+table row carries its cells (header flag and per-cell segments,
+empty cells keeping their column, all-empty rows dropped, at most
+64 cells per row with the excess merged into the last), its plain
+text is the cells joined with ``" | "``, the caption stays a
+paragraph, a nested table flattens into the cell holding it
+(cells joined with ``" | "``, rows with ``"; "``), an image inside
+a cell follows its row in the flow, unclosed cells and rows in an
+HTML-fallback chapter close the way browsers read them, and the
+reader renders consecutive rows as one table in a
+sideways-scrolling wrapper; ``colspan``/``rowspan`` and CSS are
+not read — a cell is one column, whatever the book claims —
 under
 chapter/byte/text caps, with hrefs confined to the archive, entity
 declarations refused per chapter, and bad chapters skipped with a

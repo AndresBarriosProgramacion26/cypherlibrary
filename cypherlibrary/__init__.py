@@ -45,6 +45,7 @@ from .fulltext import FullTextHit, FullTextIndex, FullTextReport
 from .health import HOLDING_FRESH_SECONDS
 from .holders import HolderStatement
 from .epub_text import (
+    EpubCell,
     EpubChapter,
     EpubImage,
     EpubLink,
@@ -142,6 +143,7 @@ __all__ = [
     "COMMONS_FORMAT",
     "MAX_COMMONS_BYTES",
     "CommonsError",
+    "EpubCell",
     "EpubChapter",
     "EpubImage",
     "EpubLink",

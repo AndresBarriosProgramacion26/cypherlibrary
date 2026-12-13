@@ -96,6 +96,11 @@ font-family:Georgia,serif;font-size:1.02rem}
 input[type=search]{width:70%;padding:.4rem;font-size:1rem}
 blockquote{margin:1rem 0 1rem 1rem;padding-left:1rem;
 border-left:3px solid #ccc;color:#333}
+.tablewrap{overflow-x:auto;margin:1rem 0}
+table{border-collapse:collapse}
+th,td{border:1px solid #ccc;padding:.35rem .6rem;text-align:left;
+vertical-align:top}
+th{background:#f0ead8}
 """.strip()
 
 
@@ -105,13 +110,13 @@ def _esc(value: object) -> str:
 
 
 
-def _paragraph_html(paragraph: EpubParagraph) -> str:
-    """A paragraph's segments as HTML: every word escaped, and a
-    link run clickable only when extraction vetted its target as a
-    chapter of this book — the anchor is built from that chapter
-    index, never from anything the book wrote."""
+def _segments_html(segments: list) -> str:
+    """Segments as HTML: every word escaped, and a link run
+    clickable only when extraction vetted its target as a chapter
+    of this book — the anchor is built from that chapter index,
+    never from anything the book wrote."""
     parts = []
-    for segment in paragraph.segments:
+    for segment in segments:
         if isinstance(segment, EpubLink) and segment.chapter is not None:
             parts.append(
                 f'<a href="#chapter-{segment.chapter}">'
@@ -121,6 +126,26 @@ def _paragraph_html(paragraph: EpubParagraph) -> str:
         else:
             parts.append(_esc(segment))
     return "".join(parts)
+
+
+def _paragraph_html(paragraph: EpubParagraph) -> str:
+    return _segments_html(paragraph.segments)
+
+
+def _row_html(block: object, inner: str) -> str:
+    """One table row: header cells as ``th``, plain cells as
+    ``td``, each cell's segments escaped and linked exactly as a
+    paragraph's are. A row built by hand without cells renders
+    its text as one plain cell."""
+    cells = getattr(block, "cells", [])
+    if not cells:
+        return f"<tr><td>{inner}</td></tr>"
+    rendered = []
+    for cell in cells:
+        tag = "th" if cell.header else "td"
+        rendered.append(
+            f"<{tag}>{_segments_html(cell.segments)}</{tag}>")
+    return "<tr>" + "".join(rendered) + "</tr>"
 
 
 def _block_html(block: object, inner: str) -> str:
@@ -528,14 +553,23 @@ class Reader:
             # everything placed after it stays out.
             cut = False
             in_list = False
+            in_table = False
             for block in chapter.blocks:
                 is_item = (isinstance(block, str)
                            and getattr(block, "kind", "p") == "li")
+                is_row = (isinstance(block, str)
+                          and getattr(block, "kind", "p") == "tr")
                 if in_list and not is_item:
                     parts.append("</ul>")
                     in_list = False
+                if in_table and not is_row:
+                    parts.append("</table></div>")
+                    in_table = False
                 if isinstance(block, str):
                     if budget <= 0:
+                        if in_table:
+                            parts.append("</table></div>")
+                            in_table = False
                         shown_truncated = True
                         cut = True
                         break
@@ -544,12 +578,27 @@ class Reader:
                         inner = _paragraph_html(block)
                     else:
                         inner = _esc(block[:budget])
-                    if is_item:
+                    if is_row and len(block) <= budget:
+                        # Consecutive rows are one table, wrapped
+                        # so a wide one scrolls sideways on a
+                        # small screen instead of breaking the page.
+                        if not in_table:
+                            parts.append(
+                                '<div class="tablewrap"><table>')
+                            in_table = True
+                        parts.append(_row_html(block, inner))
+                    elif is_item:
                         if not in_list:
                             parts.append("<ul>")
                             in_list = True
                         parts.append(f"<li>{inner}</li>")
                     else:
+                        # A row the budget cuts mid-way reads as
+                        # its escaped plain text, never as half a
+                        # table row.
+                        if in_table:
+                            parts.append("</table></div>")
+                            in_table = False
                         parts.append(_block_html(block, inner))
                     if len(block) > budget:
                         shown_truncated = True
@@ -571,6 +620,8 @@ class Reader:
                     )
             if in_list:
                 parts.append("</ul>")
+            if in_table:
+                parts.append("</table></div>")
             if cut:
                 break
         if shown_truncated:

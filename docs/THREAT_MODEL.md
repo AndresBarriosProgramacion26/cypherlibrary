@@ -272,7 +272,11 @@ says plainly which is which.
   metadata, chapter/byte/text caps bound decompression, spine and
   image hrefs may not escape the archive or point outside it, and
   entity declarations refuse that chapter while the rest of the
-  book reads. An embedded raster image is shown only when it is a
+  book reads. Table cells get no extra power: their words are
+  escaped and their links vetted exactly like a paragraph's,
+  cells per row are capped (the excess merges into the last
+  cell), and ``colspan``/``rowspan``/CSS are not read, so a
+  hostile table cannot claim a layout the reader then trusts. An embedded raster image is shown only when it is a
   PNG/JPEG/GIF/WebP member of the archive, the manifest does not
   contradict its type, and its magic bytes match the claimed type
   (200 images / 8 MiB each at most, served `nosniff` under a sandbox

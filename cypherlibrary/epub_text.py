@@ -74,6 +74,7 @@ MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_IMAGE_ALT = 500
 MAX_LINKS = 5_000
 MAX_LINK_HREF = 2_048
+MAX_CELLS_PER_ROW = 64
 
 # Image types the reader will show. For raster types, extension,
 # manifest media type, and the bytes' own magic must all agree
@@ -146,8 +147,21 @@ class EpubLink:
 
 _PARAGRAPH_KINDS = {
     "p", "h1", "h2", "h3", "h4", "h5", "h6",
-    "li", "blockquote", "pre",
+    "li", "blockquote", "pre", "tr",
 }
+
+
+@dataclass
+class EpubCell:
+    """One table cell: ``header`` for a ``th``, plain for a ``td``,
+    with the same segment shape a paragraph carries (plain runs and
+    link runs), so a link inside a cell is vetted exactly like a
+    link inside a paragraph. An empty cell keeps its place — column
+    alignment is information — with no segments and empty text."""
+
+    header: bool = False
+    segments: list = field(default_factory=list)
+    text: str = ""
 
 
 class EpubParagraph(str):
@@ -157,19 +171,26 @@ class EpubParagraph(str):
     :class:`EpubLink` runs, in order, for the reader to render
     internal links where the book places them, and ``kind``: the
     block the book placed it in (``p``, a heading level, ``li``,
-    ``blockquote``, ``pre``), so the reader can show the book's own
-    structure — headings, lists, quotations — instead of flattening
-    every block into the same paragraph. The kind is one of a fixed
-    allowlist, never markup copied from the book."""
+    ``blockquote``, ``pre``, ``tr``), so the reader can show the
+    book's own structure — headings, lists, quotations, tables —
+    instead of flattening every block into the same paragraph.
+    The kind is one of a fixed allowlist, never markup copied from
+    the book. A ``tr`` row also carries ``cells`` (its
+    :class:`EpubCell` list, header flags and per-cell segments);
+    its plain text is the cells joined with ``" | "``, so search
+    and the text cap read a row exactly as they read any block,
+    and its ``segments`` share the cells' link runs."""
 
     segments: list
     kind: str
+    cells: list
 
     def __new__(cls, text: str, segments: list | None = None,
-                kind: str = "p"):
+                kind: str = "p", cells: list | None = None):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
+        paragraph.cells = cells if cells is not None else []
         return paragraph
 
 
@@ -430,13 +451,55 @@ def _paragraph_from_runs(runs: list, kind: str = "p") -> EpubParagraph | None:
     return EpubParagraph(text, segments, kind)
 
 
+def _row_blocks(raw_cells: list, images: list) -> list:
+    """One table row as flow blocks: the ``tr`` paragraph, then any
+    images the row's cells embedded (an image inside a cell cannot
+    sit inside the rendered table cell without breaking the row,
+    so it follows the row in the flow, where the reader shows it
+    as a figure). ``raw_cells`` is ``(header, runs)`` pairs. Empty
+    cells keep their place; a row of only empty cells is dropped
+    (its images still show). Past ``MAX_CELLS_PER_ROW`` cells the
+    excess merges into the last cell, joined with ``" | "``, so
+    no words are lost to the cap. ``colspan``/``rowspan`` are not
+    read at all: a cell is one column, whatever the book claims."""
+    if len(raw_cells) > MAX_CELLS_PER_ROW:
+        head = raw_cells[:MAX_CELLS_PER_ROW - 1]
+        excess = raw_cells[MAX_CELLS_PER_ROW - 1:]
+        merged_runs: list = []
+        for position, (_, runs) in enumerate(excess):
+            if position:
+                merged_runs.append((" | ", None))
+            merged_runs.extend(runs)
+        raw_cells = head + [(excess[0][0], merged_runs)]
+    cells = []
+    for header, runs in raw_cells:
+        paragraph = _paragraph_from_runs(runs)
+        cells.append(EpubCell(
+            header=header,
+            segments=paragraph.segments if paragraph else [],
+            text=str(paragraph) if paragraph else "",
+        ))
+    if not any(cell.text for cell in cells):
+        return list(images)
+    segments: list = []
+    for position, cell in enumerate(cells):
+        if position:
+            segments.append(" | ")
+        segments.extend(cell.segments)
+    row = EpubParagraph(
+        " | ".join(cell.text for cell in cells), segments, "tr", cells)
+    return [row, *images]
+
+
 def _resolve_kind(tag: str, context: str) -> str:
     """The block kind a block element's words carry. A plain
     paragraph inside a list item or quotation is that item or
     quotation; a heading, item, quotation, or preformatted block
     keeps its own kind wherever it sits; every other block tag
-    (caption, definition, table row, …) reads as a paragraph."""
-    if tag in _PARAGRAPH_KINDS and tag != "p":
+    (caption, definition, …) reads as a paragraph. A table row
+    never lends its kind: rows are built by the table code, not
+    by flattening their cells into a paragraph."""
+    if tag in _PARAGRAPH_KINDS and tag not in ("p", "tr"):
         return tag
     return context if context in ("li", "blockquote") else "p"
 
@@ -509,11 +572,210 @@ def _inline_flow(
         _append_text(buffer, child.tail or "", href)
 
 
+_CELL_BLOCK_TAGS = _BLOCK_TAGS | {
+    "div", "section", "article", "ul", "ol", "figure", "hr", "br",
+    "thead", "tbody", "tfoot", "td", "th",
+}
+
+
+def _cell_runs(element, images: list, href: str | None = None) -> list:
+    """A cell's words as raw (text, href) runs. Blocks inside a
+    cell (paragraphs, list items, quotations) flatten into the
+    cell separated by spaces — a cell is one place in the grid,
+    not a chapter — links keep their runs, images are collected
+    into ``images`` for the row to emit after itself, and a
+    nested table flattens into the cell (its cells joined with
+    ``" | "``, its rows with ``"; "``) so inner rows can never
+    corrupt the outer row's columns."""
+    runs: list = []
+
+    def walk(node, href) -> None:
+        if _local_name(node.tag) == "a":
+            href = _link_href(node) or href
+        if node.text:
+            runs.append((node.text, href))
+        for child in node:
+            tag = _local_name(child.tag)
+            if tag in _SKIP_TAGS:
+                pass
+            elif tag in ("img", "image"):
+                image = _raw_image(child)
+                if image is not None:
+                    images.append(image)
+            elif tag == "svg":
+                image = _raw_inline_svg(child)
+                if image is not None:
+                    images.append(image)
+                elif any(_local_name(d.tag) == "image"
+                         for d in child.iter()):
+                    walk(child, href)  # cover wrapper
+            elif tag == "table":
+                runs.append((" ", href))
+                runs.extend(_nested_table_runs(child, images, href))
+                runs.append((" ", href))
+            elif tag in _CELL_BLOCK_TAGS:
+                runs.append((" ", href))
+                walk(child, href)
+                runs.append((" ", href))
+            else:
+                walk(child, href)
+            if child.tail:
+                runs.append((child.tail, href))
+
+    walk(element, href)
+    return runs
+
+
+def _row_cells_xml(tr, images: list) -> list:
+    """A ``tr`` element's ``(header, runs)`` cells. Words sitting
+    in the row outside any cell become a plain cell of their own
+    where they sit, so nothing is lost and the columns after
+    them stay put."""
+    cells: list = []
+    stray: list = []
+
+    def flush_stray() -> None:
+        if _clean_text("".join(raw for raw, _ in stray)):
+            cells.append((False, list(stray)))
+        stray.clear()
+
+    if tr.text:
+        stray.append((tr.text, None))
+    for child in tr:
+        tag = _local_name(child.tag)
+        if tag in ("td", "th"):
+            flush_stray()
+            cells.append((tag == "th", _cell_runs(child, images)))
+        elif tag == "table":
+            flush_stray()
+            cells.append((False, _nested_table_runs(child, images, None)))
+        elif tag in _SKIP_TAGS:
+            pass
+        elif tag in ("img", "image"):
+            image = _raw_image(child)
+            if image is not None:
+                images.append(image)
+        elif tag == "svg":
+            image = _raw_inline_svg(child)
+            if image is not None:
+                images.append(image)
+        else:
+            stray.extend(_cell_runs(child, images))
+        if child.tail:
+            stray.append((child.tail, None))
+    flush_stray()
+    return cells
+
+
+def _table_parts_xml(table) -> list:
+    """A table's parts in order: ``("caption", runs, images)`` and
+    ``("row", raw_cells, images)``. Sections (thead/tbody/tfoot)
+    are transparent, a caption stays a paragraph of its own, a
+    cell with no row around it is a one-cell row, and stray words
+    between rows read as a paragraph where they sit."""
+    parts: list = []
+
+    def stray_part(runs, images) -> None:
+        if _clean_text("".join(raw for raw, _ in runs)):
+            parts.append(("caption", runs, images))
+        else:
+            parts.extend(("caption", [], [image]) for image in images)
+
+    def walk(element) -> None:
+        if element.text and element.text.strip():
+            stray_part([(element.text, None)], [])
+        for child in element:
+            tag = _local_name(child.tag)
+            if tag in _SKIP_TAGS or tag in ("col", "colgroup"):
+                pass
+            elif tag == "caption":
+                images: list = []
+                parts.append(
+                    ("caption", _cell_runs(child, images), images))
+            elif tag in ("thead", "tbody", "tfoot", "table"):
+                walk(child)
+            elif tag == "tr":
+                images = []
+                parts.append(
+                    ("row", _row_cells_xml(child, images), images))
+            elif tag in ("td", "th"):
+                images = []
+                parts.append(("row", [(tag == "th",
+                                        _cell_runs(child, images))],
+                              images))
+            elif any(_local_name(d.tag) in ("tr", "caption", "table",
+                                             "td", "th")
+                     for d in child.iter() if d is not child):
+                walk(child)  # a wrapper around rows: look inside it
+            else:
+                images = []
+                stray_part(_cell_runs(child, images), images)
+            if child.tail and child.tail.strip():
+                stray_part([(child.tail, None)], [])
+
+    walk(table)
+    return parts
+
+
+def _nested_table_runs(table, images: list, href) -> list:
+    """A table inside a cell, flattened to runs for that cell:
+    caption and rows separated with ``"; "``, cells with
+    ``" | "``, empty rows skipped, images handed to the outer
+    row. The outer row keeps its own columns; the inner grid
+    reads as text, which is the honest limit here."""
+    runs: list = []
+    for kind, payload, part_images in _table_parts_xml(table):
+        images.extend(part_images)
+        if kind == "caption":
+            part_runs = list(payload)
+        else:
+            if not any(_clean_text("".join(raw for raw, _ in cell_runs))
+                       for _, cell_runs in payload):
+                continue  # an all-empty inner row says nothing
+            part_runs = []
+            for position, (_, cell_runs) in enumerate(payload):
+                if position:
+                    part_runs.append((" | ", href))
+                part_runs.extend(cell_runs)
+        if not _clean_text("".join(raw for raw, _ in part_runs)):
+            continue
+        if runs:
+            runs.append(("; ", href))
+        runs.extend(
+            (raw, run_href if run_href is not None else href)
+            for raw, run_href in part_runs)
+    return runs
+
+
+def _table_blocks_xml(table) -> list:
+    blocks: list = []
+    for kind, payload, images in _table_parts_xml(table):
+        if kind == "caption":
+            paragraph = _paragraph_from_runs(payload)
+            if paragraph is not None:
+                blocks.append(paragraph)
+            blocks.extend(images)
+        else:
+            blocks.extend(_row_blocks(payload, images))
+    return blocks
+
+
 def _blocks_from_xml(root: ElementTree.Element) -> list:
     def collect(element: ElementTree.Element, context: str = "p") -> list:
         tag = _local_name(element.tag)
         if tag in _SKIP_TAGS:
             return []
+        if tag == "table":
+            return _table_blocks_xml(element)
+        if tag == "tr":
+            images: list = []
+            return _row_blocks(_row_cells_xml(element, images), images)
+        if tag in ("td", "th"):
+            # A cell with no row around it reads as a paragraph.
+            images = []
+            paragraph = _paragraph_from_runs(
+                _cell_runs(element, images), _resolve_kind("p", context))
+            return ([paragraph] if paragraph is not None else []) + images
         if tag in _BLOCK_TAGS and not _has_block_descendant(element):
             buffer: _FlowBuffer = []
             _inline_flow(element, buffer)
@@ -530,7 +792,9 @@ def _blocks_from_xml(root: ElementTree.Element) -> list:
             child_tag = _local_name(child.tag)
             if child_tag in _SKIP_TAGS:
                 pass
-            elif child_tag in _BLOCK_TAGS or _has_block_descendant(child):
+            elif (child_tag in _BLOCK_TAGS
+                  or child_tag in ("table", "td", "th")
+                  or _has_block_descendant(child)):
                 _flush_flow(buffer, blocks, context)
                 blocks.extend(collect(child, context))
             elif child_tag in ("img", "image"):
@@ -644,6 +908,13 @@ class _TextHTMLParser(HTMLParser):
         self._svg_refused = False  # past the element cap: show nothing
         self._svg_count = 0
         self._block_stack: list = []  # open block tags, outermost first
+        # Open tables, outermost first. Each context holds the row
+        # and cell being read (``cell`` is [header, runs]), images
+        # queued to follow the row, and — for a table nested in a
+        # cell — ``flatten`` with the outer context its rows
+        # flatten into, as in the XML path.
+        self._tables: list = []
+        self._caption_depth = 0
 
     def _effective_kind(self) -> str:
         kind = "p"
@@ -651,13 +922,115 @@ class _TextHTMLParser(HTMLParser):
             kind = _resolve_kind(tag, kind)
         return kind
 
-    def _flush(self) -> None:
+    def _flush(self, kind: str | None = None) -> None:
         paragraph = _paragraph_from_runs(
-            self._buffer, self._effective_kind())
+            self._buffer, kind or self._effective_kind())
         self._buffer = []
         if paragraph is not None:
             self.paragraphs.append(paragraph)
             self.blocks.append(paragraph)
+
+    # -- tables ---------------------------------------------------
+    # Sloppy HTML tables close themselves the way browsers read
+    # them: a new cell closes the previous cell, a new row closes
+    # the previous row, and </table> (or the chapter's end) closes
+    # whatever is still open.
+
+    def _in_cell(self) -> bool:
+        return bool(self._tables) and self._tables[-1]["cell"] is not None
+
+    def _close_cell(self, context) -> None:
+        if context["cell"] is not None:
+            header, runs = context["cell"]
+            if context["row"] is None:
+                context["row"] = []
+            context["row"].append((header, runs))
+            context["cell"] = None
+
+    def _flatten_target(self, context):
+        outer = context["outer"]
+        if outer is None:
+            return None
+        if outer["cell"] is not None:
+            return outer["cell"][1]
+        return outer["caption_runs"]
+
+    def _emit_row(self, context) -> None:
+        self._close_cell(context)
+        if context["row"] is None:
+            return
+        cells, context["row"] = context["row"], None
+        images, context["images"] = context["images"], []
+        if context["flatten"]:
+            target = self._flatten_target(context)
+            if target is not None:
+                if any(_clean_text("".join(raw for raw, _ in runs))
+                       for _, runs in cells):
+                    if context["flattened"]:
+                        target.append(("; ", None))
+                    for position, (_, runs) in enumerate(cells):
+                        if position:
+                            target.append((" | ", None))
+                        target.extend(runs)
+                    context["flattened"] = True
+                if context["outer"] is not None:
+                    context["outer"]["images"].extend(images)
+                return
+        for block in _row_blocks(cells, images):
+            if isinstance(block, str):
+                self.paragraphs.append(block)
+            else:
+                self.images.append(block)
+            self.blocks.append(block)
+
+    def _emit_image(self, image) -> None:
+        # An image inside a cell (or a row) follows the row, as in
+        # the XML path; anywhere else it splits the flow here.
+        if self._tables:
+            context = self._tables[-1]
+            if (context["cell"] is not None
+                    or context["row"] is not None
+                    or context["caption_runs"] is not None):
+                context["images"].append(image)
+                return
+        self._flush()
+        self.images.append(image)
+        self.blocks.append(image)
+
+    def _new_table(self, implicit: bool = False):
+        outer = self._tables[-1] if self._tables else None
+        flatten = bool(outer and (outer["cell"] is not None
+                                  or outer["caption_runs"] is not None))
+        if not flatten:
+            self._flush()
+        context = {
+            "row": None, "cell": None, "images": [],
+            "flatten": flatten, "outer": outer if flatten else None,
+            "flattened": False, "caption_runs": None,
+            "implicit": implicit,
+        }
+        self._tables.append(context)
+        return context
+
+    def _close_table(self) -> None:
+        if not self._tables:
+            return
+        context = self._tables[-1]
+        self._emit_row(context)
+        self._tables.pop()
+        if context["caption_runs"]:
+            target = self._flatten_target(context)
+            if target is not None:
+                if _clean_text("".join(
+                        raw for raw, _ in target)):
+                    target.append(("; ", None))
+                target.extend(context["caption_runs"])
+        if context["flatten"] and context["outer"] is not None:
+            context["outer"]["images"].extend(context["images"])
+        else:
+            for image in context["images"]:
+                self.images.append(image)
+                self.blocks.append(image)
 
     def _svg_element(self, tag, attrs):
         element = ElementTree.Element(_HTML_SVG_TAGS.get(tag, tag))
@@ -679,9 +1052,7 @@ class _TextHTMLParser(HTMLParser):
             return
         image = _raw_inline_svg(root)
         if image is not None:
-            self._flush()
-            self.images.append(image)
-            self.blocks.append(image)
+            self._emit_image(image)
             return
         # Cover shape (<svg><image .../></svg>): the raster it
         # points at is the picture, as in the XML path.
@@ -689,9 +1060,75 @@ class _TextHTMLParser(HTMLParser):
             if _svg_local(descendant.tag) == "image":
                 raster = _raw_image(descendant)
                 if raster is not None:
+                    self._emit_image(raster)
+
+    def _table_start(self, tag) -> None:
+        if tag == "table":
+            if (self._tables and self._tables[-1]["implicit"]
+                    and self._tables[-1]["row"] is None
+                    and self._tables[-1]["cell"] is None):
+                self._tables.pop()
+            self._new_table()
+            return
+        if tag in ("col", "colgroup"):
+            return
+        if tag == "caption":
+            if self._tables and self._tables[-1]["flatten"]:
+                if self._tables[-1]["caption_runs"] is None:
+                    self._tables[-1]["caption_runs"] = []
+            else:
+                if self._tables:
+                    self._emit_row(self._tables[-1])
+                self._flush()
+                self._caption_depth += 1
+            return
+        if self._caption_depth or (
+                self._tables
+                and self._tables[-1]["caption_runs"] is not None):
+            return  # rows/cells inside a caption are its words
+        if tag in ("thead", "tbody", "tfoot"):
+            if self._tables:
+                self._emit_row(self._tables[-1])
+            return
+        context = (self._tables[-1] if self._tables
+                   else self._new_table(implicit=True))
+        if tag == "tr":
+            if not context["flatten"]:
+                self._flush()  # stray words before the row
+            self._emit_row(context)
+            context["row"] = []
+        else:  # td / th: a new cell closes the previous one
+            if context["row"] is None:
+                if not context["flatten"]:
                     self._flush()
-                    self.images.append(raster)
-                    self.blocks.append(raster)
+                context["row"] = []
+            self._close_cell(context)
+            context["cell"] = [tag == "th", []]
+
+    def _table_end(self, tag) -> None:
+        if tag == "table":
+            self._close_table()
+        elif tag == "caption":
+            if (self._tables
+                    and self._tables[-1]["caption_runs"] is not None):
+                context = self._tables[-1]
+                runs, context["caption_runs"] = (
+                    context["caption_runs"], None)
+                target = self._flatten_target(context)
+                if target is not None and _clean_text(
+                        "".join(raw for raw, _ in runs)):
+                    if _clean_text("".join(raw for raw, _ in target)):
+                        target.append(("; ", None))
+                    target.extend(runs)
+            elif self._caption_depth:
+                self._caption_depth -= 1
+                self._flush("p")  # a caption stays a paragraph
+        elif tag in ("thead", "tbody", "tfoot", "tr"):
+            if self._tables:
+                self._emit_row(self._tables[-1])
+        elif tag in ("td", "th"):
+            if self._tables:
+                self._close_cell(self._tables[-1])
 
     def handle_starttag(self, tag, attrs):
         if self._svg_stack:
@@ -705,6 +1142,12 @@ class _TextHTMLParser(HTMLParser):
                 self._svg_stack[-1].append(element)
             self._svg_stack.append(element)
             return
+        if (self._tables and self._tables[-1]["implicit"]
+                and self._tables[-1]["row"] is None
+                and self._tables[-1]["cell"] is None
+                and tag not in ("tr", "td", "th", "thead", "tbody",
+                                "tfoot")):
+            self._tables.pop()  # the implied table is over
         if tag == "svg":
             self._svg_discard = bool(self._skip_depth)
             self._svg_refused = False
@@ -720,16 +1163,26 @@ class _TextHTMLParser(HTMLParser):
             src = (values.get("src") or values.get("href")
                    or values.get("xlink:href") or "")
             if src:
-                self._flush()
                 alt = values.get("alt") or values.get("title") or ""
-                image = EpubImage(
-                    -1, src, _clean_text(alt)[:MAX_IMAGE_ALT])
-                self.images.append(image)
-                self.blocks.append(image)
+                self._emit_image(EpubImage(
+                    -1, src, _clean_text(alt)[:MAX_IMAGE_ALT]))
         elif tag in _SKIP_TAGS:
             self._skip_depth += 1
         elif tag == "title":
             self._in_title = True
+        elif (tag in ("table", "tr", "td", "th", "caption", "thead",
+                      "tbody", "tfoot", "col", "colgroup")
+              and not self._skip_depth):
+            self._table_start(tag)
+        elif (self._in_cell() and not self._skip_depth
+              and tag in _CELL_BLOCK_TAGS):
+            # A block inside a cell flattens into it, separated
+            # by a space, as in the XML path.
+            self._tables[-1]["cell"][1].append((" ", None))
+        elif (self._tables and not self._skip_depth
+              and tag in _BLOCK_TAGS | {"div", "section", "article",
+                                         "ul", "ol", "br"}):
+            pass  # stray block boundary inside a table, outside a cell
         elif tag in _BLOCK_TAGS and not self._skip_depth:
             # A new item or paragraph closes an unclosed one of the
             # same kind, as browsers read sloppy HTML lists.
@@ -752,6 +1205,12 @@ class _TextHTMLParser(HTMLParser):
             if not self._svg_stack:
                 self._finish_svg()
             return
+        if (self._tables and self._tables[-1]["implicit"]
+                and self._tables[-1]["row"] is None
+                and self._tables[-1]["cell"] is None
+                and tag not in ("table", "tr", "td", "th", "caption",
+                                "thead", "tbody", "tfoot")):
+            self._tables.pop()
         if tag == "a":
             if self._link_stack:
                 self._link_stack.pop()
@@ -759,6 +1218,17 @@ class _TextHTMLParser(HTMLParser):
             self._skip_depth = max(0, self._skip_depth - 1)
         elif tag == "title":
             self._in_title = False
+        elif (tag in ("table", "tr", "td", "th", "caption", "thead",
+                      "tbody", "tfoot")
+              and not self._skip_depth):
+            self._table_end(tag)
+        elif (self._in_cell() and not self._skip_depth
+              and tag in _CELL_BLOCK_TAGS):
+            self._tables[-1]["cell"][1].append((" ", None))
+        elif (self._tables and not self._skip_depth
+              and tag in _BLOCK_TAGS | {"div", "section", "article",
+                                         "ul", "ol"}):
+            pass  # stray block boundary inside a table, outside a cell
         elif tag in _BLOCK_TAGS and not self._skip_depth:
             self._flush()
             for position in range(len(self._block_stack) - 1, -1, -1):
@@ -788,13 +1258,39 @@ class _TextHTMLParser(HTMLParser):
             self.title += data  # <title> lives inside the skipped <head>
         elif not self._skip_depth:
             href = self._link_stack[-1] if self._link_stack else None
-            self._buffer.append((data, href))
+            if (self._tables and self._tables[-1]["implicit"]
+                    and self._tables[-1]["row"] is None
+                    and self._tables[-1]["cell"] is None):
+                self._tables.pop()
+            if self._caption_depth:
+                self._buffer.append((data, href))
+            elif self._tables:
+                context = self._tables[-1]
+                if context["caption_runs"] is not None:
+                    context["caption_runs"].append((data, href))
+                elif context["cell"] is not None:
+                    context["cell"][1].append((data, href))
+                elif context["row"] is not None:
+                    # Words in a row outside any cell become a
+                    # plain cell where they sit, as in XML.
+                    if data.strip():
+                        context["cell"] = [False, [(data, href)]]
+                elif context["flatten"]:
+                    target = self._flatten_target(context)
+                    if target is not None:
+                        target.append((data, href))
+                else:
+                    self._buffer.append((data, href))
+            else:
+                self._buffer.append((data, href))
 
     def close(self):
         super().close()
         if self._svg_stack:  # a drawing the chapter never closed
             self._svg_stack = []
             self._finish_svg()
+        while self._tables:  # tables the chapter never closed
+            self._close_table()
         self._flush()
 
 
@@ -1044,7 +1540,18 @@ def extract_epub_text(data: bytes) -> EpubText:
         for block in chapter.blocks:
             if not isinstance(block, EpubParagraph):
                 continue
-            for segment in block.segments:
+            # A row's segments share its cells' link runs; vet
+            # each run once, whichever list reaches it first, so
+            # a link in a cell is vetted like any other and the
+            # link cap counts it once.
+            seen: set = set()
+            runs = list(block.segments)
+            for cell in block.cells:
+                runs.extend(cell.segments)
+            for segment in runs:
+                if id(segment) in seen:
+                    continue
+                seen.add(id(segment))
                 if not isinstance(segment, EpubLink):
                     continue
                 href, segment.href = segment.href, ""

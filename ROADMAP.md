@@ -220,7 +220,18 @@ that a work they care about has enough copies. Those are the product.
   and preformatted blocks keep their kind (a fixed allowlist, in
   XHTML and HTML-fallback chapters alike) from extraction to the
   reader, which shows them below the chapter title instead of
-  flattening every block into a paragraph. Still missing:
+  flattening every block into a paragraph. EPUB table structure
+  done (2026-12-13): a row is a ``tr`` block carrying its cells
+  (header flag, per-cell segments, empty cells keeping their
+  column, all-empty rows dropped, at most 64 cells with the
+  excess merged into the last so no words are lost), in XHTML
+  and HTML-fallback chapters alike (unclosed cells/rows close
+  the way browsers read them); the caption stays a paragraph, a
+  nested table flattens into the cell holding it, an image
+  inside a cell follows its row, links in cells are vetted like
+  any link, and the reader renders consecutive rows as one
+  table in a sideways-scrolling wrapper. ``colspan``/``rowspan``
+  and CSS are not read — a cell is one column. Still missing:
   EPUB/PDF layout (CSS layout/positioning, visual
   positioning), PDF JPEG 2000/JBIG2/
   CCITT images (not listed rather than shown broken; LZW content
