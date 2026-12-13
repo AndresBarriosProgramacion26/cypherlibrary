@@ -400,7 +400,19 @@ that a work they care about has enough copies. Those are the product.
   absolute lengths, zero/negative values, and the ``font``
   shorthand not read) is kept as ``tight``/``loose`` on the
   block and shown at one fixed leading each way — the stated
-  value itself is never kept.
+  value itself is never kept. Hidden content stays hidden
+  (2026-12-13): a stated CSS ``display: none`` (inline or
+  stylesheet class, same cascade) or the ``hidden`` attribute
+  hides the element and its whole subtree — an answer key or
+  duplicate navigation block the book withholds from the flow
+  no longer shows in the reader or in full-text search; a
+  hidden list item consumes no number, a hidden cell leaves
+  the table grid, a hidden heading does not become the
+  chapter title, and a stated display of any other read value
+  shows the element again, overriding ``hidden`` as an
+  author's stylesheet does in a browser. ``visibility:
+  hidden`` (it inherits, yet a child may state ``visible``
+  again) and multi-keyword display values are not read.
   A stated text direction (``dir="rtl"``/
   ``dir="ltr"`` or CSS ``direction: rtl``/``ltr``, inline or
   stylesheet class, same cascade with CSS beating the

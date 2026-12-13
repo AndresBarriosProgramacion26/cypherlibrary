@@ -327,7 +327,8 @@ says plainly which is which.
   ``font-style``/``font-weight``/``text-decoration``/
   ``text-transform``/``font-variant``/``font-variant-caps``/
   ``letter-spacing``/``word-spacing``/``direction``/
-  ``text-indent``/``white-space``/``font-size``/``line-height``
+  ``text-indent``/``white-space``/``font-size``/``line-height``/
+  ``display``
   properties
   are read, so alignment/position/marker/emphasis cannot
   smuggle declarations —
@@ -359,6 +360,10 @@ says plainly which is which.
   lengths are not read), and ``line-height`` declarations
   reduced to one fixed tight/loose leading each (the stated
   value never kept; absolute lengths are not read), and
+  ``display`` declarations reduced to hidden or shown (only
+  ``none`` and the common one-word values are read, so a
+  book cannot smuggle layout through it; hidden subtrees are
+  dropped whole, never rendered), and
   ``dir``/``direction`` reduced to one of two fixed
   direction words, all rebuilt by the reader itself
   (other attributes and values are never read)

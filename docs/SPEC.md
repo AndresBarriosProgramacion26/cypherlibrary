@@ -433,7 +433,15 @@ size or ``loose`` at or above 1.8 — unitless, percentage, and
 em/rem values alike — on the block, the reader showing one
 fixed leading per allowlisted word and never keeping the
 stated value; absolute lengths, zero/negative values, and the
-``font`` shorthand are not read), and a stated text direction (``dir="rtl"``/
+``font`` shorthand are not read), and hidden content (a
+stated CSS ``display: none``, inline or stylesheet class
+under the same cascade, or the ``hidden`` attribute, hides
+the element and its whole subtree from the extracted text —
+a hidden list item consumes no number and a hidden cell
+leaves the table grid; a stated display of any other read
+one-word value shows the element, overriding ``hidden``;
+``visibility: hidden`` and multi-keyword display values are
+not read), and a stated text direction (``dir="rtl"``/
 ``dir="ltr"`` or CSS ``direction: rtl``/``ltr`` inline or
 stylesheet class under the same cascade, CSS beating the
 ``dir`` hint as a presentational hint; inherited from the

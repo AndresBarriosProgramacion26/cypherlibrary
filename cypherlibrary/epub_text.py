@@ -854,7 +854,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                               ("font-variant-caps",
                                _FONT_VARIANT_CAPS),
                               ("direction", _DIRECTIONS),
-                              ("white-space", _WHITE_SPACES)):
+                              ("white-space", _WHITE_SPACES),
+                              ("display", _DISPLAYS)):
             value, important = _css_declaration(
                 declarations, prop, allowed)
             if value:
@@ -1165,6 +1166,55 @@ def _line_height(style: str | None,
     if sheet and sheet_important:
         return sheet
     return inline or sheet
+
+
+# The only ``display`` values read: ``none`` hides the element
+# and everything inside it, as in a browser — a book that sets
+# an answer key, a duplicate navigation block, or a footnote
+# aside ``display: none`` does not show it in the reading flow,
+# and showing it here would put words on the page the book
+# itself withholds. Any other stated value shows the element,
+# which is also how an author overrides the ``hidden``
+# attribute (the browser's own stylesheet hides ``[hidden]``;
+# any author ``display`` beats it). Only the common one-word
+# values are read; a multi-keyword value (``block flow``) or an
+# unknown word states nothing here. ``visibility: hidden`` is
+# not read (documented limit): it inherits yet a child may
+# state ``visible`` again, a state this reader does not track.
+_DISPLAYS = {
+    "none", "block", "inline", "inline-block", "list-item",
+    "table", "inline-table", "table-row", "table-cell",
+    "table-caption", "table-row-group", "table-header-group",
+    "table-footer-group", "table-column", "table-column-group",
+    "flex", "inline-flex", "grid", "inline-grid", "flow-root",
+    "contents", "run-in",
+}
+
+
+def _is_hidden(style: str | None, hidden_attr: bool,
+               rules: list | None = None, tag: str = "",
+               class_attr: str | None = None,
+               element_id: str | None = None) -> bool:
+    """Whether an element is hidden from the reading flow: a
+    stated CSS ``display: none`` (inline or stylesheet, under
+    the same cascade as alignment) hides it and its whole
+    subtree — no descendant declaration brings it back, as in
+    a browser; a stated ``display`` of any other read value
+    shows it, overriding a ``hidden`` attribute; with no
+    display stated, the ``hidden`` attribute hides it."""
+    stated = _cascaded(style, "display", _DISPLAYS,
+                       rules, tag, class_attr, element_id)
+    if stated:
+        return stated == "none"
+    return hidden_attr
+
+
+def _element_hidden(element, rules: list | None = None) -> bool:
+    """``_is_hidden`` for one XML element."""
+    return _is_hidden(element.get("style"),
+                      element.get("hidden") is not None,
+                      rules, _local_name(element.tag),
+                      element.get("class"), element.get("id"))
 
 
 # The only text directions a block or run may carry. A chapter
@@ -2011,6 +2061,8 @@ def _inline_flow(
     wrapper. Text inside an ``a`` element is recorded as a link
     run; an image inside a link stays an image, splitting the
     paragraph there as any image does."""
+    if _element_hidden(element, rules):
+        return
     if _local_name(element.tag) == "a":
         href = _link_href(element) or href
     tag = _local_name(element.tag)
@@ -2050,11 +2102,13 @@ def _inline_flow(
         if tag in _SKIP_TAGS:
             pass
         elif tag in ("img", "image"):
-            image = _raw_image(child)
+            image = (None if _element_hidden(child, rules)
+                     else _raw_image(child))
             if image is not None:
                 buffer.append(image)
         elif tag == "svg":
-            image = _raw_inline_svg(child)
+            image = (None if _element_hidden(child, rules)
+                     else _raw_inline_svg(child))
             if image is not None:
                 buffer.append(image)
             elif any(_local_name(d.tag) == "image"
@@ -2086,6 +2140,8 @@ def _cell_runs(element, images: list, href: str | None = None,
     runs: list = []
 
     def walk(node, href, emphasis) -> None:
+        if _element_hidden(node, rules):
+            return
         if _local_name(node.tag) == "a":
             href = _link_href(node) or href
         node_tag = _local_name(node.tag)
@@ -2120,16 +2176,20 @@ def _cell_runs(element, images: list, href: str | None = None,
             if tag in _SKIP_TAGS:
                 pass
             elif tag in ("img", "image"):
-                image = _raw_image(child)
+                image = (None if _element_hidden(child, rules)
+                         else _raw_image(child))
                 if image is not None:
                     images.append(image)
             elif tag == "svg":
-                image = _raw_inline_svg(child)
+                image = (None if _element_hidden(child, rules)
+                         else _raw_inline_svg(child))
                 if image is not None:
                     images.append(image)
                 elif any(_local_name(d.tag) == "image"
                          for d in child.iter()):
                     walk(child, href, emphasis)  # cover wrapper
+            elif tag == "table" and _element_hidden(child, rules):
+                pass
             elif tag == "table":
                 runs.append((" ", href, emphasis))
                 runs.extend(_nested_table_runs(
@@ -2179,7 +2239,9 @@ def _row_cells_xml(tr, images: list,
         stray.append((tr.text, None, emphasis))
     for child in tr:
         tag = _local_name(child.tag)
-        if tag in ("td", "th"):
+        if _element_hidden(child, rules):
+            pass  # a hidden cell leaves the grid, tail stays
+        elif tag in ("td", "th"):
             flush_stray()
             cells.append((tag == "th",
                           _cell_runs(child, images,
@@ -2236,6 +2298,8 @@ def _table_parts_xml(table,
                          for image in images)
 
     def walk(element, current) -> None:
+        if _element_hidden(element, rules):
+            return
         # A stated direction on the table, a section, or a
         # wrapper is inherited by the rows and cells inside
         # it, as in a browser.
@@ -2248,7 +2312,9 @@ def _table_parts_xml(table,
                        _stated_direction(current))
         for child in element:
             tag = _local_name(child.tag)
-            if tag in _SKIP_TAGS or tag in ("col", "colgroup"):
+            if _element_hidden(child, rules):
+                pass  # hidden row/caption/cell: tail stays
+            elif tag in _SKIP_TAGS or tag in ("col", "colgroup"):
                 pass
             elif tag == "caption":
                 images: list = []
@@ -2381,6 +2447,10 @@ def _blocks_from_xml(root: ElementTree.Element,
                 indent: str = "",
                 white_space: str = "",
                 line_height: str = "") -> list:
+        if _element_hidden(element, rules):
+            # Hidden from the flow whole: a hidden list item
+            # consumes no number, as in a browser.
+            return []
         tag = _local_name(element.tag)
         emphasis = _emphasis_for(
             tag, emphasis,
@@ -2459,7 +2529,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                 start = _list_int(element.get("start"))
                 if start is None:
                     start = (sum(1 for child in element
-                                 if _local_name(child.tag) == "li")
+                                 if _local_name(child.tag) == "li"
+                                 and not _element_hidden(child, rules))
                              if step < 0 else 1)
                 list_ctx = ["ol", start, step, True, _list_style(
                     element.get("style"), element.get("type"), rules,
@@ -2528,9 +2599,12 @@ def _blocks_from_xml(root: ElementTree.Element,
                                       list_ctx, pending, indent,
                                       white_space, line_height))
             elif child_tag in ("img", "image"):
-                image = _raw_image(child)
+                image = (None if _element_hidden(child, rules)
+                         else _raw_image(child))
                 if image is not None:
                     buffer.append(image)
+            elif child_tag == "svg" and _element_hidden(child, rules):
+                pass
             elif child_tag == "svg":
                 image = _raw_inline_svg(child)
                 if image is not None:
@@ -2549,6 +2623,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                     white_space, line_height)
         return blocks
 
+    if _element_hidden(root, rules):
+        return []
     body = next(
         (el for el in root.iter() if _local_name(el.tag) == "body"), root
     )
@@ -2683,6 +2759,11 @@ class _TextHTMLParser(HTMLParser):
         # fv-normal from a stated font-variant small caps.
         self._emphasis_stack: list = []
         self._skip_depth = 0
+        # Tags of the hidden subtree being skipped (display:
+        # none / hidden attribute), outermost first; while it
+        # is non-empty nothing inside is read, as in the XML
+        # path. Void elements never enter it.
+        self._hidden_stack: list = []
         self._in_title = False
         self._svg_stack: list = []  # elements of the drawing being read
         self._svg_root = None
@@ -3248,7 +3329,49 @@ class _TextHTMLParser(HTMLParser):
         self._css_rules.extend(_parse_css_rules(text, order))
         del self._css_rules[MAX_CSS_RULES:]
 
+    # Elements that never have content or an end tag, so a
+    # hidden one hides only itself.
+    _VOID_TAGS = {"area", "base", "br", "col", "embed", "hr",
+                  "img", "input", "link", "meta", "source",
+                  "track", "wbr"}
+    # Never rendered anyway, and a stylesheet must load even
+    # where it sits: these are exempt from the hidden check.
+    _HIDDEN_EXEMPT = {"head", "title", "link", "style", "meta",
+                      "script", "noscript", "template", "base"}
+
     def handle_starttag(self, tag, attrs):
+        if self._hidden_stack:
+            # Sloppy HTML closes some elements by implication:
+            # a new item/cell/row ends a hidden unclosed one,
+            # and the new element is then read on its own.
+            implied = {"li": {"li"}, "p": {"p"},
+                       "dt": {"dt", "dd"}, "dd": {"dt", "dd"},
+                       "td": {"td", "th"}, "th": {"td", "th"},
+                       "tr": {"tr", "td", "th"}}
+            if self._hidden_stack[-1] in implied.get(tag, set()):
+                self._hidden_stack.pop()
+            if self._hidden_stack:
+                if tag not in self._VOID_TAGS:
+                    self._hidden_stack.append(tag)
+                return
+        if tag not in self._HIDDEN_EXEMPT and not self._svg_stack:
+            values = dict(attrs)
+            if _is_hidden(values.get("style"), "hidden" in values,
+                          self._css_rules, tag,
+                          values.get("class"), values.get("id")):
+                # A hidden block/list/table ends the paragraph
+                # before it, as its visible form would; a
+                # hidden inline element does not. Inside a
+                # cell the buffer is not the cell's runs, so
+                # only flush outside tables.
+                if not self._tables and tag in (
+                        _BLOCK_TAGS | {"div", "section", "article",
+                                       "ul", "ol", "dl", "table",
+                                       "figure"}):
+                    self._flush()
+                if tag not in self._VOID_TAGS:
+                    self._hidden_stack.append(tag)
+                return
         if self._svg_stack:
             if len(self._svg_stack) > MAX_SVG_DEPTH:
                 self._svg_refused = True
@@ -3494,6 +3617,22 @@ class _TextHTMLParser(HTMLParser):
             self._push_emphasis(tag, dict(attrs))
 
     def handle_endtag(self, tag):
+        if self._hidden_stack:
+            for position in range(len(self._hidden_stack) - 1,
+                                  -1, -1):
+                if self._hidden_stack[position] == tag:
+                    del self._hidden_stack[position:]
+                    return
+            # An end tag for an ancestor outside the hidden
+            # subtree ends it by implication (an unclosed
+            # hidden item before </ul>); fall through and read
+            # that end tag normally. Any other stray end tag
+            # inside the subtree is ignored.
+            self._hidden_stack.clear()
+            if tag not in ("ul", "ol", "div", "section",
+                           "article", "dl", "table", "body",
+                           "html"):
+                return
         if self._svg_stack:
             wanted = _HTML_SVG_TAGS.get(tag, tag)
             for position in range(len(self._svg_stack) - 1, -1, -1):
@@ -3612,6 +3751,8 @@ class _TextHTMLParser(HTMLParser):
                     current.text = (current.text or "") + data
         elif self._in_title:
             self.title += data  # <title> lives inside the skipped <head>
+        elif self._hidden_stack:
+            pass  # words inside a hidden subtree are not read
         elif not self._skip_depth:
             href = self._link_stack[-1] if self._link_stack else None
             emphasis = self._current_emphasis()
@@ -3709,9 +3850,11 @@ def _chapter_from_bytes(data: bytes, fallback_title: str,
             images=[b for b in blocks if isinstance(b, EpubImage)],
             blocks=blocks,
         )
+    rules = _xml_stylesheet_rules(root, stylesheet_loader)
     title = ""
     for element in root.iter():
-        if _local_name(element.tag) in _HEADING_TAGS:
+        if (_local_name(element.tag) in _HEADING_TAGS
+                and not _element_hidden(element, rules)):
             title = _clean_text(_inline_text(element))
             if title:
                 break
@@ -3727,9 +3870,7 @@ def _chapter_from_bytes(data: bytes, fallback_title: str,
     # and manifest, and a dropped one vanishes from the flow.
     blocks = _drop_title_heading(
         title,
-        _blocks_from_xml(root,
-                         _xml_stylesheet_rules(root,
-                                               stylesheet_loader)))
+        _blocks_from_xml(root, rules))
     return EpubChapter(
         title=title or fallback_title,
         paragraphs=[b for b in blocks if isinstance(b, str)],
