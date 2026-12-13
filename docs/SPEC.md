@@ -433,13 +433,34 @@ for a stated positive length/percentage or ``hanging`` for a
 stated negative one — the bibliography shape — on the block,
 the reader showing one fixed indent per allowlisted word and
 never keeping the stated length; a unitless nonzero value and
-the ``hanging``/``each-line`` keywords state nothing)
+the ``hanging``/``each-line`` keywords state nothing), and a
+stated CSS ``white-space`` (inline or stylesheet class under
+the same cascade; inherited from the html/body or a
+container, a stated ``normal``/``nowrap`` switching inherited
+preservation off; carried as one allowlisted word on the
+block — ``pre``/``pre-wrap``/``break-spaces`` preserving the
+author's line breaks and runs of spaces in the plain text
+and the segments, ``pre-line`` preserving the breaks while
+space runs collapse, the reader showing one fixed
+``white-space:pre-wrap`` per preserved block so a stated
+``pre`` wraps long lines instead of overflowing the column
+and ``nowrap``'s no-wrap showing is not rendered; a ``pre``
+block preserves its breaks unstated, a stated
+``normal``/``nowrap`` flattening it again; blank lines at a
+preserved block's edges are dropped and at most one empty
+line stands in a row inside it; a ``white-space`` on an
+inline element or a table cell and the
+``white-space-collapse``/``text-wrap`` longhands state
+nothing, and a line break stated with ``<br>`` is not read
+as a break)
 for footnote
 markers and formula indices, nested,
 around and inside links and table cells, wrapping whole
 blocks, in XHTML and HTML-fallback chapters alike (an unclosed
 tag ends with its block or cell) — and the reader rebuilds it around
-escaped text, plain text for search unchanged; a list item
+escaped text, plain text for search unchanged except a
+preserved block's own line breaks, which its plain text
+keeps; a list item
 carries only ``ul``/``ol``, whether it opens its list, and for an
 ordered list the marker number counted at extraction from
 ``start``/``value``/``reversed`` (nested lists count separately;

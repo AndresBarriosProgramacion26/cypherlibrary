@@ -279,19 +279,29 @@ def _indent_declarations(block: object) -> list:
 
 
 def _align_attr(block: object) -> str:
-    """The block's stated alignment and first-line indent as one
-    style attribute, or "". Extraction already reduces
-    alignment to one of six words (the logical ``start``/``end``
-    included, set by the browser against the block's stated
-    direction) and indent to one of two;
-    this checks again so the attribute is uninjectable by
-    construction, whatever a hand-built block carries."""
+    """The block's stated alignment, first-line indent, and
+    preserved line breaks as one style attribute, or "".
+    Extraction already reduces alignment to one of six words
+    (the logical ``start``/``end`` included, set by the
+    browser against the block's stated direction), indent to
+    one of two, and white-space to one of four preserved
+    words; this checks again so the attribute is uninjectable
+    by construction, whatever a hand-built block carries. A
+    preserved block (verse or code set by class) shows at one
+    fixed ``white-space:pre-wrap`` around its escaped text,
+    so its author's lines survive and long lines still wrap
+    to the column; a ``pre`` block needs no declaration, the
+    page's own stylesheet already sets it."""
     declarations = []
     align = getattr(block, "align", "")
     if align in ("left", "right", "center", "justify",
                  "start", "end"):
         declarations.append(f"text-align:{align}")
     declarations.extend(_indent_declarations(block))
+    if getattr(block, "kind", "p") != "pre" and getattr(
+            block, "white_space", "") in (
+            "pre", "pre-wrap", "pre-line", "break-spaces"):
+        declarations.append("white-space:pre-wrap")
     if declarations:
         return ' style="' + ";".join(declarations) + '"'
     return ""

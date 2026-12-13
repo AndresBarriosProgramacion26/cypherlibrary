@@ -578,6 +578,35 @@ def _indent_declaration(
     return found
 
 
+# The only white-space handlings a block may carry: verse or
+# code set by class (``.verse { white-space: pre-wrap; }``)
+# states that its line breaks are the author's, not the
+# column's, and flattening them into flowing prose loses the
+# lines themselves. ``pre``/``pre-wrap``/``break-spaces``
+# preserve breaks and runs of spaces, ``pre-line`` preserves
+# breaks while space runs still collapse, and
+# ``normal``/``nowrap`` are stated, not absent, so they switch
+# off preservation an enclosing element stated, as
+# ``white-space`` inherits in a browser (``nowrap``'s own
+# no-wrap showing is not rendered — the reader wraps to its
+# column; it is read only as the switch-off it also states).
+# The reader shows every preserved block at one fixed
+# ``white-space:pre-wrap``, so a stated ``pre`` wraps long
+# lines instead of overflowing the column and
+# ``break-spaces`` shows as ``pre-wrap``. Only the allowlisted
+# word survives, on the block; a ``white-space`` stated on an
+# inline element or a table cell is not read, and neither are
+# the ``white-space-collapse``/``text-wrap`` longhands. A
+# ``<pre>`` block preserves its breaks the same way even when
+# no CSS states it, as a browser's own stylesheet states
+# ``pre`` for it; a stated ``normal``/``nowrap`` on the block
+# or a container switches that off too.
+_WHITE_SPACES = {"pre", "pre-wrap", "pre-line", "break-spaces",
+                 "normal", "nowrap"}
+_PRESERVED_WHITE_SPACES = {"pre", "pre-wrap", "pre-line",
+                           "break-spaces"}
+
+
 @dataclass(frozen=True)
 class _CssAlignRule:
     """One stylesheet rule reduced to what alignment/position
@@ -588,7 +617,8 @@ class _CssAlignRule:
     ``font-style``, ``font-weight``, ``text-decoration``,
     ``text-decoration-line``, ``text-transform``,
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
-    ``word-spacing``, ``direction``, or ``text-indent``) and its
+    ``word-spacing``, ``direction``, ``text-indent``, or
+    ``white-space``) and its
     allowlisted
     value, and its place in the cascade. Nothing else of the
     stylesheet is kept."""
@@ -668,7 +698,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                                _FONT_VARIANT_CAPS),
                               ("font-variant-caps",
                                _FONT_VARIANT_CAPS),
-                              ("direction", _DIRECTIONS)):
+                              ("direction", _DIRECTIONS),
+                              ("white-space", _WHITE_SPACES)):
             value, important = _css_declaration(
                 declarations, prop, allowed)
             if value:
@@ -919,6 +950,19 @@ def _text_indent(style: str | None,
     return inline or sheet
 
 
+def _white_space(style: str | None,
+                 rules: list | None = None, tag: str = "",
+                 class_attr: str | None = None,
+                 element_id: str | None = None) -> str:
+    """An element's stated CSS ``white-space``, one of
+    ``_WHITE_SPACES`` or "" when it states none this reader
+    honours, under the same cascade as alignment.
+    ``normal``/``nowrap`` are stated, not absent: they switch
+    off preservation an enclosing element stated."""
+    return _cascaded(style, "white-space", _WHITE_SPACES,
+                     rules, tag, class_attr, element_id)
+
+
 # The only text directions a block or run may carry. A chapter
 # in a right-to-left language states it with ``dir="rtl"`` (on
 # the html/body, a container, a paragraph, or an inline span)
@@ -1059,6 +1103,7 @@ class EpubParagraph(str):
     align: str
     direction: str
     indent: str
+    white_space: str
     list_kind: str
     list_value: int | None
     list_new: bool
@@ -1069,7 +1114,8 @@ class EpubParagraph(str):
                 align: str = "", list_kind: str = "",
                 list_value: int | None = None,
                 list_new: bool = False, list_style: str = "",
-                direction: str = "", indent: str = ""):
+                direction: str = "", indent: str = "",
+                white_space: str = ""):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
@@ -1091,6 +1137,14 @@ class EpubParagraph(str):
         # ``text-indent``, "hanging" for a stated negative one —
         # never the stated length or any CSS text.
         paragraph.indent = indent if indent in _INDENTS else ""
+        # One of _PRESERVED_WHITE_SPACES or "": the preserved
+        # line breaks the book states for this block (its own,
+        # or inherited from a container), so its text keeps the
+        # author's lines — verse, code — instead of flattening
+        # into flowing prose. Never CSS text from the book.
+        paragraph.white_space = (
+            white_space if white_space in _PRESERVED_WHITE_SPACES
+            else "")
         # A list item also carries which list it sits in and, for
         # an ordered list, the marker number the book counts it
         # as — steps and references lose their meaning flattened
@@ -1166,6 +1220,29 @@ class EpubText:
 def _clean_text(value: str) -> str:
     cleaned = "".join(ch if ch.isprintable() else " " for ch in value)
     return " ".join(cleaned.split())
+
+
+def _clean_preserved(value: str, collapse_spaces: bool) -> str:
+    """One run of a block whose line breaks are the author's
+    (a stated ``white-space: pre``/``pre-wrap``/``pre-line``/
+    ``break-spaces``, or a ``<pre>`` block): breaks survive as
+    ``\\n`` in the extracted text and its segments, so search
+    reads the same words and the reader can show the lines.
+    Spaces before a break are dropped (they show as nothing);
+    indentation after one is kept, except under ``pre-line``,
+    where runs of spaces collapse to one and a line's leading
+    space goes, as in a browser. A run's edge spaces mid-line
+    are kept — they separate its words from the next run's."""
+    value = value.replace("\r\n", "\n").replace("\r", "\n")
+    cleaned = "".join(
+        ch if ch.isprintable() or ch in "\n\t" else " "
+        for ch in value)
+    if collapse_spaces:
+        cleaned = re.sub(r"[ \t]+", " ", cleaned)
+        cleaned = re.sub(r" ?\n ?", "\n", cleaned)
+    else:
+        cleaned = re.sub(r"[ \t]+\n", "\n", cleaned)
+    return cleaned
 
 
 def _resolve_relative(base_dir: str, href: str) -> str | None:
@@ -1349,18 +1426,122 @@ def _append_text(
         buffer.append(raw)
 
 
+def _preserved_paragraph(runs: list, kind: str, align: str,
+                         list_info: tuple, direction: str,
+                         indent: str,
+                         white_space: str) -> EpubParagraph | None:
+    """One paragraph whose line breaks are the author's (see
+    ``_paragraph_from_runs``): the runs cleaned with their
+    breaks kept, joined exactly as authored — no separator
+    space is invented at a run boundary, the preserved text
+    carries its own — with blank lines at the edges dropped
+    and at most one empty line in a row inside. The plain
+    text is the segments joined, breaks included."""
+    collapse_spaces = white_space == "pre-line"
+    pieces: list = []
+    for raw, href, emphasis in runs:
+        cleaned = _clean_preserved(raw, collapse_spaces)
+        cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+        if cleaned:
+            pieces.append([cleaned, href,
+                           _clean_emphasis(emphasis)])
+    if not pieces:
+        return None
+    # Blank lines at the edges are source formatting, not
+    # lines of the work (a browser drops the newline right
+    # after a ``<pre>`` start tag the same way).
+    while pieces:
+        pieces[0][0] = re.sub(r"^(?:[ \t]*\n)+", "", pieces[0][0])
+        if pieces[0][0]:
+            break
+        pieces.pop(0)
+    while pieces:
+        pieces[-1][0] = re.sub(r"(?:\n[ \t]*)+$", "", pieces[-1][0])
+        if pieces[-1][0]:
+            break
+        pieces.pop()
+    if not pieces:
+        return None
+    segments: list = []
+    for cleaned, href, emphasis in pieces:
+        if segments:
+            # A break run split across run boundaries is
+            # still at most one empty line.
+            previous = segments[-1]
+            previous_text = (previous.text if isinstance(
+                previous, (EpubLink, EpubEmphasis)) else previous)
+            excess = (len(previous_text)
+                      - len(previous_text.rstrip("\n"))
+                      + len(cleaned) - len(cleaned.lstrip("\n"))
+                      - 2)
+            if excess > 0:
+                cleaned = cleaned[excess:]
+                if not cleaned:
+                    continue
+        last = segments[-1] if segments else None
+        if href is not None:
+            if (isinstance(last, EpubLink) and last.href == href
+                    and last.emphasis == emphasis):
+                last.text += cleaned
+            else:
+                segments.append(
+                    EpubLink(cleaned, href, emphasis=emphasis))
+        elif emphasis:
+            if (isinstance(last, EpubEmphasis)
+                    and last.emphasis == emphasis):
+                last.text += cleaned
+            else:
+                segments.append(EpubEmphasis(cleaned, emphasis))
+        elif isinstance(last, str):
+            segments[-1] += cleaned
+        else:
+            segments.append(cleaned)
+    text = "".join(
+        segment.text if isinstance(
+            segment, (EpubLink, EpubEmphasis)) else segment
+        for segment in segments)
+    if not text.strip():
+        return None
+    return EpubParagraph(
+        text, segments, kind, align=align,
+        list_kind=list_info[0] if list_info else "",
+        list_value=list_info[1] if len(list_info) > 1 else None,
+        list_new=bool(len(list_info) > 2 and list_info[2]),
+        list_style=list_info[3] if len(list_info) > 3 else "",
+        direction=direction, indent=indent,
+        white_space=white_space)
+
+
 def _paragraph_from_runs(runs: list, kind: str = "p",
                          align: str = "",
                          list_info: tuple = (),
                          direction: str = "",
-                         indent: str = "") -> EpubParagraph | None:
+                         indent: str = "",
+                         white_space: str = "") -> EpubParagraph | None:
     """One paragraph from raw (text, href-or-None, emphasis) runs,
     or None when the runs hold no words. The paragraph's plain
     text is the runs cleaned together, exactly as before links
     existed; the segments are the same words split at link and
     emphasis boundaries, with the separating space as its own
     plain run (so a run's own text never carries the spaces
-    around it)."""
+    around it).
+
+    A block whose stated ``white_space`` preserves breaks (or
+    a ``pre`` block stating none, which a browser's own
+    stylesheet sets to ``pre``) keeps the author's lines
+    instead: breaks and indentation survive in the plain text
+    and the segments alike, blank lines at the block's edges
+    are dropped, and a run of blank lines inside it is at most
+    one empty line, so a hostile block cannot flood the page
+    with emptiness. ``white_space="normal"`` is a stated
+    switch-off, not an absence: it flattens even a ``pre``
+    block, as the book stated."""
+    if white_space in _PRESERVED_WHITE_SPACES or (
+            kind == "pre" and not white_space):
+        return _preserved_paragraph(
+            runs, kind, align, list_info, direction, indent,
+            white_space if white_space in _PRESERVED_WHITE_SPACES
+            else "pre")
     text = _clean_text("".join(raw for raw, _, _ in runs))
     if not text:
         return None
@@ -1500,7 +1681,8 @@ def _resolve_kind(tag: str, context: str) -> str:
 
 def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
                 align: str = "", pending: list | None = None,
-                direction: str = "", indent: str = "") -> None:
+                direction: str = "", indent: str = "",
+                white_space: str = "") -> None:
     runs: list = []
 
     def flush_runs() -> None:
@@ -1515,7 +1697,8 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
                          pending[3] and not pending[2],
                          pending[4] if len(pending) > 4 else "")
         paragraph = _paragraph_from_runs(
-            runs, kind, align, list_info, direction, indent)
+            runs, kind, align, list_info, direction, indent,
+            white_space)
         if paragraph is not None and pending is not None:
             pending[2] = True
         if paragraph is not None:
@@ -1908,7 +2091,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                 emphasis: frozenset = frozenset(),
                 list_ctx: list | None = None,
                 pending: list | None = None,
-                indent: str = "") -> list:
+                indent: str = "",
+                white_space: str = "") -> list:
         tag = _local_name(element.tag)
         emphasis = _emphasis_for(
             tag, emphasis,
@@ -1950,6 +2134,20 @@ def _blocks_from_xml(root: ElementTree.Element,
         if stated_indent:
             indent = ("" if stated_indent == "none"
                       else stated_indent)
+        # Preserved line breaks inherit the same way, except
+        # a stated ``normal``/``nowrap`` switches preservation
+        # off instead of leaving it in place; the switch-off
+        # rides along as "normal" so it also flattens a
+        # ``pre`` block, which otherwise preserves its breaks
+        # unstated.
+        stated_white_space = _white_space(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id"))
+        if stated_white_space:
+            white_space = (
+                stated_white_space
+                if stated_white_space in _PRESERVED_WHITE_SPACES
+                else "normal")
         if tag in _SKIP_TAGS:
             return []
         if tag in ("ul", "ol"):
@@ -2007,7 +2205,8 @@ def _blocks_from_xml(root: ElementTree.Element,
             blocks: list = []
             _flush_flow(buffer, blocks, _resolve_kind(tag, context),
                         align, pending,
-                        _stated_direction(emphasis), indent)
+                        _stated_direction(emphasis), indent,
+                        white_space)
             return blocks
         # A container that is itself a list item or quotation lends
         # its kind to the paragraphs and loose words inside it.
@@ -2024,9 +2223,11 @@ def _blocks_from_xml(root: ElementTree.Element,
                   or _has_block_descendant(child)):
                 _flush_flow(buffer, blocks, context, align,
                             pending if context == "li" else None,
-                            _stated_direction(emphasis), indent)
+                            _stated_direction(emphasis), indent,
+                            white_space)
                 blocks.extend(collect(child, context, align, emphasis,
-                                      list_ctx, pending, indent))
+                                      list_ctx, pending, indent,
+                                      white_space))
             elif child_tag in ("img", "image"):
                 image = _raw_image(child)
                 if image is not None:
@@ -2045,7 +2246,8 @@ def _blocks_from_xml(root: ElementTree.Element,
             _append_text(buffer, child.tail or "", emphasis=emphasis)
         _flush_flow(buffer, blocks, context, align,
                     pending if context == "li" else None,
-                    _stated_direction(emphasis), indent)
+                    _stated_direction(emphasis), indent,
+                    white_space)
         return blocks
 
     body = next(
@@ -2057,6 +2259,7 @@ def _blocks_from_xml(root: ElementTree.Element,
     # nearer element states its own.
     seed = frozenset()
     seed_indent = ""
+    seed_white_space = ""
     if body is not root:
         seed = _with_direction(seed, _direction(
             root.get("style"), root.get("dir"), rules,
@@ -2066,7 +2269,14 @@ def _blocks_from_xml(root: ElementTree.Element,
             root.get("style"), rules, _local_name(root.tag),
             root.get("class"), root.get("id"))
         seed_indent = "" if stated == "none" else stated
-    return collect(body, emphasis=seed, indent=seed_indent)
+        stated = _white_space(
+            root.get("style"), rules, _local_name(root.tag),
+            root.get("class"), root.get("id"))
+        seed_white_space = (
+            stated if stated in _PRESERVED_WHITE_SPACES
+            else "normal" if stated else "")
+    return collect(body, emphasis=seed, indent=seed_indent,
+                   white_space=seed_white_space)
 
 
 def _drop_title_heading(
@@ -2174,7 +2384,8 @@ class _TextHTMLParser(HTMLParser):
         self._svg_discard = False  # drawing inside skipped markup
         self._svg_refused = False  # past the element cap: show nothing
         self._svg_count = 0
-        # (tag, align, pending, direction, indent), outermost first
+        # (tag, align, pending, direction, indent, white_space),
+        # outermost first
         self._block_stack: list = []
         # [kind, next value, step, new, style, direction] per list
         self._list_stack: list = []
@@ -2196,13 +2407,13 @@ class _TextHTMLParser(HTMLParser):
 
     def _effective_kind(self) -> str:
         kind = "p"
-        for tag, _align, _pending, _dir, _ind in self._block_stack:
+        for tag, _align, _pending, _dir, _ind, _ws in self._block_stack:
             kind = _resolve_kind(tag, kind)
         return kind
 
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
-        for _tag, align, _pending, _dir, _ind in reversed(
+        for _tag, align, _pending, _dir, _ind, _ws in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -2227,7 +2438,7 @@ class _TextHTMLParser(HTMLParser):
         # The innermost stated direction wins, as in a browser:
         # block/container first, then the enclosing list, then
         # the document's own.
-        for _tag, _align, _pending, direction, _ind in reversed(
+        for _tag, _align, _pending, direction, _ind, _ws in reversed(
                 self._block_stack):
             if direction:
                 return direction
@@ -2255,11 +2466,41 @@ class _TextHTMLParser(HTMLParser):
         # The innermost stated indent wins, as in a browser; a
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
-        for _tag, _align, _pending, _dir, indent in reversed(
+        for _tag, _align, _pending, _dir, indent, _ws in reversed(
                 self._block_stack):
             if indent:
                 return "" if indent == "none" else indent
         return self._document_indent()
+
+    def _document_white_space(self) -> str:
+        # A white-space stated on the body wins over one
+        # stated on the html element; either is inherited by
+        # every block that states none nearer. A stated
+        # ``normal``/``nowrap`` rides along as "normal", the
+        # switch-off, as in the XML path.
+        for tag, attrs in (("body", self._body_attrs),
+                           ("html", self._html_attrs)):
+            if attrs is not None:
+                stated = _white_space(
+                    attrs.get("style"), self._css_rules, tag,
+                    attrs.get("class"), attrs.get("id"))
+                if stated:
+                    return (stated if stated
+                            in _PRESERVED_WHITE_SPACES
+                            else "normal")
+        return ""
+
+    def _effective_white_space(self) -> str:
+        # The innermost stated white-space wins, as in a
+        # browser; a stated ``normal``/``nowrap`` switches
+        # inherited preservation off rather than leaving it
+        # in place.
+        for _tag, _align, _pending, _dir, _ind, stated in (
+                reversed(self._block_stack)):
+            if stated:
+                return (stated if stated
+                        in _PRESERVED_WHITE_SPACES else "normal")
+        return self._document_white_space()
 
     def _current_emphasis(self) -> frozenset:
         """The emphasis/position open elements state, in order:
@@ -2389,7 +2630,7 @@ class _TextHTMLParser(HTMLParser):
         list_info: tuple = ()
         pending = None
         if effective == "li":
-            for tag, _align, candidate, _dir, _ind in reversed(
+            for tag, _align, candidate, _dir, _ind, _ws in reversed(
                     self._block_stack):
                 if tag == "li" and candidate is not None:
                     pending = candidate
@@ -2404,7 +2645,8 @@ class _TextHTMLParser(HTMLParser):
             list_info,
             direction=(self._effective_direction()
                        if direction is None else direction),
-            indent=self._effective_indent())
+            indent=self._effective_indent(),
+            white_space=self._effective_white_space())
         if paragraph is not None and pending is not None:
             pending[2] = True
         self._buffer = []
@@ -2818,6 +3060,9 @@ class _TextHTMLParser(HTMLParser):
                     self._css_rules, tag, values.get("class"),
                     values.get("id")), _text_indent(
                     values.get("style"), self._css_rules, tag,
+                    values.get("class"), values.get("id")),
+                _white_space(
+                    values.get("style"), self._css_rules, tag,
                     values.get("class"), values.get("id"))))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
@@ -2883,6 +3128,9 @@ class _TextHTMLParser(HTMLParser):
                     values.get("style"), values.get("dir"),
                     self._css_rules, tag, values.get("class"),
                     values.get("id")), _text_indent(
+                    values.get("style"), self._css_rules, tag,
+                    values.get("class"), values.get("id")),
+                _white_space(
                     values.get("style"), self._css_rules, tag,
                     values.get("class"), values.get("id"))))
             self._push_emphasis(tag, values)

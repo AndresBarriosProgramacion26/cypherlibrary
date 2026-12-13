@@ -401,7 +401,26 @@ that a work they care about has enough copies. Those are the product.
   unitless nonzero value and the ``hanging``/``each-line``
   keywords not read) is kept as ``indent``/``hanging`` on the
   block and shown at one fixed indent — the stated length
-  itself is never kept. Font
+  itself is never kept. A stated CSS ``white-space`` (verse
+  or code set by class, ``.verse { white-space: pre-wrap; }``;
+  inline or stylesheet class, same cascade; inherited from
+  the html/body or a container, a stated ``normal``/``nowrap``
+  switching it off) is kept as one allowlisted word on the
+  block: ``pre``/``pre-wrap``/``break-spaces`` preserve the
+  author's line breaks and runs of spaces in the extracted
+  text and its segments, ``pre-line`` preserves the breaks
+  while space runs collapse, and the reader shows every
+  preserved block at one fixed ``white-space:pre-wrap`` (a
+  stated ``pre`` wraps long lines instead of overflowing the
+  column; ``nowrap``'s no-wrap showing is not rendered). A
+  ``<pre>`` block preserves its breaks unstated the same way,
+  a stated ``normal``/``nowrap`` flattening it again; blank
+  lines at a preserved block's edges are dropped and at most
+  one empty line stands in a row inside it. A ``white-space``
+  on an inline element or a table cell and the
+  ``white-space-collapse``/``text-wrap`` longhands are not
+  read, and a line break stated with ``<br>`` is not read as
+  a break either. Font
   families,
   colours, and sizes from the book are still not read.
   Still

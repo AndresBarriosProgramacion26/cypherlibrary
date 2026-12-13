@@ -298,7 +298,21 @@ says plainly which is which.
   declaration under the same cascade (only the sign survives,
   shown at one fixed indent; a stated zero switches an
   inherited indent off, a unitless nonzero value and the
-  ``hanging``/``each-line`` keywords state nothing);
+  ``hanging``/``each-line`` keywords state nothing), and
+  preserved line breaks only as one allowlisted
+  ``white-space`` word (``pre``/``pre-wrap``/``pre-line``/
+  ``break-spaces``) on the block, parsed out of a CSS
+  ``white-space`` declaration under the same cascade (a
+  stated ``normal``/``nowrap`` switches inherited
+  preservation off and flattens even a ``pre`` block, which
+  otherwise preserves its breaks unstated; the breaks and
+  indentation survive in the extracted text under a bound —
+  edge blank lines dropped, at most one empty line in a row
+  — and the reader emits one fixed ``white-space:pre-wrap``
+  around escaped text; a ``white-space`` on an inline
+  element or a table cell and the
+  ``white-space-collapse``/``text-wrap`` longhands state
+  nothing);
   the book's CSS text itself is never copied to the page, a
   linked sheet loads only from inside the archive under count
   and byte caps (external/escaping references and
@@ -308,7 +322,7 @@ says plainly which is which.
   ``font-style``/``font-weight``/``text-decoration``/
   ``text-transform``/``font-variant``/``font-variant-caps``/
   ``letter-spacing``/``word-spacing``/``direction``/
-  ``text-indent``
+  ``text-indent``/``white-space``
   properties
   are read, so alignment/position/marker/emphasis cannot
   smuggle declarations —
