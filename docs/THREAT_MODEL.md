@@ -479,6 +479,8 @@ says plainly which is which.
   ``break-inside``/``page-break-before``/
   ``page-break-after``/``page-break-inside``/
   ``column-count``/``column-width``/``columns``/
+  ``column-rule``/``column-rule-width``/
+  ``column-rule-style``/``column-rule-color``/
   ``line-height``/
   ``display``/``visibility``/``opacity`` and the
   margin/padding longhands
@@ -613,20 +615,27 @@ says plainly which is which.
   cannot smuggle layout through it; ``avoid-region``
   and a value on an inline element or inside a cell
   are not read), and ``column-count``/``column-width``/
-  ``columns`` declarations reduced to one allowlisted
-  multi-column kind (a count of 2-4, a stated 5-12
-  clamped to 4, a width bucketed to a fixed em step;
-  the stated length never kept, so a book cannot
-  squeeze words into hairline columns or smuggle a
-  declaration through a width token; huge, negative,
+  ``columns``/``column-rule`` declarations reduced to
+  one allowlisted multi-column kind (a count of 2-4, a
+  stated 5-12 clamped to 4, a width bucketed to a fixed
+  em step, a stated rule between the columns kept only
+  as a style at a bucketed ``thin``/``medium``/``thick``
+  width; the stated lengths and the stated rule color
+  never kept — only whether the color would show — so a
+  book cannot squeeze words into hairline columns or
+  smuggle a declaration through a width or color token,
+  and the reader draws a kept rule in its own text
+  color; huge, negative,
   fractional, percentage, expression, url, and
   vendor-prefixed values and a value on an inline
   element, a row or row group, inside a cell, or on
   the chapter's html/body are not read, and
-  ``column-gap``/``column-rule``/``column-span`` are
+  ``column-gap``/``column-span`` are
   not read; the reader re-checks the kind and emits
   only the fixed declarations it names, with one fixed
-  gap and a least column width), and ``line-height``
+  gap, a least column width, and a kept rule only
+  where the columns themselves show), and
+  ``line-height``
   declarations
   reduced to one fixed tight/loose leading each (the stated
   value never kept; absolute lengths are not read), and

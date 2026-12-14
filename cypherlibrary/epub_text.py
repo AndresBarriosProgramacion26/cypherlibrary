@@ -1456,14 +1456,44 @@ def _union_break_inside(first: str, second: str) -> str:
 # value on an inline element, on a row or row group, on
 # a block inside a cell, or on the chapter's html/body
 # is not read, and neither are ``column-gap``,
-# ``column-rule``, ``column-span``, or vendor-prefixed
-# spellings: the gap is the reader's one fixed gap.
+# ``column-span``, or vendor-prefixed spellings: the
+# gap is the reader's one fixed gap.
+#
+# The rule between the columns rides in the same kind:
+# a stated ``column-rule`` (or its width/style/color
+# longhands) on the element stating the columns adds
+# ``:<style>-<width>`` to the kind ("2:dotted-thick"),
+# so the rule stamps, groups, and resets with the
+# columns it belongs to and consecutive blocks under a
+# different rule sit in a different box. Only a visible
+# style at a bucketed width (``thin``/``medium``/
+# ``thick``; a stated length bucketed, never kept)
+# rides: ``none``/``hidden``, a zero width, or a
+# transparent color states no rule, as in a browser,
+# and the shorthand resets the longhands it omits
+# (``column-rule: thick`` alone states style ``none``
+# and shows nothing). The stated color is never kept —
+# only whether it would show — and the reader draws
+# the rule in its own text color. A rule stated
+# without columns on the same element shows nothing
+# and does not undo an enclosing container's rule,
+# as in a browser it belongs to a multi-column box
+# that element does not state.
 _COLUMN_WIDTH_STEPS = (10, 14, 18, 24)
-_COLUMN_KINDS = (
+_COLUMN_RULE_STYLES = (
+    "solid", "dotted", "dashed", "double", "groove",
+    "ridge", "inset", "outset")
+_COLUMN_RULE_WIDTHS = ("thin", "medium", "thick")
+_COLUMN_BASE_KINDS = (
     {str(count) for count in (2, 3, 4)}
     | {f"w{step}" for step in _COLUMN_WIDTH_STEPS}
     | {f"{count}w{step}" for count in (2, 3, 4)
        for step in _COLUMN_WIDTH_STEPS})
+_COLUMN_KINDS = _COLUMN_BASE_KINDS | {
+    f"{base}:{style}-{width}"
+    for base in _COLUMN_BASE_KINDS
+    for style in _COLUMN_RULE_STYLES
+    for width in _COLUMN_RULE_WIDTHS}
 # The elements whose stated columns are read: block,
 # container, table, caption, cell, and group elements.
 _COLUMN_TAGS = (_BREAK_INSIDE_TAGS | {"caption"}) - {
@@ -2179,7 +2209,10 @@ class _CssAlignRule:
     ``break-inside`` (the legacy ``page-break-*`` aliases
     read as the same properties), ``column-count``,
     ``column-width`` (the ``columns`` shorthand read as
-    the two longhands), or a
+    the two longhands), ``column-rule-width``,
+    ``column-rule-style``, ``column-rule-color`` (the
+    ``column-rule`` shorthand read as the three
+    longhands), or a
     margin/padding longhand) and its
     allowlisted
     value, and its place in the cascade. Nothing else of the
@@ -2296,6 +2329,15 @@ def _parse_css_rules(text: str, order: int) -> list:
         # rule keeps only the reduced count or width step.
         for prop, (value, important) in (
                 _columns_declaration(declarations).items()):
+            stated.append((prop, value, important))
+        # The column rule likewise: the ``column-rule``
+        # shorthand states all three longhands, read in
+        # declaration order and stored under the longhand
+        # names; the rule keeps only the reduced style,
+        # width bucket, or whether the color would show.
+        for prop, (value, important) in (
+                _column_rule_declaration(
+                    declarations).items()):
             stated.append((prop, value, important))
         # The text-decoration shorthand and the thickness
         # longhand likewise: their values are not allowlisted
@@ -2846,7 +2888,10 @@ _COLUMN_WIDTH_TOKEN = re.compile(
 _COLUMN_WIDTH_EM = {"px": 1 / 16, "em": 1.0, "rem": 1.0,
                     "pt": 1 / 12, "pc": 1.0, "in": 6.0,
                     "cm": 96 / 2.54 / 16, "mm": 96 / 25.4 / 16,
-                    "ch": 0.5, "ex": 0.5}
+                    "ch": 0.5, "ex": 0.5, "q": 96 / 101.6 / 16}
+_COLUMN_RULE_WIDTH_TOKEN = re.compile(
+    r"^(\d+(?:\.\d+)?|\.\d+)"
+    r"(px|em|rem|pt|pc|in|cm|mm|ch|ex|q)?$")
 
 
 def _column_count_token(token: str) -> str | None:
@@ -2949,6 +2994,182 @@ def _columns_declaration(declarations: str) -> dict:
     return found
 
 
+def _column_rule_width_token(token: str) -> str | None:
+    """One ``column-rule-width`` token reduced: "thin",
+    "medium", "thick", "zero", or None. A stated length
+    is converted approximately to em and bucketed
+    (about a pixel is thin, a few pixels medium, more
+    thick), never kept; a negative, a percentage (not a
+    length here), or a unitless nonzero value states
+    nothing, as in a browser."""
+    if token in _COLUMN_RULE_WIDTHS:
+        return token
+    match = _COLUMN_RULE_WIDTH_TOKEN.match(token)
+    if match is None:
+        return None
+    amount = float(match.group(1))
+    if amount == 0:
+        return "zero"
+    if not match.group(2):
+        return None
+    em = amount * _COLUMN_WIDTH_EM[match.group(2)]
+    if em <= 0.09:
+        return "thin"
+    if em <= 0.28:
+        return "medium"
+    return "thick"
+
+
+def _column_rule_color_token(token: str) -> str | None:
+    """One ``column-rule-color`` token reduced to "some"
+    (a color that would show), "clear" (transparent, or
+    almost no alpha — stated, not absent), or None when
+    it is not a color this reader honours. The color
+    itself is never kept: the reader draws the rule in
+    its own text color."""
+    if token == "transparent":
+        return "clear"
+    if token == "currentcolor" or token in _NAMED_COLORS:
+        return "some"
+    match = _HEX_COLOR.fullmatch(token)
+    if match is not None:
+        digits = match.group(1)
+        if len(digits) == 4:
+            alpha = int(digits[3] * 2, 16)
+        elif len(digits) == 8:
+            alpha = int(digits[6:8], 16)
+        elif len(digits) in (3, 6):
+            alpha = 255
+        else:
+            return None
+        return "clear" if alpha <= 25 else "some"
+    match = _RGB_COLOR.fullmatch(token)
+    if match is not None:
+        return ("some" if _alpha_shows(match.group(4))
+                else "clear")
+    match = _HSL_COLOR.fullmatch(token)
+    if match is not None:
+        return ("some" if _alpha_shows(match.group(3))
+                else "clear")
+    return None
+
+
+def _column_rule_component(token: str) -> tuple[str, str]:
+    """One ``column-rule`` shorthand token as (longhand,
+    reduced value), or ("", "") when it is not a token
+    this reader honours."""
+    if token in _COLUMN_RULE_STYLES or token in (
+            "none", "hidden"):
+        return ("column-rule-style", token)
+    width = _column_rule_width_token(token)
+    if width is not None:
+        return ("column-rule-width", width)
+    color = _column_rule_color_token(token)
+    if color is not None:
+        return ("column-rule-color", color)
+    return ("", "")
+
+
+def _column_rule_declaration(declarations: str) -> dict:
+    """The column-rule longhands a declaration block
+    states, as {property: (value, important)}:
+    ``column-rule-width``, ``column-rule-style``,
+    ``column-rule-color``, and the ``column-rule``
+    shorthand (which states all three longhands,
+    resetting the ones it omits to their initial
+    medium/none/currentcolor) read in declaration
+    order, the last valid declaration winning within
+    one importance, as in a browser. Only reduced
+    values are kept; an invalid declaration — a url,
+    an expression, a component stated twice in the
+    shorthand, a vendor-prefixed spelling — states
+    nothing and resets nothing."""
+    found: dict = {}
+    for declaration in declarations[:8192].split(";"):
+        name, sep, value = declaration.partition(":")
+        if not sep:
+            continue
+        name = name.strip().lower()
+        if name not in ("column-rule", "column-rule-width",
+                        "column-rule-style",
+                        "column-rule-color"):
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        stated: dict = {}
+        if name == "column-rule":
+            tokens = _border_tokens(value)
+            if not 1 <= len(tokens) <= 3:
+                continue
+            for token in tokens:
+                prop, reduced = _column_rule_component(token)
+                if not prop or prop in stated:
+                    stated = {}
+                    break
+                stated[prop] = reduced
+            if not stated:
+                continue
+            stated.setdefault("column-rule-width", "medium")
+            stated.setdefault("column-rule-style", "none")
+            stated.setdefault("column-rule-color", "some")
+        elif name == "column-rule-width":
+            width = _column_rule_width_token(value)
+            if width is None:
+                continue
+            stated[name] = width
+        elif name == "column-rule-style":
+            if value not in _COLUMN_RULE_STYLES and value not in (
+                    "none", "hidden"):
+                continue
+            stated[name] = value
+        else:
+            color = _column_rule_color_token(value)
+            if color is None:
+                continue
+            stated[name] = color
+        for prop, reduced in stated.items():
+            if important or not found.get(prop, ("", False))[1]:
+                found[prop] = (reduced, important)
+    return found
+
+
+def _column_rule(style: str | None,
+                 rules: list | None = None, tag: str = "",
+                 class_attr: str | None = None,
+                 element_id: str | None = None) -> str:
+    """An element's stated rule between its columns,
+    reduced to "<style>-<width>" or "" when it states
+    none that would show, under the same cascade as
+    the columns themselves, each longhand cascading on
+    its own (the shorthand having stated all three).
+    A stated ``none``/``hidden`` style, a zero width,
+    or a transparent color shows no rule, as in a
+    browser; the stated color is never kept."""
+    inline = _column_rule_declaration(style or "")
+    stated = {}
+    for prop in ("column-rule-width", "column-rule-style",
+                 "column-rule-color"):
+        inline_value, inline_important = inline.get(
+            prop, ("", False))
+        sheet, sheet_important = _sheet_value(
+            rules or [], prop, tag, class_attr, element_id)
+        if inline_value and inline_important:
+            stated[prop] = inline_value
+        elif sheet and sheet_important:
+            stated[prop] = sheet
+        else:
+            stated[prop] = inline_value or sheet
+    rule_style = stated["column-rule-style"]
+    width = stated["column-rule-width"] or "medium"
+    if (rule_style in _COLUMN_RULE_STYLES
+            and width in _COLUMN_RULE_WIDTHS
+            and stated["column-rule-color"] != "clear"):
+        return f"{rule_style}-{width}"
+    return ""
+
+
 def _columns(style: str | None,
              rules: list | None = None, tag: str = "",
              class_attr: str | None = None,
@@ -2961,7 +3182,10 @@ def _columns(style: str | None,
     is a single column whatever width is also stated,
     as in a browser; ``auto``/``auto`` likewise. A
     width alone states as many columns of about that
-    width as fit."""
+    width as fit. A visible stated ``column-rule`` on
+    the same element rides in the kind after a colon;
+    a rule without columns states nothing here, so it
+    never undoes an enclosing container's kind."""
     inline = _columns_declaration(style or "")
     stated = {}
     for prop in ("column-count", "column-width"):
@@ -2978,12 +3202,15 @@ def _columns(style: str | None,
     count = stated["column-count"]
     width = stated["column-width"]
     if count in ("2", "3", "4"):
-        if width in ("w10", "w18", "w24"):
-            return count + width
-        return count
-    if count in ("", "auto") and width.startswith("w"):
-        return width
-    return ""
+        base = (count + width
+                if width in ("w10", "w18", "w24") else count)
+    elif count in ("", "auto") and width.startswith("w"):
+        base = width
+    else:
+        return ""
+    rule = _column_rule(style, rules, tag, class_attr,
+                        element_id)
+    return f"{base}:{rule}" if rule else base
 
 
 def _stamp_columns(blocks: list, kind: str) -> None:

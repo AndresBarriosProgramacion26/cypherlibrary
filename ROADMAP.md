@@ -46,7 +46,8 @@ that keeps pull quotes beside the prose, the heading
 after them below it, a stated fresh page before a
 part title apart from what precedes it, a passage
 the book sets in two or three columns (``column-count``/
-``column-width``/``columns``) keeping its columns, a heading
+``column-width``/``columns``) keeping its columns and
+the stated ``column-rule`` between them, a heading
 set condensed or expanded at that width, and
 justified prose hyphenating where the book states
 ``hyphens: auto`` while a heading or URL it states
@@ -624,7 +625,17 @@ that a work they care about has enough copies. Those are the product.
   the ``columns`` shorthand stating both (inline or
   stylesheet class, same cascade, each longhand
   cascading on its own, the shorthand resetting the
-  longhand it omits) keep the reference work, newspaper,
+  longhand it omits), with a stated ``column-rule``
+  between the columns (or its width/style/color
+  longhands, the shorthand resetting the ones it
+  omits) kept as a style at a bucketed
+  ``thin``/``medium``/``thick`` width in the same kind
+  and drawn in the reader's own text color — the
+  stated color and length never kept, ``none``/
+  ``hidden``, a zero width, or a transparent color
+  showing no rule, and a rule stated without columns
+  on the same element showing nothing — keep the
+  reference work, newspaper,
   or index a book sets in columns in columns:
   consecutive blocks of one stated kind are shown inside
   one fixed multi-column box with one fixed gap and a
@@ -643,7 +654,7 @@ that a work they care about has enough copies. Those are the product.
   expression, url, and vendor-prefixed values, a value
   on an inline element, a row or row group, a block
   inside a cell, or the chapter's html/body, and
-  ``column-gap``/``column-rule``/``column-span`` are not
+  ``column-gap``/``column-span`` are not
   read, and no CSS text reaches the page. A stated
   CSS ``line-height`` (verse set close by class, a
   large-print chapter set open; inline or stylesheet class,

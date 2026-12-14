@@ -776,22 +776,33 @@ def _page_break_declarations(block: object) -> list:
 
 # The only multi-column kinds a block or cell may carry,
 # mirroring extraction's allowlist: a stated count of
-# 2-4, a bucketed stated width, or both.
-_COLUMN_KINDS = (
+# 2-4, a bucketed stated width, or both, with the
+# stated rule between the columns after a colon when
+# the book states a visible one.
+_COLUMN_RULE_STYLES = (
+    "solid", "dotted", "dashed", "double", "groove",
+    "ridge", "inset", "outset")
+_COLUMN_RULE_WIDTHS = ("thin", "medium", "thick")
+_COLUMN_BASE_KINDS = (
     {str(count) for count in (2, 3, 4)}
     | {f"w{step}" for step in (10, 14, 18, 24)}
     | {f"{count}w{step}" for count in (2, 3, 4)
        for step in (10, 14, 18, 24)})
+_COLUMN_KINDS = _COLUMN_BASE_KINDS | {
+    f"{base}:{style}-{width}"
+    for base in _COLUMN_BASE_KINDS
+    for style in _COLUMN_RULE_STYLES
+    for width in _COLUMN_RULE_WIDTHS}
 
 
 def _columns_kind(block: object) -> str:
     """The block's stated multi-column kind, re-checked
     against the allowlist, or "" — extraction already
     reduces the book's ``column-count``/``column-width``/
-    ``columns`` to one kind and never keeps any CSS
-    text; this checks again so the declarations below
-    are uninjectable by construction, whatever a
-    hand-built block carries."""
+    ``columns`` and its ``column-rule`` to one kind and
+    never keeps any CSS text; this checks again so the
+    declarations below are uninjectable by construction,
+    whatever a hand-built block carries."""
     kind = getattr(block, "columns", "")
     return kind if kind in _COLUMN_KINDS else ""
 
@@ -803,19 +814,34 @@ def _columns_declarations(block: object) -> list:
     the stated width step as the least width a column
     may take — 14em when the book stated a count alone
     — so on a narrow screen the columns give way to
-    fewer, wider ones instead of squeezing, and one
-    fixed gap. Only the allowlisted kind is read."""
+    fewer, wider ones instead of squeezing, one fixed
+    gap, and the stated rule between the columns at
+    its bucketed width and style in the reader's own
+    text color (the book's stated color is never kept)
+    when the kind carries one. Only the allowlisted
+    kind is read, so the rule shows only where the
+    columns themselves do."""
     kind = _columns_kind(block)
     if not kind:
         return []
-    if kind.startswith("w"):
-        return ["column-count:4",
-                f"column-width:{kind[1:]}em",
-                "column-gap:2em"]
-    count, _, width = kind.partition("w")
-    return [f"column-count:{count}",
-            f"column-width:{width or '14'}em",
-            "column-gap:2em"]
+    base, _, rule = kind.partition(":")
+    if base.startswith("w"):
+        declarations = ["column-count:4",
+                        f"column-width:{base[1:]}em",
+                        "column-gap:2em"]
+    else:
+        count, _, width = base.partition("w")
+        declarations = [f"column-count:{count}",
+                        f"column-width:{width or '14'}em",
+                        "column-gap:2em"]
+    if rule:
+        rule_style, _, rule_width = rule.rpartition("-")
+        if (rule_style in _COLUMN_RULE_STYLES
+                and rule_width in _COLUMN_RULE_WIDTHS):
+            declarations.append(
+                f"column-rule:{rule_width} {rule_style} "
+                "currentColor")
+    return declarations
 
 
 def _break_inside_declarations(block: object) -> list:

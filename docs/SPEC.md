@@ -667,9 +667,21 @@ converted approximately to em and bucketed to a few
 fixed steps, and the ``columns`` shorthand stating
 both, inline or stylesheet class under the same
 cascade, each longhand cascading on its own and the
-shorthand resetting the longhand it omits; reduced to
+shorthand resetting the longhand it omits, with a
+stated ``column-rule`` between the columns (or its
+width/style/color longhands under the same cascade,
+the shorthand resetting the ones it omits to
+medium/none/currentcolor) kept as a style at a
+bucketed ``thin``/``medium``/``thick`` width — a stated
+length converted approximately and bucketed, the
+stated color never kept, only whether it would show;
+``none``/``hidden``, a zero width, or a transparent
+color shows no rule, and a rule stated without
+columns on the same element shows nothing and does
+not undo an enclosing container's; reduced to
 one allowlisted kind on each block, image, group, or
-cell, no CSS text from the book kept; consecutive
+cell, no CSS text from the book kept, the reader
+drawing a kept rule in its own text color; consecutive
 blocks of one kind shown inside one fixed multi-column
 box with one fixed gap and the stated width step — or
 a fixed least width for a count alone — as the least
@@ -688,7 +700,7 @@ fractional, percentage, expression, url, and
 vendor-prefixed values, a value on an inline element,
 a row or row group, a block inside a cell, or the
 chapter's html/body, and ``column-gap``/
-``column-rule``/``column-span`` are not read), a stated
+``column-span`` are not read), a stated
 CSS ``font-stretch`` (inline or stylesheet class under the
 same cascade; a condensed keyword or a percentage below
 normal width carried as ``condensed``, an expanded
