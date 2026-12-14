@@ -656,3 +656,27 @@ audit — that remains a v1.0 roadmap item.
   write the shelf's data directory can replace the pair — peers
   detect that as a pin failure and must re-pin; it is not
   prevented.
+
+- **CLI output writes followed a planted symlink.** Reproduced:
+  `get --out` and `export-catalog` (and `trust export`,
+  `export-directory`) wrote with `Path.write_bytes`, so a symlink
+  planted at the output name was followed and its target
+  destroyed — a `bundle.json` link to the curator key would erase
+  the key — a FIFO at the output name hung the command forever,
+  and a directory raised a traceback. The capped input reads
+  (`import-catalog`, `import-directory`, `fetch-list`,
+  `trust import`, `commons verify`/`adopt`) opened the named path
+  plainly, so a FIFO there hung them too, and `add` read whatever
+  it was pointed at without bound, a device such as /dev/zero
+  without end. Fix: one pair of CLI helpers — writes open with
+  `O_NOFOLLOW`/`O_NONBLOCK` and check the descriptor regular
+  before truncating, inputs open non-blocking and must be regular
+  files before anything is read, and every failure is a named
+  refusal with exit 1. Overwriting a plain regular file stays
+  allowed (re-exporting over last week's bundle is ordinary), and
+  a symlink to a regular file is still followed on input, where
+  the operator named that file. Remaining: a hard link at the
+  output name is the same file as its target and cannot be told
+  apart from the file the operator meant to overwrite, and
+  whoever can write the output directory can still replace the
+  finished file afterwards.

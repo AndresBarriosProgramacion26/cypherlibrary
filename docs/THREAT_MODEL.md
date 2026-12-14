@@ -307,7 +307,14 @@ says plainly which is which.
   Saving replaces each file atomically through an exclusively
   created temporary file, so a symlink planted at a state or chunk
   file's name is replaced itself rather than followed onto another
-  file, and a crash mid-save leaves the previous file whole. The
+  file, and a crash mid-save leaves the previous file whole. File
+  paths handed to the CLI get the same treatment: an output write
+  never follows a symlink planted at the output name (a
+  `bundle.json` link to the curator key must not erase the key),
+  a FIFO at an output or input name refuses instead of hanging
+  the command, and `add` refuses a device rather than reading it
+  without end; overwriting a plain regular file and reading
+  through an operator-named symlink to one stay allowed. The
   residual risk is the directory itself: anyone who can write it
   can replace the shelf wholesale.
 - **Deeply nested JSON.** `[[[...]]]` is the cheapest hostile

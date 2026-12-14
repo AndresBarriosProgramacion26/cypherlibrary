@@ -21,6 +21,7 @@ import argparse
 import datetime
 import json
 import os
+import stat
 import tempfile
 import sys
 import threading
@@ -137,6 +138,79 @@ def _printable(text: str) -> str:
         char if char.isprintable()
         or unicodedata.category(char) == "Zs"
         or char in "\u200c\u200d" else "?" for char in text)
+
+
+def _read_input_file(path: str, cap: int | None = None) -> bytes:
+    """Read a file the operator named, at most ``cap + 1`` bytes.
+
+    The open is non-blocking and the descriptor must be a plain
+    regular file before anything is read: a FIFO planted at the
+    named path used to hang the command forever, and a device such
+    as /dev/zero would be read without end. A symlink to a regular
+    file is followed — the operator named that file — but what it
+    points at must still be a regular file. Raises OSError with a
+    named reason; callers report it instead of a traceback.
+    """
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
+    descriptor = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise OSError(
+                f"{path} is not a regular file; refusing to read it")
+        chunks = []
+        remaining = None if cap is None else cap + 1
+        while remaining is None or remaining > 0:
+            chunk = os.read(
+                descriptor,
+                1024 * 1024 if remaining is None
+                else min(1024 * 1024, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            if remaining is not None:
+                remaining -= len(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(descriptor)
+
+
+def _write_output_file(path: str, data: bytes) -> None:
+    """Write ``data`` to a file the operator named.
+
+    Overwriting a plain regular file stays allowed (re-exporting
+    over last week's bundle is ordinary), but the write never
+    follows a symlink: a link planted at the output name — say
+    ``bundle.json`` pointing at the curator key — used to be
+    followed and its target destroyed, and a FIFO there hung the
+    command forever. The open itself carries O_NOFOLLOW/O_NONBLOCK
+    and the descriptor is checked regular before truncation, so
+    swapping the path between a check and the open gains nothing.
+    Raises OSError with a named reason.
+    """
+    flags = (os.O_WRONLY | os.O_CREAT
+             | getattr(os, "O_NOFOLLOW", 0)
+             | getattr(os, "O_NONBLOCK", 0))
+    try:
+        descriptor = os.open(path, flags, 0o666)
+    except OSError as error:
+        if Path(path).is_symlink():
+            raise OSError(
+                f"{path} is a symbolic link; refusing to write "
+                f"through it — name the real destination or "
+                f"remove the link") from error
+        raise
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise OSError(
+                f"{path} is not a regular file; refusing to "
+                f"write to it")
+        os.ftruncate(descriptor, 0)
+        with os.fdopen(descriptor, "wb") as handle:
+            descriptor = -1
+            handle.write(data)
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
 
 
 def _date_of(timestamp: int) -> str:
@@ -1042,8 +1116,7 @@ def main(argv: list[str] | None = None) -> int:
         # work before you have one. Read at most cap+1 bytes, like
         # import-catalog, so the size check runs before parsing.
         try:
-            with Path(args.file).open("rb") as handle:
-                data = handle.read(MAX_COMMONS_BYTES + 1)
+            data = _read_input_file(args.file, MAX_COMMONS_BYTES)
         except OSError as error:
             print(f"Cannot read {args.file}: {error}", file=sys.stderr)
             return 1
@@ -1206,7 +1279,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "add":
         path = Path(args.file)
-        data = path.read_bytes()
+        try:
+            data = _read_input_file(args.file)
+        except OSError as error:
+            print(f"Cannot read {args.file}: {error}",
+                  file=sys.stderr)
+            return 1
         title, author, year = args.title, args.author, args.year
         language, isbn, doi = args.language, args.isbn, args.doi
         license_text = args.license
@@ -1321,8 +1399,12 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         # Read at most cap+1 bytes, like import-catalog: the size
         # check must run before a giant file is loaded whole.
-        with Path(args.file).open("rb") as handle:
-            data = handle.read(MAX_LIST_BYTES + 1)
+        try:
+            data = _read_input_file(args.file, MAX_LIST_BYTES)
+        except OSError as error:
+            print(f"Cannot read {args.file}: {error}",
+                  file=sys.stderr)
+            return 1
         try:
             plan = parse_fetch_list(
                 data, allow_http=args.allow_http,
@@ -1453,13 +1535,23 @@ def main(argv: list[str] | None = None) -> int:
         except IntegrityError as error:
             print(f"Integrity check failed, refusing to hand over the work: {error}", file=sys.stderr)
             return 1
-        Path(args.out).write_bytes(data)
+        try:
+            _write_output_file(args.out, data)
+        except OSError as error:
+            print(f"Cannot write {args.out}: {error}",
+                  file=sys.stderr)
+            return 1
         print(f"Wrote {len(data)} verified bytes to {args.out}")
         return 0
 
     if args.command == "export-catalog":
         data = export_bundle(node)
-        Path(args.file).write_bytes(data)
+        try:
+            _write_output_file(args.file, data)
+        except OSError as error:
+            print(f"Cannot write {args.file}: {error}",
+                  file=sys.stderr)
+            return 1
         print(f"Wrote catalog bundle ({len(data)} bytes) to {args.file}")
         print("It carries records, collections, manifests, fresh peer "
               "announcements, and fresh holder statements — no work "
@@ -1469,8 +1561,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "import-catalog":
         # Read at most cap+1 bytes: a hostile or accidental giant file
         # must not be loaded whole before the size check runs.
-        with Path(args.file).open("rb") as handle:
-            data = handle.read(MAX_BUNDLE_BYTES + 1)
+        try:
+            data = _read_input_file(args.file, MAX_BUNDLE_BYTES)
+        except OSError as error:
+            print(f"Cannot read {args.file}: {error}",
+                  file=sys.stderr)
+            return 1
         try:
             report = import_bundle(node, data)
         except BundleError as error:
@@ -1529,9 +1625,10 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 blocklist = sign_blocklist(
                     identity, node.trust_list.blocked, name=args.name)
-                Path(args.file).write_text(
-                    json.dumps(blocklist.to_dict(), indent=1) + "\n",
-                    encoding="utf-8")
+                _write_output_file(
+                    args.file,
+                    (json.dumps(blocklist.to_dict(), indent=1)
+                     + "\n").encode("utf-8"))
             except (BlocklistError, OSError) as error:
                 print(f"Refused: {error}", file=sys.stderr)
                 return 1
@@ -1544,8 +1641,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.trust_command == "import":
             try:
-                with open(args.file, "rb") as handle:
-                    raw = handle.read(MAX_BLOCKLIST_BYTES + 1)
+                raw = _read_input_file(
+                    args.file, MAX_BLOCKLIST_BYTES)
                 blocklist = parse_blocklist(raw)
             except (BlocklistError, OSError) as error:
                 print(f"Refused: {error}", file=sys.stderr)
@@ -2008,8 +2105,7 @@ def main(argv: list[str] | None = None) -> int:
                       file=sys.stderr)
                 return 1
         try:
-            with Path(args.file).open("rb") as handle:
-                data = handle.read(MAX_COMMONS_BYTES + 1)
+            data = _read_input_file(args.file, MAX_COMMONS_BYTES)
         except OSError as error:
             print(f"Cannot read {args.file}: {error}", file=sys.stderr)
             return 1
@@ -2199,7 +2295,12 @@ def main(argv: list[str] | None = None) -> int:
         identity = _load_or_create_identity(data_dir)
         directory = publish_directory(identity, name, peers)
         data = serialize_directory(directory)
-        Path(args.file).write_bytes(data)
+        try:
+            _write_output_file(args.file, data)
+        except OSError as error:
+            print(f"Cannot write {args.file}: {error}",
+                  file=sys.stderr)
+            return 1
         print(f"Wrote peer directory {_printable(name)!r} "
               f"({len(peers)} announcement(s), {len(data)} bytes) "
               f"to {args.file}")
@@ -2222,8 +2323,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "import-directory":
         # Read at most cap+1 bytes, like import-catalog: the size
         # check must run before a giant file is loaded whole.
-        with Path(args.file).open("rb") as handle:
-            data = handle.read(MAX_DIRECTORY_BYTES + 1)
+        try:
+            data = _read_input_file(args.file, MAX_DIRECTORY_BYTES)
+        except OSError as error:
+            print(f"Cannot read {args.file}: {error}",
+                  file=sys.stderr)
+            return 1
         try:
             report = import_directory(node, data)
         except DirectoryError as error:

@@ -1160,6 +1160,18 @@ whether the world uses it is the next goal, not this one.
   symlink or plain file refuses startup and saving — outside
   chunks are never served as this shelf's and the save-time prune
   never deletes files in a directory a link names.
+  CLI file-path hardening (2026-12-13,
+  `tests/test_cli_file_paths_hardening.py`): output writes
+  (`get --out`, `export-catalog`, `trust export`,
+  `export-directory`) used `Path.write_bytes`, so a symlink
+  planted at the output name was followed and its target
+  destroyed, a FIFO there hung the command forever, and a
+  directory raised a traceback; the capped input reads and `add`
+  likewise hung on a FIFO, and `add` would read a device without
+  end. Writes now open with `O_NOFOLLOW`/`O_NONBLOCK` and check
+  the descriptor regular before truncating (overwriting a plain
+  regular file stays allowed), inputs open non-blocking and must
+  be regular files, and every failure is a named refusal.
   JSON-nesting hardening (2026-12-13,
   `tests/test_json_nesting_hardening.py`): every remaining JSON
   ingest site (peer answers, bundles, fetch lists, blocklists,

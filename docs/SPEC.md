@@ -133,7 +133,20 @@ multiline), and a name with no visible character is refused.
   onto its target. A chunk file must be a regular file no larger
   than the protocol's maximum chunk size, refused unread otherwise,
   and a symlink planted at a chunk's name is likewise replaced,
-  never written through.
+  never written through. The same rule covers file paths the
+  operator hands the CLI: an output write (`get --out`,
+  `export-catalog`, `trust export`, `export-directory`) opens
+  with `O_NOFOLLOW`/`O_NONBLOCK` and checks the descriptor is a
+  regular file before truncating, so a symlink planted at the
+  output name is refused rather than followed onto its target
+  and a FIFO there refuses instead of hanging — overwriting a
+  plain regular file stays allowed. A named input (bundle,
+  directory, fetch list, blocklist, commons package, the file
+  `add` catalogues) opens non-blocking and must be a regular
+  file before anything is read, so a FIFO or device at that path
+  is a named refusal, never a hang or an endless read; a symlink
+  to a regular file is followed on input, because the operator
+  named that file.
 - **JSON nesting cap.** Every JSON ingest path — peer catalog,
   chunk, peer and holder answers, catalog bundles, commons
   packages, peer directories, fetch lists, signed blocklists,
