@@ -805,10 +805,15 @@ _COLUMN_RULED_KINDS = _COLUMN_BASE_KINDS | {
     for base in _COLUMN_BASE_KINDS
     for style in _COLUMN_RULE_STYLES
     for width in _COLUMN_RULE_WIDTHS}
-_COLUMN_KINDS = (_COLUMN_RULED_KINDS
-                 | {f"{kind}~{step}"
-                    for kind in _COLUMN_RULED_KINDS
-                    for step in _COLUMN_GAP_STEPS}
+_COLUMN_FILLS = ("auto", "balance-all")
+_COLUMN_GAPPED_KINDS = (_COLUMN_RULED_KINDS
+                        | {f"{kind}~{step}"
+                           for kind in _COLUMN_RULED_KINDS
+                           for step in _COLUMN_GAP_STEPS})
+_COLUMN_KINDS = (_COLUMN_GAPPED_KINDS
+                 | {f"{kind}={fill}"
+                    for kind in _COLUMN_GAPPED_KINDS
+                    for fill in _COLUMN_FILLS}
                  | {"span"})
 
 
@@ -816,8 +821,9 @@ def _columns_kind(block: object) -> str:
     """The block's stated multi-column kind, re-checked
     against the allowlist, or "" — extraction already
     reduces the book's ``column-count``/``column-width``/
-    ``columns``, its ``column-rule``/``column-gap``,
-    and its ``column-span`` to one kind and
+    ``columns``, its ``column-rule``/``column-gap``/
+    ``column-fill``, and its ``column-span`` to one
+    kind and
     never keeps any CSS text; this checks again so the
     declarations below are uninjectable by construction,
     whatever a hand-built block carries."""
@@ -838,14 +844,20 @@ def _columns_declarations(block: object) -> list:
     states that step), and the stated rule between
     the columns at its bucketed width and style in
     the reader's own text color (the book's stated
-    color is never kept) when the kind carries one.
-    Only the allowlisted kind is read, so the rule
-    and gap show only where the columns themselves
+    color is never kept) when the kind carries one,
+    and the stated fill (``auto`` filling each column
+    in turn, ``balance-all`` balancing even across a
+    spanner; the initial ``balance`` is this reader's
+    own default and rides unstated) when it carries
+    one. Only the allowlisted kind is read, so the
+    rule, gap, and fill show only where the columns
+    themselves
     do, and a ``span`` block — set across the
     columns, not in them — carries none."""
     kind = _columns_kind(block)
     if not kind or kind == "span":
         return []
+    kind, _, fill = kind.partition("=")
     kind, _, gap = kind.partition("~")
     gap_em = _COLUMN_GAP_EM.get(gap, "2")
     base, _, rule = kind.partition(":")
@@ -865,6 +877,8 @@ def _columns_declarations(block: object) -> list:
             declarations.append(
                 f"column-rule:{rule_width} {rule_style} "
                 "currentColor")
+    if fill in _COLUMN_FILLS:
+        declarations.append(f"column-fill:{fill}")
     return declarations
 
 

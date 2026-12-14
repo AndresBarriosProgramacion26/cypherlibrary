@@ -711,7 +711,13 @@ itself, so it reads at the full width between the
 column boxes it interrupts, a stated ``none``
 resetting a stylesheet ``all`` on the same element
 and an element stating its own columns and ``all``
-carrying its own kind; reduced to
+carrying its own kind, and a stated ``column-fill``
+on the element stating the columns kept only as
+``auto``/``balance-all`` riding in the kind after any
+gap — the initial ``balance`` unstated but resetting
+a stylesheet ``auto`` on the same element, a fill
+stated without columns showing nothing and not
+undoing an enclosing container's; reduced to
 one allowlisted kind on each block, image, group, or
 cell, no CSS text from the book kept, the reader
 drawing a kept rule in its own text color; consecutive

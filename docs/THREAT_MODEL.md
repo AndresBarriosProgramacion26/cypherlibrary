@@ -481,7 +481,7 @@ says plainly which is which.
   ``orphans``/``widows``/``column-count``/``column-width``/``columns``/
   ``column-rule``/``column-rule-width``/
   ``column-rule-style``/``column-rule-color``/
-  ``column-gap``/``gap``/``column-span``/
+  ``column-gap``/``gap``/``column-span``/``column-fill``/
   ``line-height``/
   ``display``/``visibility``/``opacity`` and the
   margin/padding longhands
@@ -629,18 +629,20 @@ says plainly which is which.
   fixed declaration it names), and
   ``column-count``/``column-width``/
   ``columns``/``column-rule``/``column-gap``/``gap``/
-  ``column-span`` declarations reduced to
+  ``column-span``/``column-fill`` declarations reduced to
   one allowlisted multi-column kind (a count of 2-4, a
   stated 5-12 clamped to 4, a width bucketed to a fixed
   em step, a stated rule between the columns kept only
   as a style at a bucketed ``thin``/``medium``/``thick``
   width, a stated gap bucketed to a fixed em step and
-  clamped, a stated span kept only as ``all``/``none``;
+  clamped, a stated span kept only as ``all``/``none``,
+  a stated fill kept only as
+  ``balance``/``auto``/``balance-all``;
   the stated lengths and the stated rule color
   never kept — only whether the color would show — so a
   book cannot squeeze words into hairline columns, push
   them apart with an unbounded gap, or
-  smuggle a declaration through a width, gap, span, or
+  smuggle a declaration through a width, gap, span, fill, or
   color token,
   and the reader draws a kept rule in its own text
   color; huge, negative,

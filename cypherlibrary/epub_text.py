@@ -1550,6 +1550,20 @@ def _stamped_orphans_widows(pair: tuple) -> tuple:
 # A span on a cell is not read: a cell is no child of
 # a multi-column box.
 #
+# How the columns fill rides in the same kind: a
+# stated ``column-fill: auto`` (fill each column in
+# turn) or ``balance-all`` (balance even across a
+# spanner) on the element stating the columns adds
+# ``=auto``/``=balance-all`` after any gap, so the
+# fill stamps, groups, and resets with the columns it
+# belongs to. ``balance`` is the initial value and
+# the reader's own default, so it rides unstated, as
+# the default gap step does, but stating it resets a
+# stylesheet ``auto`` on the same element under the
+# cascade. A fill stated without columns on the same
+# element shows nothing and does not undo an
+# enclosing container's fill, as with the rule.
+#
 # The rule between the columns rides in the same kind:
 # a stated ``column-rule`` (or its width/style/color
 # longhands) on the element stating the columns adds
@@ -1590,10 +1604,15 @@ _COLUMN_RULED_KINDS = _COLUMN_BASE_KINDS | {
     for base in _COLUMN_BASE_KINDS
     for style in _COLUMN_RULE_STYLES
     for width in _COLUMN_RULE_WIDTHS}
-_COLUMN_KINDS = (_COLUMN_RULED_KINDS
-                 | {f"{kind}~{step}"
-                    for kind in _COLUMN_RULED_KINDS
-                    for step in _COLUMN_GAP_STEPS}
+_COLUMN_FILLS = ("auto", "balance-all")
+_COLUMN_GAPPED_KINDS = (_COLUMN_RULED_KINDS
+                        | {f"{kind}~{step}"
+                           for kind in _COLUMN_RULED_KINDS
+                           for step in _COLUMN_GAP_STEPS})
+_COLUMN_KINDS = (_COLUMN_GAPPED_KINDS
+                 | {f"{kind}={fill}"
+                    for kind in _COLUMN_GAPPED_KINDS
+                    for fill in _COLUMN_FILLS}
                  | {"span"})
 # The elements whose stated columns are read: block,
 # container, table, caption, cell, and group elements.
@@ -2316,6 +2335,7 @@ class _CssAlignRule:
     ``column-rule`` shorthand read as the three
     longhands), ``column-gap`` (the ``gap`` shorthand
     read as its column component), ``column-span``,
+    ``column-fill``,
     or a
     margin/padding longhand) and its
     allowlisted
@@ -2450,13 +2470,14 @@ def _parse_css_rules(text: str, order: int) -> list:
                 _column_rule_declaration(
                     declarations).items()):
             stated.append((prop, value, important))
-        # The column gap and span likewise: the ``gap``
+        # The column gap, span, and fill likewise: the ``gap``
         # shorthand states the gap's column component,
         # read in declaration order and stored under
         # the longhand name; the rule keeps only the
-        # bucketed gap step or the span word.
+        # bucketed gap step or the span/fill word.
         for reducer in (_column_gap_declaration,
-                        _column_span_declaration):
+                        _column_span_declaration,
+                        _column_fill_declaration):
             for prop, (value, important) in (
                     reducer(declarations).items()):
                 stated.append((prop, value, important))
@@ -3470,6 +3491,33 @@ def _column_span_declaration(declarations: str) -> dict:
     return found
 
 
+def _column_fill_declaration(declarations: str) -> dict:
+    """The column fill a declaration block states, as
+    {"column-fill": (value, important)}: only
+    ``balance``/``auto``/``balance-all``, read in
+    declaration order, the last valid declaration
+    winning within one importance, as in a browser.
+    Any other value — an expression, a vendor-prefixed
+    spelling — states nothing and resets nothing."""
+    found: dict = {}
+    for declaration in declarations[:8192].split(";"):
+        name, sep, value = declaration.partition(":")
+        if not sep:
+            continue
+        if name.strip().lower() != "column-fill":
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        if value not in ("balance",) + _COLUMN_FILLS:
+            continue
+        if important or not found.get(
+                "column-fill", ("", False))[1]:
+            found["column-fill"] = (value, important)
+    return found
+
+
 def _cascaded_reduced(prop: str, inline: dict,
                       rules: list | None, tag: str,
                       class_attr: str | None,
@@ -3516,6 +3564,23 @@ def _column_span(style: str | None,
         rules, tag, class_attr, element_id) == "all"
 
 
+def _column_fill(style: str | None,
+                 rules: list | None = None, tag: str = "",
+                 class_attr: str | None = None,
+                 element_id: str | None = None) -> str:
+    """An element's stated column fill, reduced to
+    "auto"/"balance-all" or "" when it states none
+    this reader honours beyond the initial
+    ``balance``, under the same cascade as the
+    columns themselves; a stated ``balance`` resets
+    a stylesheet ``auto`` on the same element."""
+    fill = _cascaded_reduced(
+        "column-fill",
+        _column_fill_declaration(style or ""),
+        rules, tag, class_attr, element_id)
+    return fill if fill in _COLUMN_FILLS else ""
+
+
 def _columns(style: str | None,
              rules: list | None = None, tag: str = "",
              class_attr: str | None = None,
@@ -3531,7 +3596,9 @@ def _columns(style: str | None,
     width as fit. A visible stated ``column-rule`` on
     the same element rides in the kind after a colon
     and a stated ``column-gap`` after a tilde (the
-    reader's default step unstated); a rule or gap
+    reader's default step unstated) and a stated
+    ``column-fill`` after an equals sign (the initial
+    ``balance`` unstated); a rule, gap, or fill
     without columns states nothing here, so it never
     undoes an enclosing container's kind. An element
     stating no columns of its own but
@@ -3570,6 +3637,10 @@ def _columns(style: str | None,
                       element_id)
     if gap in _COLUMN_GAP_STEPS:
         kind = f"{kind}~{gap}"
+    fill = _column_fill(style, rules, tag, class_attr,
+                        element_id)
+    if fill in _COLUMN_FILLS:
+        kind = f"{kind}={fill}"
     return kind
 
 

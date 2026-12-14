@@ -49,7 +49,10 @@ part title apart from what precedes it, a passage
 the book sets in two or three columns (``column-count``/
 ``column-width``/``columns``) keeping its columns and
 the stated ``column-rule`` and ``column-gap``
-between them and a heading or figure spanning them
+between them, the stated ``column-fill`` (``auto``
+filling each column in turn, ``balance-all``
+balancing even across a spanner; the initial
+``balance`` unstated), and a heading or figure spanning them
 (``column-span: all``) at the full width, a heading
 set condensed or expanded at that width, and
 justified prose hyphenating where the book states
