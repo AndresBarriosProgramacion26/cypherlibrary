@@ -37,9 +37,10 @@ carry IDs from the node's keys instead of re-hashing every
 collection shown, an indexed curator lookup so the reader
 curator page no longer scans the whole catalog, and sync ingest
 that counts chunk references once instead of rescanning every
-chunk on the shelf per work, and EPUB float/clear reading
-that keeps pull quotes beside the prose and the heading
-after them below it).
+chunk on the shelf per work, and EPUB float/clear/page-break reading
+that keeps pull quotes beside the prose, the heading
+after them below it, and a stated fresh page before a
+part title apart from what precedes it).
 
 ## v0.1 — The seed (done; ~20% of the way to software v1.0)
 
@@ -500,6 +501,28 @@ that a work they care about has enough copies. Those are the product.
   after it in the chapter states nothing, and a clear on a
   table or scene break is carried past it to the next text
   block. A stated CSS
+  ``break-before``/``break-after`` of ``page`` (the part
+  title a book starts on a fresh page, the section after a
+  part's end; the legacy ``page-break-before``/
+  ``page-break-after`` of ``always`` read as the same
+  property; inline or stylesheet class, same cascade;
+  ``auto``/``avoid``/``none`` state no forced break; the
+  page-side ``left``/``right``/``recto``/``verso`` values
+  map to the same bit, which side of a spread not kept;
+  the column/region values and ``break-inside`` are not
+  read, and neither is a break inside a table or on an
+  inline element) is carried as one bit on the first text
+  block after the break, shown as a real page break where
+  the reader is paged or printed and one fixed gap in the
+  continuous column. A container's ``break-before`` is
+  carried to its first text block and consumed there, an
+  empty spacer's to the next text block, and a
+  ``break-after`` to the first text block after the
+  element stating it — no empty paragraph stands in the
+  text for search or the cap to see; a break before the
+  chapter's first block or with no text block after it
+  states nothing, and consecutive stated breaks are one
+  break. A stated CSS
   ``line-height`` (verse set close by class, a
   large-print chapter set open; inline or stylesheet class,
   same cascade; inherited from the html/body or a container,

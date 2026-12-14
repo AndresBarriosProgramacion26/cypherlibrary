@@ -710,6 +710,54 @@ _CLEAR_TAGS = _BLOCK_TAGS | {
     "figure", "table", "hr", "body",
 }
 
+# The only page breaks a block may carry: a stated CSS
+# ``break-before``/``break-after`` (or the legacy
+# ``page-break-before``/``page-break-after`` aliases) of
+# ``page``/``always`` — the part title or chapter section a
+# book starts on a fresh page, the end of a part after which
+# the next starts fresh — reduced to one bit on the first
+# text block after the break. The page-side values
+# ``left``/``right``/``recto``/``verso`` state a fresh page
+# too, so they map to the same bit; which side of a spread
+# it would land on is not kept, as this reader is one
+# continuous column with no facing pages. ``auto``,
+# ``avoid``, ``avoid-page``, and ``none`` state no forced
+# break, so they override a stylesheet break on the same
+# element under the cascade; they do not undo a break an
+# enclosing container or a preceding block already stated,
+# any more than ``clear: none`` undoes a cleared container.
+# The column/region values state a break this reader has no
+# columns to honour, so they are not read, and neither is
+# ``break-inside``: a continuous column has no page for a
+# block to be kept together on. No CSS text reaches the
+# page. A break does not inherit and the reader has no
+# container box, so — as with ``clear`` — a container's
+# ``break-before`` is carried to the first text block
+# inside it and an empty spacer's to the next text block,
+# consumed there; a ``break-after`` is carried to the first
+# text block after the element stating it, however many
+# blocks it held. A break stated before only an image, a
+# table, or a scene break is carried past those to the
+# next text block, and a break with no text block after it
+# in the chapter — a trailing ``break-after``, an empty
+# spacer at the end — states nothing, as does one before
+# the chapter's first block: the chapter already starts
+# fresh, and no empty paragraph stands in the text for
+# search or the cap to see. Consecutive stated breaks are
+# one break. A break stated inside a table is not read: a
+# cell is one place in the grid, as with ``float``/``clear``;
+# one on the table itself is carried as above. A break on
+# an inline element is not read.
+_PAGE_BREAKS = {"page": "page", "always": "page",
+                "left": "page", "right": "page",
+                "recto": "page", "verso": "page",
+                "auto": "none", "avoid": "none",
+                "avoid-page": "none", "none": "none"}
+# The elements whose stated page break is read: block and
+# container elements, as with ``clear`` — except a row or
+# caption, which sit inside a table's grid.
+_PAGE_BREAK_TAGS = _CLEAR_TAGS - {"tr", "caption"}
+
 # The only font-variant caps a run may carry: ``small-caps``/
 # ``all-small-caps`` state how the words are shown (the
 # chapter-opening line set in small caps by class) and
@@ -1413,7 +1461,8 @@ class _CssAlignRule:
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``,
     ``line-height``, ``background-color``, ``border``, ``float``,
-    ``clear``, or a
+    ``clear``, ``break-before``, ``break-after`` (the legacy
+    ``page-break-*`` aliases read as the same property), or a
     margin/padding longhand) and its
     allowlisted
     value, and its place in the cascade. Nothing else of the
@@ -1504,6 +1553,15 @@ def _parse_css_rules(text: str, order: int) -> list:
                 declarations, prop, allowed)
             if value:
                 stated.append((prop, value, important))
+        # Page breaks likewise: the modern and legacy names
+        # are aliases of one property, read in declaration
+        # order under either name and stored under the
+        # modern one.
+        for side in ("before", "after"):
+            value, important = _page_break_declaration(
+                declarations, side)
+            if value:
+                stated.append((f"break-{side}", value, important))
         # letter-spacing/word-spacing values are lengths, not
         # allowlisted words, so they are read beside the loop
         # above; the rule keeps only the reduced
@@ -1893,6 +1951,55 @@ def _union_clear(first: str, second: str) -> str:
     if sides == {"left", "right"}:
         return "both"
     return sides.pop() if sides else ""
+
+
+def _page_break_declaration(
+        declarations: str, side: str) -> tuple[str, bool]:
+    """The ``break-<side>`` a declaration block states, as
+    (value, important), or ("", False). The legacy
+    ``page-break-<side>`` name is an alias of the same
+    property, so both names are read in declaration order
+    and the last valid one wins within one importance, as
+    in a browser; only allowlisted values are kept."""
+    names = (f"break-{side}", f"page-break-{side}")
+    found = ("", False)
+    for declaration in declarations[:8192].split(";"):
+        name, sep, value = declaration.partition(":")
+        if not sep or name.strip().lower() not in names:
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        if value in _PAGE_BREAKS and (important or not found[1]):
+            found = (value, important)
+    return found
+
+
+def _page_break(style: str | None,
+                rules: list | None = None, tag: str = "",
+                class_attr: str | None = None,
+                element_id: str | None = None,
+                side: str = "before") -> str:
+    """An element's stated CSS ``break-before`` or
+    ``break-after`` (``side``), reduced to "page", "none",
+    or "" when it states none this reader honours, under
+    the same cascade as alignment. "none" is stated, not
+    absent: ``auto``/``avoid``/``none`` override a
+    stylesheet break on the same element, though they do
+    not undo a break an enclosing container or a preceding
+    block already stated (see _PAGE_BREAKS)."""
+    inline, inline_important = _page_break_declaration(
+        style or "", side)
+    sheet, sheet_important = _sheet_value(
+        rules or [], f"break-{side}", tag, class_attr, element_id)
+    if inline and inline_important:
+        value = inline
+    elif sheet and sheet_important:
+        value = sheet
+    else:
+        value = inline or sheet
+    return _PAGE_BREAKS.get(value, "")
 
 
 def _font_variant_caps(style: str | None,
@@ -2665,6 +2772,7 @@ class EpubParagraph(str):
     shaded: bool
     bordered: bool
     clear: str
+    page_break_before: bool
     list_kind: str
     list_value: int | None
     list_new: bool
@@ -2678,7 +2786,7 @@ class EpubParagraph(str):
                 direction: str = "", indent: str = "",
                 white_space: str = "", line_height: str = "",
                 inset: str = "", shaded: bool = False, bordered: bool = False,
-                clear: str = ""):
+                clear: str = "", page_break_before: bool = False):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
@@ -2739,6 +2847,16 @@ class EpubParagraph(str):
         # below it instead of wrapping beside it. Never CSS
         # text from the book.
         paragraph.clear = clear if clear in _CLEAR_VALUES else ""
+        # True when the book states a fresh page before this
+        # block (CSS ``break-before``/``break-after`` or the
+        # legacy aliases, its own or a container's, empty
+        # spacer's, or preceding block's carried to it as the
+        # first text block after the break) — the part title
+        # starts apart from what precedes it instead of
+        # flattening into the flow. One bit only, never CSS
+        # text from the book, and it carries no words, so
+        # search and the text cap never see it.
+        paragraph.page_break_before = page_break_before is True
         # A list item also carries which list it sits in and, for
         # an ordered list, the marker number the book counts it
         # as — steps and references lose their meaning flattened
@@ -3052,14 +3170,38 @@ def _is_scene_break(block: object) -> bool:
     return getattr(block, "kind", "") == "hr"
 
 
-def _normalize_scene_breaks(blocks: list) -> list:
+def _clear_leading_page_break(block: object) -> None:
+    """Drop a stated page break on a flow's first block,
+    descending into a section's summary or a figure's first
+    block in reading order: it separates the block from
+    nothing before it."""
+    if isinstance(block, EpubDetails):
+        inner = block.summary_blocks or block.blocks
+    elif isinstance(block, EpubFigure):
+        inner = block.ordered_blocks
+    elif isinstance(block, EpubParagraph):
+        block.page_break_before = False
+        return
+    else:
+        return
+    if inner:
+        _clear_leading_page_break(inner[0])
+
+
+def _normalize_scene_breaks(blocks: list,
+                            chapter_edge: bool = False) -> list:
     """Scene breaks bounded, as edge ``<br>`` breaks are: a run
     of consecutive breaks is one break (a hostile chapter of
     nothing but ``<hr>`` cannot flood the flow), and a break
     at a chapter's edge — before its first block or after its
     last — is dropped, ornament separating nothing from
     nothing; a break between two blocks (an image counts) is
-    the author's and stays."""
+    the author's and stays. At a chapter edge a stated page
+    break on the first block is dropped the same way: the
+    chapter already starts fresh. Inside a section or
+    figure the first block's page break is kept — the group
+    itself sits mid-chapter, so the break still separates
+    it from what precedes the group."""
     kept: list = []
     for block in blocks:
         if isinstance(block, EpubDetails):
@@ -3083,6 +3225,8 @@ def _normalize_scene_breaks(blocks: list) -> list:
         kept.append(block)
     while kept and _is_scene_break(kept[-1]):
         kept.pop()
+    if chapter_edge and kept:
+        _clear_leading_page_break(kept[0])
     return kept
 
 
@@ -3470,7 +3614,9 @@ def _preserved_paragraph(runs: list, kind: str, align: str,
                          inset: str = "",
                          shaded: bool = False,
                          bordered: bool = False,
-                         clear: str = "") -> EpubParagraph | None:
+                         clear: str = "",
+                         page_break_before: bool = False
+                         ) -> EpubParagraph | None:
     """One paragraph whose line breaks are the author's (see
     ``_paragraph_from_runs``): the runs cleaned with their
     breaks kept, joined exactly as authored — no separator
@@ -3530,7 +3676,7 @@ def _preserved_paragraph(runs: list, kind: str, align: str,
         direction=direction, indent=indent,
         white_space=white_space, line_height=line_height,
         inset=inset, shaded=shaded, bordered=bordered,
-        clear=clear)
+        clear=clear, page_break_before=page_break_before)
 
 
 def _paragraph_from_runs(runs: list, kind: str = "p",
@@ -3543,7 +3689,9 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
                          inset: str = "",
                          shaded: bool = False,
                          bordered: bool = False,
-                         clear: str = "") -> EpubParagraph | None:
+                         clear: str = "",
+                         page_break_before: bool = False
+                         ) -> EpubParagraph | None:
     """One paragraph from raw (text, href-or-None, emphasis) runs,
     or None when the runs hold no words. The paragraph's plain
     text is the runs cleaned together, exactly as before links
@@ -3581,7 +3729,7 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
             runs, kind, align, list_info, direction, indent,
             white_space if white_space in _PRESERVED_WHITE_SPACES
             else "pre", line_height, inset, shaded, bordered,
-            clear)
+            clear, page_break_before)
     if any(_LINE_BREAK in raw for raw, _, _ in runs):
         lines: list = [[]]
         for raw, href, emphasis in runs:
@@ -3620,7 +3768,8 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
             list_style=list_info[3] if len(list_info) > 3 else "",
             direction=direction, indent=indent,
             line_height=line_height, inset=inset, shaded=shaded,
-            bordered=bordered, clear=clear)
+            bordered=bordered, clear=clear,
+            page_break_before=page_break_before)
     segments = []
     # The whitespace between one cleaned run and the next, so a
     # separating space is stated once — and so source formatting
@@ -3690,7 +3839,8 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
         list_style=list_info[3] if len(list_info) > 3 else "",
         direction=direction, indent=indent,
         line_height=line_height, inset=inset, shaded=shaded,
-        bordered=bordered, clear=clear)
+        bordered=bordered, clear=clear,
+        page_break_before=page_break_before)
 
 
 def _span(value, cap: int) -> int:
@@ -3790,7 +3940,8 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
                 white_space: str = "",
                 line_height: str = "",
                 inset: str = "", shaded: bool = False, bordered: bool = False,
-                clear_holder: list | None = None) -> None:
+                clear_holder: list | None = None,
+                page_break_holder: list | None = None) -> None:
     runs: list = []
 
     def flush_runs() -> None:
@@ -3807,13 +3958,18 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
         # A pending clear (a cleared container's, an empty
         # spacer's) is carried to the first text block made
         # here and consumed there; a flush that makes no
-        # paragraph leaves it pending for the next block.
+        # paragraph leaves it pending for the next block. A
+        # pending page break is carried and consumed the
+        # same way.
         paragraph = _paragraph_from_runs(
             runs, kind, align, list_info, direction, indent,
             white_space, line_height, inset, shaded, bordered,
-            clear_holder[0] if clear_holder else "")
+            clear_holder[0] if clear_holder else "",
+            bool(page_break_holder and page_break_holder[0]))
         if paragraph is not None and clear_holder:
             clear_holder[0] = ""
+        if paragraph is not None and page_break_holder:
+            page_break_holder[0] = False
         if paragraph is not None and pending is not None:
             pending[2] = True
         if paragraph is not None:
@@ -4332,7 +4488,51 @@ def _blocks_from_xml(root: ElementTree.Element,
                 visible: bool = True,
                 details_depth: int = 0,
                 figure_depth: int = 0,
-                clear_holder: list | None = None) -> list:
+                clear_holder: list | None = None,
+                page_break_holder: list | None = None) -> list:
+        # A stated ``break-after`` is pending only once the
+        # element's own blocks are made, however many it
+        # held, so it is noted here around the collecting
+        # below; a hidden, collapsed, or skipped element
+        # states no break, as it shows nothing.
+        tag = _local_name(element.tag)
+        after = (
+            page_break_holder is not None
+            and tag in _PAGE_BREAK_TAGS
+            and tag not in _SKIP_TAGS
+            and not _element_hidden(element, rules)
+            and not (tag in _COLLAPSE_TAGS
+                     and _element_visibility(element, rules)
+                     == "collapse")
+            and _page_break(element.get("style"), rules, tag,
+                            element.get("class"),
+                            element.get("id"),
+                            "after") == "page")
+        blocks = collect_inner(
+            element, context, align, emphasis, list_ctx,
+            pending, indent, white_space, line_height, inset,
+            shaded, bordered, visible, details_depth,
+            figure_depth, clear_holder, page_break_holder)
+        if after:
+            page_break_holder[0] = True
+        return blocks
+
+    def collect_inner(element: ElementTree.Element, context: str = "p",
+                align: str = "",
+                emphasis: frozenset = frozenset(),
+                list_ctx: list | None = None,
+                pending: list | None = None,
+                indent: str = "",
+                white_space: str = "",
+                line_height: str = "",
+                inset: str = "",
+                shaded: bool = False,
+                bordered: bool = False,
+                visible: bool = True,
+                details_depth: int = 0,
+                figure_depth: int = 0,
+                clear_holder: list | None = None,
+                page_break_holder: list | None = None) -> list:
         if _element_hidden(element, rules):
             # Hidden from the flow whole: a hidden list item
             # consumes no number, as in a browser.
@@ -4460,6 +4660,17 @@ def _blocks_from_xml(root: ElementTree.Element,
                 _clear(element.get("style"), rules, tag,
                        element.get("class"),
                        element.get("id")))
+        # A stated ``break-before`` joins the pending page
+        # break the same way, carried to the first text
+        # block inside (or, for an empty spacer, after) this
+        # element and consumed there (see _PAGE_BREAKS). A
+        # break on an inline element is not read.
+        if (page_break_holder is not None
+                and tag in _PAGE_BREAK_TAGS
+                and _page_break(element.get("style"), rules, tag,
+                                element.get("class"),
+                                element.get("id")) == "page"):
+            page_break_holder[0] = True
         if tag in ("ul", "ol"):
             # A new list counts from its own start; nested items
             # never consume the outer list's numbers. A reversed
@@ -4512,9 +4723,13 @@ def _blocks_from_xml(root: ElementTree.Element,
                 _resolve_kind("p", context), align,
                 direction=_stated_direction(emphasis),
                 inset=inset, shaded=shaded, bordered=bordered,
-                clear=clear_holder[0] if clear_holder else "")
+                clear=clear_holder[0] if clear_holder else "",
+                page_break_before=bool(
+                    page_break_holder and page_break_holder[0]))
             if paragraph is not None and clear_holder:
                 clear_holder[0] = ""
+            if paragraph is not None and page_break_holder:
+                page_break_holder[0] = False
             return ([paragraph] if paragraph is not None else []) + images
         if tag == "hr":
             return [_scene_break()] if visible else []
@@ -4566,20 +4781,23 @@ def _blocks_from_xml(root: ElementTree.Element,
                         buffer, blocks, content_context, align,
                         None, _stated_direction(emphasis),
                         indent, white_space, line_height, inset,
-                        shaded, bordered, clear_holder=clear_holder)
+                        shaded, bordered, clear_holder=clear_holder,
+                        page_break_holder=page_break_holder)
                     label_at = len(blocks)
                     label_blocks = collect(
                         child, "p", align, emphasis, None, None,
                         indent, white_space, line_height, inset,
                         shaded, bordered, visible,
                         child_details_depth, child_figure_depth,
-                            clear_holder=clear_holder)
+                            clear_holder=clear_holder,
+                            page_break_holder=page_break_holder)
                 elif child_tag == "hr":
                     _flush_flow(
                         buffer, blocks, content_context, align,
                         None, _stated_direction(emphasis),
                         indent, white_space, line_height, inset,
-                        shaded, bordered, clear_holder=clear_holder)
+                        shaded, bordered, clear_holder=clear_holder,
+                        page_break_holder=page_break_holder)
                     if _effective_visible(
                             _element_visibility(child, rules),
                             visible) and not _element_hidden(
@@ -4595,6 +4813,19 @@ def _blocks_from_xml(root: ElementTree.Element,
                                        rules, child_tag,
                                        child.get("class"),
                                        child.get("id")))
+                        # A page break the rule states is
+                        # carried past it the same way.
+                        if page_break_holder is not None and (
+                                _page_break(
+                                    child.get("style"), rules,
+                                    child_tag, child.get("class"),
+                                    child.get("id")) == "page"
+                                or _page_break(
+                                    child.get("style"), rules,
+                                    child_tag, child.get("class"),
+                                    child.get("id"),
+                                    "after") == "page"):
+                            page_break_holder[0] = True
                 elif (child_tag in _BLOCK_TAGS
                       or child_tag in ("table", "td", "th",
                                        "details", "summary",
@@ -4604,13 +4835,15 @@ def _blocks_from_xml(root: ElementTree.Element,
                         buffer, blocks, content_context, align,
                         None, _stated_direction(emphasis),
                         indent, white_space, line_height, inset,
-                        shaded, bordered, clear_holder=clear_holder)
+                        shaded, bordered, clear_holder=clear_holder,
+                        page_break_holder=page_break_holder)
                     blocks.extend(collect(
                         child, content_context, align, emphasis,
                         list_ctx, None, indent, white_space,
                         line_height, inset, shaded, bordered,
                         visible, child_details_depth,
-                        child_figure_depth, clear_holder=clear_holder))
+                        child_figure_depth, clear_holder=clear_holder,
+                            page_break_holder=page_break_holder))
                 elif child_tag in ("img", "image"):
                     image = (None if _element_hidden(child, rules)
                              or not _effective_visible(
@@ -4649,25 +4882,62 @@ def _blocks_from_xml(root: ElementTree.Element,
                               and child_tag in _CLEAR_TAGS
                               and not _element_hidden(
                                   child, rules) else "")
-                    if stated in _CLEAR_VALUES:
+                    # A page break this container states is
+                    # noted the same way: ``break-before``
+                    # pending for its own words (or the next
+                    # block, for an empty spacer),
+                    # ``break-after`` pending once its words
+                    # are flushed, for the block after it.
+                    break_before = (
+                        page_break_holder is not None
+                        and child_tag in _PAGE_BREAK_TAGS
+                        and not _element_hidden(child, rules)
+                        and _page_break(
+                            child.get("style"), rules, child_tag,
+                            child.get("class"),
+                            child.get("id")) == "page")
+                    break_after = (
+                        page_break_holder is not None
+                        and child_tag in _PAGE_BREAK_TAGS
+                        and not _element_hidden(child, rules)
+                        and _page_break(
+                            child.get("style"), rules, child_tag,
+                            child.get("class"), child.get("id"),
+                            "after") == "page")
+                    if stated in _CLEAR_VALUES or break_before:
                         _flush_flow(
                             buffer, blocks, content_context,
                             align, None,
                             _stated_direction(emphasis), indent,
                             white_space, line_height, inset,
                             shaded, bordered,
-                            clear_holder=clear_holder)
-                        clear_holder[0] = _union_clear(
-                            clear_holder[0], stated)
+                            clear_holder=clear_holder,
+                            page_break_holder=page_break_holder)
+                        if stated in _CLEAR_VALUES:
+                            clear_holder[0] = _union_clear(
+                                clear_holder[0], stated)
+                        if break_before:
+                            page_break_holder[0] = True
                     _inline_flow(child, buffer, emphasis=emphasis,
                                  rules=rules, visible=visible)
+                    if break_after:
+                        _flush_flow(
+                            buffer, blocks, content_context,
+                            align, None,
+                            _stated_direction(emphasis), indent,
+                            white_space, line_height, inset,
+                            shaded, bordered,
+                            clear_holder=clear_holder,
+                            page_break_holder=page_break_holder)
+                        page_break_holder[0] = True
                 if visible:
                     _append_text(buffer, child.tail or "",
                                  emphasis=emphasis)
             _flush_flow(buffer, blocks, content_context, align,
                         None, _stated_direction(emphasis), indent,
                         white_space, line_height, inset, shaded,
-                        bordered, clear_holder=clear_holder)
+                        bordered, clear_holder=clear_holder,
+                        page_break_holder=page_break_holder)
             if tag == "figure":
                 if not label_seen:
                     # No caption stated: not a group, the
@@ -4696,7 +4966,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         align, pending,
                         _stated_direction(emphasis), indent,
                         white_space, line_height, inset, shaded, bordered,
-                            clear_holder=clear_holder)
+                            clear_holder=clear_holder,
+                            page_break_holder=page_break_holder)
             return blocks
         # A container that is itself a list item or quotation lends
         # its kind to the paragraphs and loose words inside it.
@@ -4720,7 +4991,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                             pending if context == "li" else None,
                             _stated_direction(emphasis), indent,
                             white_space, line_height, inset,
-                            shaded, bordered, clear_holder=clear_holder)
+                            shaded, bordered, clear_holder=clear_holder,
+                            page_break_holder=page_break_holder)
                 if _effective_visible(
                         _element_visibility(child, rules),
                         visible) and not _element_hidden(
@@ -4736,6 +5008,19 @@ def _blocks_from_xml(root: ElementTree.Element,
                                    child_tag,
                                    child.get("class"),
                                    child.get("id")))
+                    # A page break the rule states is
+                    # carried past it the same way.
+                    if page_break_holder is not None and (
+                            _page_break(
+                                child.get("style"), rules,
+                                child_tag, child.get("class"),
+                                child.get("id")) == "page"
+                            or _page_break(
+                                child.get("style"), rules,
+                                child_tag, child.get("class"),
+                                child.get("id"),
+                                "after") == "page"):
+                        page_break_holder[0] = True
             elif (child_tag in _BLOCK_TAGS
                   or child_tag in ("table", "td", "th",
                                    "details", "summary",
@@ -4745,7 +5030,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                             pending if context == "li" else None,
                             _stated_direction(emphasis), indent,
                             white_space, line_height, inset, shaded, bordered,
-                                clear_holder=clear_holder)
+                                clear_holder=clear_holder,
+                                page_break_holder=page_break_holder)
                 blocks.extend(collect(
                     child, context, align, emphasis,
                     list_ctx, pending, indent,
@@ -4754,7 +5040,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                     details_depth + (1 if tag == "details"
                                      else 0),
                     figure_depth + (1 if tag == "figure"
-                                    else 0), clear_holder=clear_holder))
+                                    else 0), clear_holder=clear_holder,
+                            page_break_holder=page_break_holder))
             elif child_tag in ("img", "image"):
                 image = (None if _element_hidden(child, rules)
                          or not _effective_visible(
@@ -4790,18 +5077,51 @@ def _blocks_from_xml(root: ElementTree.Element,
                           and child_tag in _CLEAR_TAGS
                           and not _element_hidden(
                               child, rules) else "")
-                if stated in _CLEAR_VALUES:
+                # A page break this container states is
+                # noted the same way (see the group loop
+                # above).
+                break_before = (
+                    page_break_holder is not None
+                    and child_tag in _PAGE_BREAK_TAGS
+                    and not _element_hidden(child, rules)
+                    and _page_break(
+                        child.get("style"), rules, child_tag,
+                        child.get("class"),
+                        child.get("id")) == "page")
+                break_after = (
+                    page_break_holder is not None
+                    and child_tag in _PAGE_BREAK_TAGS
+                    and not _element_hidden(child, rules)
+                    and _page_break(
+                        child.get("style"), rules, child_tag,
+                        child.get("class"), child.get("id"),
+                        "after") == "page")
+                if stated in _CLEAR_VALUES or break_before:
                     _flush_flow(
                         buffer, blocks, context, align,
-                pending if context == "li" else None,
+                        pending if context == "li" else None,
                         _stated_direction(emphasis), indent,
                         white_space, line_height, inset,
                         shaded, bordered,
-                        clear_holder=clear_holder)
-                    clear_holder[0] = _union_clear(
-                        clear_holder[0], stated)
+                        clear_holder=clear_holder,
+                        page_break_holder=page_break_holder)
+                    if stated in _CLEAR_VALUES:
+                        clear_holder[0] = _union_clear(
+                            clear_holder[0], stated)
+                    if break_before:
+                        page_break_holder[0] = True
                 _inline_flow(child, buffer, emphasis=emphasis,
-                                 rules=rules, visible=visible)
+                             rules=rules, visible=visible)
+                if break_after:
+                    _flush_flow(
+                        buffer, blocks, context, align,
+                        pending if context == "li" else None,
+                        _stated_direction(emphasis), indent,
+                        white_space, line_height, inset,
+                        shaded, bordered,
+                        clear_holder=clear_holder,
+                        page_break_holder=page_break_holder)
+                    page_break_holder[0] = True
             if visible:
                 _append_text(buffer, child.tail or "",
                              emphasis=emphasis)
@@ -4809,7 +5129,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                     pending if context == "li" else None,
                     _stated_direction(emphasis), indent,
                     white_space, line_height, inset, shaded, bordered,
-                        clear_holder=clear_holder)
+                        clear_holder=clear_holder,
+                        page_break_holder=page_break_holder)
         return blocks
 
     if _element_hidden(root, rules):
@@ -4856,7 +5177,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                    white_space=seed_white_space,
                    line_height=seed_line_height,
                    inset=seed_inset,
-                   visible=seed_visible, clear_holder=[""])
+                   visible=seed_visible, clear_holder=[""],
+                   page_break_holder=[False])
 
 
 def _drop_title_heading(
@@ -4875,11 +5197,16 @@ def _drop_title_heading(
                 # starts the next text block below the float
                 # it was clearing.
                 clear = getattr(block, "clear", "")
-                if clear:
+                page_break = getattr(
+                    block, "page_break_before", False) is True
+                if clear or page_break:
                     for following in kept[position:]:
                         if isinstance(following, EpubParagraph):
-                            following.clear = _union_clear(
-                                clear, following.clear)
+                            if clear:
+                                following.clear = _union_clear(
+                                    clear, following.clear)
+                            if page_break:
+                                following.page_break_before = True
                             break
                 return kept
             return blocks
@@ -5035,6 +5362,16 @@ class _TextHTMLParser(HTMLParser):
         # block after it and consumed there, as in the XML
         # path (see _CLEARS).
         self._pending_clear = ""
+        # The page break stated by a container, an empty
+        # spacer, a table, a scene break, or a preceding
+        # block's ``break-after``, pending the same way (see
+        # _PAGE_BREAKS). Open elements that stated a
+        # ``break-after`` wait on a stack for their end tag
+        # (or an implied close, which defers the break past
+        # the flush that ends their words).
+        self._pending_page_break = False
+        self._page_break_after_stack: list = []
+        self._deferred_page_break_after = False
 
     def _is_visible_now(self, stated: str = "") -> bool:
         """Whether words here show: the html/body stated
@@ -5652,20 +5989,102 @@ class _TextHTMLParser(HTMLParser):
         # One element's stated clear joins the pending clear
         # the next text block carries. Inside a table nothing
         # is noted: a cell is one place in the grid, as in
-        # the XML path.
+        # the XML path. A stated page break is noted beside
+        # it: ``break-before`` joins the pending break, and
+        # ``break-after`` waits on the stack for the element
+        # to end (see _apply_page_break_after).
         if self._tables or self._caption_depth:
             return
         self._pending_clear = _union_clear(
             self._pending_clear,
             _clear(values.get("style"), self._css_rules, tag,
                    values.get("class"), values.get("id")))
+        if tag in _PAGE_BREAK_TAGS:
+            if _page_break(values.get("style"), self._css_rules,
+                           tag, values.get("class"),
+                           values.get("id")) == "page":
+                self._pending_page_break = True
+            self._page_break_after_stack.append((tag, _page_break(
+                values.get("style"), self._css_rules, tag,
+                values.get("class"), values.get("id"),
+                "after") == "page"))
+
+    def _apply_page_break_after(self, tag) -> None:
+        # An element ended (its end tag, read after the
+        # handling that flushed its words): a ``break-after``
+        # it or an unclosed element inside it stated is now
+        # pending for the next text block. Inside a table
+        # nothing was noted, so nothing applies there — the
+        # table's own break applies once it has closed.
+        if self._tables or self._caption_depth:
+            return
+        stack = self._page_break_after_stack
+        for position in range(len(stack) - 1, -1, -1):
+            if stack[position][0] == tag:
+                break
+        else:
+            return
+        stated = any(after for _tag, after in stack[position:])
+        del stack[position:]
+        if not stated:
+            return
+        if tag in ("aside", "nav", "header", "footer", "main"):
+            # Read as inline here, so its words may sit in
+            # the paragraph being built; flush them so the
+            # break lands before what follows it, not on
+            # the paragraph holding it.
+            self._flush()
+        self._pending_page_break = True
+
+    def _implied_page_break_after(self, tag) -> None:
+        # Sloppy HTML closes some elements by implication: a
+        # new block ends an unclosed paragraph, a new item
+        # the previous item. A ``break-after`` on an element
+        # closed that way is deferred past the flush that
+        # ends its words (see _flush), so it lands on the
+        # block after it, not on its own last block.
+        if self._tables or self._caption_depth:
+            return
+        if tag == "li":
+            closing = {"li", "p"}
+        elif tag in ("dt", "dd"):
+            closing = {"dt", "dd", "p"}
+        elif tag in (_BLOCK_TAGS | {
+                "div", "section", "article", "ul", "ol", "dl",
+                "table", "figure", "blockquote", "pre",
+                "details", "summary", "hr"}):
+            closing = {"p"}
+        else:
+            return
+        transparent = {"div", "section", "article", "aside",
+                       "nav", "header", "footer", "main",
+                       "blockquote", "address"}
+        stack = self._page_break_after_stack
+        last_closing = None
+        for position in range(len(stack) - 1, -1, -1):
+            entry_tag = stack[position][0]
+            if entry_tag in closing:
+                last_closing = position
+            elif entry_tag not in transparent:
+                break
+        if last_closing is None:
+            return
+        # Only through the outermost element the implication
+        # closes: a container below it (the div a new
+        # paragraph sits in) is still open.
+        stated = any(after for _tag, after
+                     in stack[last_closing:])
+        del stack[last_closing:]
+        if stated:
+            self._deferred_page_break_after = True
 
     def _push_block_entry(self, tag, values: dict) -> None:
         # A container's stated alignment/direction/indent/
         # white-space/leading/inset/shading/border, lent to
         # the blocks inside it as a div lends its own. Its
         # stated clear is pending for the first text block
-        # inside it, as in the XML path.
+        # inside it, as in the XML path, and its stated page
+        # break likewise.
         self._note_clear(tag, values)
         self._block_stack.append((tag, _alignment(
             values.get("style"), values.get("align"),
@@ -5717,9 +6136,17 @@ class _TextHTMLParser(HTMLParser):
             inset=self._effective_inset(),
             shaded=self._effective_shaded(),
             bordered=self._effective_bordered(),
-            clear=self._pending_clear)
+            clear=self._pending_clear,
+            page_break_before=self._pending_page_break)
         if paragraph is not None:
             self._pending_clear = ""
+            self._pending_page_break = False
+        if self._deferred_page_break_after:
+            # The flush that ended an implied-closed
+            # element's words: its ``break-after`` is
+            # pending now, for the next text block.
+            self._deferred_page_break_after = False
+            self._pending_page_break = True
         if paragraph is not None and pending is not None:
             pending[2] = True
         self._buffer = []
@@ -6126,6 +6553,7 @@ class _TextHTMLParser(HTMLParser):
                 else ("rt", "rb", "rtc"))
         if not self._skip_depth and not self._tables:
             self._close_groups_for_implied(tag)
+            self._implied_page_break_after(tag)
         if tag in ("html", "body"):
             # Kept for a direction stated there; the blocks
             # inside inherit it (see _document_direction).
@@ -6184,9 +6612,18 @@ class _TextHTMLParser(HTMLParser):
                     values.get("class"), values.get("id"))):
                 # The rule is shown bare; a clear it states is
                 # carried to the next text block, as in the
-                # XML path.
+                # XML path, and a page break it states
+                # likewise (a void element has no end to
+                # wait for, so before and after both carry).
                 self._emit_scene_break()
                 self._note_clear(tag, values)
+                if self._page_break_after_stack and (
+                        self._page_break_after_stack[-1][0]
+                        == "hr"):
+                    _tag, after = (
+                        self._page_break_after_stack.pop())
+                    if after:
+                        self._pending_page_break = True
         elif tag == "br" and not self._skip_depth:
             values = dict(attrs)
             if self._is_visible_now(_visibility(
@@ -6765,6 +7202,8 @@ class _TextHTMLParser(HTMLParser):
                     break
         else:
             self._pop_emphasis(tag)
+        if not self._skip_depth:
+            self._apply_page_break_after(tag)
 
     def _add_line_break(self) -> None:
         """A ``<br>`` where the words around it are going: the
@@ -6917,7 +7356,8 @@ def _chapter_from_bytes(data: bytes, fallback_title: str,
         parser.close()
         title = _clean_text(parser.title)[:MAX_CHAPTER_TITLE]
         blocks = _normalize_scene_breaks(
-            _drop_title_heading(title, parser.blocks))
+            _drop_title_heading(title, parser.blocks),
+            chapter_edge=True)
         return EpubChapter(
             title=title or fallback_title,
             paragraphs=[b for b in blocks if isinstance(b, str)],
@@ -6945,7 +7385,7 @@ def _chapter_from_bytes(data: bytes, fallback_title: str,
     # and manifest, and a dropped one vanishes from the flow.
     blocks = _normalize_scene_breaks(_drop_title_heading(
         title,
-        _blocks_from_xml(root, rules)))
+        _blocks_from_xml(root, rules)), chapter_edge=True)
     return EpubChapter(
         title=title or fallback_title,
         paragraphs=[b for b in blocks if isinstance(b, str)],
@@ -7172,7 +7612,8 @@ def extract_epub_text(data: bytes) -> EpubText:
                 image_count += 1
             chapter.images = vetted
             chapter.blocks = _normalize_scene_breaks(
-                _replace_images(kept, vetted_by_raw))
+                _replace_images(kept, vetted_by_raw),
+                chapter_edge=True)
             chapter.paragraphs = [
                 b for b in chapter.blocks if isinstance(b, str)]
             result.chapters.append(chapter)

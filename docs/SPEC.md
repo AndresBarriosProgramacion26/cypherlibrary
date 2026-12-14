@@ -583,7 +583,29 @@ consumed there and an empty spacer's to the next text
 block, no empty paragraph standing in the text; the
 logical ``inline-start``/``inline-end`` values and a clear
 inside a table are not read, and a clear with no text
-block after it in the chapter states nothing), and a
+block after it in the chapter states nothing), a stated
+CSS ``break-before``/``break-after`` of ``page`` (inline
+or stylesheet class under the same cascade; the part
+title a book starts on a fresh page, the section after a
+part's end; the legacy ``page-break-before``/
+``page-break-after`` of ``always`` read as aliases of the
+same property, in declaration order; carried as one bit
+on the first text block after the break, shown as a real
+page break where the reader is paged or printed and one
+fixed gap in the continuous column; ``auto``/``avoid``/
+``none`` stated, not absent, stating no forced break on
+that element; the page-side ``left``/``right``/``recto``/
+``verso`` values map to the same bit, which side of a
+spread not kept; the column/region values and
+``break-inside`` are not read; a container's
+``break-before`` is carried to its first text block and
+consumed there and an empty spacer's to the next text
+block, a ``break-after`` to the first text block after
+the element stating it, no empty paragraph standing in
+the text; a break before the chapter's first block or
+with no text block after it states nothing, consecutive
+stated breaks are one break, and a break inside a table
+or on an inline element is not read), and a
 stated CSS ``line-height`` (inline or
 stylesheet class under the same cascade; inherited from the
 html/body or a container, a stated ``normal`` or an ordinary

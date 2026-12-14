@@ -467,6 +467,22 @@ def _clear_declarations(block: object) -> list:
     return []
 
 
+def _page_break_declarations(block: object) -> list:
+    """The block's stated page break as fixed style
+    declarations: the part title the book starts on a
+    fresh page stands apart from what precedes it — a real
+    page break where the reader is paged or printed, and
+    one fixed gap in the continuous column, where
+    ``break-before`` alone would show nothing. Extraction
+    already reduces the break to one bit and never keeps
+    any CSS text; this checks again (the bit itself, not
+    mere truthiness) so the declarations are uninjectable
+    by construction, whatever a hand-built block carries."""
+    if getattr(block, "page_break_before", False) is True:
+        return ["break-before:page", "margin-top:3em"]
+    return []
+
+
 def _align_attr(block: object) -> str:
     """The block's stated alignment, first-line indent, and
     preserved line breaks as one style attribute, or "".
@@ -489,6 +505,7 @@ def _align_attr(block: object) -> str:
     declarations.extend(_shaded_declarations(block))
     declarations.extend(_bordered_declarations(block))
     declarations.extend(_clear_declarations(block))
+    declarations.extend(_page_break_declarations(block))
     declarations.extend(_break_declarations(block))
     if declarations:
         return ' style="' + ";".join(declarations) + '"'
@@ -1252,6 +1269,8 @@ class Reader:
                             _bordered_declarations(block))
                         declarations.extend(
                             _clear_declarations(block))
+                        declarations.extend(
+                            _page_break_declarations(block))
                         declarations.extend(
                             _break_declarations(block))
                         list_style = getattr(

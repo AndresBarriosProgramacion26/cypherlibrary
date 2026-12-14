@@ -472,7 +472,8 @@ says plainly which is which.
   ``text-transform``/``font-variant``/``font-variant-caps``/
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
-  ``float``/``clear``/``line-height``/
+  ``float``/``clear``/``break-before``/``break-after``/
+  ``page-break-before``/``page-break-after``/``line-height``/
   ``display``/``visibility``/``opacity`` and the
   margin/padding longhands
   properties
@@ -519,7 +520,15 @@ says plainly which is which.
   clear inside a table are not read, and an empty cleared
   spacer lends its clear to the next text block instead of
   standing as an empty paragraph a hostile chapter could
-  flood the flow with), and ``line-height`` declarations
+  flood the flow with), and ``break-before``/
+  ``break-after`` declarations (the legacy
+  ``page-break-*`` aliases included) reduced to one bit
+  on the first text block after the break (only whether a
+  fresh page is stated is kept, so no CSS text reaches
+  the page and a hostile chapter cannot flood the flow
+  with empty spacer paragraphs; the column/region values,
+  ``break-inside``, and a break inside a table are not
+  read), and ``line-height`` declarations
   reduced to one fixed tight/loose leading each (the stated
   value never kept; absolute lengths are not read), and
   margin/padding declarations reduced to which inline sides
