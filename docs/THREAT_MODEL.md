@@ -488,7 +488,8 @@ says plainly which is which.
   ``font-style``/``font-weight``/``text-decoration``/
   ``text-decoration-line``/``text-decoration-style``/
   ``text-decoration-thickness``/
-  ``text-decoration-color``/``text-transform``/``font-variant``/``font-variant-caps``/
+  ``text-decoration-color``/
+  ``text-decoration-skip-ink``/``text-transform``/``font-variant``/``font-variant-caps``/
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
   ``font-stretch``/``hyphens``/``overflow-wrap``/``word-wrap``/``word-break``/``writing-mode``/
@@ -533,7 +534,8 @@ says plainly which is which.
   ``combine-all``, ``combine-none``,
   ``combine-digits-2``, ``combine-digits-3``,
   ``combine-digits-4``,
-  ``decoration-color:<colour>``, ``lang:<tag>``}
+  ``decoration-color:<colour>``,
+  ``decoration-skip-ink-none``, ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -574,6 +576,17 @@ says plainly which is which.
   and emits only the one fixed declaration it names, on
   the element carrying the line, so no CSS text from
   the book reaches the page),
+  ``text-decoration-skip-ink`` declarations reduced to
+  ``none`` alone (``auto`` switching an enclosing
+  ``none`` back to the usual breaking around
+  descenders; ``all``/``inherit``/``unset``/``initial``,
+  functional values, and vendor-prefixed spellings not
+  read, an unread value stating nothing while the line
+  beside it still shows; the reader re-checks the one
+  marker by exact membership and emits only the one
+  fixed declaration it names, on the element carrying
+  the line, so no CSS text from the book reaches the
+  page),
   ``font-style``/``font-weight`` declarations reduced to
   on/off states, ``text-transform`` declarations reduced
   to one of three fixed showings, and ``font-variant``/

@@ -42,7 +42,8 @@ float/clear/page-break/break-inside/orphans/widows/
 text-align-last/columns/font-stretch/hyphens/
 overflow-wrap/word-break/
 text-decoration-style/text-decoration-thickness/
-text-decoration-color/language/
+text-decoration-color/text-decoration-skip-ink/
+language/
 writing-mode/text-orientation/text-combine-upright
 reading
 that keeps pull quotes beside the prose, the heading
@@ -89,7 +90,12 @@ shorthand) keeping them in the book's stated colour —
 reduced to one canonical allowlisted named colour,
 ``transparent``, or ``#rrggbb`` hex value — while a
 nested ``currentcolor`` returns them to the usual
-colour and functional colours are not read, the
+colour and functional colours are not read, a stated
+``text-decoration-skip-ink: none`` keeping them drawn
+through descenders instead of breaking around them
+while a nested ``auto`` returns them to the usual
+breaking and ``all``/``inherit``/``unset`` and
+functional values are not read, the
 read page
 stating the work's catalog language — when the records
 agree on a usable tag — and a passage stating its own
@@ -546,7 +552,24 @@ that a work they care about has enough copies. Those are the product.
   (``rgb()``/``hsl()``/``var()``/``url()``), alpha hex
   forms, and ``inherit``/``unset`` are not read — an
   unread longhand colour states nothing while the line
-  beside it still shows. ``<mark>``
+  beside it still shows. Decoration skip-ink done
+  (2026-12-14): a stated CSS
+  ``text-decoration-skip-ink: none`` (inline or
+  stylesheet class under the same cascade) keeps the
+  book's lines drawn through descenders instead of
+  breaking around them, carried as the allowlisted
+  word ``decoration-skip-ink-none`` and shown as the
+  one fixed declaration it names on the element
+  carrying the line, composing with a stated style,
+  thickness, and colour; a nested stated ``auto``
+  returns the words to the usual breaking, while
+  ``all``/``inherit``/``unset``/``initial``, functional
+  values (``var()``/``calc()``/``url()``), and
+  vendor-prefixed spellings are not read — an unread
+  value states nothing while the line beside it still
+  shows — and the ``text-decoration`` shorthand names
+  no skip-ink choice, so it states nothing about it.
+  ``<mark>``
   (highlighted text) and ``<q>`` (an inline quotation) keep
   their meaning the same way, as the allowlisted words
   ``mark``/``q``; a ``cite`` attribute is never read, and the

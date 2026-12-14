@@ -348,7 +348,12 @@ class EpubEmphasis:
     book draws its lines in, kept only as a canonical
     allowlisted named colour, ``transparent``, or a
     ``#rrggbb`` hex value; a stated ``currentcolor`` is the
-    usual colour again and rides as no word), ``upper``/``lower``/
+    usual colour again and rides as no word),
+    ``decoration-skip-ink-none`` for a stated CSS
+    ``text-decoration-skip-ink: none`` (the line drawn
+    through descenders instead of breaking around them; a
+    stated ``auto`` is the usual breaking again and rides
+    as no word), ``upper``/``lower``/
     ``capitalize`` for a stated CSS ``text-transform``, and
     ``small-caps``/``all-small-caps`` for a stated CSS
     ``font-variant``/``font-variant-caps``, ``spaced`` for a
@@ -600,7 +605,8 @@ _EMPHASIS_KINDS = frozenset(
      "decoration-thickness-006", "decoration-thickness-009",
      "decoration-thickness-013", "decoration-thickness-019",
      "decoration-thickness-028",
-     "decoration-thickness-from-font", "writing-vertical-rl",
+     "decoration-thickness-from-font",
+     "decoration-skip-ink-none", "writing-vertical-rl",
      "writing-vertical-lr", "writing-horizontal-tb",
      "orientation-upright", "orientation-mixed",
      "orientation-sideways", "combine-all", "combine-none",
@@ -1012,6 +1018,46 @@ def _with_decoration_color(emphasis: frozenset,
     return result
 
 
+# The only decoration skip-ink choice a run may carry. A
+# book states ``text-decoration-skip-ink: none`` (the
+# underline drawn through descenders — a name, a link
+# set solid — instead of breaking around them), inline
+# or by class, on a container, a paragraph, or an inline
+# span, and a nested passage states its own the same
+# way; either way only this one word survives, so
+# nothing of the book's CSS text itself reaches the
+# page. ``auto`` is the breaking every decoration
+# starts with, so it rides as no word at all — it is
+# read only as the reset that takes an enclosing
+# ``none`` away, as ``solid`` resets the style and
+# ``currentcolor`` the colour. ``all`` (the stronger
+# breaking some books state), ``inherit``/``unset``,
+# functional values (``var()``, ``calc()``, ``url()``),
+# and vendor-prefixed spellings are not read: an unread
+# value states nothing, so the line beside it still
+# shows with the choice already carried. The
+# ``text-decoration`` shorthand names no skip-ink
+# choice, so it states nothing about it either. The
+# choice only shows where a line is drawn, but it is
+# carried wherever stated, as the style, thickness,
+# and colour are.
+_DECORATION_SKIP_INK_VALUES = {"none", "auto"}
+
+
+def _with_decoration_skip_ink(emphasis: frozenset,
+                              skip_ink: str) -> frozenset:
+    """``emphasis`` with its decoration skip-ink choice
+    replaced by a stated one ("" keeps the carried
+    choice, until a nested element states its own —
+    ``auto`` the stated reset back to the usual
+    breaking, riding as no word)."""
+    if skip_ink == "auto":
+        return emphasis - {"decoration-skip-ink-none"}
+    if skip_ink == "none":
+        return emphasis | {"decoration-skip-ink-none"}
+    return emphasis
+
+
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
     "sub": "sub", "sup": "sup", "code": "code", "small": "small",
@@ -1104,6 +1150,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   decoration_style: str = "",
                   decoration_thickness: str = "",
                   decoration_color: str = "",
+                  decoration_skip_ink: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -1163,6 +1210,10 @@ def _emphasis_for(tag: str, current: frozenset,
     (a canonical named/hex colour draws the run's lines
     in that colour, replacing any enclosing colour;
     ``currentcolor`` returns them to the usual colour), and a
+    stated CSS ``text-decoration-skip-ink`` the same way
+    (``none`` draws the run's lines through descenders,
+    replacing any enclosing choice; ``auto`` returns
+    them to the usual breaking around descenders), and a
     stated CSS ``writing-mode`` the same way
     (``vertical-rl``/``vertical-lr`` set the words in
     vertical columns; ``horizontal-tb`` returns words an
@@ -1256,6 +1307,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if decoration_color:
         result = _with_decoration_color(
             result, decoration_color)
+    if decoration_skip_ink:
+        result = _with_decoration_skip_ink(
+            result, decoration_skip_ink)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -2561,7 +2615,8 @@ class _CssAlignRule:
     ``font-style``, ``font-weight``, ``text-decoration``,
     ``text-decoration-line``, ``text-decoration-style``,
     ``text-decoration-thickness``,
-    ``text-decoration-color``, ``text-transform``,
+    ``text-decoration-color``,
+    ``text-decoration-skip-ink``, ``text-transform``,
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -2661,6 +2716,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                                _TEXT_DECORATION_LINE_VALUES),
                               ("text-decoration-style",
                                _DECORATION_STYLES),
+                              ("text-decoration-skip-ink",
+                               _DECORATION_SKIP_INK_VALUES),
                               ("text-transform",
                                _TEXT_TRANSFORMS),
                               ("font-variant",
@@ -4388,6 +4445,26 @@ def _decoration_color(style: str | None,
         if word.startswith("color-"):
             return word[len("color-"):]
     return ""
+
+
+def _decoration_skip_ink(style: str | None,
+                         rules: list | None = None,
+                         tag: str = "",
+                         class_attr: str | None = None,
+                         element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``text-decoration-skip-ink``, reduced to "none",
+    "auto", or "" when it states none this reader
+    honours, under the same cascade as alignment.
+    "auto" is stated, not absent: it returns lines an
+    enclosing element drew through descenders to the
+    usual breaking around them. The
+    ``text-decoration`` shorthand names no skip-ink
+    choice, so a shorthand beside it states nothing
+    about it."""
+    return _cascaded(style, "text-decoration-skip-ink",
+                     _DECORATION_SKIP_INK_VALUES, rules, tag,
+                     class_attr, element_id)
 
 
 def _writing_mode(style: str | None,
@@ -6870,6 +6947,9 @@ def _inline_flow(
         decoration_color=_decoration_color(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        decoration_skip_ink=_decoration_skip_ink(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -6994,6 +7074,9 @@ def _cell_runs(element, images: list, href: str | None = None,
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
             decoration_color=_decoration_color(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
+            decoration_skip_ink=_decoration_skip_ink(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
@@ -7724,6 +7807,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             decoration_color=_decoration_color(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            decoration_skip_ink=_decoration_skip_ink(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -9443,7 +9529,9 @@ class _TextHTMLParser(HTMLParser):
         thickness likewise (dect-auto/dect-from-font/
         dect-<step>, auto the reset), and a stated decoration
         colour likewise (decc-<colour>, currentcolor the
-        reset), and a stated relative font-size
+        reset), and a stated decoration skip-ink likewise
+        (decsi-none/decsi-auto, auto the reset), and a
+        stated relative font-size
         likewise (fs-large/fs-small/fs-medium), and a stated
         float likewise (fl-float-left/fl-float-right/fl-none),
         while nested
@@ -9519,6 +9607,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("decc-"):
                 result = _with_decoration_color(
                     result, kind[5:])
+            elif kind.startswith("decsi-"):
+                result = _with_decoration_skip_ink(
+                    result, kind[6:])
             elif kind == "ff-mono":
                 result = result | {"mono"}
             elif kind == "ff-other":
@@ -9643,6 +9734,12 @@ class _TextHTMLParser(HTMLParser):
         if decoration_color:
             self._emphasis_stack.append(
                 (tag, f"decc-{decoration_color}"))
+        decoration_skip_ink = _decoration_skip_ink(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if decoration_skip_ink:
+            self._emphasis_stack.append(
+                (tag, f"decsi-{decoration_skip_ink}"))
         writing_mode = _writing_mode(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))

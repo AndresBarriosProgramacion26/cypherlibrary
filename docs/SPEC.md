@@ -587,7 +587,25 @@ colour states nothing while the line beside it still
 shows, and a shorthand naming one states nothing; the
 colour shows only where a line is drawn, and the
 shorthand's resetting of the longhands it omits is not
-modelled), and a stated CSS
+modelled), a stated CSS ``text-decoration-skip-ink``
+of ``none`` (inline or stylesheet class under the same
+cascade; carried as ``decoration-skip-ink-none`` on the
+run, links and table cells included, shown as the one
+fixed declaration it names on the element carrying the
+line, composing with a stated style, thickness, and
+colour, no CSS text from the book kept; carried from a
+container around the prose until a nested element
+states its own and restored after it, ``auto`` stated,
+not absent, returning words an enclosing element drew
+through descenders to the usual breaking around them;
+``all``/``inherit``/``unset``/``initial``, functional
+values (``var()``/``calc()``/``url()`` and the rest),
+and vendor-prefixed spellings are not read — an unread
+value states nothing while the line beside it still
+shows; the choice shows only where a line is drawn,
+and the ``text-decoration`` shorthand names no
+skip-ink choice, so it states nothing about it), and a
+stated CSS
 ``vertical-align`` of ``super``/``sub``/``baseline`` (inline or
 stylesheet class, same cascade as alignment; lengths,
 percentages, and table-cell values are not read; a stated

@@ -246,6 +246,7 @@ def _emphasized_html(escaped: str, emphasis: object,
     "decoration-thickness-009", "decoration-thickness-013",
     "decoration-thickness-019", "decoration-thickness-028",
     "decoration-thickness-from-font",
+    "decoration-skip-ink-none",
     "writing-vertical-rl", "writing-vertical-lr",
     "writing-horizontal-tb", "orientation-upright",
     "orientation-mixed", "orientation-sideways",
@@ -286,6 +287,7 @@ def _emphasized_html(escaped: str, emphasis: object,
                               "decoration-thickness-019",
                               "decoration-thickness-028",
                               "decoration-thickness-from-font",
+                              "decoration-skip-ink-none",
                               "writing-vertical-rl",
                               "writing-vertical-lr",
                               "writing-horizontal-tb",
@@ -306,14 +308,18 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = f"<code>{escaped}</code>"
     if "small" in kinds:
         escaped = f"<small>{escaped}</small>"
-    # A stated decoration style, thickness, and colour are
-    # shown from the fixed declarations they name, on the
-    # very elements carrying the lines — none of
+    # A stated decoration style, thickness, colour, and
+    # skip-ink choice are shown from the fixed
+    # declarations they name, on the very elements
+    # carrying the lines — none of
     # ``text-decoration-style``,
     # ``text-decoration-thickness``, or
     # ``text-decoration-color`` inherits, so a wrapper
     # around a ``<u>`` would leave its line plain, at the
-    # usual weight, and in the usual colour. Extraction
+    # usual weight, and in the usual colour; the
+    # skip-ink choice rides the same element, so the
+    # line drawn there is the line that does not break
+    # around descenders. Extraction
     # states at most one of each; a hand-built run
     # carrying several gets the first in these fixed
     # orders (the first usable colour in sorted order).
@@ -348,6 +354,13 @@ def _emphasized_html(escaped: str, emphasis: object,
         if color and color != "currentcolor")
     decoration_color = (decoration_colors[0]
                         if decoration_colors else "")
+    # The one skip-ink marker re-validates by exact
+    # membership above: only it can produce the fixed
+    # declaration, whatever else a hand-built run
+    # carries.
+    decoration_skip_ink = (
+        "none" if "decoration-skip-ink-none" in kinds
+        else "")
     line_declarations = []
     if decoration_style:
         line_declarations.append(
@@ -359,6 +372,10 @@ def _emphasized_html(escaped: str, emphasis: object,
     if decoration_color:
         line_declarations.append(
             f"text-decoration-color: {decoration_color}")
+    if decoration_skip_ink:
+        line_declarations.append(
+            "text-decoration-skip-ink: "
+            f"{decoration_skip_ink}")
     line_style = (f' style="{"; ".join(line_declarations)}"'
                   if line_declarations else "")
     if "s" in kinds:
@@ -367,8 +384,8 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = f"<u{line_style}>{escaped}</u>"
     # A stated overline is shown from one fixed style, in
     # the stated decoration style, at the stated
-    # thickness, and in the stated colour when the book
-    # states them.
+    # thickness, in the stated colour, and with the
+    # stated skip-ink choice when the book states them.
     if "overline" in kinds:
         shown = (f"overline {decoration_style}"
                  if decoration_style else "overline")
@@ -381,11 +398,16 @@ def _emphasized_html(escaped: str, emphasis: object,
             declarations.append(
                 "text-decoration-color: "
                 f"{decoration_color}")
+        if decoration_skip_ink:
+            declarations.append(
+                "text-decoration-skip-ink: "
+                f"{decoration_skip_ink}")
         escaped = (f'<span style="{"; ".join(declarations)}">'
                    f"{escaped}</span>")
     if line_declarations and not kinds & {"s", "u",
                                           "overline", "ins"}:
-        # A style, thickness, or colour stated with no line of its
+        # A style, thickness, colour, or skip-ink choice
+        # stated with no line of its
         # own (the line sits on an enclosing element the
         # flat run does not carry, or on the reader's own
         # link underline): shown as the fixed declarations
@@ -402,7 +424,7 @@ def _emphasized_html(escaped: str, emphasis: object,
         if word in kinds:
             # ``<ins>`` carries an underline of its own, so
             # it takes the stated decoration style,
-            # thickness, and colour too.
+            # thickness, colour, and skip-ink choice too.
             attr = line_style if word == "ins" else ""
             escaped = f"<{word}{attr}>{escaped}</{word}>"
     # A stated text-transform is shown, not rewritten: the words
