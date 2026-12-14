@@ -1836,10 +1836,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "collection":
         if args.collection_command == "list":
+            # IDs from the node's dict keys, never re-hashed from
+            # each listed collection's whole work list (see Node).
             currents = sorted(
-                node.current_collections(),
-                key=lambda c: c.name.lower())
-            for collection in currents:
+                node.current_collection_items(),
+                key=lambda item: item[1].name.lower())
+            for collection_id, collection in currents:
                 version = (f"v{collection.version}"
                            if collection.series else "unversioned")
                 print(f"{_printable(collection.name)} ({version}, "
@@ -1849,17 +1851,18 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  series: {collection.series}")
                     print(f"  follow: {collection.follow_id}  "
                           f"(put this in 'policy set --collection')")
-                print(f"  version id: {collection.collection_id}")
-            for leaders in node.collection_forks():
-                print(f"FORKED: {_printable(leaders[0].name)} series "
-                      f"{leaders[0].series} has {len(leaders)} "
-                      f"different signed v{leaders[0].version} "
+                print(f"  version id: {collection_id}")
+            forks = node.collection_fork_items()
+            for leaders in forks:
+                print(f"FORKED: {_printable(leaders[0][1].name)} series "
+                      f"{leaders[0][1].series} has {len(leaders)} "
+                      f"different signed v{leaders[0][1].version} "
                       "collections; none counts as current until the "
                       "curator publishes a new series.")
-                for leader in leaders:
-                    print(f"  fork: {leader.collection_id} "
+                for leader_id, leader in leaders:
+                    print(f"  fork: {leader_id} "
                           f"({len(leader.work_ids)} work(s))")
-            if not currents and not node.collection_forks():
+            if not currents and not forks:
                 print("No collections on this shelf yet.")
             return 0
         if args.collection_command == "publish":

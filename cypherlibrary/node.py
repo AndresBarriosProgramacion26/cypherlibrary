@@ -1239,35 +1239,90 @@ class Node:
         return collection
 
     # -- collection versions -------------------------------------------
+    # The *_items variants carry each collection's ID from the dict
+    # key it is held under. ``collection_id`` is a canonical-JSON
+    # hash of the whole signed payload, work list included, so a
+    # page or listing that asks every shown collection for its ID
+    # re-hashes up to 10,000 work IDs per collection -- reproduced:
+    # 100 collections at the cap cost ~0.7 s on every reader
+    # collections/curator page and ~0.7 s to sort a 100-version
+    # history, paid again identically on every reload. Every write
+    # path (load, add, bundle import) keys ``self.collections`` by
+    # the computed ID, so the key *is* the ID; a collection
+    # hand-planted in memory under a wrong key is listed under
+    # that key (which is also the key its page resolves by), and
+    # cannot persist that way, since collections.json is a list
+    # and load re-keys by ID.
+    def collection_history_items(
+        self, curator: str, series: str
+    ) -> list[tuple[str, Collection]]:
+        """Every held version of one curator's series, oldest
+        first, as (collection ID, collection) pairs."""
+        return sorted(
+            ((cid, c) for cid, c in self.collections.items()
+             if c.curator == curator and c.series == series and series),
+            key=lambda item: (item[1].version, item[1].created_at,
+                              item[0]),
+        )
+
     def collection_history(
         self, curator: str, series: str
     ) -> list[Collection]:
         """Every held version of one curator's series, oldest first."""
-        return sorted(
-            (c for c in self.collections.values()
-             if c.curator == curator and c.series == series and series),
-            key=lambda c: (c.version, c.created_at, c.collection_id),
-        )
+        return [c for _, c in self.collection_history_items(
+            curator, series)]
+
+    def collection_fork_items(
+        self,
+    ) -> list[list[tuple[str, Collection]]]:
+        """Forked series (see ``collection_forks``) as
+        (collection ID, collection) pairs, leaders sorted by ID."""
+        by_series: dict[
+            tuple[str, str], list[tuple[str, Collection]]] = {}
+        for cid, collection in self.collections.items():
+            if collection.series:
+                by_series.setdefault(
+                    (collection.curator, collection.series), []
+                ).append((cid, collection))
+        forks = []
+        for versions in by_series.values():
+            top = max(c.version for _, c in versions)
+            leaders = [item for item in versions
+                       if item[1].version == top]
+            if len(leaders) > 1:
+                forks.append(sorted(leaders, key=lambda item: item[0]))
+        return forks
 
     def collection_forks(self) -> list[list[Collection]]:
         """Series whose highest version arrived as two different
         signed collections (the curator signed twice at one version,
         or a stolen key did). There is no honest winner: the fork is
         reported, and no version of it counts as current."""
-        by_series: dict[tuple[str, str], list[Collection]] = {}
-        for collection in self.collections.values():
-            if collection.series:
-                by_series.setdefault(
-                    (collection.curator, collection.series), []
-                ).append(collection)
-        forks = []
-        for versions in by_series.values():
-            top = max(c.version for c in versions)
-            leaders = [c for c in versions if c.version == top]
-            if len(leaders) > 1:
-                forks.append(sorted(
-                    leaders, key=lambda c: c.collection_id))
-        return forks
+        return [[c for _, c in leaders]
+                for leaders in self.collection_fork_items()]
+
+    def current_collection_items(
+        self,
+    ) -> list[tuple[str, Collection]]:
+        """Current collections (see ``current_collections``) as
+        (collection ID, collection) pairs."""
+        forked = {
+            (leaders[0][1].curator, leaders[0][1].series)
+            for leaders in self.collection_fork_items()
+        }
+        current: dict[tuple[str, str], tuple[str, Collection]] = {}
+        legacy: list[tuple[str, Collection]] = []
+        for cid, collection in self.collections.items():
+            if not collection.series:
+                legacy.append((cid, collection))
+                continue
+            key = (collection.curator, collection.series)
+            if key in forked:
+                continue
+            held = current.get(key)
+            if held is None or collection.version > held[1].version:
+                current[key] = (cid, collection)
+        return legacy + list(current.values())
 
     def current_collections(self) -> list[Collection]:
         """The version of each list a reader should see: the highest
@@ -1275,23 +1330,7 @@ class Node:
         (each its own list). A forked series contributes nothing —
         picking a winner by arrival order would let whoever syncs
         first decide what followers pin."""
-        forked = {
-            (leaders[0].curator, leaders[0].series)
-            for leaders in self.collection_forks()
-        }
-        current: dict[tuple[str, str], Collection] = {}
-        legacy: list[Collection] = []
-        for collection in self.collections.values():
-            if not collection.series:
-                legacy.append(collection)
-                continue
-            key = (collection.curator, collection.series)
-            if key in forked:
-                continue
-            held = current.get(key)
-            if held is None or collection.version > held.version:
-                current[key] = collection
-        return legacy + list(current.values())
+        return [c for _, c in self.current_collection_items()]
 
     def find_collection(self, target: str) -> Collection | None:
         """Resolve a collection ID, or a series ID to its current

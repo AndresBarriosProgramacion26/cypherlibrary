@@ -868,3 +868,24 @@ audit — that remains a v1.0 roadmap item.
   collection hand-planted in memory under a wrong key is not
   found by exact ID -- it cannot persist that way, since
   `collections.json` is a list and load re-keys by ID.
+
+- **Collection listings re-hashed every collection shown
+  (collection-listing hardening, 2026-12-14).** The reader
+  collections/curator pages, the collection page's history links,
+  and `collection list` asked every shown collection for its
+  `collection_id` -- a canonical-JSON hash of the whole signed
+  payload, work list included -- and `collection_history` /
+  `collection_forks` sorted by it. Reproduced: 100 collections
+  at the 10,000-work cap cost ~0.7 s per collections or curator
+  page, and a 100-version history of such collections ~0.7 s to
+  sort, paid again identically on every reload. Fix: `*_items`
+  variants on the node carry each collection's ID from the dict
+  key it is held under (every write path keys the dict by the
+  computed ID), and the reader/CLI listings use them; the plain
+  variants keep their answers. Differential tests pin the items
+  to naive ID derivation, with timing regressions
+  (`tests/test_collection_listing_hardening.py`). Remaining: a
+  collection hand-planted in memory under a wrong key is listed
+  under that key -- which is also the key its page resolves by;
+  it cannot persist that way, since `collections.json` is a list
+  and load re-keys by ID.

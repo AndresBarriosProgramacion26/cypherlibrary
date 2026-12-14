@@ -1543,27 +1543,30 @@ class Reader:
     def collections_page(self) -> bytes:
         # Current version of each series only: older versions are
         # history on the collection's own page, not rival lists.
+        # IDs come from the node's dict keys, never re-hashed from
+        # each shown collection's whole work list (see Node).
         collections = sorted(
-            self.node.current_collections(), key=lambda c: c.name.lower()
+            self.node.current_collection_items(),
+            key=lambda item: item[1].name.lower()
         )[:MAX_RESULTS]
         items = "".join(
             "<div class=\"work\">"
-            f"<a href=\"/collection/{quote(c.collection_id)}\">{_esc(c.name)}</a>"
+            f"<a href=\"/collection/{quote(cid)}\">{_esc(c.name)}</a>"
             f" <span class=\"meta\">{len(c.work_ids)} work(s)"
             f"{f', version {c.version}' if c.series else ''}, by "
             f"<a href=\"/curator/{quote(c.curator)}\">{_esc(c.curator_pseudonym)}</a></span>"
             f"{'<div>' + _esc(c.description) + '</div>' if c.description else ''}</div>"
-            for c in collections
+            for cid, c in collections
         )
-        for leaders in self.node.collection_forks():
+        for leaders in self.node.collection_fork_items():
             links = ", ".join(
-                f"<a href=\"/collection/{quote(c.collection_id)}\">"
+                f"<a href=\"/collection/{quote(cid)}\">"
                 f"v{c.version} ({len(c.work_ids)} work(s))</a>"
-                for c in leaders
+                for cid, c in leaders
             )
             items += (
                 "<div class=\"work\">"
-                f"{_esc(leaders[0].name)} "
+                f"{_esc(leaders[0][1].name)} "
                 "<span class=\"badge\">forked</span>"
                 "<div class=\"meta\">Two different signed versions "
                 "claim to be the newest; neither is shown as current. "
@@ -1593,10 +1596,11 @@ class Reader:
             f"{len(collection.work_ids)} work(s){version}</p>"
         )
         if collection.series:
-            history = self.node.collection_history(
+            history = self.node.collection_history_items(
                 collection.curator, collection.series)
             leaders = [
-                c for c in history if c.version == history[-1].version
+                item for item in history
+                if item[1].version == history[-1][1].version
             ]
             current = leaders[0] if len(leaders) == 1 else None
             if current is None:
@@ -1604,16 +1608,16 @@ class Reader:
                     "<p class=\"meta\">This list is <strong>forked</strong>: "
                     "another signed version claims the same newest "
                     "version, so neither counts as current.</p>")
-            elif current.collection_id != collection.collection_id:
+            elif current[0] != collection_id:
                 parts.append(
                     "<p class=\"meta\">This is an older version. "
-                    f"<a href=\"/collection/{quote(current.collection_id)}\">"
-                    f"Version {current.version}</a> is current.</p>")
+                    f"<a href=\"/collection/{quote(current[0])}\">"
+                    f"Version {current[1].version}</a> is current.</p>")
             if len(history) > 1:
                 links = ", ".join(
-                    f"<a href=\"/collection/{quote(c.collection_id)}\">"
+                    f"<a href=\"/collection/{quote(cid)}\">"
                     f"v{c.version}</a>"
-                    for c in history
+                    for cid, c in history
                 )
                 parts.append(
                     f"<p class=\"meta\">History: {links}. "
@@ -1632,21 +1636,22 @@ class Reader:
     def curator_page(self, curator: str) -> bytes | None:
         records = [r for r in self.node.records.values() if r.curator == curator]
         collections = [
-            c for c in self.node.current_collections()
-            if c.curator == curator
+            item for item in self.node.current_collection_items()
+            if item[1].curator == curator
         ]
         if not collections:
             # A curator whose only list is forked still has a page.
             collections = [
-                c for c in self.node.collections.values()
-                if c.curator == curator
+                item for item in self.node.collections.items()
+                if item[1].curator == curator
             ][:1]
         statement = self.node.key_statement_for(curator)
         if not records and not collections and statement is None:
             return None
         pseudonym = (
-            (records or collections)[0].curator_pseudonym
-            if records or collections else statement.curator_pseudonym
+            records[0].curator_pseudonym if records
+            else collections[0][1].curator_pseudonym if collections
+            else statement.curator_pseudonym
         )
         parts = [
             f"<h1>{_esc(pseudonym)}</h1>",
@@ -1682,8 +1687,8 @@ class Reader:
             parts.append(f"<p class=\"meta\">{banner}</p>")
         if collections:
             parts.append("<h2>Collections</h2>" + "".join(
-                f"<div class=\"work\"><a href=\"/collection/{quote(c.collection_id)}\">"
-                f"{_esc(c.name)}</a></div>" for c in collections
+                f"<div class=\"work\"><a href=\"/collection/{quote(cid)}\">"
+                f"{_esc(c.name)}</a></div>" for cid, c in collections
             ))
         if records:
             parts.append("<h2>Catalogued works</h2>" + "".join(
