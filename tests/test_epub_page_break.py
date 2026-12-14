@@ -9,7 +9,8 @@ the first text block after the break; ``auto``/``avoid``/
 ``none`` state no forced break, the page-side
 ``left``/``right``/``recto``/``verso`` values map to the
 same bit (no facing pages to keep parity for), the
-column/region values and ``break-inside`` are not read, a
+column/region values are not read (``break-inside`` is
+read, but states no forced break), a
 break inside a table or on an inline element is not read,
 and no CSS text reaches the page. A break does not
 inherit and the reader has no container box, so a
@@ -150,8 +151,9 @@ def test_cascade_and_unread_values():
     # Inline auto beats the normal rule (Um); sheet
     # !important beats a normal inline none (Dois); inline
     # !important avoid beats everything (Três); the
-    # column/region values and break-inside state nothing
-    # here (Quatro, Cinco, Seis); the page-side values map
+    # column/region values state no forced break, and
+    # neither does break-inside (Quatro, Cinco, Seis);
+    # the page-side values map
     # to the same break (Sete, Oito); the valid declaration
     # beside a hostile one counts (Nove); within one style
     # the last valid declaration wins, the legacy alias

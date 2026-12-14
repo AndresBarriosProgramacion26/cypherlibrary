@@ -596,8 +596,8 @@ fixed gap in the continuous column; ``auto``/``avoid``/
 ``none`` stated, not absent, stating no forced break on
 that element; the page-side ``left``/``right``/``recto``/
 ``verso`` values map to the same bit, which side of a
-spread not kept; the column/region values and
-``break-inside`` are not read; a container's
+spread not kept; the column/region values are not
+read; a container's
 ``break-before`` is carried to its first text block and
 consumed there and an empty spacer's to the next text
 block, a ``break-after`` to the first text block after
@@ -606,7 +606,25 @@ the text; a break before the chapter's first block or
 with no text block after it states nothing, consecutive
 stated breaks are one break, and a break inside a table
 or on an inline element is not read), a stated CSS
-``font-stretch`` (inline or stylesheet class under the
+``break-inside`` of ``avoid``/``avoid-page``/
+``avoid-column`` (inline or stylesheet class under the
+same cascade; the stanza, figure, quotation, row
+group, or cell a book asks not to split across pages
+or columns; the legacy ``page-break-inside`` of
+``avoid`` read as an alias of the same property, in
+declaration order; carried as the allowlisted word on
+the block, row, cell, or figure/section group, shown
+as the one fixed declaration it names where the reader
+is paged or printed; ``auto`` stated, not absent,
+resetting a stylesheet value on the same element;
+``avoid-region`` and a value on an inline element, on
+a block inside a cell, or on the chapter's html/body
+are not read; break-inside does not inherit and the
+reader has no container box, so a container's value is
+carried to each block inside it and each block is kept
+whole, though a break between two blocks of a
+multi-block container can still fall there), a stated
+CSS ``font-stretch`` (inline or stylesheet class under the
 same cascade; a condensed keyword or a percentage below
 normal width carried as ``condensed``, an expanded
 keyword or a percentage above it as ``expanded``, shown

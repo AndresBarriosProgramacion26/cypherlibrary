@@ -498,11 +498,16 @@ def _row_html(block: object, inner: str) -> str:
     """One table row: header cells as ``th``, plain cells as
     ``td``, each cell's segments escaped and linked exactly as a
     paragraph's are, with the book's bounded colspan/rowspan
-    kept so merged cells stay merged. A row built by hand
+    kept so merged cells stay merged and a stated
+    keep-together shown on the row and on each cell that
+    states one. A row built by hand
     without cells renders its text as one plain cell."""
     cells = getattr(block, "cells", [])
+    row_declarations = _break_inside_declarations(block)
+    row_style = (' style="' + ";".join(row_declarations) + '"'
+                 if row_declarations else "")
     if not cells:
-        return f"<tr><td>{inner}</td></tr>"
+        return f"<tr{row_style}><td>{inner}</td></tr>"
     rendered = []
     for cell in cells:
         tag = "th" if cell.header else "td"
@@ -520,11 +525,12 @@ def _row_html(block: object, inner: str) -> str:
         # A cell whose author broke its lines with ``<br>``
         # shows them at one fixed ``white-space:pre-line``
         # around its escaped text, as a paragraph does; a
-        # cell stating a writing mode (or a text
-        # orientation, or a text combine) shows it
-        # from the same fixed declarations a block
-        # does.
-        declarations = _writing_mode_declarations(cell)
+        # cell stating a keep-together, a writing mode
+        # (or a text orientation, or a text combine)
+        # shows it from the same fixed declarations a
+        # block does.
+        declarations = _break_inside_declarations(cell)
+        declarations.extend(_writing_mode_declarations(cell))
         declarations.extend(
             _text_orientation_declarations(cell))
         declarations.extend(
@@ -557,7 +563,7 @@ def _row_html(block: object, inner: str) -> str:
                         "digits 3", "digits 4")
                     else ""))
             + f"</{tag}>")
-    return "<tr>" + "".join(rendered) + "</tr>"
+    return f"<tr{row_style}>" + "".join(rendered) + "</tr>"
 
 
 def _indent_declarations(block: object) -> list:
@@ -695,6 +701,24 @@ def _page_break_declarations(block: object) -> list:
     return []
 
 
+def _break_inside_declarations(block: object) -> list:
+    """The block's (or cell's, or group's) stated
+    keep-together as one fixed style declaration: the
+    stanza, figure, quotation, row, or cell the book
+    asks not to split stays whole where the reader is
+    paged or printed, instead of breaking across the
+    page or column. Extraction already reduces the
+    value to one of three words and never keeps any
+    CSS text; this checks again so the declaration is
+    uninjectable by construction, whatever a hand-built
+    block carries."""
+    break_inside = getattr(block, "break_inside", "")
+    if break_inside in ("avoid", "avoid-page",
+                        "avoid-column"):
+        return [f"break-inside:{break_inside}"]
+    return []
+
+
 def _writing_mode_declarations(block: object) -> list:
     """The block's (or cell's) stated writing mode as fixed
     style declarations: a vertical block shows in
@@ -778,6 +802,7 @@ def _align_attr(block: object) -> str:
     declarations.extend(_bordered_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_page_break_declarations(block))
+    declarations.extend(_break_inside_declarations(block))
     declarations.extend(_writing_mode_declarations(block))
     declarations.extend(
         _text_orientation_declarations(block))
@@ -818,9 +843,9 @@ def _block_html(block: object, inner: str) -> str:
     below the chapter title's level, a quotation, a preformatted
     block, a scene break, or a plain paragraph, aligned as the
     book states. List items are grouped by the caller. The kind,
-    alignment, direction, language, writing mode, text
-    orientation, and text combine are extraction's
-    allowlists, never book markup."""
+    alignment, direction, language, keep-together, writing
+    mode, text orientation, and text combine are
+    extraction's allowlists, never book markup."""
     kind = getattr(block, "kind", "p")
     if kind == "hr":
         # A scene break is a bare rule: its plain text
@@ -1300,8 +1325,9 @@ class Reader:
         stated on the label shown on it, a nested section
         rebuilt inside it. No paragraph wrapper and no
         attribute or style from the book, beyond the
-        label's stated language, writing mode, text
-        orientation, and text combine on one span —
+        label's stated language, keep-together, writing
+        mode, text orientation, and text combine on one
+        span —
         the label has no block element to carry them."""
         pieces = []
         for block in blocks:
@@ -1321,7 +1347,9 @@ class Reader:
                         and getattr(block, "kind", "p") != "hr"):
                     piece = _paragraph_html(block)
                     language = _stated_lang_attr(block)
-                    writing = _writing_mode_declarations(block)
+                    writing = _break_inside_declarations(block)
+                    writing.extend(
+                        _writing_mode_declarations(block))
                     writing.extend(
                         _text_orientation_declarations(block))
                     writing.extend(
@@ -1353,7 +1381,9 @@ class Reader:
                       state: dict, depth: int = 0) -> str:
         """One collapsible section rebuilt bare: a
         ``<details>`` carrying only the book's stated
-        ``open`` (present only when the book stated it), a
+        ``open`` (present only when the book stated it)
+        and stated keep-together as the one fixed
+        declaration it names, a
         bare ``<summary>`` around the escaped label when the
         book stated one (without one, the browser supplies
         its own default label), and the content blocks
@@ -1387,8 +1417,12 @@ class Reader:
             state["cut"] = True
             return ""
         budget_before = state["budget"]
-        parts = ["<details open>" if block.is_open is True
-                 else "<details>"]
+        declarations = _break_inside_declarations(block)
+        style = (' style="' + ";".join(declarations) + '"'
+                 if declarations else "")
+        parts = [f"<details open{style}>"
+                 if block.is_open is True
+                 else f"<details{style}>"]
         if summary_blocks:
             parts.append(
                 "<summary>"
@@ -1413,8 +1447,10 @@ class Reader:
         around the content blocks rendered as at chapter
         level, with a bare ``<figcaption>`` around the
         escaped caption where the book places it — before
-        the content, after it, or between blocks. No
-        attribute or style from the book is read, and an
+        the content, after it, or between blocks,
+        carrying the book's stated keep-together as the
+        one fixed declaration it names and no other
+        attribute or style. An
         image directly in the figure or its caption shows
         its alternative text only as alternative text: the
         book stated its caption, so none is invented from
@@ -1452,7 +1488,10 @@ class Reader:
             state["cut"] = True
             return ""
         budget_before = state["budget"]
-        parts = ["<figure>"]
+        declarations = _break_inside_declarations(block)
+        style = (' style="' + ";".join(declarations) + '"'
+                 if declarations else "")
+        parts = [f"<figure{style}>"]
         parts.append(self._epub_blocks_html(
             content[:caption_at], work_id, state, depth + 1,
             in_figure=True))
@@ -1613,6 +1652,8 @@ class Reader:
                             _clear_declarations(block))
                         declarations.extend(
                             _page_break_declarations(block))
+                        declarations.extend(
+                            _break_inside_declarations(block))
                         declarations.extend(
                             _writing_mode_declarations(block))
                         declarations.extend(

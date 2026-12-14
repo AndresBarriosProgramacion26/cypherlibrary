@@ -475,7 +475,9 @@ says plainly which is which.
   ``font-stretch``/``hyphens``/``writing-mode``/
   ``text-orientation``/``text-combine-upright``/
   ``float``/``clear``/``break-before``/``break-after``/
-  ``page-break-before``/``page-break-after``/``line-height``/
+  ``break-inside``/``page-break-before``/
+  ``page-break-after``/``page-break-inside``/
+  ``line-height``/
   ``display``/``visibility``/``opacity`` and the
   margin/padding longhands
   properties
@@ -572,9 +574,16 @@ says plainly which is which.
   on the first text block after the break (only whether a
   fresh page is stated is kept, so no CSS text reaches
   the page and a hostile chapter cannot flood the flow
-  with empty spacer paragraphs; the column/region values,
-  ``break-inside``, and a break inside a table are not
-  read), and ``line-height`` declarations
+  with empty spacer paragraphs; the column/region values
+  and a break inside a table are not read), and
+  ``break-inside`` declarations (the legacy
+  ``page-break-inside`` alias included) reduced to the
+  one allowlisted ``avoid``/``avoid-page``/
+  ``avoid-column`` word on the block, row, cell, or
+  group, so no CSS text reaches the page and a book
+  cannot smuggle layout through it; ``avoid-region``
+  and a value on an inline element or inside a cell
+  are not read), and ``line-height`` declarations
   reduced to one fixed tight/loose leading each (the stated
   value never kept; absolute lengths are not read), and
   margin/padding declarations reduced to which inline sides

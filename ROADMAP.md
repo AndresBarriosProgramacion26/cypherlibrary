@@ -539,9 +539,9 @@ that a work they care about has enough copies. Those are the product.
   ``auto``/``avoid``/``none`` state no forced break; the
   page-side ``left``/``right``/``recto``/``verso`` values
   map to the same bit, which side of a spread not kept;
-  the column/region values and ``break-inside`` are not
-  read, and neither is a break inside a table or on an
-  inline element) is carried as one bit on the first text
+  the column/region values are not read, and neither is
+  a break inside a table or on an inline element) is
+  carried as one bit on the first text
   block after the break, shown as a real page break where
   the reader is paged or printed and one fixed gap in the
   continuous column. A container's ``break-before`` is
@@ -552,8 +552,24 @@ that a work they care about has enough copies. Those are the product.
   text for search or the cap to see; a break before the
   chapter's first block or with no text block after it
   states nothing, and consecutive stated breaks are one
-  break. A stated CSS
-  ``line-height`` (verse set close by class, a
+  break. A stated CSS ``break-inside`` of
+  ``avoid``/``avoid-page``/``avoid-column`` (the stanza,
+  figure, quotation, row group, or cell a book asks not
+  to split across pages or columns; the legacy
+  ``page-break-inside`` of ``avoid`` read as the same
+  property; inline or stylesheet class, same cascade;
+  ``auto`` resets a stylesheet value on the same
+  element; ``avoid-region`` and a value on an inline
+  element or on a block inside a cell are not read) is
+  carried as the allowlisted word on the block, row,
+  cell, or figure/section group, shown as the one fixed
+  declaration it names where the reader is paged or
+  printed. Break-inside does not inherit and the reader
+  has no container box, so a container's value is
+  carried to each block inside it and each block is
+  kept whole, though a break between two blocks of a
+  multi-block container can still fall there. A stated
+  CSS ``line-height`` (verse set close by class, a
   large-print chapter set open; inline or stylesheet class,
   same cascade; inherited from the html/body or a container,
   a stated ``normal`` or ordinary leading switching it off;
