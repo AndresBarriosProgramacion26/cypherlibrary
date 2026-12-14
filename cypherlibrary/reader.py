@@ -97,6 +97,7 @@ from .epub_text import (
     normalize_border_spacing,
     normalize_list_style_position,
     normalize_table_layout,
+    normalize_text_overflow,
     normalize_tab_size,
     normalize_text_color,
     normalize_text_justify,
@@ -348,7 +349,10 @@ def _emphasized_html(escaped: str, emphasis: object,
     value re-validates as canonical and
     bounded, and at most one
     ``list-style-position:<value>`` entry
-    whose value re-validates as allowlisted;
+    whose value re-validates as allowlisted,
+    and at most one
+    ``text-overflow:<value>`` entry whose
+    value re-validates as allowlisted;
     this checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -1544,6 +1548,48 @@ def _emphasized_html(escaped: str, emphasis: object,
     if list_style_position_settings:
         escaped = (
             '<span style="list-style-position:inside">'
+            f'{escaped}</span>')
+    # A stated text-overflow value is shown
+    # the same way, as the one fixed
+    # ``text-overflow:ellipsis`` declaration
+    # — the only value that can ride —
+    # composing with every other stated
+    # setting as the book stated them.
+    # Extraction states at most one; a
+    # hand-built run carrying several gets
+    # the first usable one in sorted order,
+    # re-validated here to the allowlisted
+    # value however it was cased — a
+    # multiple, quoted-string, or hostile
+    # kind is never emitted, so the book's
+    # own truncation string never reaches
+    # the page; ``clip`` is the initial
+    # value and needs no declaration, so a
+    # forged ``clip``/``initial`` marker
+    # emits nothing either, and no CSS text
+    # from the book reaches the page. The
+    # value only has visual effect when
+    # content overflows a non-wrapping box,
+    # which this reader's rebuilt wrapping
+    # layout generally does not produce, so
+    # it may not visibly truncate anything;
+    # no truncation is invented.
+    text_overflow_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("text-overflow:")
+        for setting in [
+            normalize_text_overflow(
+                entry[len("text-overflow:"):])]
+        if setting and setting != "clip")
+    if text_overflow_settings:
+        escaped = (
+            '<span style="text-overflow:ellipsis">'
             f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that

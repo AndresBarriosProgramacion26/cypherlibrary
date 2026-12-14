@@ -615,7 +615,17 @@ class EpubEmphasis:
     ``list-style`` shorthand states it
     together with the marker style it
     resets, expanded to the two longhands
-    in declaration order),
+    in declaration order), one
+    ``text-overflow:<value>`` entry for a
+    stated CSS ``text-overflow`` (how the
+    book marks text cut off where it
+    overflows its box — ``ellipsis`` with
+    an ellipsis, ``clip`` cut plain — kept
+    only as that one allowlisted keyword;
+    ``clip`` is the initial value and rides
+    unstated, stating it only resetting a
+    carried value; the two-value and
+    string forms are not read),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -672,8 +682,10 @@ class EpubEmphasis:
     allowlisted border-collapse setting, the
     one allowlisted table-layout setting, the
     one canonical bounded border-spacing
-    setting, and the one allowlisted
-    list-style-position setting can ride
+    setting, the one allowlisted
+    list-style-position setting, and the
+    one allowlisted text-overflow setting
+    can ride
     here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -1230,6 +1242,41 @@ def _segment_text(segment) -> str:
 # on the run's span, so it may not move the
 # rebuilt marker in the current layout;
 # elsewhere it changes nothing shown;
+# and a stated CSS ``text-overflow`` (how
+# text cut off where it overflows its box
+# is marked) as one
+# ``text-overflow:<value>`` entry carrying
+# only the allowlisted keyword
+# ``ellipsis`` — ``clip`` is the initial
+# value, so it rides as no entry at all
+# and is read only as the reset that takes
+# a carried value away, a stated
+# ``initial`` stating that same ``clip``
+# again. ``text-overflow`` does not
+# inherit, so — as with ``float`` — the
+# value rides the runs inside the element
+# stating it (the container's words, the
+# cell's) until that element closes and
+# the enclosing value resumes, a nested
+# stated value replacing it for its own
+# passage; ``inherit``/``unset`` state
+# nothing and keep the value already
+# carried, and a keyword beside another
+# (the two-value form included), a keyword
+# twice, a quoted string value (the book's
+# own truncation string is never emitted),
+# ``revert``, functional values
+# (``var()``, ``calc()``, ``url()``), and
+# vendor-prefixed spellings are not read:
+# an unread value states nothing, so the
+# words beside it still show with the
+# value already carried. The value only
+# has visual effect when content
+# overflows a non-wrapping box, which
+# this reader's rebuilt wrapping layout
+# generally does not produce, so the
+# carried value may not visibly truncate
+# anything; no truncation is invented;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -2885,6 +2932,20 @@ def _clean_emphasis(emphasis) -> frozenset:
         cleaned = cleaned | {
             f"{_LIST_STYLE_POSITION_PREFIX}"
             f"{list_style_position}"}
+    # At most one stated text-overflow
+    # setting rides a run, as its canonical
+    # ``text-overflow:<value>`` entry; a
+    # hand-built set carrying several or an
+    # unusable setting keeps only the first
+    # usable one, so nothing else can ride
+    # along. The initial ``clip`` rides as
+    # no entry at all.
+    text_overflow = _stated_text_overflow(
+        frozenset(emphasis))
+    if text_overflow:
+        cleaned = cleaned | {
+            f"{_TEXT_OVERFLOW_PREFIX}"
+            f"{text_overflow}"}
     return cleaned
 
 
@@ -2936,6 +2997,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   table_layout: str = "",
                   border_spacing: str = "",
                   list_style_position: str = "",
+                  text_overflow: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -3115,6 +3177,16 @@ def _emphasis_for(tag: str, current: frozenset,
     ``initial`` stating the same — hangs the
     marker beside the text again, as
     ``list-style-position`` inherits), and a
+    stated CSS ``text-overflow`` the same
+    way (``ellipsis`` marks text cut off
+    where it overflows its box with an
+    ellipsis as stated, replacing any
+    carried value; ``clip`` — the initial
+    value, ``initial`` stating the same —
+    cuts it plain again; the property does
+    not inherit, so the value rides only
+    inside the element stating it, as
+    ``float`` does), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -3270,6 +3342,9 @@ def _emphasis_for(tag: str, current: frozenset,
     ``list_style_position`` is "", "outside",
     or "inside" (``outside`` the stated
     reset, riding as no entry),
+    ``text_overflow`` is "", "clip", or
+    "ellipsis" (``clip`` the stated reset,
+    riding as no entry),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -3410,6 +3485,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if list_style_position:
         result = _with_list_style_position(
             result, list_style_position)
+    if text_overflow:
+        result = _with_text_overflow(
+            result, text_overflow)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -4910,6 +4988,44 @@ _BORDER_SPACING_BOUNDS = {
 # current layout (documented limit).
 _LIST_STYLE_POSITION_VALUES = {"outside", "inside"}
 _LIST_STYLE_POSITION_PREFIX = "list-style-position:"
+# The only text-overflow value a run may
+# carry: how text cut off where it
+# overflows its box is marked, inline or
+# by class, on a container, a cell, or an
+# inline span, a nested passage stating
+# its own the same way. Only ``clip`` and
+# ``ellipsis`` are read — the single
+# keywords the CSS overflow model states;
+# the two-value form and a quoted string
+# value (the book's own truncation string,
+# never emitted) are not read. ``clip``
+# is the initial value, so it rides as no
+# entry at all — it is read only as the
+# reset that takes a carried value away,
+# a stated ``initial`` stating that same
+# ``clip`` again. ``text-overflow`` does
+# not inherit, so — as with ``float`` —
+# the value rides the runs inside the
+# element stating it until that element
+# closes; ``inherit``/``unset`` state
+# nothing (the value already carried is
+# kept), and a keyword beside another, a
+# keyword twice, ``revert``, quoted or
+# functional values (``var()``,
+# ``calc()``, ``url()``), and
+# vendor-prefixed spellings are not read:
+# an unread value states nothing, so the
+# words beside it still show with the
+# value already carried. The value only
+# has visual effect when content
+# overflows a non-wrapping box, which
+# this reader's rebuilt wrapping layout
+# generally does not produce, so the
+# carried value may not visibly truncate
+# anything; no truncation is invented
+# (documented limit).
+_TEXT_OVERFLOW_VALUES = {"clip", "ellipsis"}
+_TEXT_OVERFLOW_PREFIX = "text-overflow:"
 
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
@@ -5591,6 +5707,34 @@ def normalize_list_style_position(value: object) -> str:
         return (words[0]
                 if words[0]
                 in _LIST_STYLE_POSITION_VALUES
+                else "")
+    return ""
+
+
+def normalize_text_overflow(value: object) -> str:
+    """One stated text-overflow value
+    reduced to its canonical form —
+    ``clip`` (the initial value, which a
+    stated ``initial`` also states) or
+    ``ellipsis``, lowercase however the
+    book cased it — or "" when it states
+    nothing this reader honours
+    (``inherit``/``unset`` included, and
+    the two-value and quoted string forms,
+    so the book's own truncation string is
+    never emitted). The reader shares this
+    re-check before emitting a value, so a
+    hand-built run can only ever produce
+    an allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["initial"]:
+        return "clip"
+    if len(words) == 1:
+        return (words[0]
+                if words[0]
+                in _TEXT_OVERFLOW_VALUES
                 else "")
     return ""
 
@@ -7009,6 +7153,56 @@ def _with_list_style_position(
             f"{_LIST_STYLE_POSITION_PREFIX}{reduced}"}
     return result
 
+def _stated_text_overflow(
+        emphasis: frozenset) -> str:
+    """The text-overflow value an emphasis
+    set carries, or "". Extraction states
+    at most one; a hand-built set carrying
+    several or an unusable value keeps
+    only the first usable one in sorted
+    order, re-checked here so only an
+    allowlisted value can ride. The
+    initial ``clip`` is no value at all
+    here: it rides unstated."""
+    values = sorted(
+        value for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(
+            _TEXT_OVERFLOW_PREFIX)
+        for value in [
+            normalize_text_overflow(
+                entry[len(_TEXT_OVERFLOW_PREFIX):])]
+        if value and value != "clip")
+    return values[0] if values else ""
+
+
+def _with_text_overflow(
+        emphasis: frozenset, value: str) -> frozenset:
+    """``emphasis`` with its text-overflow
+    value replaced by a stated one (""
+    keeps the carried value, until a
+    nested element states its own —
+    ``clip``, the initial value a stated
+    ``initial`` also states, the stated
+    reset back to cutting overflowing text
+    plain, riding as no entry, and
+    ``ellipsis`` riding as stated, so a
+    passage stated back to ``clip`` inside
+    a container stated ``ellipsis`` keeps
+    its own plain cut)."""
+    reduced = normalize_text_overflow(value)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _TEXT_OVERFLOW_PREFIX)))
+    if reduced != "clip":
+        result = result | {
+            f"{_TEXT_OVERFLOW_PREFIX}{reduced}"}
+    return result
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -7753,7 +7947,7 @@ class _CssAlignRule:
     ``tab-size``, ``caption-side``,
     ``empty-cells``, ``border-collapse``,
     ``table-layout``, ``border-spacing``,
-    ``letter-spacing``,
+    ``text-overflow``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
     ``hyphens``, ``overflow-wrap`` (the legacy
@@ -7935,8 +8129,9 @@ def _parse_css_rules(text: str, order: int) -> list:
         # colour, underline-offset, underline-position,
         # ruby-position, ruby-align, tab-size,
         # caption-side, empty-cells,
-        # border-collapse, table-layout, and
-        # border-spacing longhands likewise:
+        # border-collapse, table-layout,
+        # border-spacing, and text-overflow
+        # longhands likewise:
         # their values are not single
         # allowlisted words (``initial`` states
         # the initial position, alignment, size,
@@ -7983,7 +8178,9 @@ def _parse_css_rules(text: str, order: int) -> list:
                 ("table-layout",
                  normalize_table_layout),
                 ("border-spacing",
-                 normalize_border_spacing)):
+                 normalize_border_spacing),
+                ("text-overflow",
+                 normalize_text_overflow)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
@@ -9839,6 +10036,32 @@ def _list_style_position(
     if sheet and sheet_important:
         return sheet
     return inline_value or sheet
+
+def _text_overflow(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``text-overflow``, reduced to "clip",
+    "ellipsis", or "" when it states none
+    this reader honours, under the same
+    cascade as alignment. ``clip`` (and
+    ``initial``, the same value) is
+    stated, not absent: it is the reset,
+    replacing an ``ellipsis`` an enclosing
+    element stated, though
+    ``text-overflow`` does not inherit —
+    the carried value rides only inside
+    the element stating it, as ``float``
+    does; ``inherit``/``unset`` state
+    nothing, so the value already carried
+    is kept. The two-value and quoted
+    string forms state nothing either."""
+    return _cascaded_decoration(
+        style, "text-overflow",
+        normalize_text_overflow, rules, tag,
+        class_attr, element_id)
 
 def _stated_spacing(prop: str, style: str | None,
                     rules: list | None = None, tag: str = "",
@@ -12948,6 +13171,9 @@ def _inline_flow(
         list_style_position=_list_style_position(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        text_overflow=_text_overflow(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -13156,6 +13382,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             list_style_position=_list_style_position(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            text_overflow=_text_overflow(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -13259,8 +13488,9 @@ def _row_cells_xml(tr, images: list,
     # stated empty-cells setting, a stated
     # border-collapse setting, a stated
     # table-layout setting, a stated
-    # border-spacing setting, and a stated
-    # list-style-position setting likewise.
+    # border-spacing setting, a stated
+    # list-style-position setting, and a
+    # stated text-overflow setting likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -13335,6 +13565,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_list_style_position(
         emphasis, _list_style_position(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_text_overflow(
+        emphasis, _text_overflow(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -13504,7 +13738,8 @@ def _table_parts_xml(table,
         # browser; a stated table-layout setting
         # rides the same rows and cells inside the
         # element stating it, though the property
-        # does not inherit, as with ``float``.
+        # does not inherit, as with ``float``, and
+        # a stated text-overflow setting likewise.
         tag = _local_name(element.tag)
         current = _with_text_color(current, _text_color(
             element.get("style"), rules, tag,
@@ -13583,6 +13818,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_list_style_position(
             current, _list_style_position(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_text_overflow(
+            current, _text_overflow(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -14159,6 +14398,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             list_style_position=_list_style_position(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            text_overflow=_text_overflow(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -15929,7 +16171,10 @@ class _TextHTMLParser(HTMLParser):
         borderspacing-0 the reset), a stated
         list-style-position likewise
         (liststylepos-<value>,
-        liststylepos-outside the reset), and a
+        liststylepos-outside the reset), a
+        stated text-overflow likewise
+        (textoverflow-<value>,
+        textoverflow-clip the reset), and a
         stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -16045,6 +16290,9 @@ class _TextHTMLParser(HTMLParser):
                     result, kind[14:])
             elif kind.startswith("liststylepos-"):
                 result = _with_list_style_position(
+                    result, kind[13:])
+            elif kind.startswith("textoverflow-"):
+                result = _with_text_overflow(
                     result, kind[13:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
@@ -16324,6 +16572,13 @@ class _TextHTMLParser(HTMLParser):
                 (tag,
                  "liststylepos-"
                  f"{list_style_position}"))
+        text_overflow = _text_overflow(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if text_overflow:
+            self._emphasis_stack.append(
+                (tag,
+                 f"textoverflow-{text_overflow}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

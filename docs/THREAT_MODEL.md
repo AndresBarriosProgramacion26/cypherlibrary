@@ -507,7 +507,8 @@ says plainly which is which.
   ``tab-size``/``caption-side``/
   ``empty-cells``/``border-collapse``/
   ``table-layout``/``border-spacing``/
-  ``list-style-position``/``letter-spacing``/
+  ``list-style-position``/``text-overflow``/
+  ``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
   ``font-family``/
@@ -577,6 +578,7 @@ says plainly which is which.
   ``table-layout:<value>``,
   ``border-spacing:<value>``,
   ``list-style-position:<value>``,
+  ``text-overflow:<value>``,
   ``lang:<tag>``}
   parsed
   out of
@@ -1146,6 +1148,37 @@ says plainly which is which.
   rides on the run's span, so it may not move
   the rebuilt marker in the current layout; no
   marker is invented),
+  and ``text-overflow`` declarations
+  reduced to the one allowlisted keyword
+  ``ellipsis`` — text cut off where it
+  overflows its box marked with an
+  ellipsis — however the book cased it
+  (``clip`` — the initial value, a stated
+  ``initial`` stating the same — riding
+  unstated as the reset and a stated
+  ``ellipsis`` riding as stated,
+  ``inherit``/``unset`` stating nothing
+  and keeping the value already carried,
+  as the property does not inherit; a
+  keyword beside another (the two-value
+  form included), a keyword twice, a
+  quoted string value, ``revert``,
+  functional values, and vendor-prefixed
+  spellings not read, an unread value
+  stating nothing while the words beside
+  it still show, and the book's own
+  truncation string never emitted; the
+  reader re-validates the value and emits
+  only the one fixed
+  ``text-overflow:ellipsis`` declaration,
+  so a forged marker value never reaches
+  the page; the value only has visual
+  effect when content overflows a
+  non-wrapping box, which this reader's
+  rebuilt wrapping layout generally does
+  not produce, so it may not visibly
+  truncate anything; no truncation is
+  invented),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and

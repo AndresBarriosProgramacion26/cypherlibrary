@@ -1192,7 +1192,34 @@ that a work they care about has enough copies. Those are the product.
   and the carried value rides on the run's
   span, so it may not move the rebuilt marker
   in the current layout; no marker is
-  invented. A
+  invented. A stated CSS ``text-overflow``
+  (how text cut off where it overflows its
+  box is marked — ``ellipsis`` with an
+  ellipsis, ``clip`` cut plain; only that
+  one allowlisted keyword read; inline or
+  stylesheet class, same cascade; ``clip``
+  is the initial value and rides unstated,
+  stating it — or ``initial`` — only
+  resetting a carried value, while
+  ``inherit``/``unset`` state nothing and
+  keep the value already carried, as the
+  property does not inherit and rides only
+  inside the element stating it; a keyword
+  beside another (the two-value form
+  included), a keyword twice, a quoted
+  string value, ``revert``, and functional
+  values not read, the book's own
+  truncation string never emitted) is
+  shown the same way, as one
+  ``text-overflow:<value>`` entry on the
+  run and the one fixed
+  ``text-overflow:ellipsis`` declaration —
+  the value only has visual effect when
+  content overflows a non-wrapping box,
+  which this reader's rebuilt wrapping
+  layout generally does not produce, so it
+  may not visibly truncate anything; no
+  truncation is invented. A
   stated CSS ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off

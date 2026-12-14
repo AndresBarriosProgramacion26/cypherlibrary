@@ -1427,6 +1427,40 @@ while an image other than ``none`` (a
 style outside the allowlist, a component
 twice, and ``inherit``/``unset``/``revert``
 as the whole shorthand state nothing at all),
+and a stated CSS ``text-overflow``
+(inline or stylesheet class under the same
+cascade; how text cut off where it
+overflows its box is marked — ``ellipsis``
+with an ellipsis, ``clip`` cut plain —
+only that one allowlisted keyword read —
+carried as ``text-overflow:<value>`` on
+the run, links, table cells, and list
+items included, shown as the one fixed
+``text-overflow:ellipsis`` declaration, no
+CSS text from the book kept; carried from
+a container around the prose until a
+nested element states its own and restored
+after it, a stated ``clip`` — the initial
+value, a stated ``initial`` stating the
+same — riding unstated as the reset back
+to the plain cut and a stated ``ellipsis``
+riding as stated, while ``inherit``/
+``unset`` state nothing and keep the value
+already carried, as the property does not
+inherit; a keyword beside another (the
+two-value form included), a keyword twice,
+a quoted string value, ``revert``, quoted
+and functional values, and vendor-prefixed
+spellings are not read — an unread value
+states nothing while the words beside it
+still show with the value already carried,
+and the book's own truncation string is
+never emitted; the value only has visual
+effect when content overflows a
+non-wrapping box, which this reader's
+rebuilt wrapping layout generally does not
+produce, so it may not visibly truncate
+anything; no truncation is invented),
 and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
