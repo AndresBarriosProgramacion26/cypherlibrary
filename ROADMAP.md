@@ -1051,6 +1051,26 @@ that a work they care about has enough copies. Those are the product.
   widens or narrows tab characters the book
   itself states, no tab is invented, so where a
   passage has none it changes nothing shown. A
+  stated CSS ``caption-side`` (which side of
+  its table the book places the table caption
+  on; only ``top``/``bottom`` read — the sides
+  the current CSS table model states, the
+  older ``left``/``right`` sides not read;
+  inline or stylesheet class, same cascade;
+  ``top`` is the initial side and rides
+  unstated, stating it — or ``initial`` — only
+  resetting an inherited side, while
+  ``inherit``/``unset`` state nothing and keep
+  the enclosing side; a multiple, quoted, or
+  functional value not read) is shown the same
+  way, as one ``caption-side:<side>`` entry on
+  the run and the one fixed declaration it
+  names — the side only places a table caption
+  the book itself states, no caption is
+  invented, and this reader rebuilds a caption
+  as a paragraph of its own outside the table
+  grid, so the carried side does not move it
+  in the current layout. A
   stated CSS ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off

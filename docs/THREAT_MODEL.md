@@ -503,7 +503,8 @@ says plainly which is which.
   ``text-wrap-style``/``font-optical-sizing``/
   ``font-variant-emoji``/``text-rendering``/
   ``ruby-position``/``ruby-align``/
-  ``tab-size``/``letter-spacing``/
+  ``tab-size``/``caption-side``/
+  ``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
   ``font-family``/
@@ -566,7 +567,8 @@ says plainly which is which.
   ``text-rendering:<setting>``,
   ``ruby-position:<position>``,
   ``ruby-align:<alignment>``,
-  ``tab-size:<size>``, ``lang:<tag>``}
+  ``tab-size:<size>``,
+  ``caption-side:<side>``, ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -981,6 +983,29 @@ says plainly which is which.
   marker value never reaches the page, and
   the size only affects tab characters the
   words carry),
+  and ``caption-side`` declarations reduced to
+  the one allowlisted side — ``top`` or
+  ``bottom``, the sides the current CSS table
+  model states — however the book cased it
+  (``top`` — the initial side, a stated
+  ``initial`` stating the same — riding
+  unstated as the reset and ``bottom`` riding
+  as stated over inheritance, ``inherit``/
+  ``unset`` stating nothing and keeping the
+  enclosing side; the older ``left``/``right``
+  sides, a keyword beside another, a keyword
+  twice, ``revert``, quoted and functional
+  values, and vendor-prefixed spellings not
+  read, an unread value stating nothing while
+  the words beside it still show; the reader
+  re-validates the side and emits only the one
+  fixed declaration it names, so a forged
+  marker value never reaches the page, and the
+  side only places a table caption the book
+  states, which this reader rebuilds as a
+  paragraph outside the table grid, so the
+  carried side does not move it in the current
+  layout),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and

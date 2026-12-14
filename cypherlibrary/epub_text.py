@@ -557,7 +557,16 @@ class EpubEmphasis:
     number/length; ``8`` — the initial size, a
     stated ``normal``/``initial`` stating the
     same — rides unstated, stating it only
-    resetting an inherited size),
+    resetting an inherited size), one
+    ``caption-side:<side>`` entry for a stated
+    CSS ``caption-side`` (which side of its
+    table the book places the table caption
+    on — ``bottom`` below it, ``top`` above —
+    kept only as that one allowlisted keyword;
+    ``top`` is the initial side and rides
+    unstated, stating it only resetting an
+    inherited side; the older ``left``/``right``
+    sides are not read),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -607,8 +616,9 @@ class EpubEmphasis:
     setting, the one allowlisted
     text-rendering setting, the one
     allowlisted ruby-position setting, the one
-    allowlisted ruby-align setting, and the one
-    canonical bounded tab-size setting can ride
+    allowlisted ruby-align setting, the one
+    canonical bounded tab-size setting, and the
+    one allowlisted caption-side setting can ride
     here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -984,6 +994,31 @@ def _segment_text(segment) -> str:
 # characters the book itself states — no tab is
 # invented — so where a passage has none, as in
 # most prose, it changes nothing shown;
+# and a stated CSS ``caption-side`` (which side
+# of its table the book places the table
+# caption on) as one ``caption-side:<side>``
+# entry carrying only the allowlisted keyword
+# ``bottom`` — ``top`` is the initial side, so
+# it rides as no entry at all and is read only
+# as the reset that takes an enclosing side
+# away, a stated ``initial`` stating that same
+# ``top`` again, as ``caption-side`` inherits;
+# ``inherit``/``unset`` state nothing and keep
+# the enclosing side, and the older
+# ``left``/``right`` sides (not in the current
+# table model), a keyword beside another, a
+# keyword twice, ``revert``, quoted or
+# functional values (``var()``, ``calc()``,
+# ``url()``), and vendor-prefixed spellings are
+# not read: an unread value states nothing, so
+# the words beside it still show with the side
+# already carried. The side only places a
+# table caption the book itself states — no
+# caption is invented — and this reader
+# rebuilds a caption as a paragraph of its own
+# outside the table grid, so the carried side
+# does not move it in the current layout;
+# elsewhere it changes nothing shown;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -2558,6 +2593,18 @@ def _clean_emphasis(emphasis) -> frozenset:
     if tab_size:
         cleaned = cleaned | {
             f"{_TAB_SIZE_PREFIX}{tab_size}"}
+    # At most one stated caption-side setting
+    # rides a run, as its canonical
+    # ``caption-side:<side>`` entry; a hand-built
+    # set carrying several or an unusable setting
+    # keeps only the first usable one, so nothing
+    # else can ride along. The initial ``top``
+    # rides as no entry at all.
+    caption_side = _stated_caption_side(
+        frozenset(emphasis))
+    if caption_side:
+        cleaned = cleaned | {
+            f"{_CAPTION_SIDE_PREFIX}{caption_side}"}
     return cleaned
 
 
@@ -2603,6 +2650,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   ruby_position: str = "",
                   ruby_align: str = "",
                   tab_size: str = "",
+                  caption_side: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -2738,7 +2786,13 @@ def _emphasis_for(tag: str, current: frozenset,
     character shows, replacing any enclosing
     size; ``8`` — the initial size, ``normal``/
     ``initial`` stating the same — returns tabs
-    to the usual width), and a
+    to the usual width), and a stated CSS
+    ``caption-side`` the same way (``bottom``
+    places a table caption below its table as
+    stated, replacing any enclosing side;
+    ``top`` — the initial side, ``initial``
+    stating the same — returns the caption to
+    above its table), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -2878,7 +2932,9 @@ def _emphasis_for(tag: str, current: frozenset,
     stated reset, riding as no entry),
     ``tab_size`` is "" or a canonical bounded
     number/length (``8`` the stated reset,
-    riding as no entry),
+    riding as no entry), ``caption_side`` is
+    "", "top", or "bottom" (``top`` the stated
+    reset, riding as no entry),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -3001,6 +3057,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if tab_size:
         result = _with_tab_size(
             result, tab_size)
+    if caption_side:
+        result = _with_caption_side(
+            result, caption_side)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -4283,6 +4342,37 @@ _TAB_SIZE_VALUE = re.compile(
 _TAB_SIZE_BOUNDS = {
     None: 64.0, "px": 512.0, "em": 32.0,
     "rem": 32.0, "ch": 64.0}
+# The only caption side a run may carry: which
+# side of its table the book places the table
+# caption on, inline or by class, on the table,
+# the caption, a container, or an inline span, a
+# nested passage stating its own the same way,
+# as ``caption-side`` inherits. Only ``top`` and
+# ``bottom`` are read — the sides the current
+# CSS table model states; the older
+# ``left``/``right`` sides are not read, as this
+# reader's caption is a paragraph of its own,
+# never a box beside the grid. ``top`` is the
+# initial side, so it rides as no entry at all
+# — it is read only as the reset that takes an
+# enclosing side away, a stated ``initial``
+# stating that same ``top`` again.
+# ``inherit``/``unset`` state nothing (the
+# enclosing side is kept, as the property
+# inherits), and a keyword beside another, a
+# keyword twice, ``revert``, quoted or
+# functional values (``var()``, ``calc()``,
+# ``url()``), and vendor-prefixed spellings are
+# not read: an unread value states nothing, so
+# the words beside it still show with the side
+# already carried. The side only places a table
+# caption the book itself states — no caption
+# is invented — and this reader rebuilds a
+# caption as a paragraph outside the table
+# grid, so the carried side does not move it
+# in the current layout (documented limit).
+_CAPTION_SIDE_VALUES = {"top", "bottom"}
+_CAPTION_SIDE_PREFIX = "caption-side:"
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
 # leading hyphen, then a letter or underscore, then
@@ -4795,6 +4885,28 @@ def normalize_tab_size(value: object) -> str:
               if fraction else whole)
     return f"{number}{unit or ''}"
 
+
+def normalize_caption_side(value: object) -> str:
+    """One stated caption side reduced to its
+    canonical form — ``top`` (the initial side,
+    which a stated ``initial`` also states) or
+    ``bottom``, lowercase however the book cased
+    it — or "" when it states nothing this
+    reader honours (the older ``left``/``right``
+    sides, and ``inherit``/``unset`` included).
+    The reader shares this re-check before
+    emitting a side, so a hand-built run can
+    only ever produce an allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["initial"]:
+        return "top"
+    if len(words) == 1:
+        return (words[0]
+                if words[0] in _CAPTION_SIDE_VALUES
+                else "")
+    return ""
 
 def _text_wrap_shorthand_pair(value: str) -> tuple:
     """One ``text-wrap`` shorthand value reduced
@@ -5804,6 +5916,51 @@ def _with_tab_size(
     return result
 
 
+def _stated_caption_side(
+        emphasis: frozenset) -> str:
+    """The caption side an emphasis set carries,
+    or "". Extraction states at most one; a
+    hand-built set carrying several or an
+    unusable side keeps only the first usable
+    one in sorted order, re-checked here so
+    only an allowlisted side can ride. The
+    initial ``top`` is no side at all here: it
+    rides unstated."""
+    sides = sorted(
+        side for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(_CAPTION_SIDE_PREFIX)
+        for side in [normalize_caption_side(
+            entry[len(_CAPTION_SIDE_PREFIX):])]
+        if side and side != "top")
+    return sides[0] if sides else ""
+
+
+def _with_caption_side(
+        emphasis: frozenset, side: str) -> frozenset:
+    """``emphasis`` with its caption side
+    replaced by a stated one ("" keeps the
+    carried side, until a nested element states
+    its own — ``top``, the initial side a stated
+    ``initial`` also states, the stated reset
+    back above the table, riding as no entry,
+    and ``bottom`` riding as stated, so a
+    caption stated back to ``top`` inside a
+    table stated ``bottom`` keeps its own
+    showing)."""
+    reduced = normalize_caption_side(side)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _CAPTION_SIDE_PREFIX)))
+    if reduced != "top":
+        result = result | {
+            f"{_CAPTION_SIDE_PREFIX}{reduced}"}
+    return result
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -6542,7 +6699,8 @@ class _CssAlignRule:
     ``font-optical-sizing``,
     ``font-variant-emoji``, ``text-rendering``,
     ``ruby-position``, ``ruby-align``,
-    ``tab-size``, ``letter-spacing``,
+    ``tab-size``, ``caption-side``,
+    ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
     ``hyphens``, ``overflow-wrap`` (the legacy
@@ -6723,17 +6881,18 @@ def _parse_css_rules(text: str, order: int) -> list:
                 stated.append((prop, value, important))
         # The text-decoration shorthand and the thickness,
         # colour, underline-offset, underline-position,
-        # ruby-position, ruby-align, and tab-size
-        # longhands likewise: their values are not
-        # single allowlisted words (``initial`` states
-        # the initial position, alignment, or size
+        # ruby-position, ruby-align, tab-size, and
+        # caption-side longhands likewise: their
+        # values are not single allowlisted words
+        # (``initial`` states the initial position,
+        # alignment, size, or side
         # again), so they are read beside the loop
         # above; the rule keeps only the reduced
         # lines/style/thickness/colour markers, the
         # bucketed thickness step, the canonical colour,
         # the canonical offset, the canonical position,
-        # the canonical alignment, or the canonical
-        # bounded tab size.
+        # the canonical alignment, the canonical
+        # bounded tab size, or the canonical side.
         # The emphasis-mark longhands and shorthand are
         # read in declaration order below, the shorthand
         # expanded to the style and colour longhands it
@@ -6757,7 +6916,9 @@ def _parse_css_rules(text: str, order: int) -> list:
                 ("ruby-align",
                  normalize_ruby_align),
                 ("tab-size",
-                 normalize_tab_size)):
+                 normalize_tab_size),
+                ("caption-side",
+                 normalize_caption_side)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
@@ -8452,6 +8613,26 @@ def _tab_size(
         normalize_tab_size, rules, tag,
         class_attr, element_id)
 
+
+def _caption_side(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS ``caption-side``,
+    reduced to "top", "bottom", or "" when it
+    states none this reader honours, under the
+    same cascade as alignment. ``top`` (and
+    ``initial``, the same side) is stated, not
+    absent: it is the reset, replacing a
+    ``bottom`` an enclosing element stated, as
+    ``caption-side`` inherits; ``inherit``/
+    ``unset`` state nothing, so the enclosing
+    side is kept."""
+    return _cascaded_decoration(
+        style, "caption-side",
+        normalize_caption_side, rules, tag,
+        class_attr, element_id)
 
 def _stated_spacing(prop: str, style: str | None,
                     rules: list | None = None, tag: str = "",
@@ -11535,6 +11716,9 @@ def _inline_flow(
         tab_size=_tab_size(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        caption_side=_caption_side(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -11725,6 +11909,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             tab_size=_tab_size(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            caption_side=_caption_side(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -11823,8 +12010,9 @@ def _row_cells_xml(tr, images: list,
     # font-variant-emoji setting, a stated
     # text-rendering setting, a stated
     # ruby-position setting, a stated
-    # ruby-align setting, and a stated tab-size
-    # setting likewise.
+    # ruby-align setting, a stated tab-size
+    # setting, and a stated caption-side setting
+    # likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -11875,6 +12063,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_tab_size(
         emphasis, _tab_size(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_caption_side(
+        emphasis, _caption_side(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -12033,8 +12225,8 @@ def _table_parts_xml(table,
         # setting, font-optical-sizing setting,
         # font-variant-emoji setting,
         # text-rendering setting, ruby-position
-        # setting, ruby-align setting, or tab-size
-        # setting) on the
+        # setting, ruby-align setting, tab-size
+        # setting, or caption-side setting) on the
         # table, a section, or a wrapper is inherited
         # by the rows and cells inside it, as in a
         # browser.
@@ -12092,6 +12284,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_tab_size(
             current, _tab_size(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_caption_side(
+            current, _caption_side(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -12650,6 +12846,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             tab_size=_tab_size(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            caption_side=_caption_side(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -14404,7 +14603,9 @@ class _TextHTMLParser(HTMLParser):
         (rubyalign-<alignment>,
         rubyalign-space-around the reset), a stated
         tab-size likewise (tabsize-<size>,
-        tabsize-8 the reset), and a
+        tabsize-8 the reset), a stated
+        caption-side likewise (captside-<side>,
+        captside-top the reset), and a
         stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -14490,6 +14691,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("tabsize-"):
                 result = _with_tab_size(
                     result, kind[8:])
+            elif kind.startswith("captside-"):
+                result = _with_caption_side(
+                    result, kind[9:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -14727,6 +14931,12 @@ class _TextHTMLParser(HTMLParser):
         if tab_size:
             self._emphasis_stack.append(
                 (tag, f"tabsize-{tab_size}"))
+        caption_side = _caption_side(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if caption_side:
+            self._emphasis_stack.append(
+                (tag, f"captside-{caption_side}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

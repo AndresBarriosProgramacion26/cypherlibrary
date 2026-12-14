@@ -1223,7 +1223,36 @@ beside it still show with the size already
 carried; the size only widens or narrows tab
 characters the book itself states, no tab is
 invented, so where a passage has none it
-changes nothing shown), and
+changes nothing shown), and a stated CSS
+``caption-side`` (inline or stylesheet class
+under the same cascade; which side of its
+table the book places the table caption on —
+only ``top``/``bottom`` read, the sides the
+current CSS table model states, the older
+``left``/``right`` sides not read — carried
+as ``caption-side:<side>`` on the run, links
+and table cells included, shown as the one
+fixed declaration it names, no CSS text from
+the book kept; carried from a container
+around the prose until a nested element
+states its own and restored after it, a
+stated ``top`` — the initial side, a stated
+``initial`` stating the same — riding
+unstated as the reset back above the table
+and ``bottom`` riding as stated over
+inheritance, while ``inherit``/``unset``
+state nothing and keep the enclosing side; a
+keyword beside another, a keyword twice,
+``revert``, quoted and functional values, and
+vendor-prefixed spellings are not read — an
+unread value states nothing while the words
+beside it still show with the side already
+carried; the side only places a table caption
+the book itself states, no caption is
+invented, and this reader rebuilds a caption
+as a paragraph of its own outside the table
+grid, so the carried side does not move it
+in the current layout), and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
 inheritance; a unitless nonzero value is not read; shown at

@@ -91,6 +91,7 @@ from .epub_text import (
     normalize_line_break,
     normalize_ruby_align,
     normalize_ruby_position,
+    normalize_caption_side,
     normalize_tab_size,
     normalize_text_color,
     normalize_text_justify,
@@ -328,7 +329,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     whose alignment re-validates as allowlisted,
     and at most one ``tab-size:<size>`` entry
     whose size re-validates as canonical and
-    bounded;
+    bounded, and at most one
+    ``caption-side:<side>`` entry whose side
+    re-validates as allowlisted;
     this checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -1292,6 +1295,42 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="tab-size: '
             f'{tab_size_settings[0]}">'
+            f'{escaped}</span>')
+    # A stated caption side is shown the same
+    # way, as the one fixed ``caption-side``
+    # declaration it names, composing with every
+    # other stated setting as the book stated
+    # them. Extraction states at most one; a
+    # hand-built run carrying several gets the
+    # first usable one in sorted order,
+    # re-validated here to the allowlisted side
+    # however it was cased — a multiple or
+    # hostile kind is never emitted; ``top`` is
+    # the initial side and needs no declaration,
+    # so a forged ``top``/``initial`` marker
+    # emits nothing either, and no CSS text from
+    # the book reaches the page. It only places a
+    # table caption the book states; this reader
+    # rebuilds a caption as a paragraph outside
+    # the table grid, so the declaration does
+    # not move it in the current layout.
+    caption_side_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("caption-side:")
+        for setting in [
+            normalize_caption_side(
+                entry[len("caption-side:"):])]
+        if setting and setting != "top")
+    if caption_side_settings:
+        escaped = (
+            '<span style="caption-side: '
+            f'{caption_side_settings[0]}">'
             f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
