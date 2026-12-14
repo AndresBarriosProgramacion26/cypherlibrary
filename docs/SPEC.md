@@ -615,6 +615,18 @@ percentage never kept; ``normal`` or a percentage at
 normal width stated, not absent, returning words an
 enclosing element set condensed or expanded to the
 normal width; unitless and zero values are not read),
+a stated CSS ``hyphens`` (inline or stylesheet class
+under the same cascade; ``auto`` carried as
+``hyphens-auto`` and ``none`` as ``hyphens-none``, shown
+as the one fixed declaration each names, no CSS text
+from the book kept; ``manual`` stated, not absent,
+returning words an enclosing element set to hyphenate
+or never break to the default, as ``hyphens`` inherits
+from a container around the prose; unknown and
+vendor-prefixed values are not read, and ``auto``
+hyphenates only where the browser knows the words'
+language — the reader page states ``en`` and no book
+language is invented for it),
 and a stated CSS ``line-height`` (inline or
 stylesheet class under the same cascade; inherited from the
 html/body or a container, a stated ``normal`` or an ordinary

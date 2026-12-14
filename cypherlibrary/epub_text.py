@@ -394,7 +394,8 @@ _EMPHASIS_KINDS = frozenset(
      "ins", "samp", "u", "overline", "upper", "lower",
      "capitalize", "small-caps", "all-small-caps", "spaced",
      "word-spaced", "large", "mono", "rtl", "ltr", "ruby", "rt",
-     "float-left", "float-right", "condensed", "expanded"})
+     "float-left", "float-right", "condensed", "expanded",
+     "hyphens-auto", "hyphens-none"})
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
     "sub": "sub", "sup": "sup", "code": "code", "small": "small",
@@ -422,7 +423,8 @@ def _emphasis_for(tag: str, current: frozenset,
                   font_size: str = "",
                   font_family: str = "",
                   float_side: str = "",
-                  font_stretch: str = "") -> frozenset:
+                  font_stretch: str = "",
+                  hyphens: str = "") -> frozenset:
     """The emphasis/position inside one element: its tag's kind,
     with a stated CSS ``vertical-align`` winning over both the
     tag's default position and any inherited one, as in a
@@ -456,7 +458,10 @@ def _emphasis_for(tag: str, current: frozenset,
     over a ``<code>``/``<kbd>``/``<samp>`` tag), and a stated
     CSS ``float`` the same way (the side replaces any
     enclosing float; ``none`` returns the words to the
-    flow).
+    flow), and a stated CSS ``hyphens`` the same way
+    (``auto``/``none`` replace any inherited hyphenation;
+    ``manual`` returns the words to the default, breaking
+    only where the text itself offers a break).
     ``vertical`` is "", "sup", "sub", or "baseline", ``font``
     is (em, strong, s, u, overline) states of "", "on", or "off",
     ``transform`` is "", "upper", "lower", "capitalize", or
@@ -512,6 +517,10 @@ def _emphasis_for(tag: str, current: frozenset,
         result = result - {"condensed", "expanded"}
         if font_stretch in ("condensed", "expanded"):
             result = result | {font_stretch}
+    if hyphens:
+        result = result - {"hyphens-auto", "hyphens-none"}
+        if hyphens in ("auto", "none"):
+            result = result | {f"hyphens-{hyphens}"}
     if float_side:
         # A stated float replaces any enclosing one (a floated
         # drop cap inside a floated aside floats its own way);
@@ -1465,7 +1474,7 @@ class _CssAlignRule:
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
-    ``line-height``, ``background-color``, ``border``, ``float``,
+    ``hyphens``, ``line-height``, ``background-color``, ``border``, ``float``,
     ``clear``, ``break-before``, ``break-after`` (the legacy
     ``page-break-*`` aliases read as the same property), or a
     margin/padding longhand) and its
@@ -1601,6 +1610,11 @@ def _parse_css_rules(text: str, order: int) -> list:
         value, important = _font_stretch_declaration(declarations)
         if value:
             stated.append(("font-stretch", value, important))
+        # hyphens likewise: the rule keeps only the reduced
+        # "auto"/"none"/"manual".
+        value, important = _hyphens_declaration(declarations)
+        if value:
+            stated.append(("hyphens", value, important))
         # opacity likewise: the rule keeps only the reduced
         # "gone"/"shown".
         value, important = _opacity_declaration(declarations)
@@ -2190,6 +2204,54 @@ def _font_stretch(style: str | None,
         style or "")
     sheet, sheet_important = _sheet_value(
         rules or [], "font-stretch", tag, class_attr, element_id)
+    if inline and inline_important:
+        return inline
+    if sheet and sheet_important:
+        return sheet
+    return inline or sheet
+
+
+_HYPHENS_VALUES = {"auto", "none", "manual"}
+
+
+def _hyphens_declaration(
+        declarations: str) -> tuple[str, bool]:
+    """The ``hyphens`` a declaration block states, as
+    (value, important) reduced to "auto", "none", or
+    "manual" — the same ``!important``/last-valid-wins
+    reading as ``_font_stretch_declaration``. Any other
+    value states nothing this reader honours; the
+    vendor-prefixed spellings are not read, as no prefixed
+    property is."""
+    found = ("", False)
+    for declaration in declarations[:8192].split(";"):
+        name, sep, value = declaration.partition(":")
+        if not sep or name.strip().lower() != "hyphens":
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        if value in _HYPHENS_VALUES and (
+                important or not found[1]):
+            found = (value, important)
+    return found
+
+
+def _hyphens(style: str | None,
+             rules: list | None = None, tag: str = "",
+             class_attr: str | None = None,
+             element_id: str | None = None) -> str:
+    """An element's stated CSS ``hyphens``, reduced to
+    "auto", "none", "manual", or "" when it states none
+    this reader honours, under the same cascade as
+    alignment. "manual" is stated, not absent: it returns
+    words an enclosing element set to hyphenate (or never
+    break) to the default, as ``hyphens`` inherits."""
+    inline, inline_important = _hyphens_declaration(
+        style or "")
+    sheet, sheet_important = _sheet_value(
+        rules or [], "hyphens", tag, class_attr, element_id)
     if inline and inline_important:
         return inline
     if sheet and sheet_important:
@@ -4154,7 +4216,9 @@ def _inline_flow(
                element.get("class"), element.get("id")),
         _font_stretch(element.get("style"), rules, tag,
                       element.get("class"),
-                      element.get("id")))
+                      element.get("id")),
+        _hyphens(element.get("style"), rules, tag,
+                 element.get("class"), element.get("id")))
     if visible:
         _append_text(buffer, element.text or "", href, emphasis)
     for child in element:
@@ -4256,7 +4320,9 @@ def _cell_runs(element, images: list, href: str | None = None,
                    node.get("class"), node.get("id")),
             _font_stretch(node.get("style"), rules, node_tag,
                           node.get("class"),
-                          node.get("id")))
+                          node.get("id")),
+            _hyphens(node.get("style"), rules, node_tag,
+                     node.get("class"), node.get("id")))
         # A float inside a table is not read: a cell is one
         # place in the grid (see _FLOATS).
         emphasis = emphasis - _FLOAT_KINDS
@@ -4666,7 +4732,14 @@ def _blocks_from_xml(root: ElementTree.Element,
                          element.get("class"),
                          element.get("id")),
             _float(element.get("style"), rules, tag,
-                   element.get("class"), element.get("id")))
+                   element.get("class"), element.get("id")),
+            # font-stretch is not wired on this container
+            # path; hyphens is, as books state it on the
+            # body/div around the prose, and re-applying it
+            # on the block element itself changes nothing.
+            hyphens=_hyphens(element.get("style"), rules, tag,
+                             element.get("class"),
+                             element.get("id")))
         # Alignment inherits: a centred container centres the
         # blocks inside it unless a block states its own.
         align = _alignment(element.get("style"),
@@ -5737,6 +5810,11 @@ class _TextHTMLParser(HTMLParser):
                 result = result - {"condensed", "expanded"}
                 if kind != "fst-normal":
                     result = result | {kind[4:]}
+            elif kind.startswith("hyph-"):
+                result = result - {"hyphens-auto",
+                                   "hyphens-none"}
+                if kind != "hyph-manual":
+                    result = result | {f"hyphens-{kind[5:]}"}
             elif kind == "ff-mono":
                 result = result | {"mono"}
             elif kind == "ff-other":
@@ -5828,6 +5906,12 @@ class _TextHTMLParser(HTMLParser):
         if font_stretch:
             self._emphasis_stack.append(
                 (tag, f"fst-{font_stretch}"))
+        hyphens = _hyphens(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if hyphens:
+            self._emphasis_stack.append(
+                (tag, f"hyph-{hyphens}"))
 
     def _pop_emphasis(self, tag) -> None:
         # Remove only the innermost open element of this tag:

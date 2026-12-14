@@ -37,11 +37,14 @@ carry IDs from the node's keys instead of re-hashing every
 collection shown, an indexed curator lookup so the reader
 curator page no longer scans the whole catalog, and sync ingest
 that counts chunk references once instead of rescanning every
-chunk on the shelf per work, and EPUB float/clear/page-break/font-stretch reading
+chunk on the shelf per work, and EPUB float/clear/page-break/font-stretch/hyphens reading
 that keeps pull quotes beside the prose, the heading
 after them below it, a stated fresh page before a
-part title apart from what precedes it, and a heading
-set condensed or expanded at that width).
+part title apart from what precedes it, a heading
+set condensed or expanded at that width, and
+justified prose hyphenating where the book states
+``hyphens: auto`` while a heading or URL it states
+``hyphens: none`` for never breaks).
 
 ## v0.1 — The seed (done; ~20% of the way to software v1.0)
 

@@ -472,7 +472,7 @@ says plainly which is which.
   ``text-transform``/``font-variant``/``font-variant-caps``/
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
-  ``font-stretch``/
+  ``font-stretch``/``hyphens``/
   ``float``/``clear``/``break-before``/``break-after``/
   ``page-break-before``/``page-break-after``/``line-height``/
   ``display``/``visibility``/``opacity`` and the
@@ -488,7 +488,7 @@ says plainly which is which.
   ``small-caps``, ``all-small-caps``, ``spaced``,
   ``word-spaced``, ``large``, ``mono``, ``rtl``, ``ltr``,
   ``float-left``, ``float-right``, ``condensed``,
-  ``expanded``}
+  ``expanded``, ``hyphens-auto``, ``hyphens-none``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -513,7 +513,10 @@ says plainly which is which.
   alone (no named font is kept, so no font name reaches the
   page), and ``font-stretch`` declarations reduced to
   condensed or expanded (the stated keyword step or
-  percentage never kept), and ``float`` declarations reduced to which side
+  percentage never kept), and ``hyphens`` declarations
+  reduced to auto or none (``manual`` switching an
+  inherited hyphenation off; unknown and vendor-prefixed
+  values not read), and ``float`` declarations reduced to which side
   the words sit at (only the side is read, the stated width
   and margins never kept, so a book cannot push words off
   the column; the logical values and a float inside a table

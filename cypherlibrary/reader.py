@@ -131,7 +131,7 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     "small-caps", "all-small-caps", "spaced",
     "word-spaced", "large", "mono", "rtl", "ltr",
     "float-left", "float-right", "condensed",
-    "expanded"}; this
+    "expanded", "hyphens-auto", "hyphens-none"}; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -147,7 +147,8 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
                               "spaced", "word-spaced",
                               "large", "mono", "rtl", "ltr",
                               "float-left", "float-right",
-                              "condensed", "expanded"}
+                              "condensed", "expanded",
+                              "hyphens-auto", "hyphens-none"}
              if isinstance(emphasis, (set, frozenset, list, tuple))
              else set())
     if "em" in kinds:
@@ -229,6 +230,19 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     for word in ("condensed", "expanded"):
         if word in kinds:
             escaped = (f'<span style="font-stretch: {word}">'
+                       f"{escaped}</span>")
+            break
+    # A stated hyphenation is shown as the one fixed
+    # declaration it names; no CSS text from the book
+    # reaches the page. Extraction states at most one; a
+    # hand-built run carrying both gets the first here.
+    # ``hyphens: auto`` hyphenates only where the browser
+    # knows the words' language; the page states ``en``
+    # and no book language is invented for it.
+    for word, shown in (("hyphens-auto", "auto"),
+                        ("hyphens-none", "none")):
+        if word in kinds:
+            escaped = (f'<span style="hyphens: {shown}">'
                        f"{escaped}</span>")
             break
     if "sub" in kinds:
