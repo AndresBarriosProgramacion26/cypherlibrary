@@ -388,14 +388,23 @@ def test_unread_values_state_nothing():
             if shape[0] == "EpubEmphasis"] == []
     # An unread shorthand states nothing at all: the
     # enclosing small caps, tabular figures, and
-    # ligature setting stand through it (14-19), as
-    # they do through an unread longhand.
+    # ligature setting stand through it (14, 16-19),
+    # as they do through an unread longhand.
+    # ``no-common-ligatures super`` (15) is read now
+    # that position is: no common ligatures in
+    # superscript forms, the caps and figures reset.
+    all_three = frozenset(
+        {"small-caps", "numeric:tabular-nums",
+         "ligatures:no-common-ligatures"})
     assert shapes(second) == [
-        ("EpubEmphasis",
-         "n 14 o 15 p 16 q 17 r 18 s 19 fim.",
-         frozenset({"small-caps",
-                    "numeric:tabular-nums",
-                    "ligatures:no-common-ligatures"}))]
+        ("EpubEmphasis", "n 14 o", all_three),
+        ("str", " ", frozenset()),
+        ("EpubEmphasis", "15",
+         frozenset({"ligatures:no-common-ligatures",
+                    "variant-position:super"})),
+        ("str", " ", frozenset()),
+        ("EpubEmphasis", "p 16 q 17 r 18 s 19 fim.",
+         all_three)]
     html = (_segments_html(first.segments)
             + _segments_html(second.segments))
     assert "petite-caps" not in html

@@ -321,15 +321,24 @@ def test_unread_values_state_nothing():
             if shape[0] == "EpubEmphasis"] == []
     # An unread shorthand states nothing at all: the
     # enclosing small caps and tabular figures stand
-    # through it (11, 12, 14, 15), as they do through
+    # through it (11, 14, 15), as they do through
     # an unread longhand. ``font-variant: none`` (13)
     # is read now that ligatures are: it states every
     # ligature off with the caps and the numeric
-    # setting reset to ``normal``, as CSS states it.
+    # setting reset to ``normal``, as CSS states it,
+    # and ``tabular-nums super`` (12) is read now
+    # that position is: tabular figures in
+    # superscript forms, the caps reset.
     both = frozenset({"small-caps",
                       "numeric:tabular-nums"})
     assert shapes(second) == [
-        ("EpubEmphasis", "k 11 l 12 m", both),
+        ("EpubEmphasis", "k 11 l", both),
+        ("str", " ", frozenset()),
+        ("EpubEmphasis", "12",
+         frozenset({"numeric:tabular-nums",
+                    "variant-position:super"})),
+        ("str", " ", frozenset()),
+        ("EpubEmphasis", "m", both),
         ("str", " ", frozenset()),
         ("EpubEmphasis", "13",
          frozenset({"ligatures:none"})),

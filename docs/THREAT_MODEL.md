@@ -495,6 +495,7 @@ says plainly which is which.
   ``text-emphasis``/``color``/
   ``text-transform``/``font-variant``/``font-variant-caps``/
   ``font-variant-numeric``/``font-variant-ligatures``/
+  ``font-variant-position``/
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
   ``font-stretch``/``hyphens``/``overflow-wrap``/``word-wrap``/``word-break``/``writing-mode``/
@@ -543,7 +544,8 @@ says plainly which is which.
   ``decoration-skip-ink-none``,
   ``decoration-underline-offset:<offset>``,
   ``text-color:<colour>``, ``numeric:<setting>``,
-  ``ligatures:<setting>``, ``lang:<tag>``}
+  ``ligatures:<setting>``,
+  ``variant-position:<position>``, ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -700,11 +702,19 @@ says plainly which is which.
   duplicated keyword, ``normal`` or ``none`` beside
   another keyword, ``inherit``/``unset``/``initial``, and
   functional values not read, an unread value stating
-  nothing while the words beside it still show; the
-  ``font-variant`` shorthand expanded to the caps,
-  numeric, and ligature longhands it resets together —
-  ``none`` alone stating ligatures off with the other
-  two reset — declaration order and ``!important``
+  nothing while the words beside it still show), and
+  ``font-variant-position`` declarations reduced to
+  the one allowlisted ``sub``/``super`` keyword
+  (``normal`` switching an inherited position back to
+  the usual baseline; a multiple keyword, ``normal``
+  beside another keyword, ``inherit``/``unset``/
+  ``initial``, and functional values not read, an
+  unread value stating nothing while the words beside
+  it still show; the ``font-variant`` shorthand
+  expanded to the caps, numeric, ligature, and
+  position longhands it resets together — ``none``
+  alone stating ligatures off with the other three
+  reset — declaration order and ``!important``
   deciding per longhand, a shorthand naming another
   sub-property stating nothing at all; the reader
   re-validates each setting against its allowlist and

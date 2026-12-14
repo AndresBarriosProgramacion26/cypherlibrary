@@ -807,17 +807,32 @@ conflicting or duplicated keyword, ``normal`` or
 ``none`` beside another keyword, and functional values
 are not read — an unread value states nothing while the
 words beside it still show with the setting already
-carried), the ``font-variant`` shorthand
-stating the caps, numeric, and ligature longhands
-together and resetting the ones it omits (``normal``
-alone stating ``normal`` for all three, ``none`` alone
-stating ligatures off with the other two reset),
-declaration order and
-``!important`` deciding per longhand inline and in a
-stylesheet block alike, a shorthand naming another
-sub-property (position, east-asian variants,
-the other caps values) stating nothing at all and its
-resetting of those sub-properties not modelled, and
+carried), and a stated CSS
+``font-variant-position`` (inline or stylesheet class
+under the same cascade; ``sub``/``super`` only, the
+marker or index set with the font's own subscript or
+superscript forms, carried as
+``variant-position:<position>`` on the run, links and
+table cells included, shown as the one fixed
+declaration it names, no CSS text from the book kept;
+carried from a container around the prose until a
+nested element states its own and restored after it,
+a stated ``normal`` returning the words to the usual
+baseline; ``inherit``/``unset``/``initial``, a
+multiple keyword, ``normal`` beside another keyword,
+and functional values are not read — an unread value
+states nothing while the words beside it still show
+with the position already carried), the
+``font-variant`` shorthand stating the caps, numeric,
+ligature, and position longhands together and
+resetting the ones it omits (``normal`` alone stating
+``normal`` for all four, ``none`` alone stating
+ligatures off with the other three reset), declaration
+order and ``!important`` deciding per longhand inline
+and in a stylesheet block alike, a shorthand naming
+another sub-property (east-asian variants, the other
+caps values) stating nothing at all and its resetting
+of those sub-properties not modelled, and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
 inheritance; a unitless nonzero value is not read; shown at

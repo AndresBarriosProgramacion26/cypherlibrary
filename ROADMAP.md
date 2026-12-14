@@ -794,16 +794,24 @@ that a work they care about has enough copies. Those are the product.
   carried as stated, ``normal`` switches it off over
   inheritance; a conflicting, duplicated, or functional
   value not read) is shown the same way, as one
-  ``ligatures:<setting>`` entry. The ``font-variant``
-  shorthand states the caps, the numeric setting, and
-  the ligature setting together and resets the ones it
-  omits (``none`` alone stating ligatures off with the
-  other two reset), declaration order
+  ``ligatures:<setting>`` entry. A stated CSS
+  ``font-variant-position`` (the footnote marker or
+  formula index set with the font's own subscript or
+  superscript forms; ``sub``/``super`` only; inline or
+  stylesheet class, same cascade; ``normal`` switches
+  it off over inheritance; a multiple or functional
+  value not read) is shown the same way, as one
+  ``variant-position:<position>`` entry. The
+  ``font-variant`` shorthand states the caps, the
+  numeric setting, the ligature setting, and the
+  position together and resets the ones it omits
+  (``none`` alone stating ligatures off with the
+  other three reset), declaration order
   and ``!important`` deciding per longhand; a shorthand
-  naming another sub-property (position,
-  east-asian variants, the other caps values) states
-  nothing at all, and its resetting of those
-  sub-properties is not modelled. A stated CSS
+  naming another sub-property (east-asian variants,
+  the other caps values) states nothing at all, and
+  its resetting of those sub-properties is not
+  modelled. A stated CSS
   ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off

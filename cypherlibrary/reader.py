@@ -79,6 +79,7 @@ from .epub_text import (
     normalize_emphasis_style,
     normalize_font_variant_ligatures,
     normalize_font_variant_numeric,
+    normalize_font_variant_position,
     normalize_language_tag,
     normalize_text_color,
     normalize_underline_offset,
@@ -279,7 +280,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     ``numeric:<setting>`` entry whose setting
     re-validates as allowlisted, and at most one
     ``ligatures:<setting>`` entry whose setting
-    re-validates as allowlisted; this
+    re-validates as allowlisted, and at most one
+    ``variant-position:<position>`` entry whose
+    position re-validates as allowlisted; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -703,6 +706,35 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="font-variant-ligatures: '
             f'{ligature_settings[0]}">{escaped}</span>')
+    # A stated variant position is shown the same
+    # way, as the one fixed
+    # ``font-variant-position`` declaration it names
+    # — the longhand, so showing it resets nothing
+    # else, and the small caps, the figures, the
+    # letter joining, and the position compose as the
+    # book stated them. Extraction states at most
+    # one; a hand-built run carrying several gets the
+    # first usable one in sorted order, re-validated
+    # here to the allowlisted keyword — a multiple,
+    # hostile, or reset kind is never emitted, so no
+    # CSS text from the book reaches the page.
+    variant_positions = sorted(
+        position for entry in (emphasis
+                               if isinstance(
+                                   emphasis,
+                                   (set, frozenset, list,
+                                    tuple))
+                               else ())
+        if isinstance(entry, str)
+        and entry.startswith("variant-position:")
+        for position in [
+            normalize_font_variant_position(
+                entry[len("variant-position:"):])]
+        if position and position != "normal")
+    if variant_positions:
+        escaped = (
+            '<span style="font-variant-position: '
+            f'{variant_positions[0]}">{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.

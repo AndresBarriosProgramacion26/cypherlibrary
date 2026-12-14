@@ -122,9 +122,11 @@ def test_cascade_shorthand_resets_and_unread_values():
     # longhand: the inline caps longhand beats the sheet
     # shorthand (4 plain), and the inline shorthand beats
     # the sheet caps longhand (5 small-caps, not the
-    # sheet's all-small-caps). Petite-caps and the
-    # position sub-property are not read, and a shorthand
-    # naming one states nothing at all (6, 7 plain); a
+    # sheet's all-small-caps). Petite-caps is not
+    # read, and a shorthand naming it states nothing
+    # at all (6 plain); a shorthand naming only a
+    # position is read now that position is (7
+    # superscript forms, caps reset); a
     # combined caps-and-figures shorthand states both
     # (8); the valid declaration beside a hostile one
     # counts (9).
@@ -132,6 +134,8 @@ def test_cascade_shorthand_resets_and_unread_values():
             if shape[0] == "EpubEmphasis"] == [
         ("EpubEmphasis", "2", frozenset({"small-caps"})),
         ("EpubEmphasis", "5", frozenset({"small-caps"})),
+        ("EpubEmphasis", "7",
+         frozenset({"variant-position:super"})),
         ("EpubEmphasis", "8",
          frozenset({"small-caps",
                     "numeric:tabular-nums"})),
