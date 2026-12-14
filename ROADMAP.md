@@ -812,16 +812,31 @@ that a work they care about has enough copies. Those are the product.
   ``normal`` switches it off over inheritance; a
   conflicting, duplicated, or functional value not
   read) is shown the same way, as one
-  ``east-asian:<setting>`` entry. The
-  ``font-variant`` shorthand states the caps, the
-  numeric setting, the ligature setting, the
-  position, and the east-asian setting together
-  and resets the ones it omits
-  (``none`` alone stating ligatures off with the
-  other four reset), declaration order
-  and ``!important`` deciding per longhand; a shorthand
-  naming another sub-property (the other caps
-  values, alternates) states nothing at all, and
+  ``east-asian:<setting>`` entry. A stated CSS
+  ``font-variant-alternates`` (the passage set in
+  historical forms, the display line with a named
+  swash or styleset; ``historical-forms`` alone, or
+  ``stylistic``/``styleset``/``character-variant``/
+  ``swash``/``ornaments``/``annotation`` forms — at
+  most one of each function, kept in canonical
+  order however the book ordered them, each name a
+  strictly bounded identifier; inline or stylesheet
+  class, same cascade; ``normal`` switches it off
+  over inheritance; a conflicting, duplicated,
+  overlong, or hostile value not read) is shown the
+  same way, as one ``alternates:<setting>`` entry.
+  The ``font-variant`` shorthand states the caps,
+  the numeric setting, the ligature setting, the
+  position, the east-asian setting, and the
+  alternates setting together and resets the ones
+  it omits (``none`` alone stating ligatures off
+  with the other five reset; ``historical-forms``
+  its one alternates token, a functional
+  alternates value there stating nothing at all),
+  declaration order and ``!important`` deciding per
+  longhand; a shorthand naming another sub-property
+  (the other caps values) states nothing at all,
+  and
   its resetting of those sub-properties is not
   modelled. A stated CSS
   ``letter-spacing`` of a positive length (the chapter heading

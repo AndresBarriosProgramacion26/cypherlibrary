@@ -433,7 +433,17 @@ class EpubEmphasis:
     allowlisted keywords in canonical form, at most
     one variant and one width beside ``ruby``; a
     stated ``normal`` is the usual forms again and
-    rides as no word),
+    rides as no word), one
+    ``alternates:<setting>`` entry for a stated CSS
+    ``font-variant-alternates`` (the alternate glyph
+    forms the book asks for — ``historical-forms``,
+    or a stylistic, styleset, character-variant,
+    swash, ornaments, or annotation form the book
+    names — kept only as that keyword or those
+    allowlisted functions in canonical form, their
+    names strictly bounded identifiers; a stated
+    ``normal`` is the usual forms again and rides
+    as no word),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -469,8 +479,9 @@ class EpubEmphasis:
     offset, the one allowlisted underline position,
     the one allowlisted numeric setting, the
     one allowlisted ligature setting, the
-    one allowlisted variant position, and the
-    one allowlisted east-asian setting
+    one allowlisted variant position, the
+    one allowlisted east-asian setting, and the
+    one allowlisted alternates setting
     can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -605,10 +616,19 @@ def _segment_text(segment) -> str:
 # the ruby text in its own forms) as one
 # ``east-asian:<setting>`` entry carrying only the
 # allowlisted keywords it names in canonical form
-# (see ``normalize_font_variant_east_asian``), the
+# (see ``normalize_font_variant_east_asian``), and a
+# stated CSS ``font-variant-alternates`` (the
+# passage set in historical forms, the display
+# line with a named swash or styleset) as one
+# ``alternates:<setting>`` entry carrying only
+# ``historical-forms`` or the allowlisted
+# functions it names, with strictly bounded
+# identifier names, in canonical form (see
+# ``normalize_font_variant_alternates``), the
 # shorthand resetting the caps, the numeric
-# setting, the ligature setting, the position, and
-# the east-asian setting together;
+# setting, the ligature setting, the position, the
+# east-asian setting, and the alternates setting
+# together;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -2042,6 +2062,17 @@ def _clean_emphasis(emphasis) -> frozenset:
     if east_asian:
         cleaned = cleaned | {
             f"{_EAST_ASIAN_PREFIX}{east_asian}"}
+    # At most one stated alternates setting rides a
+    # run, as its canonical
+    # ``alternates:<setting>`` entry; a hand-built
+    # set carrying several or an unusable setting
+    # keeps only the first usable one, so nothing
+    # else can ride along.
+    alternates = _stated_font_variant_alternates(
+        frozenset(emphasis))
+    if alternates:
+        cleaned = cleaned | {
+            f"{_ALTERNATES_PREFIX}{alternates}"}
     return cleaned
 
 
@@ -2074,6 +2105,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   ligatures: str = "",
                   variant_position: str = "",
                   east_asian: str = "",
+                  alternates: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -2106,21 +2138,29 @@ def _emphasis_for(tag: str, current: frozenset,
     enclosing setting; ``none`` switches every
     ligature off and ``normal`` returns the words to
     the usual joining — the shorthand stating all
-    five, resetting the ones it omits), and a
+    six, resetting the ones it omits), and a
     stated CSS ``font-variant-position`` the same
     way (``sub``/``super`` set the run with the
     font's own subscript or superscript forms,
     replacing any enclosing position; ``normal``
     returns the words to the usual baseline — the
-    shorthand stating all five, resetting the ones
+    shorthand stating all six, resetting the ones
     it omits), and a
     stated CSS ``font-variant-east-asian`` the same
     way (an allowlisted variant/width/ruby setting
     sets the run's East Asian glyph forms as
     stated, replacing any enclosing setting;
     ``normal`` returns the words to the usual
-    forms — the shorthand stating all five,
+    forms — the shorthand stating all six,
     resetting the ones it omits), and a
+    stated CSS ``font-variant-alternates`` the same
+    way (``historical-forms`` or an allowlisted
+    named alternate setting sets the run's
+    alternate glyph forms as stated, replacing any
+    enclosing setting; ``normal`` returns the
+    words to the usual forms — the shorthand
+    stating all six, resetting the ones it
+    omits), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -2225,7 +2265,9 @@ def _emphasis_for(tag: str, current: frozenset,
     ligature setting, ``variant_position`` is "",
     "normal", "sub", or "super", ``east_asian`` is "",
     "normal", or a canonical allowlisted east-asian
-    setting, ``spacing``/``word_spacing``
+    setting, ``alternates`` is "", "normal", or a
+    canonical allowlisted alternates setting,
+    ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
     "ltr", ``font_size`` is "", "large", "small", or
@@ -2252,10 +2294,11 @@ def _emphasis_for(tag: str, current: frozenset,
         if transform != "none":
             result = result | {transform}
     if (caps or numeric or ligatures
-            or variant_position or east_asian):
+            or variant_position or east_asian
+            or alternates):
         result = _with_font_variant(
             result, caps, numeric, ligatures,
-            variant_position, east_asian)
+            variant_position, east_asian, alternates)
     if spacing:
         result = result - {"spaced"}
         if spacing == "spaced":
@@ -3036,33 +3079,80 @@ _COLUMN_TAGS = (_BREAK_INSIDE_TAGS | {"caption"}) - {
 # nothing, so the words beside it still show with
 # the setting already carried.
 #
+# The only font-variant alternates setting a run
+# may carry: the alternate glyph forms a book
+# states — ``historical-forms`` alone, or the
+# named forms ``stylistic(<name>)``,
+# ``styleset(<name>, ...)``,
+# ``character-variant(<name>, ...)``,
+# ``swash(<name>)``, ``ornaments(<name>)``, and
+# ``annotation(<name>)``, at most one of each
+# function — inline or by class, on a container, a
+# paragraph, or an inline span, a nested passage
+# stating its own the same way. Only
+# ``historical-forms`` or those allowlisted
+# functions survive, in the canonical function
+# order stylistic, styleset, character-variant,
+# swash, ornaments, annotation however the book
+# ordered them, and a name survives only as a
+# strictly bounded identifier — ASCII letters,
+# digits, hyphen, and underscore, not starting
+# with a digit, at most 32 characters, at most
+# eight names in a styleset/character-variant
+# list — rebuilt here, so nothing of the book's
+# CSS text itself reaches the page; a name keeps
+# its stated case, as a feature-value name is
+# case-sensitive. ``normal`` alone is the usual
+# forms every run starts in, so it rides as no
+# word at all — it is read only as the reset that
+# takes an enclosing setting away, as ``normal``
+# resets the caps, the numeric and ligature
+# settings, the position, and the east-asian
+# setting beside it. ``historical-forms`` or
+# ``normal`` beside another value, a function
+# twice, a name twice in one list, an overlong or
+# overfull name list, ``inherit``/``unset``/
+# ``initial``/``revert``, other functional values
+# (``var()``, ``calc()``, ``url()``), quoted or
+# escaped names, and vendor-prefixed spellings
+# are not read: an unread value states nothing,
+# so the words beside it still show with the
+# setting already carried.
+#
 # The ``font-variant`` shorthand names the caps, the
 # numeric setting, the ligature setting, the
-# position, and the east-asian setting together
-# (``small-caps tabular-nums no-common-ligatures
-# super traditional full-width``); all five are
-# read, and the shorthand resets the five longhands
-# together, as CSS states it: a shorthand naming
-# only caps states ``normal`` for the numeric,
-# ligature, and east-asian settings and the
-# position, and likewise for one naming only a
-# numeric setting, only ligatures, only a position,
-# or only east-asian keywords, so a later shorthand
+# position, the east-asian setting, and the
+# alternates setting together (``small-caps
+# tabular-nums no-common-ligatures super
+# traditional full-width historical-forms``); all
+# six are read, and the shorthand resets the six
+# longhands together, as CSS states it: a
+# shorthand naming only caps states ``normal``
+# for the numeric, ligature, east-asian, and
+# alternates settings and the position, and
+# likewise for one naming only a numeric setting,
+# only ligatures, only a position, only
+# east-asian keywords, or only
+# ``historical-forms``, so a later shorthand
 # overrides an earlier longhand and a later
 # longhand overrides the shorthand's component
 # beside it (see ``_font_variant_declarations``).
 # ``normal`` alone in the shorthand states
-# ``normal`` for all five, and ``none`` alone
+# ``normal`` for all six, and ``none`` alone
 # states ``none`` for the ligatures with ``normal``
-# for the other four, as CSS states them; either
+# for the other five, as CSS states them; either
 # beside another keyword is not a shorthand value
-# and states nothing. A shorthand naming a showing
-# this reader does not render — the other caps
-# values, alternates — or a keyword twice, or both
-# halves of a pair states nothing at all, as a
-# ``text-emphasis`` shorthand naming an unread form
-# does, and the shorthand's resetting of those
-# other sub-properties is not modelled.
+# and states nothing. Only ``historical-forms``
+# of the alternates values may ride the
+# shorthand, as CSS states it: a shorthand naming
+# a functional alternates value
+# (``stylistic(...)`` and its kin), a showing this
+# reader does not render — the other caps values
+# — or a keyword twice, or both halves of a pair
+# states nothing at all, as a ``text-emphasis``
+# shorthand naming an unread form does, and the
+# shorthand's resetting of those other
+# sub-properties is not modelled.
 _FONT_VARIANT_CAPS = {"small-caps": "small-caps",
                       "all-small-caps": "all-small-caps",
                       "normal": "normal"}
@@ -3099,6 +3189,33 @@ _FONT_VARIANT_EAST_ASIAN_TOKENS = frozenset(
     _FONT_VARIANT_EAST_ASIAN_VARIANTS
     + _FONT_VARIANT_EAST_ASIAN_WIDTHS + ("ruby",))
 _EAST_ASIAN_PREFIX = "east-asian:"
+# The alternates functions in canonical order, with
+# whether each names a comma-separated list of
+# feature-value names (``styleset``/
+# ``character-variant``) or one name only.
+_FONT_VARIANT_ALTERNATES_FUNCTIONS = (
+    ("stylistic", False),
+    ("styleset", True),
+    ("character-variant", True),
+    ("swash", False),
+    ("ornaments", False),
+    ("annotation", False))
+_ALTERNATES_PREFIX = "alternates:"
+# A feature-value name as this reader honours it: a
+# strictly bounded ASCII identifier — an optional
+# leading hyphen, then a letter or underscore, then
+# letters, digits, hyphens, and underscores, 32
+# characters at most — never a digit first, never
+# quoted, escaped, or a CSS-wide keyword.
+_ALTERNATES_NAME = re.compile(
+    r"^-?[A-Za-z_][A-Za-z0-9_-]*$")
+_ALTERNATES_RESERVED = frozenset({
+    "normal", "none", "inherit", "unset", "initial",
+    "revert", "revert-layer", "default"})
+_ALTERNATES_FUNCTION = re.compile(
+    r"(stylistic|styleset|character-variant|swash|"
+    r"ornaments|annotation)\(\s*([^()]*?)\s*\)",
+    re.IGNORECASE)
 
 
 def normalize_font_variant_numeric(value: object) -> str:
@@ -3218,20 +3335,87 @@ def normalize_font_variant_east_asian(
     return " ".join(variants + widths + ruby)
 
 
-def _font_variant_shorthand_quintuple(value: str) -> tuple:
+def normalize_font_variant_alternates(
+        value: object) -> str:
+    """One stated alternates setting reduced to its
+    canonical form — ``normal`` (the reset),
+    ``historical-forms``, or the allowlisted
+    functions (``stylistic``/``styleset``/
+    ``character-variant``/``swash``/``ornaments``/
+    ``annotation``, at most one of each) in
+    canonical function order, single-spaced, the
+    function names lowercase however the book
+    stated them and each feature-value name a
+    strictly bounded identifier (ASCII letters,
+    digits, hyphen, underscore; not starting with
+    a digit; 32 characters at most; at most eight
+    names in a list) keeping its stated case — or
+    "" when it states nothing this reader honours.
+    The reader shares this re-check before emitting
+    a setting, so a hand-built run can only ever
+    produce an allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    if not text or len(text) > 512:
+        return ""
+    lowered = text.lower()
+    if lowered in ("normal", "historical-forms"):
+        return lowered
+    stated: dict = {}
+    position = 0
+    while position < len(text):
+        match = _ALTERNATES_FUNCTION.match(
+            text, position)
+        if match is None:
+            return ""
+        function = match.group(1).lower()
+        if function in stated:
+            return ""
+        names = [name.strip()
+                 for name in match.group(2).split(",")]
+        listed = dict(
+            _FONT_VARIANT_ALTERNATES_FUNCTIONS)[function]
+        if (not listed and len(names) != 1
+                or len(names) > 8
+                or len(set(names)) != len(names)
+                or any(len(name) > 32
+                       or not _ALTERNATES_NAME.match(name)
+                       or name.lower()
+                       in _ALTERNATES_RESERVED
+                       for name in names)):
+            return ""
+        stated[function] = names
+        position = match.end()
+        while (position < len(text)
+               and text[position].isspace()):
+            position += 1
+    if not stated:
+        return ""
+    return " ".join(
+        f"{function}({', '.join(stated[function])})"
+        for function, _listed
+        in _FONT_VARIANT_ALTERNATES_FUNCTIONS
+        if function in stated)
+
+
+def _font_variant_shorthand_sextuple(value: str) -> tuple:
     """One ``font-variant`` shorthand value reduced to
     the (caps, numeric, ligatures, position,
-    east-asian) quintuple it states, or
-    ("", "", "", "", "") when it states nothing this
-    reader honours. The shorthand resets the five
-    longhands together, so an omitted caps, numeric
-    setting, ligature setting, position, or
-    east-asian setting states ``normal``; ``normal``
-    alone states ``normal`` for all five and ``none``
-    alone states ``none`` for the ligatures with
-    ``normal`` for the other four, as CSS states
-    them. A
-    shorthand naming an unread showing, a keyword
+    east-asian, alternates) sextuple it states, or
+    ("", "", "", "", "", "") when it states nothing
+    this reader honours. The shorthand resets the
+    six longhands together, so an omitted caps,
+    numeric setting, ligature setting, position,
+    east-asian setting, or alternates setting
+    states ``normal``; ``normal`` alone states
+    ``normal`` for all six and ``none`` alone states
+    ``none`` for the ligatures with ``normal`` for
+    the other five, as CSS states them, and
+    ``historical-forms`` is the one alternates
+    value the shorthand may name — a functional
+    alternates value there states nothing at all.
+    A shorthand naming an unread showing, a keyword
     twice, both halves of a pair, or
     ``normal``/``none`` beside another keyword states
     nothing at all.
@@ -3239,26 +3423,32 @@ def _font_variant_shorthand_quintuple(value: str) -> tuple:
     shorthand are not read either, as with the
     longhands."""
     words = value.split()
+    empty = ("", "", "", "", "", "")
     if words == ["normal"]:
         return ("normal", "normal", "normal", "normal",
-                "normal")
+                "normal", "normal")
     if words == ["none"]:
         return ("normal", "normal", "none", "normal",
-                "normal")
+                "normal", "normal")
     caps = ""
     position = ""
+    alternates = ""
     numeric_words = []
     ligature_words = []
     east_asian_words = []
     for word in words:
         if word in ("small-caps", "all-small-caps"):
             if caps:
-                return ("", "", "", "", "")
+                return empty
             caps = word
         elif word in ("sub", "super"):
             if position:
-                return ("", "", "", "", "")
+                return empty
             position = word
+        elif word == "historical-forms":
+            if alternates:
+                return empty
+            alternates = word
         elif word in _FONT_VARIANT_NUMERIC_TOKENS:
             numeric_words.append(word)
         elif word in _FONT_VARIANT_LIGATURE_TOKENS:
@@ -3266,11 +3456,14 @@ def _font_variant_shorthand_quintuple(value: str) -> tuple:
         elif word in _FONT_VARIANT_EAST_ASIAN_TOKENS:
             east_asian_words.append(word)
         else:
-            return ("", "", "", "", "")
+            # A functional alternates value, the other
+            # caps values, and every other unread word
+            # state nothing at all here.
+            return empty
     if (not caps and not numeric_words
             and not ligature_words and not position
-            and not east_asian_words):
-        return ("", "", "", "", "")
+            and not east_asian_words and not alternates):
+        return empty
     numeric = (normalize_font_variant_numeric(
         " ".join(numeric_words)) if numeric_words
         else "normal")
@@ -3281,9 +3474,10 @@ def _font_variant_shorthand_quintuple(value: str) -> tuple:
         " ".join(east_asian_words)) if east_asian_words
         else "normal")
     if not numeric or not ligatures or not east_asian:
-        return ("", "", "", "", "")
+        return empty
     return (caps or "normal", numeric, ligatures,
-            position or "normal", east_asian)
+            position or "normal", east_asian,
+            alternates or "normal")
 
 
 def _font_variant_declarations(declarations: str) -> list:
@@ -3291,8 +3485,8 @@ def _font_variant_declarations(declarations: str) -> list:
     block states, as [(longhand, value, important)]
     with at most one entry per longhand — the
     ``font-variant`` shorthand expanded to the caps,
-    numeric, ligature, position, and east-asian
-    longhands it resets together, read
+    numeric, ligature, position, east-asian, and
+    alternates longhands it resets together, read
     in declaration order, so a later shorthand
     overrides an earlier longhand and a later
     longhand overrides the shorthand's component
@@ -3314,16 +3508,23 @@ def _font_variant_declarations(declarations: str) -> list:
                         "font-variant-numeric",
                         "font-variant-ligatures",
                         "font-variant-position",
-                        "font-variant-east-asian"):
+                        "font-variant-east-asian",
+                        "font-variant-alternates"):
             continue
-        value = value.strip().lower()
-        important = value.endswith("!important")
+        value = value.strip()
+        important = value.lower().endswith("!important")
         if important:
             value = value[:-len("!important")].strip()
+        if name != "font-variant-alternates":
+            # The alternates names keep their stated
+            # case (a feature-value name is
+            # case-sensitive); every other value here
+            # is keywords only, read lowercase.
+            value = value.lower()
         if name == "font-variant":
             (caps, numeric, ligatures, variant_position,
-             east_asian) = \
-                _font_variant_shorthand_quintuple(value)
+             east_asian, alternates) = \
+                _font_variant_shorthand_sextuple(value)
             stated = (("font-variant-caps", caps),
                       ("font-variant-numeric", numeric),
                       ("font-variant-ligatures",
@@ -3331,7 +3532,9 @@ def _font_variant_declarations(declarations: str) -> list:
                       ("font-variant-position",
                        variant_position),
                       ("font-variant-east-asian",
-                       east_asian)) if caps else ()
+                       east_asian),
+                      ("font-variant-alternates",
+                       alternates)) if caps else ()
         elif name == "font-variant-caps":
             stated = ((name, _FONT_VARIANT_CAPS.get(
                 value, "")),)
@@ -3346,9 +3549,13 @@ def _font_variant_declarations(declarations: str) -> list:
             stated = ((name,
                        normalize_font_variant_position(
                            value)),)
-        else:
+        elif name == "font-variant-east-asian":
             stated = ((name,
                        normalize_font_variant_east_asian(
+                           value)),)
+        else:
+            stated = ((name,
+                       normalize_font_variant_alternates(
                            value)),)
         for prop, reduced in stated:
             if not reduced:
@@ -3519,19 +3726,62 @@ def _with_font_variant_east_asian(emphasis: frozenset,
     return result
 
 
+def _stated_font_variant_alternates(
+        emphasis: frozenset) -> str:
+    """The alternates setting an emphasis set
+    carries, or "". Extraction states at most one;
+    a hand-built set carrying several or an
+    unusable setting keeps only the first usable
+    one in sorted order, re-checked here so only
+    an allowlisted setting can ride."""
+    settings = sorted(
+        setting for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(_ALTERNATES_PREFIX)
+        for setting in [
+            normalize_font_variant_alternates(
+                entry[len(_ALTERNATES_PREFIX):])]
+        if setting and setting != "normal")
+    return settings[0] if settings else ""
+
+
+def _with_font_variant_alternates(emphasis: frozenset,
+                                  alternates: str
+                                  ) -> frozenset:
+    """``emphasis`` with its alternates setting
+    replaced by a stated one ("" keeps the carried
+    setting, until a nested element states its own
+    — ``normal`` the stated reset back to the usual
+    forms, riding as no word)."""
+    reduced = normalize_font_variant_alternates(
+        alternates)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _ALTERNATES_PREFIX)))
+    if reduced != "normal":
+        result = result | {
+            f"{_ALTERNATES_PREFIX}{reduced}"}
+    return result
+
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
                        position: str = "",
-                       east_asian: str = "") -> frozenset:
+                       east_asian: str = "",
+                       alternates: str = "") -> frozenset:
     """``emphasis`` with its small caps, numeric
-    setting, ligature setting, variant position, and
-    east-asian setting replaced by stated ones (""
-    keeps the carried one of any, until a nested
-    element states its own — ``normal`` the stated
-    reset back to the usual casing, figures,
-    joining, baseline, or forms, riding as no
-    word)."""
+    setting, ligature setting, variant position,
+    east-asian setting, and alternates setting
+    replaced by stated ones ("" keeps the carried
+    one of any, until a nested element states its
+    own — ``normal`` the stated reset back to the
+    usual casing, figures, joining, baseline, or
+    forms, riding as no word)."""
     result = emphasis
     if caps in _FONT_VARIANT_CAPS:
         result = result - {"small-caps", "all-small-caps"}
@@ -3540,8 +3790,10 @@ def _with_font_variant(emphasis: frozenset, caps: str,
     result = _with_font_variant_numeric(result, numeric)
     result = _with_font_variant_ligatures(result, ligatures)
     result = _with_font_variant_position(result, position)
-    return _with_font_variant_east_asian(
+    result = _with_font_variant_east_asian(
         result, east_asian)
+    return _with_font_variant_alternates(
+        result, alternates)
 
 
 # The only letter/word spacing a run may carry: a stated
@@ -4241,9 +4493,10 @@ class _CssAlignRule:
     ``font-variant-caps``/``font-variant-numeric``/
     ``font-variant-ligatures``/
     ``font-variant-position``/
-    ``font-variant-east-asian``
+    ``font-variant-east-asian``/
+    ``font-variant-alternates``
     (the ``font-variant`` shorthand expanded to the
-    five longhands it resets together),
+    six longhands it resets together),
     ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -4445,14 +4698,15 @@ def _parse_css_rules(text: str, order: int) -> list:
         # The font-variant longhands and shorthand are
         # read in declaration order the same way, the
         # shorthand expanded to the caps, numeric,
-        # ligature, position, and east-asian longhands
-        # it resets together, so a later shorthand
-        # overrides an earlier longhand in the same
-        # block and a later longhand overrides the
-        # shorthand beside it; the rule keeps only the
-        # reduced caps word, canonical
-        # numeric/ligature/east-asian keywords, or the
-        # reduced position word.
+        # ligature, position, east-asian, and
+        # alternates longhands it resets together, so
+        # a later shorthand overrides an earlier
+        # longhand in the same block and a later
+        # longhand overrides the shorthand beside it;
+        # the rule keeps only the reduced caps word,
+        # canonical numeric/ligature/east-asian
+        # keywords, the reduced position word, or the
+        # canonical alternates setting.
         stated.extend(
             _font_variant_declarations(declarations))
         # letter-spacing/word-spacing values are lengths, not
@@ -5710,11 +5964,12 @@ def _font_variant(style: str | None,
     (``font-variant-caps``, ``font-variant-numeric``,
     ``font-variant-ligatures``,
     ``font-variant-position``,
-    ``font-variant-east-asian``) quintuple it states
+    ``font-variant-east-asian``,
+    ``font-variant-alternates``) sextuple it states
     — each "" when it states none this reader
     honours, ``normal`` the stated reset — under the
     same cascade as alignment. The ``font-variant``
-    shorthand states the five longhands together
+    shorthand states the six longhands together
     and resets the ones it omits, so declaration
     order decides between a shorthand and a longhand
     beside it, inline and in a stylesheet block alike
@@ -5724,8 +5979,9 @@ def _font_variant(style: str | None,
     inline beats sheet, per longhand. ``normal`` is
     stated, not absent: it switches off small caps,
     a numeric setting, a ligature setting, a variant
-    position, or an east-asian setting an enclosing
-    element stated."""
+    position, an east-asian setting, or an
+    alternates setting an enclosing element
+    stated."""
     inline = {prop: (value, important)
               for prop, value, important in
               _font_variant_declarations(style or "")}
@@ -5734,7 +5990,8 @@ def _font_variant(style: str | None,
                  "font-variant-numeric",
                  "font-variant-ligatures",
                  "font-variant-position",
-                 "font-variant-east-asian"):
+                 "font-variant-east-asian",
+                 "font-variant-alternates"):
         inline_value, inline_important = inline.get(
             prop, ("", False))
         sheet, sheet_important = _sheet_value(
@@ -5753,7 +6010,7 @@ def _font_variant_caps(style: str | None,
                        rules: list | None = None, tag: str = "",
                        class_attr: str | None = None,
                        element_id: str | None = None) -> str:
-    """The caps third of ``_font_variant``."""
+    """The caps first of ``_font_variant``."""
     return _font_variant(
         style, rules, tag, class_attr, element_id)[0]
 
@@ -5763,7 +6020,7 @@ def _font_variant_numeric(style: str | None,
                           tag: str = "",
                           class_attr: str | None = None,
                           element_id: str | None = None) -> str:
-    """The numeric third of ``_font_variant``."""
+    """The numeric second of ``_font_variant``."""
     return _font_variant(
         style, rules, tag, class_attr, element_id)[1]
 
@@ -5797,6 +6054,17 @@ def _font_variant_east_asian(style: str | None,
     """The east-asian fifth of ``_font_variant``."""
     return _font_variant(
         style, rules, tag, class_attr, element_id)[4]
+
+
+def _font_variant_alternates(style: str | None,
+                             rules: list | None = None,
+                             tag: str = "",
+                             class_attr: str | None = None,
+                             element_id: str | None = None
+                             ) -> str:
+    """The alternates sixth of ``_font_variant``."""
+    return _font_variant(
+        style, rules, tag, class_attr, element_id)[5]
 
 
 def _stated_spacing(prop: str, style: str | None,
@@ -8771,7 +9039,8 @@ def _inline_flow(
         if visible:
             buffer.append(_SCENE_BREAK)
         return
-    caps, numeric, ligatures, variant_position, east_asian = _font_variant(
+    (caps, numeric, ligatures, variant_position,
+     east_asian, alternates) = _font_variant(
         element.get("style"), rules, tag,
         element.get("class"), element.get("id"))
     emphasis = _emphasis_for(
@@ -8843,6 +9112,7 @@ def _inline_flow(
         ligatures=ligatures,
         variant_position=variant_position,
         east_asian=east_asian,
+        alternates=alternates,
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -8923,7 +9193,8 @@ def _cell_runs(element, images: list, href: str | None = None,
         if _local_name(node.tag) == "a":
             href = _link_href(node) or href
         node_tag = _local_name(node.tag)
-        caps, numeric, ligatures, variant_position, east_asian = _font_variant(
+        (caps, numeric, ligatures, variant_position,
+         east_asian, alternates) = _font_variant(
             node.get("style"), rules, node_tag,
             node.get("class"), node.get("id"))
         emphasis = _emphasis_for(
@@ -8995,6 +9266,7 @@ def _cell_runs(element, images: list, href: str | None = None,
             ligatures=ligatures,
             variant_position=variant_position,
             east_asian=east_asian,
+            alternates=alternates,
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -9082,7 +9354,8 @@ def _row_cells_xml(tr, images: list,
     # A stated text colour on the row is inherited the
     # same way, and a stated font variant (small caps,
     # numeric setting, ligature setting, position,
-    # and east-asian setting together) likewise.
+    # east-asian setting, and alternates setting
+    # together) likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -9681,7 +9954,8 @@ def _blocks_from_xml(root: ElementTree.Element,
         # walked; only its own words and pictures are withheld.
         visible = _effective_visible(
             _element_visibility(element, rules), visible)
-        caps, numeric, ligatures, variant_position, east_asian = _font_variant(
+        (caps, numeric, ligatures, variant_position,
+         east_asian, alternates) = _font_variant(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id"))
         emphasis = _emphasis_for(
@@ -9770,6 +10044,7 @@ def _blocks_from_xml(root: ElementTree.Element,
             ligatures=ligatures,
             variant_position=variant_position,
             east_asian=east_asian,
+            alternates=alternates,
             writing_mode=_writing_mode(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
@@ -10794,7 +11069,8 @@ class _TextHTMLParser(HTMLParser):
         # fv-normal from a stated font-variant small caps, or
         # fvn-<setting> from a stated numeric setting, or
         # fvl-<setting> from a stated ligature setting, or
-        # fvea-<setting> from a stated east-asian setting.
+        # fvea-<setting> from a stated east-asian setting, or
+        # fva-<setting> from a stated alternates setting.
         self._emphasis_stack: list = []
         self._skip_depth = 0
         # Tags of the hidden subtree being skipped (display:
@@ -11481,6 +11757,8 @@ class _TextHTMLParser(HTMLParser):
         likewise (fvp-sub/fvp-super, fvp-normal the
         reset) and a stated east-asian setting likewise
         (fvea-<setting>, fvea-normal the reset) and a
+        stated alternates setting likewise
+        (fva-<setting>, fva-normal the reset) and a
         stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -11527,6 +11805,9 @@ class _TextHTMLParser(HTMLParser):
                 result = result - {"upper", "lower", "capitalize"}
                 if kind != "tt-none":
                     result = result | {kind[3:]}
+            elif kind.startswith("fva-"):
+                result = _with_font_variant_alternates(
+                    result, kind[4:])
             elif kind.startswith("fvea-"):
                 result = _with_font_variant_east_asian(
                     result, kind[5:])
@@ -11665,7 +11946,8 @@ class _TextHTMLParser(HTMLParser):
             values.get("class"), values.get("id"))
         if transform:
             self._emphasis_stack.append((tag, f"tt-{transform}"))
-        caps, numeric, ligatures, variant_position, east_asian = _font_variant(
+        (caps, numeric, ligatures, variant_position,
+         east_asian, alternates) = _font_variant(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))
         if caps:
@@ -11682,6 +11964,9 @@ class _TextHTMLParser(HTMLParser):
         if east_asian:
             self._emphasis_stack.append(
                 (tag, f"fvea-{east_asian}"))
+        if alternates:
+            self._emphasis_stack.append(
+                (tag, f"fva-{alternates}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

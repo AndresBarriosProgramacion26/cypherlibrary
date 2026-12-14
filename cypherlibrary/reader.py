@@ -77,6 +77,7 @@ from .epub_text import (
     normalize_emphasis_color,
     normalize_emphasis_position,
     normalize_emphasis_style,
+    normalize_font_variant_alternates,
     normalize_font_variant_ligatures,
     normalize_font_variant_numeric,
     normalize_font_variant_east_asian,
@@ -285,6 +286,8 @@ def _emphasized_html(escaped: str, emphasis: object,
     ``variant-position:<position>`` entry whose
     position re-validates as allowlisted, and at most
     one ``east-asian:<setting>`` entry whose setting
+    re-validates as allowlisted, and at most one
+    ``alternates:<setting>`` entry whose setting
     re-validates as allowlisted; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
@@ -769,6 +772,39 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="font-variant-east-asian: '
             f'{east_asian_settings[0]}">{escaped}</span>')
+    # A stated alternates setting is shown the same
+    # way, as the one fixed
+    # ``font-variant-alternates`` declaration it
+    # names — the longhand, so showing it resets
+    # nothing else, and the small caps, the figures,
+    # the letter joining, the position, the East
+    # Asian forms, and the alternate forms compose
+    # as the book stated them. Extraction states at
+    # most one; a hand-built run carrying several
+    # gets the first usable one in sorted order,
+    # re-validated here to ``historical-forms`` or
+    # the allowlisted functions with strictly
+    # bounded identifier names in canonical form —
+    # a conflicting, duplicated, hostile, or reset
+    # setting is never emitted, so no CSS text from
+    # the book reaches the page.
+    alternates_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("alternates:")
+        for setting in [
+            normalize_font_variant_alternates(
+                entry[len("alternates:"):])]
+        if setting and setting != "normal")
+    if alternates_settings:
+        escaped = (
+            '<span style="font-variant-alternates: '
+            f'{alternates_settings[0]}">{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.

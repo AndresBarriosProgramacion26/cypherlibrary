@@ -841,17 +841,44 @@ two widths, a duplicated keyword, ``normal``
 beside another keyword, and functional values are
 not read — an unread value states nothing while
 the words beside it still show with the setting
+already carried), and a stated CSS
+``font-variant-alternates`` (inline or stylesheet
+class under the same cascade; ``historical-forms``
+alone, or ``stylistic``/``styleset``/
+``character-variant``/``swash``/``ornaments``/
+``annotation`` forms — at most one of each
+function, carried as ``alternates:<setting>`` on
+the run, links and table cells included, in
+canonical function order however the book ordered
+them, each feature-value name a strictly bounded
+identifier (ASCII letters, digits, hyphen,
+underscore; not starting with a digit; 32
+characters at most; at most eight names in a
+list) keeping its stated case, shown as the one
+fixed declaration it names, no CSS text from the
+book kept; carried from a container around the
+prose until a nested element states its own and
+restored after it, a stated ``normal`` returning
+the words to the usual forms;
+``inherit``/``unset``/``initial``/``revert``,
+``historical-forms`` or ``normal`` beside another
+value, a function or name twice, an overlong or
+overfull name, and other functional values are
+not read — an unread value states nothing while
+the words beside it still show with the setting
 already carried), the
 ``font-variant`` shorthand stating the caps, numeric,
-ligature, position, and east-asian longhands
-together and resetting the ones it omits
-(``normal`` alone stating ``normal`` for all five,
+ligature, position, east-asian, and alternates
+longhands together and resetting the ones it omits
+(``normal`` alone stating ``normal`` for all six,
 ``none`` alone stating ligatures off with the
-other four reset), declaration order and
+other five reset; ``historical-forms`` its one
+alternates token, a functional alternates value
+there stating nothing at all), declaration order and
 ``!important`` deciding per longhand inline
 and in a stylesheet block alike, a shorthand naming
-another sub-property (the other caps values,
-alternates) stating nothing at all and its
+another sub-property (the other caps values)
+stating nothing at all and its
 resetting of those sub-properties not modelled, and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over

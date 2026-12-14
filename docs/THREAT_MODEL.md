@@ -497,6 +497,7 @@ says plainly which is which.
   ``font-variant-numeric``/``font-variant-ligatures``/
   ``font-variant-position``/
   ``font-variant-east-asian``/
+  ``font-variant-alternates``/
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
   ``font-stretch``/``hyphens``/``overflow-wrap``/``word-wrap``/``word-break``/``writing-mode``/
@@ -721,11 +722,31 @@ says plainly which is which.
   beside another keyword, ``inherit``/``unset``/
   ``initial``, and functional values not read, an
   unread value stating nothing while the words beside
-  it still show; the ``font-variant`` shorthand
-  expanded to the caps, numeric, ligature, position,
-  and east-asian longhands it resets together —
-  ``none`` alone stating ligatures off with the
-  other four reset — declaration order and
+  it still show), and
+  ``font-variant-alternates`` declarations reduced
+  to ``historical-forms`` or the allowlisted
+  stylistic/styleset/character-variant/swash/
+  ornaments/annotation functions in canonical form,
+  at most one of each, each feature-value name a
+  strictly bounded identifier (ASCII letters,
+  digits, hyphen, underscore; not starting with a
+  digit; 32 characters at most; at most eight names
+  in a list), rebuilt here so no quoted, escaped, or
+  hostile name can ride (``normal`` switching an
+  inherited setting back to the usual forms;
+  ``historical-forms`` or ``normal`` beside another
+  value, a function or name twice, an overlong or
+  overfull name, ``inherit``/``unset``/``initial``/
+  ``revert``, and other functional values not read,
+  an unread value stating nothing while the words
+  beside it still show; the ``font-variant``
+  shorthand expanded to the caps, numeric,
+  ligature, position, east-asian, and alternates
+  longhands it resets together — ``none`` alone
+  stating ligatures off with the other five reset,
+  ``historical-forms`` its one alternates token and
+  a functional alternates value there stating
+  nothing at all — declaration order and
   ``!important`` deciding per longhand, a shorthand naming another
   sub-property stating nothing at all; the reader
   re-validates each setting against its allowlist and
