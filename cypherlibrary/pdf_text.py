@@ -69,6 +69,14 @@ MAX_OBJECTS = 20_000
 MAX_PAGES = 2_000
 MAX_PAGE_TREE_DEPTH = 50
 MAX_STREAM_BYTES = 8 * 1024 * 1024
+# Object parsing is linear and its retained copies are budgeted: a
+# dictionary/body past the per-object cap, a raw stream past twice
+# the decoded cap (ASCIIHex is the widest encoding read), or objects
+# past the total retained budget are skipped, so thousands of fake
+# headers sharing one long tail cannot each copy that tail.
+MAX_OBJECT_BODY_BYTES = 1024 * 1024
+MAX_RAW_STREAM_BYTES = 2 * MAX_STREAM_BYTES + 64 * 1024
+MAX_TOTAL_OBJECT_BYTES = 128 * 1024 * 1024
 MAX_TOTAL_STREAM_BYTES = 32 * 1024 * 1024
 MAX_TEXT_CHARS = 2_000_000
 MAX_CMAP_ENTRIES = 65_536
@@ -217,12 +225,24 @@ class _PdfObject:
     stream: bytes | None = None
 
 
+def _bounded_int(digits: bytes) -> int | None:
+    """An integer a hostile file states, or ``None`` when it states
+    more digits than any object number, length, or count here can
+    use — converting thousands of digits raises instead of refusing."""
+    if len(digits) > 10:
+        return None
+    return int(digits)
+
+
 def _stream_bounds(data: bytes, start: int, body: bytes) -> tuple[bytes, int]:
     """(stream bytes, end position) for a stream starting at ``start``
     (just after the ``stream`` keyword). The dictionary's /Length is
     preferred when it lands on ``endstream`` — stream bytes may
     themselves contain that word — otherwise the first ``endstream``
-    wins."""
+    wins. A raw stream past ``MAX_RAW_STREAM_BYTES`` is returned
+    empty rather than copied or truncated: nothing that large can
+    decode or be served under the caps, and a truncated prefix must
+    never pass as the whole picture or page."""
     pos = start
     if data[pos:pos + 2] == b"\r\n":
         pos += 2
@@ -230,20 +250,27 @@ def _stream_bounds(data: bytes, start: int, body: bytes) -> tuple[bytes, int]:
         pos += 1
     length_match = re.search(rb"/Length\s+(\d+)(?!\s+\d+\s+R)", body)
     if length_match:
-        length = int(length_match.group(1))
-        end = pos + length
-        if 0 <= length <= len(data) and data[end:end + 20].lstrip(
-                _WHITESPACE).startswith(b"endstream"):
-            return data[pos:end], end
+        length = _bounded_int(length_match.group(1))
+        if length is not None:
+            end = pos + length
+            if end <= len(data) and data[end:end + 20].lstrip(
+                    _WHITESPACE).startswith(b"endstream"):
+                if length > MAX_RAW_STREAM_BYTES:
+                    return b"", end
+                return data[pos:end], end
     end = data.find(b"endstream", pos)
     if end == -1:
-        return data[pos:], len(data)
-    raw = data[pos:end]
-    if raw.endswith(b"\r\n"):
-        raw = raw[:-2]
-    elif raw.endswith((b"\n", b"\r")):
-        raw = raw[:-1]
-    return raw, end
+        end = len(data)
+        raw_end = end
+    else:
+        raw_end = end
+        if data[raw_end - 2:raw_end] == b"\r\n":
+            raw_end -= 2
+        elif data[raw_end - 1:raw_end] in (b"\n", b"\r"):
+            raw_end -= 1
+    if raw_end - pos > MAX_RAW_STREAM_BYTES:
+        return b"", end
+    return data[pos:raw_end], end
 
 
 def _parse_objects(data: bytes) -> dict[int, _PdfObject]:
@@ -253,23 +280,50 @@ def _parse_objects(data: bytes) -> dict[int, _PdfObject]:
     expanded at their stream's position in the file. The cross
     reference table is never trusted — or needed."""
     found: list[tuple[int, int, _PdfObject]] = []
+    retained = 0
+    # One forward scan for ``endobj`` shared by every header: asking
+    # the file again from each header made thousands of fake headers
+    # before one long tail rescan (and copy) that tail each time.
+    endobjs = re.finditer(rb"endobj", data)
+    next_endobj = next((m.start() for m in endobjs), None)
+    streams = re.finditer(rb"stream", data)
+    next_stream = next((m.start() for m in streams), None)
     for match in _OBJECT_RE.finditer(data):
-        number = int(match.group(1))
-        endobj = data.find(b"endobj", match.end())
-        if endobj == -1:
+        while next_endobj is not None and next_endobj < match.end():
+            next_endobj = next((m.start() for m in endobjs), None)
+        if next_endobj is None:
+            break
+        number = _bounded_int(match.group(1))
+        if number is None or _bounded_int(match.group(2)) is None:
             continue
-        chunk = data[match.end():endobj]
-        stream_at = chunk.find(b"stream")
+        body_start = match.end()
+        while next_stream is not None and next_stream < body_start:
+            next_stream = next((m.start() for m in streams), None)
+        # The dictionary precedes any stream, so the stream keyword
+        # counts only inside the body cap; a body longer than the
+        # cap with no stream in it is skipped, never copied.
+        window_end = min(next_endobj, body_start + MAX_OBJECT_BODY_BYTES)
+        stream_at = next_stream if next_stream is not None and \
+            next_stream + 6 <= window_end else -1
         # "endstream" contains "stream"; a real stream keyword is not
         # preceded by "end" and follows the dictionary.
-        while stream_at != -1 and chunk[max(0, stream_at - 3):stream_at] == b"end":
-            stream_at = chunk.find(b"stream", stream_at + 6)
+        while stream_at != -1 and \
+                data[max(body_start, stream_at - 3):stream_at] == b"end":
+            next_stream = next((m.start() for m in streams), None)
+            stream_at = next_stream if next_stream is not None and \
+                next_stream + 6 <= window_end else -1
         if stream_at == -1:
-            found.append((match.start(), number, _PdfObject(chunk)))
+            if next_endobj - body_start > MAX_OBJECT_BODY_BYTES:
+                continue
+            obj = _PdfObject(data[body_start:next_endobj])
         else:
-            body = chunk[:stream_at]
-            raw, _ = _stream_bounds(data, match.end() + stream_at + 6, body)
-            found.append((match.start(), number, _PdfObject(body, raw)))
+            body = data[body_start:stream_at]
+            raw, _ = _stream_bounds(data, stream_at + 6, body)
+            obj = _PdfObject(body, raw)
+        retained += len(obj.body) + len(obj.stream or b"")
+        if retained > MAX_TOTAL_OBJECT_BYTES:
+            break
+        found.append((match.start(), number, obj))
         if len(found) > MAX_OBJECTS:
             break
     objects: dict[int, _PdfObject] = {}
@@ -293,8 +347,9 @@ def _expand_object_stream(
     first_match = re.search(rb"/First\s+(\d+)", obj.body)
     if not count_match or not first_match:
         return []
-    count, first = int(count_match.group(1)), int(first_match.group(1))
-    if count > MAX_OBJECTS or first < 0:
+    count = _bounded_int(count_match.group(1))
+    first = _bounded_int(first_match.group(1))
+    if count is None or first is None or count > MAX_OBJECTS:
         return []
     try:
         decoded = _decode_stream(obj, budget)

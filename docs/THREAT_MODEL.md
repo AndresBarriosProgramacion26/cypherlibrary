@@ -592,7 +592,10 @@ says plainly which is which.
   (PDFDocEncoding/UTF-16) and escaped like catalog metadata,
   shown strings are escaped the same way, and
   object/page/per-stream/total-decompressed/text caps bound
-  decompression bombs (a capped page is noted, the rest reads).
+  decompression bombs (a capped page is noted, the rest reads),
+  and object parsing itself is one forward scan under per-body,
+  raw-stream, and total retained-byte budgets, so fake headers
+  sharing one long tail cannot each copy it.
   Painted images are listed only when servable (invoked by the
   page or painted inline in its content stream, supported codec,
   header within dimension/pixel/count caps); inline image bytes

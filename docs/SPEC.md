@@ -829,7 +829,11 @@ place as the text its pages show plus the raster images each page
 paints (`pdf_text`: page-tree order, strings decoded through each
 font's ToUnicode map when present, only text-showing and
 image-painting operators read from content streams — no layout —
-under object/page/per-stream/total/text caps, page
+under object/page/per-stream/total/text caps (object parsing
+is one forward scan: a body past 1 MiB, a raw stream past twice
+the decoded cap, or objects past a 128 MiB retained budget are
+skipped, and numbers stated with more than ten digits are
+refused rather than converted), page
 dictionaries in compressed object streams included, bad pages
 noted while the rest reads, encrypted files refused, and a scanned
 PDF reading as its page images). The document outline shows as a

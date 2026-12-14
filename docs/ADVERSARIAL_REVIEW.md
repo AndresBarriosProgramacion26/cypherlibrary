@@ -720,3 +720,22 @@ audit — that remains a v1.0 roadmap item.
   simply retried, which is the safer side to land on — and one
   save still rewrites every state file, so very large shelves
   pay that once per batch, not once per record.
+
+- **PDF object parsing copied the tail once per fake header.**
+  Reproduced: `_parse_objects` searched for `endobj` from every
+  header and copied everything up to it, so 1,000 fake headers
+  before a 2 MiB tail retained gigabytes and the reader process
+  was killed for memory; an object number (or `/Length`, or an
+  object stream's `/N`/`/First`) stated with 5,000 digits raised
+  `ValueError` instead of being refused. Fix: one forward scan
+  shared by every header for both `endobj` and the `stream`
+  keyword, a 1 MiB per-object body cap, a raw-stream cap at twice
+  the decoded cap (an over-cap stream reads empty, never as a
+  truncated prefix that could pass as the whole page), a 128 MiB
+  total retained budget, and numbers past ten digits refused
+  (`tests/test_pdf_object_parsing_hardening.py`). The same hostile
+  file now parses in hundredths of a second retaining nothing.
+  Remaining: a legitimate dictionary past 1 MiB, or objects past
+  the retained budget in a very large book, are skipped and their
+  pages noted rather than read — the verified download is the
+  complete book.

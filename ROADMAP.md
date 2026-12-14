@@ -25,8 +25,8 @@ the reader (CCITT fax scanned pages and one-bit image-mask stencils included), a
 deterministic parser fuzzer, EPUB internal links, PDF
 internal links with the document outline, PDF inline
 images, parallel chunk fetching, and speed-aware chunk
-scheduling, and linear-time CCITT two-dimensional fax
-decoding).
+scheduling, linear-time CCITT two-dimensional fax
+decoding, and linear, budget-capped PDF object parsing).
 
 ## v0.1 — The seed (done; ~20% of the way to software v1.0)
 
