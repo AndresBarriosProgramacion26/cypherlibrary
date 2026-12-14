@@ -48,7 +48,9 @@ after them below it, a stated fresh page before a
 part title apart from what precedes it, a passage
 the book sets in two or three columns (``column-count``/
 ``column-width``/``columns``) keeping its columns and
-the stated ``column-rule`` between them, a heading
+the stated ``column-rule`` and ``column-gap``
+between them and a heading or figure spanning them
+(``column-span: all``) at the full width, a heading
 set condensed or expanded at that width, and
 justified prose hyphenating where the book states
 ``hyphens: auto`` while a heading or URL it states
@@ -653,11 +655,24 @@ that a work they care about has enough copies. Those are the product.
   stated color and length never kept, ``none``/
   ``hidden``, a zero width, or a transparent color
   showing no rule, and a rule stated without columns
-  on the same element showing nothing — keep the
+  on the same element showing nothing, with a stated
+  ``column-gap`` (or the column component of the
+  ``gap`` shorthand) bucketed to a few fixed em steps
+  and clamped in the same kind — ``normal`` the
+  one-em step, a stated percentage reckoned against
+  a nominal container width, the stated length never
+  kept, a gap stated without columns showing
+  nothing — and a stated ``column-span: all`` kept
+  as the kind ``span``, so the heading or figure a
+  book sets across every column reads at the full
+  width between the column boxes it interrupts, a
+  stated ``none`` resetting a stylesheet ``all`` on
+  the same element — keep the
   reference work, newspaper,
   or index a book sets in columns in columns:
   consecutive blocks of one stated kind are shown inside
-  one fixed multi-column box with one fixed gap and a
+  one fixed multi-column box at the stated gap (the
+  reader's two-em default when none is stated) and a
   least column width, so a narrow screen gives way to
   fewer, wider columns instead of squeezing. Column
   properties do not inherit — they apply to the block
@@ -672,9 +687,9 @@ that a work they care about has enough copies. Those are the product.
   element; huge, negative, fractional, percentage,
   expression, url, and vendor-prefixed values, a value
   on an inline element, a row or row group, a block
-  inside a cell, or the chapter's html/body, and
-  ``column-gap``/``column-span`` are not
-  read, and no CSS text reaches the page. A stated
+  inside a cell, or the chapter's html/body are not
+  read, and neither is a span stated on a cell, and
+  no CSS text reaches the page. A stated
   CSS ``line-height`` (verse set close by class, a
   large-print chapter set open; inline or stylesheet class,
   same cascade; inherited from the html/body or a container,

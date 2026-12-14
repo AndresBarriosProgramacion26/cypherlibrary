@@ -695,12 +695,30 @@ stated color never kept, only whether it would show;
 ``none``/``hidden``, a zero width, or a transparent
 color shows no rule, and a rule stated without
 columns on the same element shows nothing and does
-not undo an enclosing container's; reduced to
+not undo an enclosing container's, with a stated
+``column-gap`` (or the column component of the
+``gap`` shorthand) on the element stating the
+columns converted approximately to em, bucketed to
+a few fixed steps, and clamped — ``normal`` the
+one-em step, a stated percentage reckoned against a
+nominal forty-em container, the stated length never
+kept, a gap stated without columns showing nothing
+and not undoing an enclosing container's — and a
+stated ``column-span: all`` kept as the kind
+``span`` on the block, on each block a spanning
+container holds, or on the figure/section group
+itself, so it reads at the full width between the
+column boxes it interrupts, a stated ``none``
+resetting a stylesheet ``all`` on the same element
+and an element stating its own columns and ``all``
+carrying its own kind; reduced to
 one allowlisted kind on each block, image, group, or
 cell, no CSS text from the book kept, the reader
 drawing a kept rule in its own text color; consecutive
 blocks of one kind shown inside one fixed multi-column
-box with one fixed gap and the stated width step — or
+box at the stated gap step (the reader's two-em
+default when none is stated) and the stated width
+step — or
 a fixed least width for a count alone — as the least
 width a column may take, so a narrow screen gives way
 to fewer, wider columns; column properties do not
@@ -716,8 +734,8 @@ stylesheet value on the same element; huge, negative,
 fractional, percentage, expression, url, and
 vendor-prefixed values, a value on an inline element,
 a row or row group, a block inside a cell, or the
-chapter's html/body, and ``column-gap``/
-``column-span`` are not read), a stated
+chapter's html/body are not read, and neither is a
+span stated on a cell), a stated
 CSS ``font-stretch`` (inline or stylesheet class under the
 same cascade; a condensed keyword or a percentage below
 normal width carried as ``condensed``, an expanded

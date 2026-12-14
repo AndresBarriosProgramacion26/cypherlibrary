@@ -1513,9 +1513,42 @@ def _stamped_orphans_widows(pair: tuple) -> tuple:
 # group itself. A cell's own kind rides the cell. A
 # value on an inline element, on a row or row group, on
 # a block inside a cell, or on the chapter's html/body
-# is not read, and neither are ``column-gap``,
-# ``column-span``, or vendor-prefixed spellings: the
-# gap is the reader's one fixed gap.
+# is not read, and neither are vendor-prefixed
+# spellings.
+#
+# The gap between the columns rides in the same kind:
+# a stated ``column-gap`` (or the column component of
+# the ``gap`` shorthand) on the element stating the
+# columns adds ``~g<step>`` to the kind ("2~g4",
+# "2:dotted-thick~g0"), so the gap stamps, groups, and
+# resets with the columns it belongs to. The stated
+# length (or percentage, reckoned against a nominal
+# container width) is bucketed to one of a few fixed
+# em steps and clamped, never kept; ``normal`` is the
+# one-em step a browser gives it in multi-column
+# layout, and the reader's own two-em default step
+# rides unstated, as the default width step does. A
+# gap stated without columns on the same element
+# shows nothing and does not undo an enclosing
+# container's gap, as with the rule.
+#
+# A stated ``column-span: all`` — the heading or
+# figure a book sets across every column — is the
+# kind ``span`` when the element states no columns of
+# its own: stamped on the block (or on each block a
+# spanning container holds, or on the figure/section
+# group itself), it keeps an enclosing container's
+# kind off it, so the reader closes the multi-column
+# box, shows the block at the full width, and resumes
+# the columns after it. ``none`` is stated, not
+# absent: it resets a stylesheet ``all`` on the same
+# element under the cascade. An element stating both
+# its own columns and ``all`` carries its own kind,
+# which already stands it apart from the enclosing
+# columns (a figure/section group so stated carries
+# ``span`` itself while its blocks carry its kind).
+# A span on a cell is not read: a cell is no child of
+# a multi-column box.
 #
 # The rule between the columns rides in the same kind:
 # a stated ``column-rule`` (or its width/style/color
@@ -1547,11 +1580,21 @@ _COLUMN_BASE_KINDS = (
     | {f"w{step}" for step in _COLUMN_WIDTH_STEPS}
     | {f"{count}w{step}" for count in (2, 3, 4)
        for step in _COLUMN_WIDTH_STEPS})
-_COLUMN_KINDS = _COLUMN_BASE_KINDS | {
+# The bucketed gap steps a kind may carry after
+# ``~``; ``g2`` is the reader's default and never
+# rides in a kind, but is a stated value in the
+# cascade, so stating it resets a stylesheet gap.
+_COLUMN_GAP_STEPS = ("g0", "g05", "g1", "g3", "g4")
+_COLUMN_RULED_KINDS = _COLUMN_BASE_KINDS | {
     f"{base}:{style}-{width}"
     for base in _COLUMN_BASE_KINDS
     for style in _COLUMN_RULE_STYLES
     for width in _COLUMN_RULE_WIDTHS}
+_COLUMN_KINDS = (_COLUMN_RULED_KINDS
+                 | {f"{kind}~{step}"
+                    for kind in _COLUMN_RULED_KINDS
+                    for step in _COLUMN_GAP_STEPS}
+                 | {"span"})
 # The elements whose stated columns are read: block,
 # container, table, caption, cell, and group elements.
 _COLUMN_TAGS = (_BREAK_INSIDE_TAGS | {"caption"}) - {
@@ -2271,7 +2314,9 @@ class _CssAlignRule:
     the two longhands), ``column-rule-width``,
     ``column-rule-style``, ``column-rule-color`` (the
     ``column-rule`` shorthand read as the three
-    longhands), or a
+    longhands), ``column-gap`` (the ``gap`` shorthand
+    read as its column component), ``column-span``,
+    or a
     margin/padding longhand) and its
     allowlisted
     value, and its place in the cascade. Nothing else of the
@@ -2405,6 +2450,16 @@ def _parse_css_rules(text: str, order: int) -> list:
                 _column_rule_declaration(
                     declarations).items()):
             stated.append((prop, value, important))
+        # The column gap and span likewise: the ``gap``
+        # shorthand states the gap's column component,
+        # read in declaration order and stored under
+        # the longhand name; the rule keeps only the
+        # bucketed gap step or the span word.
+        for reducer in (_column_gap_declaration,
+                        _column_span_declaration):
+            for prop, (value, important) in (
+                    reducer(declarations).items()):
+                stated.append((prop, value, important))
         # The text-decoration shorthand and the thickness
         # longhand likewise: their values are not allowlisted
         # words, so they are read beside the loop above; the
@@ -3306,6 +3361,161 @@ def _column_rule(style: str | None,
     return ""
 
 
+_COLUMN_GAP_TOKEN = re.compile(
+    r"^(\d+(?:\.\d+)?|\.\d+)"
+    r"(px|em|rem|pt|pc|in|cm|mm|ch|ex|q|%)?$")
+
+
+def _column_gap_token(token: str) -> str | None:
+    """One ``column-gap`` token reduced: a bucketed
+    "g0"/"g05"/"g1"/"g2"/"g3"/"g4" step, or None.
+    ``normal`` is the one-em step; a stated length is
+    converted approximately to em and bucketed, a
+    stated percentage reckoned against a nominal
+    forty-em container, and a wider gap clamped to
+    the widest step — the stated value itself is
+    never kept. A negative, a unitless nonzero value,
+    or a viewport unit (whose size this reader does
+    not know) states nothing, as in a browser."""
+    if token == "normal":
+        return "g1"
+    match = _COLUMN_GAP_TOKEN.match(token)
+    if match is None:
+        return None
+    amount = float(match.group(1))
+    if amount == 0:
+        return "g0"
+    if not match.group(2):
+        return None
+    if match.group(2) == "%":
+        em = amount * 0.4
+    else:
+        em = amount * _COLUMN_WIDTH_EM[match.group(2)]
+    for step, ceiling in (("g05", 0.75), ("g1", 1.5),
+                          ("g2", 2.5), ("g3", 3.5)):
+        if em < ceiling:
+            return step
+    return "g4"
+
+
+def _column_gap_declaration(declarations: str) -> dict:
+    """The column gap a declaration block states, as
+    {"column-gap": (value, important)}: the longhand
+    and the ``gap`` shorthand (one value stating both
+    gaps, two stating row then column; only the
+    column component is kept) read in declaration
+    order, the last valid declaration winning within
+    one importance, as in a browser. Only the
+    bucketed step is kept; an invalid declaration —
+    a url, an expression, a negative or unitless
+    length, an invalid row component in the
+    shorthand — states nothing and resets nothing."""
+    found: dict = {}
+    for declaration in declarations[:8192].split(";"):
+        name, sep, value = declaration.partition(":")
+        if not sep:
+            continue
+        name = name.strip().lower()
+        if name not in ("column-gap", "gap"):
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        tokens = value.split()
+        if name == "column-gap":
+            if len(tokens) != 1:
+                continue
+            reduced = _column_gap_token(tokens[0])
+        else:
+            if not 1 <= len(tokens) <= 2:
+                continue
+            parts = [_column_gap_token(token)
+                     for token in tokens]
+            if any(part is None for part in parts):
+                continue
+            reduced = parts[-1]
+        if reduced is None:
+            continue
+        if important or not found.get(
+                "column-gap", ("", False))[1]:
+            found["column-gap"] = (reduced, important)
+    return found
+
+
+def _column_span_declaration(declarations: str) -> dict:
+    """The column span a declaration block states, as
+    {"column-span": (value, important)}: only
+    ``all``/``none``, read in declaration order, the
+    last valid declaration winning within one
+    importance, as in a browser. Any other value —
+    an expression, a vendor-prefixed spelling —
+    states nothing and resets nothing."""
+    found: dict = {}
+    for declaration in declarations[:8192].split(";"):
+        name, sep, value = declaration.partition(":")
+        if not sep:
+            continue
+        if name.strip().lower() != "column-span":
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        if value not in ("all", "none"):
+            continue
+        if important or not found.get(
+                "column-span", ("", False))[1]:
+            found["column-span"] = (value, important)
+    return found
+
+
+def _cascaded_reduced(prop: str, inline: dict,
+                      rules: list | None, tag: str,
+                      class_attr: str | None,
+                      element_id: str | None) -> str:
+    """One reduced property under the same cascade as
+    the columns themselves: inline ``!important``
+    over sheet ``!important`` over inline over sheet."""
+    inline_value, inline_important = inline.get(
+        prop, ("", False))
+    sheet, sheet_important = _sheet_value(
+        rules or [], prop, tag, class_attr, element_id)
+    if inline_value and inline_important:
+        return inline_value
+    if sheet and sheet_important:
+        return sheet
+    return inline_value or sheet
+
+
+def _column_gap(style: str | None,
+                rules: list | None = None, tag: str = "",
+                class_attr: str | None = None,
+                element_id: str | None = None) -> str:
+    """An element's stated gap between its columns,
+    reduced to a bucketed step or "" when it states
+    none this reader honours, under the same cascade
+    as the columns themselves."""
+    return _cascaded_reduced(
+        "column-gap",
+        _column_gap_declaration(style or ""),
+        rules, tag, class_attr, element_id)
+
+
+def _column_span(style: str | None,
+                 rules: list | None = None, tag: str = "",
+                 class_attr: str | None = None,
+                 element_id: str | None = None) -> bool:
+    """Whether an element states ``column-span: all``
+    under the same cascade as the columns
+    themselves; a stated ``none`` resets a
+    stylesheet ``all`` on the same element."""
+    return _cascaded_reduced(
+        "column-span",
+        _column_span_declaration(style or ""),
+        rules, tag, class_attr, element_id) == "all"
+
+
 def _columns(style: str | None,
              rules: list | None = None, tag: str = "",
              class_attr: str | None = None,
@@ -3319,9 +3529,15 @@ def _columns(style: str | None,
     as in a browser; ``auto``/``auto`` likewise. A
     width alone states as many columns of about that
     width as fit. A visible stated ``column-rule`` on
-    the same element rides in the kind after a colon;
-    a rule without columns states nothing here, so it
-    never undoes an enclosing container's kind."""
+    the same element rides in the kind after a colon
+    and a stated ``column-gap`` after a tilde (the
+    reader's default step unstated); a rule or gap
+    without columns states nothing here, so it never
+    undoes an enclosing container's kind. An element
+    stating no columns of its own but
+    ``column-span: all`` is the kind ``span``: it
+    stands across an enclosing container's columns
+    instead of sitting in one of them."""
     inline = _columns_declaration(style or "")
     stated = {}
     for prop in ("column-count", "column-width"):
@@ -3342,11 +3558,33 @@ def _columns(style: str | None,
                 if width in ("w10", "w18", "w24") else count)
     elif count in ("", "auto") and width.startswith("w"):
         base = width
+    elif _column_span(style, rules, tag, class_attr,
+                      element_id):
+        return "span"
     else:
         return ""
     rule = _column_rule(style, rules, tag, class_attr,
                         element_id)
-    return f"{base}:{rule}" if rule else base
+    kind = f"{base}:{rule}" if rule else base
+    gap = _column_gap(style, rules, tag, class_attr,
+                      element_id)
+    if gap in _COLUMN_GAP_STEPS:
+        kind = f"{kind}~{gap}"
+    return kind
+
+
+def _cell_columns(style: str | None,
+                  rules: list | None = None, tag: str = "",
+                  class_attr: str | None = None,
+                  element_id: str | None = None) -> str:
+    """A cell's own stated multi-column layout, as
+    _columns reduces it — except a stated
+    ``column-span``, which is not read on a cell: a
+    cell is no child of a multi-column box, so its
+    span stands it across nothing."""
+    kind = _columns(style, rules, tag, class_attr,
+                    element_id)
+    return "" if kind == "span" else kind
 
 
 def _stamp_columns(blocks: list, kind: str) -> None:
@@ -6331,7 +6569,7 @@ def _row_cells_xml(tr, images: list,
                               child.get("style"), rules, tag,
                               child.get("class"),
                               child.get("id")),
-                          _columns(
+                          _cell_columns(
                               child.get("style"), rules, tag,
                               child.get("class"),
                               child.get("id")),
@@ -6538,7 +6776,7 @@ def _table_parts_xml(table,
                                             rules, tag,
                                             child.get("class"),
                                             child.get("id")),
-                                        _columns(
+                                        _cell_columns(
                                             child.get("style"),
                                             rules, tag,
                                             child.get("class"),
@@ -6739,7 +6977,13 @@ def _blocks_from_xml(root: ElementTree.Element,
         # own kind is stamped on the blocks inside the
         # group, whose content flows in its columns; a
         # container around the group stamps the group
-        # itself the same way when it returns there.
+        # itself the same way when it returns there. A
+        # figure/section stating ``column-span: all``
+        # carries ``span`` on the group itself instead,
+        # so the enclosing container's kind stays off
+        # it and it reads across those columns, its own
+        # kind (when it states one) still stamping the
+        # blocks inside.
         if tag in _COLUMN_TAGS and not _element_hidden(
                 element, rules):
             kind = _columns(element.get("style"), rules, tag,
@@ -6748,13 +6992,25 @@ def _blocks_from_xml(root: ElementTree.Element,
             if kind:
                 if (tag == "figure" and len(blocks) == 1
                         and isinstance(blocks[0], EpubFigure)):
-                    _stamp_columns(blocks[0].ordered_blocks,
-                                   kind)
+                    if kind != "span":
+                        _stamp_columns(
+                            blocks[0].ordered_blocks, kind)
+                    if _column_span(
+                            element.get("style"), rules, tag,
+                            element.get("class"),
+                            element.get("id")):
+                        _stamp_columns(blocks, "span")
                 elif (tag == "details" and len(blocks) == 1
                         and isinstance(blocks[0], EpubDetails)):
-                    _stamp_columns(
-                        [*blocks[0].summary_blocks,
-                         *blocks[0].blocks], kind)
+                    if kind != "span":
+                        _stamp_columns(
+                            [*blocks[0].summary_blocks,
+                             *blocks[0].blocks], kind)
+                    if _column_span(
+                            element.get("style"), rules, tag,
+                            element.get("class"),
+                            element.get("id")):
+                        _stamp_columns(blocks, "span")
                 else:
                     _stamp_columns(blocks, kind)
         if after:
@@ -8367,6 +8623,15 @@ class _TextHTMLParser(HTMLParser):
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))
 
+    def _stated_span(self, tag: str, values: dict) -> bool:
+        # Whether the element states ``column-span:
+        # all``, read only where its columns are.
+        if tag not in _COLUMN_TAGS:
+            return False
+        return _column_span(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
     def _effective_columns(self, boundary: int = -1) -> str:
         # The innermost stated multi-column container
         # open here, as in the XML path: column
@@ -9381,6 +9646,10 @@ class _TextHTMLParser(HTMLParser):
         stated_break_inside = self._stated_break_inside(
             tag, values)
         stated_columns = self._stated_columns(tag, values)
+        if tag in ("td", "th") and stated_columns == "span":
+            # A span is not read on a cell, as in the
+            # XML path.
+            stated_columns = ""
         stated_orphans_widows = self._stated_orphans_widows(
             tag, values)
         if tag == "table":
@@ -9999,6 +10268,12 @@ class _TextHTMLParser(HTMLParser):
                 ancestor = (self._block_stack[-1]
                             if self._block_stack else None)
                 outer_columns = self._effective_columns()
+                if tag in ("details", "figure") and \
+                        self._stated_span(tag, values):
+                    # A spanning group carries ``span``
+                    # itself, as in the XML path, so the
+                    # enclosing columns stay off it.
+                    outer_columns = "span"
                 self._push_block_entry(tag, values)
                 self._push_emphasis(tag, values)
                 if tag == "details":
@@ -10069,6 +10344,12 @@ class _TextHTMLParser(HTMLParser):
                 ancestor = (self._block_stack[-1]
                             if self._block_stack else None)
                 outer_columns = self._effective_columns()
+                if tag in ("details", "figure") and \
+                        self._stated_span(tag, values):
+                    # A spanning group carries ``span``
+                    # itself, as in the XML path, so the
+                    # enclosing columns stay off it.
+                    outer_columns = "span"
                 self._push_block_entry(tag, values)
                 self._push_emphasis(tag, values)
                 if tag == "figure":
