@@ -469,6 +469,7 @@ says plainly which is which.
   skipped whole), and only simple element/class/id selectors
   and the ``text-align``/``vertical-align``/``list-style-type``/
   ``font-style``/``font-weight``/``text-decoration``/
+  ``text-decoration-line``/``text-decoration-style``/
   ``text-transform``/``font-variant``/``font-variant-caps``/
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
@@ -492,6 +493,8 @@ says plainly which is which.
   ``word-spaced``, ``large``, ``mono``, ``rtl``, ``ltr``,
   ``float-left``, ``float-right``, ``condensed``,
   ``expanded``, ``hyphens-auto``, ``hyphens-none``,
+  ``decoration-double``, ``decoration-dotted``,
+  ``decoration-dashed``, ``decoration-wavy``,
   ``writing-vertical-rl``, ``writing-vertical-lr``,
   ``writing-horizontal-tb``, ``orientation-upright``,
   ``orientation-mixed``, ``orientation-sideways``,
@@ -507,7 +510,14 @@ says plainly which is which.
   ``datetime`` attributes are never read),
   ``vertical-align: super``/``sub``/``baseline``,
   ``text-decoration`` lines (``line-through``/``underline``/
-  ``overline``/``none``; style/colour/thickness never kept),
+  ``overline``/``none``; colour/thickness never kept, a
+  shorthand naming them stating nothing) and
+  ``text-decoration-style`` declarations — the style word
+  in the shorthand included — reduced to double, dotted,
+  dashed, or wavy (``solid`` switching an enclosing style
+  back to the plain line; unknown values not read; the
+  reader emits only the one fixed declaration each value
+  names, on the element carrying the line),
   ``font-style``/``font-weight`` declarations reduced to
   on/off states, ``text-transform`` declarations reduced
   to one of three fixed showings, and ``font-variant``/

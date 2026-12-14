@@ -137,6 +137,8 @@ def _emphasized_html(escaped: str, emphasis: object,
     "word-spaced", "large", "mono", "rtl", "ltr",
     "float-left", "float-right", "condensed",
     "expanded", "hyphens-auto", "hyphens-none",
+    "decoration-double", "decoration-dotted",
+    "decoration-dashed", "decoration-wavy",
     "writing-vertical-rl", "writing-vertical-lr",
     "writing-horizontal-tb", "orientation-upright",
     "orientation-mixed", "orientation-sideways",
@@ -160,6 +162,10 @@ def _emphasized_html(escaped: str, emphasis: object,
                               "float-left", "float-right",
                               "condensed", "expanded",
                               "hyphens-auto", "hyphens-none",
+                              "decoration-double",
+                              "decoration-dotted",
+                              "decoration-dashed",
+                              "decoration-wavy",
                               "writing-vertical-rl",
                               "writing-vertical-lr",
                               "writing-horizontal-tb",
@@ -180,16 +186,41 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = f"<code>{escaped}</code>"
     if "small" in kinds:
         escaped = f"<small>{escaped}</small>"
+    # A stated decoration style is shown from the one fixed
+    # declaration it names, on the very elements carrying
+    # the lines — ``text-decoration-style`` does not inherit,
+    # so a wrapper around a ``<u>`` would leave its line
+    # plain. Extraction states at most one; a hand-built run
+    # carrying several gets the first in this fixed order.
+    # No CSS text from the book reaches the page: the book's
+    # decoration colour/thickness are never read at all.
+    decoration_style = next(
+        (word for word in ("double", "dotted", "dashed",
+                           "wavy")
+         if f"decoration-{word}" in kinds), "")
+    line_style = (f' style="text-decoration-style: '
+                  f'{decoration_style}"'
+                  if decoration_style else "")
     if "s" in kinds:
-        escaped = f"<s>{escaped}</s>"
+        escaped = f"<s{line_style}>{escaped}</s>"
     if "u" in kinds:
-        escaped = f"<u>{escaped}</u>"
-    # A stated overline is shown from one fixed style; the
-    # book's decoration style/colour/thickness never reach
-    # the page.
+        escaped = f"<u{line_style}>{escaped}</u>"
+    # A stated overline is shown from one fixed style, in
+    # the stated decoration style when the book states one.
     if "overline" in kinds:
-        escaped = (f'<span style="text-decoration: overline">'
+        shown = (f"overline {decoration_style}"
+                 if decoration_style else "overline")
+        escaped = (f'<span style="text-decoration: {shown}">'
                    f"{escaped}</span>")
+    if decoration_style and not kinds & {"s", "u", "overline",
+                                         "ins"}:
+        # A style stated with no line of its own (the line
+        # sits on an enclosing element the flat run does not
+        # carry, or on the reader's own link underline):
+        # shown as the fixed declaration alone, which draws
+        # nothing by itself.
+        escaped = (f'<span style="text-decoration-style: '
+                   f'{decoration_style}">{escaped}</span>')
     if "mark" in kinds:
         escaped = f"<mark>{escaped}</mark>"
     if "q" in kinds:
@@ -197,7 +228,10 @@ def _emphasized_html(escaped: str, emphasis: object,
     for word in ("abbr", "dfn", "cite", "kbd", "var", "ins",
                  "samp"):
         if word in kinds:
-            escaped = f"<{word}>{escaped}</{word}>"
+            # ``<ins>`` carries an underline of its own, so
+            # it takes the stated decoration style too.
+            attr = line_style if word == "ins" else ""
+            escaped = f"<{word}{attr}>{escaped}</{word}>"
     # A stated text-transform is shown, not rewritten: the words
     # keep the author's casing in the page source (and in search)
     # and the browser shows them transformed, from a fixed style

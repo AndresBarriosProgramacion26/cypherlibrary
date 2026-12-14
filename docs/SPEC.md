@@ -513,7 +513,23 @@ stated CSS ``text-decoration``/``text-decoration-line`` naming
 ``line-through``/``underline``/``overline`` alone or combined
 in any order, and ``<u>`` (``none`` switches all three lines
 off; a stated line adds to an inherited one; blink and
-decoration style/colour/thickness are not read), and a stated CSS
+decoration colour/thickness are not read, so a shorthand
+naming them states nothing), a stated CSS
+``text-decoration-style`` of ``double``/``dotted``/
+``dashed``/``wavy`` (inline or stylesheet class under the
+same cascade, or the style word in the ``text-decoration``
+shorthand, the longhand winning over the shorthand;
+carried as ``decoration-double``/``decoration-dotted``/
+``decoration-dashed``/``decoration-wavy`` on the run, links
+and table cells included, shown as the one fixed
+declaration each names on the element carrying the line,
+no CSS text from the book kept; carried from a container
+around the prose until a nested element states its own
+and restored after it, ``solid`` stated, not absent,
+returning words an enclosing element drew wavy to the
+plain line; the style shows only where a line is drawn,
+and the shorthand's resetting of the longhands it omits
+is not modelled), and a stated CSS
 ``vertical-align`` of ``super``/``sub``/``baseline`` (inline or
 stylesheet class, same cascade as alignment; lengths,
 percentages, and table-cell values are not read; a stated

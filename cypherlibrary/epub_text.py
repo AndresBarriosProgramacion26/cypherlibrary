@@ -324,7 +324,12 @@ class EpubEmphasis:
     (a footnote marker, a formula's exponent), ``code``/``small``/
     ``s``/``mark``/``q``/``abbr``/``dfn``/``cite``/``kbd``/``var``/
     ``ins``/``samp``/``u`` for their tags, ``overline`` for a
-    stated CSS ``text-decoration: overline``, ``upper``/``lower``/
+    stated CSS ``text-decoration: overline``,
+    ``decoration-double``/``decoration-dotted``/
+    ``decoration-dashed``/``decoration-wavy`` for a stated CSS
+    ``text-decoration-style`` (how the book draws its lines;
+    a stated ``solid`` is the plain line again and rides as
+    no word), ``upper``/``lower``/
     ``capitalize`` for a stated CSS ``text-transform``, and
     ``small-caps``/``all-small-caps`` for a stated CSS
     ``font-variant``/``font-variant-caps``, ``spaced`` for a
@@ -551,7 +556,9 @@ _EMPHASIS_KINDS = frozenset(
      "capitalize", "small-caps", "all-small-caps", "spaced",
      "word-spaced", "large", "mono", "rtl", "ltr", "ruby", "rt",
      "float-left", "float-right", "condensed", "expanded",
-     "hyphens-auto", "hyphens-none", "writing-vertical-rl",
+     "hyphens-auto", "hyphens-none", "decoration-double",
+     "decoration-dotted", "decoration-dashed",
+     "decoration-wavy", "writing-vertical-rl",
      "writing-vertical-lr", "writing-horizontal-tb",
      "orientation-upright", "orientation-mixed",
      "orientation-sideways", "combine-all", "combine-none",
@@ -693,6 +700,54 @@ def _with_text_combine(emphasis: frozenset,
         return (emphasis - _COMBINE_KINDS) | {
             _COMBINE_KIND_BY_VALUE[text_combine]}
     return emphasis
+
+
+# The only decoration styles a run may carry. A book states
+# ``text-decoration-style: wavy`` (the spelling-error squiggle,
+# a name set apart) or ``double``/``dotted``/``dashed`` beside
+# its underline/strike/overline, inline or by class, on a
+# container, a paragraph, or an inline span, and a nested
+# passage states its own the same way; either way only one of
+# these words survives, so nothing of the book's CSS text
+# itself reaches the page. ``solid`` is the plain line every
+# decoration starts as, so it rides as no word at all — it is
+# read only as the reset that takes an enclosing style away,
+# as ``hyphens: manual`` resets hyphenation. The style only
+# shows where a line is drawn, but it is carried wherever
+# stated, as a line stated on a nested element is drawn in
+# the style stated around it.
+_DECORATION_STYLES = {"solid", "double", "dotted", "dashed",
+                      "wavy"}
+_DECORATION_STYLE_ORDER = ("double", "dotted", "dashed",
+                           "wavy")
+_DECORATION_STYLE_KINDS = frozenset(
+    f"decoration-{style}" for style in _DECORATION_STYLE_ORDER)
+
+
+def _stated_decoration_style(emphasis: frozenset) -> str:
+    """The decoration style an emphasis set carries, or "".
+    Extraction states at most one; a hand-built set
+    carrying several gets the first in this fixed order."""
+    for style in _DECORATION_STYLE_ORDER:
+        if f"decoration-{style}" in emphasis:
+            return style
+    return ""
+
+
+def _with_decoration_style(emphasis: frozenset,
+                           decoration_style: str) -> frozenset:
+    """``emphasis`` with its decoration style replaced by a
+    stated one ("" keeps the carried style, until a nested
+    element states its own — ``solid`` the stated reset back
+    to the plain line, riding as no word)."""
+    if decoration_style in _DECORATION_STYLES:
+        result = emphasis - _DECORATION_STYLE_KINDS
+        if decoration_style != "solid":
+            result = result | {f"decoration-{decoration_style}"}
+        return result
+    return emphasis
+
+
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
     "sub": "sub", "sup": "sup", "code": "code", "small": "small",
@@ -733,6 +788,12 @@ def _clean_emphasis(emphasis) -> frozenset:
     if text_combine:
         cleaned = (cleaned - _COMBINE_KINDS) | {
             _COMBINE_KIND_BY_VALUE[text_combine]}
+    # At most one stated decoration style rides a run,
+    # the same way.
+    decoration_style = _stated_decoration_style(cleaned)
+    if decoration_style:
+        cleaned = _with_decoration_style(
+            cleaned, decoration_style)
     return cleaned
 
 
@@ -749,6 +810,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   float_side: str = "",
                   font_stretch: str = "",
                   hyphens: str = "",
+                  decoration_style: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -790,6 +852,10 @@ def _emphasis_for(tag: str, current: frozenset,
     (``auto``/``none`` replace any inherited hyphenation;
     ``manual`` returns the words to the default, breaking
     only where the text itself offers a break), and a
+    stated CSS ``text-decoration-style`` the same way
+    (``double``/``dotted``/``dashed``/``wavy`` draw the
+    run's lines as stated, replacing any enclosing style;
+    ``solid`` returns them to the plain line), and a
     stated CSS ``writing-mode`` the same way
     (``vertical-rl``/``vertical-lr`` set the words in
     vertical columns; ``horizontal-tb`` returns words an
@@ -871,6 +937,9 @@ def _emphasis_for(tag: str, current: frozenset,
         result = result - {"hyphens-auto", "hyphens-none"}
         if hyphens in ("auto", "none"):
             result = result | {f"hyphens-{hyphens}"}
+    if decoration_style:
+        result = _with_decoration_style(
+            result, decoration_style)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -1011,14 +1080,26 @@ _FONT_WEIGHTS = {"bold", "bolder", "normal",
 # a run stating only ``underline`` inside struck text keeps the
 # inherited strike, as in a browser, where an ancestor's line
 # propagates; only ``none`` switches all three off over
-# inheritance, as it already did for the strike. Blink and
-# decoration style/colour/thickness are not read: a value
-# naming them (``underline dotted``) states nothing.
+# inheritance, as it already did for the strike. The
+# shorthand may also name the style its lines are drawn in
+# (``underline wavy``, in any order, or the style alone for
+# a line stated around it), read as ``text-decoration-style``
+# is; blink and decoration colour/thickness are not read, so
+# a value naming them (``underline dotted red``) states
+# nothing. The ``text-decoration-line`` longhand names lines
+# only, so a style word there states nothing either.
 _TEXT_DECORATION_LINES = ("underline", "overline", "line-through")
-_TEXT_DECORATIONS = {"none"} | {
+_TEXT_DECORATION_LINE_VALUES = {"none"} | {
     " ".join(combo)
     for count in (1, 2, 3)
     for combo in _permutations(_TEXT_DECORATION_LINES, count)}
+_TEXT_DECORATIONS = (
+    set(_TEXT_DECORATION_LINE_VALUES) | _DECORATION_STYLES | {
+        " ".join(words[:at] + [style] + words[at:])
+        for value in _TEXT_DECORATION_LINE_VALUES
+        for words in [value.split()]
+        for style in _DECORATION_STYLES
+        for at in range(len(words) + 1)})
 
 # The only text transforms a run may carry: ``uppercase``/
 # ``lowercase``/``capitalize`` state how the words are shown (a
@@ -1874,7 +1955,8 @@ class _CssAlignRule:
     using those is not read), the property it states
     (``text-align``, ``vertical-align``, ``list-style-type``,
     ``font-style``, ``font-weight``, ``text-decoration``,
-    ``text-decoration-line``, ``text-transform``,
+    ``text-decoration-line``, ``text-decoration-style``,
+    ``text-transform``,
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -1957,7 +2039,9 @@ def _parse_css_rules(text: str, order: int) -> list:
                               ("text-decoration",
                                _TEXT_DECORATIONS),
                               ("text-decoration-line",
-                               _TEXT_DECORATIONS),
+                               _TEXT_DECORATION_LINE_VALUES),
+                              ("text-decoration-style",
+                               _DECORATION_STYLES),
                               ("text-transform",
                                _TEXT_TRANSFORMS),
                               ("font-variant",
@@ -2324,14 +2408,15 @@ def _font_emphasis(style: str | None,
     strong = ("on" if font_weight in ("bold", "bolder", "600",
                                       "700", "800", "900")
               else "off" if font_weight else "")
-    decoration = _cascaded(style, "text-decoration-line",
-                           _TEXT_DECORATIONS, rules, tag,
-                           class_attr, element_id) or _cascaded(
+    decoration = _cascaded(
+        style, "text-decoration-line",
+        _TEXT_DECORATION_LINE_VALUES, rules, tag,
+        class_attr, element_id) or _cascaded(
         style, "text-decoration", _TEXT_DECORATIONS, rules, tag,
         class_attr, element_id)
     lines = tuple(
         "on" if line in decoration.split()
-        else "off" if decoration == "none" else ""
+        else "off" if "none" in decoration.split() else ""
         for line in ("line-through", "underline", "overline"))
     return (em, strong) + lines
 
@@ -2732,6 +2817,37 @@ def _hyphens(style: str | None,
     if sheet and sheet_important:
         return sheet
     return inline or sheet
+
+
+def _decoration_style(style: str | None,
+                      rules: list | None = None, tag: str = "",
+                      class_attr: str | None = None,
+                      element_id: str | None = None) -> str:
+    """An element's stated CSS ``text-decoration-style``,
+    reduced to "solid", "double", "dotted", "dashed",
+    "wavy", or "" when it states none this reader honours,
+    under the same cascade as alignment. The style word in
+    a stated ``text-decoration`` shorthand (``underline
+    wavy``) states it too; the longhand, when stated, wins
+    over the shorthand, as ``text-decoration-line`` does.
+    "solid" is stated, not absent: it returns lines an
+    enclosing element drew wavy (or double, dotted, dashed)
+    to the plain line. A shorthand naming no style word
+    states nothing about the style — the shorthand's reset
+    of the longhands it omits is not modelled, as with the
+    lines themselves."""
+    stated = _cascaded(style, "text-decoration-style",
+                       _DECORATION_STYLES, rules, tag,
+                       class_attr, element_id)
+    if stated:
+        return stated
+    shorthand = _cascaded(style, "text-decoration",
+                          _TEXT_DECORATIONS, rules, tag,
+                          class_attr, element_id)
+    for word in shorthand.split():
+        if word in _DECORATION_STYLES:
+            return word
+    return ""
 
 
 def _writing_mode(style: str | None,
@@ -5001,6 +5117,9 @@ def _inline_flow(
                       element.get("id")),
         _hyphens(element.get("style"), rules, tag,
                  element.get("class"), element.get("id")),
+        decoration_style=_decoration_style(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -5115,6 +5234,9 @@ def _cell_runs(element, images: list, href: str | None = None,
                           node.get("id")),
             _hyphens(node.get("style"), rules, node_tag,
                      node.get("class"), node.get("id")),
+            decoration_style=_decoration_style(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -5644,6 +5766,9 @@ def _blocks_from_xml(root: ElementTree.Element,
             hyphens=_hyphens(element.get("style"), rules, tag,
                              element.get("class"),
                              element.get("id")),
+            decoration_style=_decoration_style(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
@@ -7022,7 +7147,9 @@ class _TextHTMLParser(HTMLParser):
         stated text combine likewise (tc-all/tc-none/
         tc-digits 2/tc-digits 3/tc-digits 4), and a
         stated language likewise
-        (lang:<tag>), and a stated relative font-size
+        (lang:<tag>), and a stated decoration style likewise
+        (deco-solid/deco-double/deco-dotted/deco-dashed/
+        deco-wavy, solid the reset), and a stated relative font-size
         likewise (fs-large/fs-small/fs-medium), and a stated
         float likewise (fl-float-left/fl-float-right/fl-none),
         while nested
@@ -7083,6 +7210,9 @@ class _TextHTMLParser(HTMLParser):
                                    "hyphens-none"}
                 if kind != "hyph-manual":
                     result = result | {f"hyphens-{kind[5:]}"}
+            elif kind.startswith("deco-"):
+                result = _with_decoration_style(
+                    result, kind[5:])
             elif kind == "ff-mono":
                 result = result | {"mono"}
             elif kind == "ff-other":
@@ -7180,6 +7310,12 @@ class _TextHTMLParser(HTMLParser):
         if hyphens:
             self._emphasis_stack.append(
                 (tag, f"hyph-{hyphens}"))
+        decoration_style = _decoration_style(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if decoration_style:
+            self._emphasis_stack.append(
+                (tag, f"deco-{decoration_style}"))
         writing_mode = _writing_mode(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))

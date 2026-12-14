@@ -38,7 +38,8 @@ collection shown, an indexed curator lookup so the reader
 curator page no longer scans the whole catalog, and sync ingest
 that counts chunk references once instead of rescanning every
 chunk on the shelf per work, and EPUB
-float/clear/page-break/font-stretch/hyphens/language/
+float/clear/page-break/font-stretch/hyphens/
+text-decoration-style/language/
 writing-mode/text-orientation/text-combine-upright
 reading
 that keeps pull quotes beside the prose, the heading
@@ -47,7 +48,12 @@ part title apart from what precedes it, a heading
 set condensed or expanded at that width, and
 justified prose hyphenating where the book states
 ``hyphens: auto`` while a heading or URL it states
-``hyphens: none`` for never breaks, the read page
+``hyphens: none`` for never breaks, a stated
+``text-decoration-style: wavy`` (or ``double``/``dotted``/
+``dashed``, or the style word in the ``text-decoration``
+shorthand) keeping the book's lines drawn as stated while
+a nested ``solid`` returns them to the plain line, the
+read page
 stating the work's catalog language — when the records
 agree on a usable tag — and a passage stating its own
 language with ``lang``/``xml:lang`` keeping it per block
@@ -450,8 +456,22 @@ that a work they care about has enough copies. Those are the product.
   the book drew as the allowlisted words ``u``/``overline``,
   alone or combined with the strike in any order; a stated
   line adds to an inherited one, ``none`` switches all three
-  off, and blink / decoration style, colour, and thickness
-  state nothing. ``<mark>``
+  off, and blink / decoration colour and thickness state
+  nothing. Decoration style done (2026-12-14): a stated CSS
+  ``text-decoration-style`` of ``double``/``dotted``/
+  ``dashed``/``wavy`` — or the style word in the
+  ``text-decoration`` shorthand (``underline wavy``) — inline
+  or stylesheet class under the same cascade, the longhand
+  winning over the shorthand, keeps how the book drew its
+  lines as the allowlisted words ``decoration-double``/
+  ``decoration-dotted``/``decoration-dashed``/
+  ``decoration-wavy``, shown as the one fixed declaration
+  each names on the element carrying the line; a nested
+  stated style replaces an enclosing one and ``solid``
+  returns the words to the plain line, while a shorthand
+  naming a colour or thickness still states nothing and
+  the shorthand's resetting of the longhands it omits is
+  not modelled. ``<mark>``
   (highlighted text) and ``<q>`` (an inline quotation) keep
   their meaning the same way, as the allowlisted words
   ``mark``/``q``; a ``cite`` attribute is never read, and the
