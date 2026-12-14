@@ -335,7 +335,7 @@ def test_html_fallback_sections():
 
 def test_attributes_state_nothing_and_text_is_escaped():
     html = page(
-        '<details class="spoiler" style="color: red" '
+        '<details class="spoiler" style="color: rgb(255, 0, 0)" '
         'onclick="alert(1)"><summary title="evil" '
         'onmouseover="alert(2)">'
         "&lt;script&gt;alert(3)&lt;/script&gt;</summary>"

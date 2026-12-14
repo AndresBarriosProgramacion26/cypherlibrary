@@ -737,8 +737,25 @@ vendor-prefixed spellings are not read — an
 unread value states nothing while the words
 beside it still show at the position already
 carried; the position shows only where marks are
-drawn, but it is carried wherever stated), and a
-stated CSS
+drawn, but it is carried wherever stated), a stated CSS ``color`` (inline or
+stylesheet class under the same cascade; kept only as a
+canonical allowlisted named colour or a ``#rrggbb`` hex value,
+a stated ``#rgb`` expanding to it, in the same bounded subset
+the decoration colour is read in except that ``transparent``
+is never kept, so stated words cannot be made invisible;
+carried as ``text-color:<colour>`` on the run, links and table
+cells included, shown as the one fixed declaration it names,
+no CSS text from the book kept; carried from a container
+around the prose until a nested element states its own and
+restored after it, a stated ``initial`` returning the words to
+the usual colour; ``currentcolor``/``inherit``/``unset`` keep
+the enclosing colour, functional colours, alpha hex forms, and
+system colours are not read — an unread value states nothing
+while the words beside it still show in the colour already
+carried; a colour stated on the chapter's html/body is the
+page's own and is not read, and the colour kept is the book's
+as stated, which may contrast poorly with the reader's theme,
+display settings unchanged), and a stated CSS
 ``vertical-align`` of ``super``/``sub``/``baseline`` (inline or
 stylesheet class, same cascade as alignment; lengths,
 percentages, and table-cell values are not read; a stated

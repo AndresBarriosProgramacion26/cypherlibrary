@@ -78,6 +78,7 @@ from .epub_text import (
     normalize_emphasis_position,
     normalize_emphasis_style,
     normalize_language_tag,
+    normalize_text_color,
     normalize_underline_offset,
     normalize_underline_position,
 )
@@ -270,7 +271,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     ``emphasis-color:<colour>`` entry whose colour
     re-validates as canonical, and at most one
     ``emphasis-position:<position>`` entry whose
-    position re-validates as allowlisted; this
+    position re-validates as allowlisted, and at most
+    one ``text-color:<colour>`` entry whose colour
+    re-validates as canonical; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -578,6 +581,39 @@ def _emphasized_html(escaped: str, emphasis: object,
             # too.
             attr = line_style if word == "ins" else ""
             escaped = f"<{word}{attr}>{escaped}</{word}>"
+    # A stated text colour is shown as the one fixed
+    # ``color`` declaration it names, wrapping the run
+    # and whatever lines or marks it carries, so a line
+    # or mark with no colour of its own is drawn in the
+    # words' colour as in a browser, and a link's words
+    # keep the book's stated colour inside the reader's
+    # anchor, whose underline still marks them as a
+    # link. Extraction states at most one; a hand-built
+    # run carrying several gets the first usable one in
+    # sorted order, re-validated here to the canonical
+    # allowlisted named colour or ``#rrggbb`` hex value
+    # it names — ``transparent`` and anything else a
+    # hand-built run carries is never emitted, so no
+    # CSS text from the book reaches the page and
+    # stated words cannot be made invisible. The colour
+    # is the book's as stated: it may contrast poorly
+    # with the reader's theme, display settings are
+    # unchanged, and printing still forces black.
+    text_colors = sorted(
+        color for entry in (emphasis
+                            if isinstance(
+                                emphasis,
+                                (set, frozenset, list,
+                                 tuple))
+                            else ())
+        if isinstance(entry, str)
+        and entry.startswith("text-color:")
+        for color in [normalize_text_color(
+            entry[len("text-color:"):])]
+        if color and color != "initial")
+    if text_colors:
+        escaped = (f'<span style="color: {text_colors[0]}">'
+                   f"{escaped}</span>")
     # A stated text-transform is shown, not rewritten: the words
     # keep the author's casing in the page source (and in search)
     # and the browser shows them transformed, from a fixed style

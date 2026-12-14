@@ -45,7 +45,7 @@ text-decoration-style/text-decoration-thickness/
 text-decoration-color/text-decoration-skip-ink/
 text-underline-offset/text-underline-position/
 text-emphasis-style/text-emphasis-color/
-text-emphasis-position/language/
+text-emphasis-position/color/language/
 writing-mode/text-orientation/text-combine-upright
 reading
 that keeps pull quotes beside the prose, the heading
@@ -727,6 +727,27 @@ that a work they care about has enough copies. Those are the product.
   unread value states nothing while the words
   beside it still show at the position already
   carried.
+  Text colour done (2026-12-14): a stated CSS
+  ``color`` (inline or stylesheet class under the
+  same cascade) keeps the colour the book sets its
+  words in — the red-letter passage — kept only as
+  a canonical allowlisted named colour or a
+  ``#rrggbb`` hex value (a stated ``#rgb``
+  expanding to it), carried as
+  ``text-color:<colour>`` and shown as the one
+  fixed declaration it names; a nested stated
+  colour replaces an enclosing one and ``initial``
+  returns the words to the usual colour.
+  ``transparent`` is never kept, so stated words
+  cannot be made invisible;
+  ``currentcolor``/``inherit``/``unset`` keep the
+  enclosing colour, functional colours, alpha hex
+  forms, and system colours are not read, and a
+  colour stated on the chapter's html/body is the
+  page's own and is not read. The colour is the
+  book's as stated and may contrast poorly with
+  the reader's theme; display settings are
+  unchanged and printing still forces black.
   ``<mark>``
   (highlighted text) and ``<q>`` (an inline quotation) keep
   their meaning the same way, as the allowlisted words
@@ -1141,9 +1162,9 @@ that a work they care about has enough copies. Those are the product.
   with figure boxes, and a figure inside a table cell or caption
   flattens into it, content and caption separated by spaces. The
   figure's own layout and styling are not read. Font
-  families,
-  text colours, and sizes from the book are still not
-  read.
+  families and sizes from the book are still not
+  read; a stated text colour is read only in the
+  bounded canonical subset above.
   Still
   missing: EPUB/PDF layout (CSS layout/positioning, visual
   positioning), PDF JPEG 2000/JBIG2

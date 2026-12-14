@@ -387,7 +387,14 @@ class EpubEmphasis:
     their right or left in vertical text — kept only
     as an allowlisted keyword or keyword pair in
     canonical form, a bare ``over``/``under`` kept as
-    stated),
+    stated), one ``text-color:<colour>`` entry for a
+    stated CSS ``color`` (the colour the book sets its
+    words in — the red-letter passage, the blue heading
+    — kept only as a canonical allowlisted named colour
+    or a ``#rrggbb`` hex value; ``transparent`` is never
+    kept, so stated words cannot be made invisible, and
+    a stated ``initial`` is the usual colour again and
+    rides as no word),
     ``upper``/``lower``/
     ``capitalize`` for a stated CSS ``text-transform``, and
     ``small-caps``/``all-small-caps`` for a stated CSS
@@ -421,7 +428,8 @@ class EpubEmphasis:
     entry for a stated language (``lang``/``xml:lang``),
     combined when nested. Only the allowlisted words, the
     one normalized language tag, the one canonical
-    decoration colour, the one canonical underline
+    decoration colour, the one canonical text colour,
+    the one canonical underline
     offset, and the one allowlisted underline position
     can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
@@ -623,9 +631,12 @@ def _segment_text(segment) -> str:
 # into one :class:`EpubRuby` and the two words are stripped
 # from its parts' emphasis, so they never render as emphasis
 # of their own; everything
-# else
-# about the book's inline markup (named font families,
-# text colours) stays unread.
+# and a stated CSS ``color`` — the red-letter passage
+# set by class — as one ``text-color:<colour>`` entry
+# carrying only the canonical colour it names (see
+# ``normalize_text_color``); everything else about the
+# book's inline markup (named font families) stays
+# unread.
 _EMPHASIS_KINDS = frozenset(
     {"em", "strong", "sub", "sup", "code", "small", "s",
      "mark", "q", "abbr", "dfn", "cite", "kbd", "var",
@@ -1052,6 +1063,102 @@ def _with_decoration_color(emphasis: frozenset,
     if reduced != "currentcolor":
         result = result | {
             f"{_DECORATION_COLOR_PREFIX}{reduced}"}
+    return result
+
+
+# The only text colour a run may carry. A book states
+# ``color: red`` (the red-letter passage, the coloured
+# heading, the warning set apart by class), inline or
+# by class, on a container, a paragraph, or an inline
+# span, and a nested passage states its own the same
+# way. Only a bounded safe subset is read, reduced to
+# one canonical form: a named colour from the fixed
+# allowlist the shading reader already uses
+# (``_NAMED_COLORS``) or a ``#rgb`` / ``#rrggbb`` hex
+# value re-emitted as lowercase ``#rrggbb`` — so no CSS
+# text from the book itself reaches the page, only the
+# canonical colour it names, shown as the one fixed
+# ``color:<colour>`` declaration. ``transparent`` is
+# never read: stated words must not be made invisible,
+# so it states nothing and the colour already carried
+# (or the reader's usual colour) stands.
+# ``currentcolor``, ``inherit``, and ``unset`` state
+# nothing either — for ``color`` each of them computes
+# to the enclosing colour in a browser, which is the
+# colour already carried here. ``initial`` is the one
+# reset: it returns the words to the reader's usual
+# colour, riding as no word, as ``currentcolor``
+# resets the decoration colour. Functional colours
+# (``rgb()``, ``hsl()``, ``var()``, ``url()``, and the
+# rest), alpha hex forms, and system colours are not
+# read: an unread value states nothing, so the words
+# still show in the colour already carried. A colour
+# stated on the chapter's html/body element is the
+# page's own colour, the reader theme's to choose, and
+# is not read (see ``_text_color``); a colour stated
+# anywhere inside it is the book's and is kept as
+# stated, even where it may contrast poorly with the
+# reader's theme — display settings are unchanged, and
+# printing still puts the work on paper in black.
+_TEXT_COLOR_PREFIX = "text-color:"
+
+
+def normalize_text_color(value: object) -> str:
+    """One stated text colour reduced to its canonical
+    form — an allowlisted named colour, lowercase
+    ``#rrggbb``, or ``initial`` (the reset back to the
+    reader's usual colour) — or "" when it states
+    nothing this reader honours (``transparent``,
+    ``currentcolor``, ``inherit``, ``unset``, a
+    functional or system colour, an alpha hex form).
+    The reader shares this re-check before emitting a
+    colour, so a hand-built run can only ever produce
+    a canonical colour."""
+    if not isinstance(value, str):
+        return ""
+    value = value.strip().lower()
+    if value == "initial":
+        return "initial"
+    if value in ("transparent", "currentcolor",
+                 "inherit", "unset"):
+        return ""
+    return normalize_decoration_color(value)
+
+
+def _stated_text_color(emphasis: frozenset) -> str:
+    """The text colour an emphasis set carries, or "".
+    Extraction states at most one; a hand-built set
+    carrying several or an unusable colour keeps only
+    the first usable one in sorted order, re-checked
+    here so only a canonical colour can ride."""
+    colors = sorted(
+        color for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(_TEXT_COLOR_PREFIX)
+        for color in [normalize_text_color(
+            entry[len(_TEXT_COLOR_PREFIX):])]
+        if color and color != "initial")
+    return colors[0] if colors else ""
+
+
+def _with_text_color(emphasis: frozenset,
+                     color: str) -> frozenset:
+    """``emphasis`` with its text colour replaced by a
+    stated one ("" keeps the carried colour, until a
+    nested element states its own — ``initial`` the
+    stated reset back to the usual colour, riding as
+    no word)."""
+    reduced = normalize_text_color(color)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _TEXT_COLOR_PREFIX)))
+    if reduced != "initial":
+        result = result | {
+            f"{_TEXT_COLOR_PREFIX}{reduced}"}
     return result
 
 
@@ -1818,6 +1925,12 @@ def _clean_emphasis(emphasis) -> frozenset:
         cleaned = cleaned | {
             f"{_EMPHASIS_POSITION_PREFIX}"
             f"{emphasis_position}"}
+    # At most one stated text colour rides a run, the
+    # same way.
+    text_color = _stated_text_color(frozenset(emphasis))
+    if text_color:
+        cleaned = cleaned | {
+            f"{_TEXT_COLOR_PREFIX}{text_color}"}
     return cleaned
 
 
@@ -1845,6 +1958,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   emphasis_style: str = "",
                   emphasis_color: str = "",
                   emphasis_position: str = "",
+                  text_color: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -1931,7 +2045,11 @@ def _emphasis_for(tag: str, current: frozenset,
     allowlisted keyword or keyword pair sets the
     run's marks on that side of the words, replacing
     any enclosing position; a stated ``over`` takes
-    an enclosing ``under`` away), and a
+    an enclosing ``under`` away), and a stated CSS
+    ``color`` the same way (a canonical named/hex
+    colour sets the words in that colour, replacing
+    any enclosing colour; ``initial`` returns them to
+    the usual colour), and a
     stated CSS ``writing-mode`` the same way
     (``vertical-rl``/``vertical-lr`` set the words in
     vertical columns; ``horizontal-tb`` returns words an
@@ -2043,6 +2161,8 @@ def _emphasis_for(tag: str, current: frozenset,
     if emphasis_position:
         result = _with_emphasis_position(
             result, emphasis_position)
+    if text_color:
+        result = _with_text_color(result, text_color)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -3356,7 +3476,7 @@ class _CssAlignRule:
     ``text-emphasis-position`` (the ``text-emphasis``
     shorthand expanded to the style and colour
     longhands it resets together; it names no
-    position),
+    position), ``color``,
     ``text-transform``,
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
@@ -3550,6 +3670,7 @@ def _parse_css_rules(text: str, order: int) -> list:
                  _decoration_thickness_value),
                 ("text-decoration-color",
                  normalize_decoration_color),
+                ("color", normalize_text_color),
                 ("text-underline-offset",
                  normalize_underline_offset),
                 ("text-underline-position",
@@ -5200,6 +5321,29 @@ def _decoration_color(style: str | None,
         if word.startswith("color-"):
             return word[len("color-"):]
     return ""
+
+
+def _text_color(style: str | None,
+                rules: list | None = None, tag: str = "",
+                class_attr: str | None = None,
+                element_id: str | None = None) -> str:
+    """An element's stated CSS ``color``, reduced to a
+    canonical named colour, ``initial``, or a lowercase
+    ``#rrggbb`` hex value, or "" when it states none
+    this reader honours, under the same cascade as
+    alignment. ``initial`` is stated, not absent: it
+    returns words an enclosing element set in a stated
+    colour to the usual colour. The longhand is the
+    only statement read — no shorthand names the text
+    colour beside it. A colour stated on the chapter's
+    html/body element is the page's own colour, the
+    reader theme's to choose, and states nothing here,
+    as a page background stated there does not."""
+    if tag in ("html", "body"):
+        return ""
+    return _cascaded_decoration(
+        style, "color", normalize_text_color, rules, tag,
+        class_attr, element_id)
 
 
 def _decoration_skip_ink(style: str | None,
@@ -7839,6 +7983,9 @@ def _inline_flow(
         emphasis_position=_emphasis_position(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        text_color=_text_color(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -7983,6 +8130,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             emphasis_position=_emphasis_position(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            text_color=_text_color(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -8067,6 +8217,11 @@ def _row_cells_xml(tr, images: list,
     them stay put."""
     # The row's own stated direction is inherited by its
     # cells, as in a browser; a cell stating its own wins.
+    # A stated text colour on the row is inherited the
+    # same way.
+    emphasis = _with_text_color(emphasis, _text_color(
+        tr.get("style"), rules, "tr", tr.get("class"),
+        tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
         _with_writing_mode(
             _with_language(
@@ -8215,10 +8370,14 @@ def _table_parts_xml(table,
         visible = _effective_visible(
             _element_visibility(element, rules), visible)
         # A stated direction (or writing mode, text
-        # orientation, or text combine) on the
-        # table, a section, or a wrapper is inherited by
-        # the rows and cells inside it, as in a browser.
+        # orientation, text combine, or text colour) on
+        # the table, a section, or a wrapper is inherited
+        # by the rows and cells inside it, as in a
+        # browser.
         tag = _local_name(element.tag)
+        current = _with_text_color(current, _text_color(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
             _with_writing_mode(
                 _with_language(
@@ -8729,6 +8888,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             emphasis_position=_emphasis_position(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            text_color=_text_color(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -10459,7 +10621,9 @@ class _TextHTMLParser(HTMLParser):
         stated emphasis-mark colour likewise
         (emphc-<colour>, currentcolor the reset), and a
         stated emphasis-mark position likewise
-        (emphpos-<position>), and a
+        (emphpos-<position>), and a stated text colour
+        likewise (txtc-<colour>, initial the reset), and
+        a
         stated relative font-size
         likewise (fs-large/fs-small/fs-medium), and a stated
         float likewise (fl-float-left/fl-float-right/fl-none),
@@ -10554,6 +10718,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("emphpos-"):
                 result = _with_emphasis_position(
                     result, kind[8:])
+            elif kind.startswith("txtc-"):
+                result = _with_text_color(
+                    result, kind[5:])
             elif kind == "ff-mono":
                 result = result | {"mono"}
             elif kind == "ff-other":
@@ -10709,6 +10876,12 @@ class _TextHTMLParser(HTMLParser):
         if emphasis_position:
             self._emphasis_stack.append(
                 (tag, f"emphpos-{emphasis_position}"))
+        text_color = _text_color(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if text_color:
+            self._emphasis_stack.append(
+                (tag, f"txtc-{text_color}"))
         writing_mode = _writing_mode(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))

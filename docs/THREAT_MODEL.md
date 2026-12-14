@@ -492,7 +492,7 @@ says plainly which is which.
   ``text-decoration-skip-ink``/``text-underline-offset``/
   ``text-underline-position``/``text-emphasis-style``/
   ``text-emphasis-color``/``text-emphasis-position``/
-  ``text-emphasis``/
+  ``text-emphasis``/``color``/
   ``text-transform``/``font-variant``/``font-variant-caps``/
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
@@ -541,7 +541,7 @@ says plainly which is which.
   ``decoration-color:<colour>``,
   ``decoration-skip-ink-none``,
   ``decoration-underline-offset:<offset>``,
-  ``lang:<tag>``}
+  ``text-color:<colour>``, ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -661,6 +661,20 @@ says plainly which is which.
   colour to its canonical form and emits only the
   fixed declarations they name, so no CSS text
   from the book reaches the page,
+  ``color`` declarations reduced to one canonical
+  colour (an allowlisted named colour or a lowercase
+  ``#rrggbb`` hex value; ``transparent`` never kept,
+  so stated words cannot be made invisible;
+  ``initial`` switching an enclosing colour back to
+  the usual one; ``currentcolor``/``inherit``/
+  ``unset`` keeping the enclosing colour; functional
+  colours, alpha hex forms, and system colours not
+  read, an unread value stating nothing while the
+  words beside it still show; a colour stated on the
+  chapter's html/body not read; the reader
+  re-validates the colour and emits only the one
+  fixed declaration it names, so no CSS text from
+  the book reaches the page),
   ``font-style``/``font-weight`` declarations reduced to
   on/off states, ``text-transform`` declarations reduced
   to one of three fixed showings, and ``font-variant``/

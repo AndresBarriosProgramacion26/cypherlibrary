@@ -125,7 +125,7 @@ def test_unread_values_state_nothing():
         ".a { font-style: italic; font-weight: bold; }"
         "div .a { font-style: normal; }"
         "@media print { .b { font-style: italic; } }"
-        ".b { font-family: serif; color: red; }")
+        ".b { font-family: serif; color: rgb(255, 0, 0); }")
     block = book.chapters[0].blocks[0]
     # Only 1 (the class rule; the combinator rule is not read)
     # and 6 carry emphasis; 2-5 read as plain text.

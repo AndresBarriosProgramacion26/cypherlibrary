@@ -213,7 +213,7 @@ def test_html_fallback_ruby_and_unclosed_ends_with_block():
 
 def test_ruby_attributes_state_nothing_and_text_is_escaped():
     found = blocks(
-        '<p><ruby class="furigana" style="color: red" '
+        '<p><ruby class="furigana" style="color: rgb(255, 0, 0)" '
         'onclick="alert(1)">漢'
         '<rt title="evil" onmouseover="alert(2)">'
         "&lt;script&gt;alert(3)&lt;/script&gt;</rt></ruby></p>")

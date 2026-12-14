@@ -458,7 +458,7 @@ def test_html_fallback_figures():
 
 def test_attributes_state_nothing_and_text_is_escaped():
     html = page(
-        '<figure class="fig" style="color: red" '
+        '<figure class="fig" style="color: rgb(255, 0, 0)" '
         'onclick="alert(1)"><p>&lt;b&gt;negrito&lt;/b&gt;'
         '</p><figcaption title="evil" '
         'onmouseover="alert(2)">'
