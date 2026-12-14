@@ -37,7 +37,9 @@ carry IDs from the node's keys instead of re-hashing every
 collection shown, an indexed curator lookup so the reader
 curator page no longer scans the whole catalog, and sync ingest
 that counts chunk references once instead of rescanning every
-chunk on the shelf per work).
+chunk on the shelf per work, and EPUB float/clear reading
+that keeps pull quotes beside the prose and the heading
+after them below it).
 
 ## v0.1 — The seed (done; ~20% of the way to software v1.0)
 
@@ -482,6 +484,22 @@ that a work they care about has enough copies. Those are the product.
   table are not read) is shown at one fixed width as
   ``float-left``/``float-right`` — only the side is kept,
   never the stated width or margins. A stated CSS
+  ``clear`` of ``left``/``right``/``both`` (the heading
+  after a pull quote, the section after a floated sidebar,
+  the empty ``.clear`` spacer between them; inline or
+  stylesheet class, same cascade; ``none`` states no
+  clearing; the logical ``inline-start``/``inline-end``
+  values and a clear inside a table are not read) is
+  carried as the allowlisted side word on the block, so it
+  starts below the float instead of wrapping beside it.
+  Clear does not inherit and the reader has no container
+  box, so a container's clear is carried to its first text
+  block and consumed there, and an empty spacer's to the
+  next text block — no empty paragraph stands in the text
+  for search or the cap to see; a clear with no text block
+  after it in the chapter states nothing, and a clear on a
+  table or scene break is carried past it to the next text
+  block. A stated CSS
   ``line-height`` (verse set close by class, a
   large-print chapter set open; inline or stylesheet class,
   same cascade; inherited from the html/body or a container,

@@ -570,7 +570,20 @@ returning words an enclosing element floated to the flow
 and a stated side replacing an enclosing one; shown at one
 fixed width, only the side kept and the stated width/margins
 never kept; the logical ``inline-start``/``inline-end``
-values and a float inside a table are not read), and a
+values and a float inside a table are not read), a stated
+CSS ``clear`` of ``left``/``right``/``both`` (inline or
+stylesheet class under the same cascade; the heading after
+a pull quote, the section after a floated sidebar, the
+empty ``.clear`` spacer between them; carried as the
+allowlisted side word on the block, ``none`` stated, not
+absent, stating no clearing on that element; clear does
+not inherit and the reader has no container box, so a
+container's clear is carried to its first text block and
+consumed there and an empty spacer's to the next text
+block, no empty paragraph standing in the text; the
+logical ``inline-start``/``inline-end`` values and a clear
+inside a table are not read, and a clear with no text
+block after it in the chapter states nothing), and a
 stated CSS ``line-height`` (inline or
 stylesheet class under the same cascade; inherited from the
 html/body or a container, a stated ``normal`` or an ordinary

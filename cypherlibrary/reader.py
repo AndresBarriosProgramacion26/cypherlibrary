@@ -453,6 +453,20 @@ def _bordered_declarations(block: object) -> list:
     return []
 
 
+def _clear_declarations(block: object) -> list:
+    """The block's stated clear as one fixed style
+    declaration: the heading after a pull quote starts below
+    it instead of wrapping beside it. Extraction already
+    reduces the clear to one of three words and never keeps
+    any CSS text; this checks again so the declaration is
+    uninjectable by construction, whatever a hand-built
+    block carries."""
+    clear = getattr(block, "clear", "")
+    if clear in ("left", "right", "both"):
+        return [f"clear:{clear}"]
+    return []
+
+
 def _align_attr(block: object) -> str:
     """The block's stated alignment, first-line indent, and
     preserved line breaks as one style attribute, or "".
@@ -474,6 +488,7 @@ def _align_attr(block: object) -> str:
     declarations.extend(_inset_declarations(block))
     declarations.extend(_shaded_declarations(block))
     declarations.extend(_bordered_declarations(block))
+    declarations.extend(_clear_declarations(block))
     declarations.extend(_break_declarations(block))
     if declarations:
         return ' style="' + ";".join(declarations) + '"'
@@ -1235,6 +1250,8 @@ class Reader:
                             _shaded_declarations(block))
                         declarations.extend(
                             _bordered_declarations(block))
+                        declarations.extend(
+                            _clear_declarations(block))
                         declarations.extend(
                             _break_declarations(block))
                         list_style = getattr(

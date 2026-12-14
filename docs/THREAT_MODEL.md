@@ -472,7 +472,7 @@ says plainly which is which.
   ``text-transform``/``font-variant``/``font-variant-caps``/
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
-  ``float``/``line-height``/
+  ``float``/``clear``/``line-height``/
   ``display``/``visibility``/``opacity`` and the
   margin/padding longhands
   properties
@@ -512,7 +512,14 @@ says plainly which is which.
   the words sit at (only the side is read, the stated width
   and margins never kept, so a book cannot push words off
   the column; the logical values and a float inside a table
-  are not read), and ``line-height`` declarations
+  are not read), and ``clear`` declarations reduced to
+  which side the block starts below floats on (only the
+  allowlisted ``left``/``right``/``both`` word is kept, so
+  no CSS text reaches the page; the logical values and a
+  clear inside a table are not read, and an empty cleared
+  spacer lends its clear to the next text block instead of
+  standing as an empty paragraph a hostile chapter could
+  flood the flow with), and ``line-height`` declarations
   reduced to one fixed tight/loose leading each (the stated
   value never kept; absolute lengths are not read), and
   margin/padding declarations reduced to which inline sides

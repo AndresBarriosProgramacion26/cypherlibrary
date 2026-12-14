@@ -673,6 +673,43 @@ _FLOATS = {"left": "float-left", "right": "float-right",
            "none": "none"}
 _FLOAT_KINDS = frozenset({"float-left", "float-right"})
 
+# The only clears a block may carry: ``left``/``right``/``both``
+# state that the block starts below floats on that side — the
+# heading after a pull quote, the section after a floated
+# sidebar, the empty ``.clear { clear: both; }`` spacer books
+# put between them — and ``none`` states no clearing, so it
+# overrides a stylesheet clear on the same element under the
+# cascade. Only the side is kept; no CSS text reaches the
+# page. The logical ``inline-start``/``inline-end`` values are
+# not read, as with ``float``. Clear does not inherit, and the
+# reader has no container box to clear with, so a container's
+# clear is carried to the first text block inside it (the
+# block a browser would start below the float because the
+# container's own box starts there) and consumed there; an
+# empty cleared spacer likewise lends its clear to the next
+# text block instead of standing as an empty paragraph, so
+# search and the text cap never see it. A clear with no text
+# block after it in the chapter — a trailing spacer, or one
+# before only an image, a table, or a scene break — is
+# carried past those to the next text block, and states
+# nothing when none follows. A clear stated inside a table
+# is not read: a cell is one place in the grid, as with
+# ``float``; a clear on the table, a scene break, or a
+# container is carried to the next text block the same way,
+# so the words after it still start below the float even
+# though the table or rule itself is shown where it sits.
+_CLEARS = {"left": "left", "right": "right", "both": "both",
+           "none": "none"}
+_CLEAR_VALUES = {"left", "right", "both"}
+# The elements whose stated clear is read: block and container
+# elements. A clear on an inline element states nothing in a
+# browser either, and one inside a table is not read (above).
+_CLEAR_TAGS = _BLOCK_TAGS | {
+    "div", "section", "article", "aside", "nav", "header",
+    "footer", "main", "ul", "ol", "dl", "details", "summary",
+    "figure", "table", "hr", "body",
+}
+
 # The only font-variant caps a run may carry: ``small-caps``/
 # ``all-small-caps`` state how the words are shown (the
 # chapter-opening line set in small caps by class) and
@@ -1375,7 +1412,8 @@ class _CssAlignRule:
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``,
-    ``line-height``, ``background-color``, ``border``, ``float``, or a
+    ``line-height``, ``background-color``, ``border``, ``float``,
+    ``clear``, or a
     margin/padding longhand) and its
     allowlisted
     value, and its place in the cascade. Nothing else of the
@@ -1459,6 +1497,7 @@ def _parse_css_rules(text: str, order: int) -> list:
                               ("direction", _DIRECTIONS),
                               ("white-space", _WHITE_SPACES),
                               ("float", _FLOATS),
+                              ("clear", _CLEARS),
                               ("display", _DISPLAYS),
                               ("visibility", _VISIBILITIES)):
             value, important = _css_declaration(
@@ -1823,6 +1862,37 @@ def _float(style: str | None,
     value = _cascaded(style, "float", _FLOATS,
                       rules, tag, class_attr, element_id)
     return _FLOATS.get(value, "")
+
+
+def _clear(style: str | None,
+           rules: list | None = None, tag: str = "",
+           class_attr: str | None = None,
+           element_id: str | None = None) -> str:
+    """An element's stated CSS ``clear``, reduced to "left",
+    "right", "both", "none", or "" when it states none this
+    reader honours, under the same cascade as alignment.
+    "none" is stated, not absent: it overrides a stylesheet
+    clear on the same element, though it does not undo a
+    cleared container around it — that container's box has
+    already started below the float, as in a browser."""
+    value = _cascaded(style, "clear", _CLEARS,
+                      rules, tag, class_attr, element_id)
+    return _CLEARS.get(value, "")
+
+
+def _union_clear(first: str, second: str) -> str:
+    """Two clears combined: a container clearing the left and
+    its first block clearing the right starts below floats on
+    both sides. "none" and "" clear nothing and add nothing."""
+    sides = set()
+    for clear in (first, second):
+        if clear == "both":
+            sides.update(("left", "right"))
+        elif clear in ("left", "right"):
+            sides.add(clear)
+    if sides == {"left", "right"}:
+        return "both"
+    return sides.pop() if sides else ""
 
 
 def _font_variant_caps(style: str | None,
@@ -2594,6 +2664,7 @@ class EpubParagraph(str):
     inset: str
     shaded: bool
     bordered: bool
+    clear: str
     list_kind: str
     list_value: int | None
     list_new: bool
@@ -2606,7 +2677,8 @@ class EpubParagraph(str):
                 list_new: bool = False, list_style: str = "",
                 direction: str = "", indent: str = "",
                 white_space: str = "", line_height: str = "",
-                inset: str = "", shaded: bool = False, bordered: bool = False):
+                inset: str = "", shaded: bool = False, bordered: bool = False,
+                clear: str = ""):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
@@ -2659,6 +2731,14 @@ class EpubParagraph(str):
         # a sidebar or warning box set apart by a rule --
         # never the stated width, style, color, or any CSS.
         paragraph.bordered = bool(bordered)
+        # One of _CLEAR_VALUES or "": the sides this block
+        # starts below floats on, as the book states with CSS
+        # ``clear`` (its own, or a cleared container's or empty
+        # spacer's carried to it as the first text block
+        # after them) — the heading after a pull quote starts
+        # below it instead of wrapping beside it. Never CSS
+        # text from the book.
+        paragraph.clear = clear if clear in _CLEAR_VALUES else ""
         # A list item also carries which list it sits in and, for
         # an ordered list, the marker number the book counts it
         # as — steps and references lose their meaning flattened
@@ -3389,7 +3469,8 @@ def _preserved_paragraph(runs: list, kind: str, align: str,
                          line_height: str = "",
                          inset: str = "",
                          shaded: bool = False,
-                         bordered: bool = False) -> EpubParagraph | None:
+                         bordered: bool = False,
+                         clear: str = "") -> EpubParagraph | None:
     """One paragraph whose line breaks are the author's (see
     ``_paragraph_from_runs``): the runs cleaned with their
     breaks kept, joined exactly as authored — no separator
@@ -3448,7 +3529,8 @@ def _preserved_paragraph(runs: list, kind: str, align: str,
         list_style=list_info[3] if len(list_info) > 3 else "",
         direction=direction, indent=indent,
         white_space=white_space, line_height=line_height,
-        inset=inset, shaded=shaded, bordered=bordered)
+        inset=inset, shaded=shaded, bordered=bordered,
+        clear=clear)
 
 
 def _paragraph_from_runs(runs: list, kind: str = "p",
@@ -3460,7 +3542,8 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
                          line_height: str = "",
                          inset: str = "",
                          shaded: bool = False,
-                         bordered: bool = False) -> EpubParagraph | None:
+                         bordered: bool = False,
+                         clear: str = "") -> EpubParagraph | None:
     """One paragraph from raw (text, href-or-None, emphasis) runs,
     or None when the runs hold no words. The paragraph's plain
     text is the runs cleaned together, exactly as before links
@@ -3497,7 +3580,8 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
         return _preserved_paragraph(
             runs, kind, align, list_info, direction, indent,
             white_space if white_space in _PRESERVED_WHITE_SPACES
-            else "pre", line_height, inset, shaded, bordered)
+            else "pre", line_height, inset, shaded, bordered,
+            clear)
     if any(_LINE_BREAK in raw for raw, _, _ in runs):
         lines: list = [[]]
         for raw, href, emphasis in runs:
@@ -3535,7 +3619,8 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
             list_new=bool(len(list_info) > 2 and list_info[2]),
             list_style=list_info[3] if len(list_info) > 3 else "",
             direction=direction, indent=indent,
-            line_height=line_height, inset=inset, shaded=shaded, bordered=bordered)
+            line_height=line_height, inset=inset, shaded=shaded,
+            bordered=bordered, clear=clear)
     segments = []
     # The whitespace between one cleaned run and the next, so a
     # separating space is stated once — and so source formatting
@@ -3604,7 +3689,8 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
         list_new=bool(len(list_info) > 2 and list_info[2]),
         list_style=list_info[3] if len(list_info) > 3 else "",
         direction=direction, indent=indent,
-        line_height=line_height, inset=inset, shaded=shaded, bordered=bordered)
+        line_height=line_height, inset=inset, shaded=shaded,
+        bordered=bordered, clear=clear)
 
 
 def _span(value, cap: int) -> int:
@@ -3703,7 +3789,8 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
                 direction: str = "", indent: str = "",
                 white_space: str = "",
                 line_height: str = "",
-                inset: str = "", shaded: bool = False, bordered: bool = False) -> None:
+                inset: str = "", shaded: bool = False, bordered: bool = False,
+                clear_holder: list | None = None) -> None:
     runs: list = []
 
     def flush_runs() -> None:
@@ -3717,9 +3804,16 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
                          None if pending[2] else pending[1],
                          pending[3] and not pending[2],
                          pending[4] if len(pending) > 4 else "")
+        # A pending clear (a cleared container's, an empty
+        # spacer's) is carried to the first text block made
+        # here and consumed there; a flush that makes no
+        # paragraph leaves it pending for the next block.
         paragraph = _paragraph_from_runs(
             runs, kind, align, list_info, direction, indent,
-            white_space, line_height, inset, shaded, bordered)
+            white_space, line_height, inset, shaded, bordered,
+            clear_holder[0] if clear_holder else "")
+        if paragraph is not None and clear_holder:
+            clear_holder[0] = ""
         if paragraph is not None and pending is not None:
             pending[2] = True
         if paragraph is not None:
@@ -4237,7 +4331,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                 bordered: bool = False,
                 visible: bool = True,
                 details_depth: int = 0,
-                figure_depth: int = 0) -> list:
+                figure_depth: int = 0,
+                clear_holder: list | None = None) -> list:
         if _element_hidden(element, rules):
             # Hidden from the flow whole: a hidden list item
             # consumes no number, as in a browser.
@@ -4353,6 +4448,18 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("class"), element.get("id"))
         if tag in _SKIP_TAGS:
             return []
+        # Clear does not inherit and the reader has no
+        # container box, so a stated clear joins the pending
+        # clear the next text block made anywhere inside (or,
+        # for an empty spacer, after) this element carries,
+        # consumed there (see _CLEARS). A clear on an inline
+        # element is not read, as in a browser.
+        if clear_holder is not None and tag in _CLEAR_TAGS:
+            clear_holder[0] = _union_clear(
+                clear_holder[0],
+                _clear(element.get("style"), rules, tag,
+                       element.get("class"),
+                       element.get("id")))
         if tag in ("ul", "ol"):
             # A new list counts from its own start; nested items
             # never consume the outer list's numbers. A reversed
@@ -4404,7 +4511,10 @@ def _blocks_from_xml(root: ElementTree.Element,
                            rules=rules, visible=visible),
                 _resolve_kind("p", context), align,
                 direction=_stated_direction(emphasis),
-                inset=inset, shaded=shaded, bordered=bordered)
+                inset=inset, shaded=shaded, bordered=bordered,
+                clear=clear_holder[0] if clear_holder else "")
+            if paragraph is not None and clear_holder:
+                clear_holder[0] = ""
             return ([paragraph] if paragraph is not None else []) + images
         if tag == "hr":
             return [_scene_break()] if visible else []
@@ -4456,24 +4566,35 @@ def _blocks_from_xml(root: ElementTree.Element,
                         buffer, blocks, content_context, align,
                         None, _stated_direction(emphasis),
                         indent, white_space, line_height, inset,
-                        shaded, bordered)
+                        shaded, bordered, clear_holder=clear_holder)
                     label_at = len(blocks)
                     label_blocks = collect(
                         child, "p", align, emphasis, None, None,
                         indent, white_space, line_height, inset,
                         shaded, bordered, visible,
-                        child_details_depth, child_figure_depth)
+                        child_details_depth, child_figure_depth,
+                            clear_holder=clear_holder)
                 elif child_tag == "hr":
                     _flush_flow(
                         buffer, blocks, content_context, align,
                         None, _stated_direction(emphasis),
                         indent, white_space, line_height, inset,
-                        shaded, bordered)
+                        shaded, bordered, clear_holder=clear_holder)
                     if _effective_visible(
                             _element_visibility(child, rules),
                             visible) and not _element_hidden(
                             child, rules):
                         blocks.append(_scene_break())
+                        # The rule is shown bare; a clear it
+                        # states is carried past it to the
+                        # next text block (see _CLEARS).
+                        if clear_holder is not None:
+                            clear_holder[0] = _union_clear(
+                                clear_holder[0],
+                                _clear(child.get("style"),
+                                       rules, child_tag,
+                                       child.get("class"),
+                                       child.get("id")))
                 elif (child_tag in _BLOCK_TAGS
                       or child_tag in ("table", "td", "th",
                                        "details", "summary",
@@ -4483,13 +4604,13 @@ def _blocks_from_xml(root: ElementTree.Element,
                         buffer, blocks, content_context, align,
                         None, _stated_direction(emphasis),
                         indent, white_space, line_height, inset,
-                        shaded, bordered)
+                        shaded, bordered, clear_holder=clear_holder)
                     blocks.extend(collect(
                         child, content_context, align, emphasis,
                         list_ctx, None, indent, white_space,
                         line_height, inset, shaded, bordered,
                         visible, child_details_depth,
-                        child_figure_depth))
+                        child_figure_depth, clear_holder=clear_holder))
                 elif child_tag in ("img", "image"):
                     image = (None if _element_hidden(child, rules)
                              or not _effective_visible(
@@ -4515,6 +4636,29 @@ def _blocks_from_xml(root: ElementTree.Element,
                                      rules=rules,
                                      visible=visible)
                 else:
+                    # A container with only inline words (or
+                    # none: the empty ``.clear`` spacer) never
+                    # reaches collect, so its stated clear is
+                    # noted here: words before it flush first,
+                    # its own words (or the next block) carry
+                    # the clear.
+                    stated = (_clear(child.get("style"), rules,
+                                     child_tag, child.get("class"),
+                                     child.get("id"))
+                              if clear_holder is not None
+                              and child_tag in _CLEAR_TAGS
+                              and not _element_hidden(
+                                  child, rules) else "")
+                    if stated in _CLEAR_VALUES:
+                        _flush_flow(
+                            buffer, blocks, content_context,
+                            align, None,
+                            _stated_direction(emphasis), indent,
+                            white_space, line_height, inset,
+                            shaded, bordered,
+                            clear_holder=clear_holder)
+                        clear_holder[0] = _union_clear(
+                            clear_holder[0], stated)
                     _inline_flow(child, buffer, emphasis=emphasis,
                                  rules=rules, visible=visible)
                 if visible:
@@ -4523,7 +4667,7 @@ def _blocks_from_xml(root: ElementTree.Element,
             _flush_flow(buffer, blocks, content_context, align,
                         None, _stated_direction(emphasis), indent,
                         white_space, line_height, inset, shaded,
-                        bordered)
+                        bordered, clear_holder=clear_holder)
             if tag == "figure":
                 if not label_seen:
                     # No caption stated: not a group, the
@@ -4551,7 +4695,8 @@ def _blocks_from_xml(root: ElementTree.Element,
             _flush_flow(buffer, blocks, _resolve_kind(tag, context),
                         align, pending,
                         _stated_direction(emphasis), indent,
-                        white_space, line_height, inset, shaded, bordered)
+                        white_space, line_height, inset, shaded, bordered,
+                            clear_holder=clear_holder)
             return blocks
         # A container that is itself a list item or quotation lends
         # its kind to the paragraphs and loose words inside it.
@@ -4575,12 +4720,22 @@ def _blocks_from_xml(root: ElementTree.Element,
                             pending if context == "li" else None,
                             _stated_direction(emphasis), indent,
                             white_space, line_height, inset,
-                            shaded, bordered)
+                            shaded, bordered, clear_holder=clear_holder)
                 if _effective_visible(
                         _element_visibility(child, rules),
                         visible) and not _element_hidden(
                         child, rules):
                     blocks.append(_scene_break())
+                    # The rule is shown bare; a clear it
+                    # states is carried past it to the next
+                    # text block (see _CLEARS).
+                    if clear_holder is not None:
+                        clear_holder[0] = _union_clear(
+                            clear_holder[0],
+                            _clear(child.get("style"), rules,
+                                   child_tag,
+                                   child.get("class"),
+                                   child.get("id")))
             elif (child_tag in _BLOCK_TAGS
                   or child_tag in ("table", "td", "th",
                                    "details", "summary",
@@ -4589,7 +4744,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                 _flush_flow(buffer, blocks, context, align,
                             pending if context == "li" else None,
                             _stated_direction(emphasis), indent,
-                            white_space, line_height, inset, shaded, bordered)
+                            white_space, line_height, inset, shaded, bordered,
+                                clear_holder=clear_holder)
                 blocks.extend(collect(
                     child, context, align, emphasis,
                     list_ctx, pending, indent,
@@ -4598,7 +4754,7 @@ def _blocks_from_xml(root: ElementTree.Element,
                     details_depth + (1 if tag == "details"
                                      else 0),
                     figure_depth + (1 if tag == "figure"
-                                    else 0)))
+                                    else 0), clear_holder=clear_holder))
             elif child_tag in ("img", "image"):
                 image = (None if _element_hidden(child, rules)
                          or not _effective_visible(
@@ -4621,6 +4777,29 @@ def _blocks_from_xml(root: ElementTree.Element,
                     _inline_flow(child, buffer, emphasis=emphasis,
                                  rules=rules, visible=visible)
             else:
+                # A container with only inline words (or
+                # none: the empty ``.clear`` spacer) never
+                # reaches collect, so its stated clear is
+                # noted here: words before it flush first,
+                # its own words (or the next block) carry
+                # the clear.
+                stated = (_clear(child.get("style"), rules,
+                                 child_tag, child.get("class"),
+                                 child.get("id"))
+                          if clear_holder is not None
+                          and child_tag in _CLEAR_TAGS
+                          and not _element_hidden(
+                              child, rules) else "")
+                if stated in _CLEAR_VALUES:
+                    _flush_flow(
+                        buffer, blocks, context, align,
+                pending if context == "li" else None,
+                        _stated_direction(emphasis), indent,
+                        white_space, line_height, inset,
+                        shaded, bordered,
+                        clear_holder=clear_holder)
+                    clear_holder[0] = _union_clear(
+                        clear_holder[0], stated)
                 _inline_flow(child, buffer, emphasis=emphasis,
                                  rules=rules, visible=visible)
             if visible:
@@ -4629,7 +4808,8 @@ def _blocks_from_xml(root: ElementTree.Element,
         _flush_flow(buffer, blocks, context, align,
                     pending if context == "li" else None,
                     _stated_direction(emphasis), indent,
-                    white_space, line_height, inset, shaded, bordered)
+                    white_space, line_height, inset, shaded, bordered,
+                        clear_holder=clear_holder)
         return blocks
 
     if _element_hidden(root, rules):
@@ -4676,7 +4856,7 @@ def _blocks_from_xml(root: ElementTree.Element,
                    white_space=seed_white_space,
                    line_height=seed_line_height,
                    inset=seed_inset,
-                   visible=seed_visible)
+                   visible=seed_visible, clear_holder=[""])
 
 
 def _drop_title_heading(
@@ -4690,7 +4870,18 @@ def _drop_title_heading(
     for position, block in enumerate(blocks):
         if isinstance(block, str):
             if block == title:
-                return blocks[:position] + blocks[position + 1:]
+                kept = blocks[:position] + blocks[position + 1:]
+                # A clear the dropped heading stated still
+                # starts the next text block below the float
+                # it was clearing.
+                clear = getattr(block, "clear", "")
+                if clear:
+                    for following in kept[position:]:
+                        if isinstance(following, EpubParagraph):
+                            following.clear = _union_clear(
+                                clear, following.clear)
+                            break
+                return kept
             return blocks
     return blocks
 
@@ -4839,6 +5030,11 @@ class _TextHTMLParser(HTMLParser):
         # Opening order of section/figure frames, so blocks
         # route to the innermost open group of either kind.
         self._group_seq = 0
+        # The clear stated by a container, an empty spacer, a
+        # table, or a scene break, pending for the first text
+        # block after it and consumed there, as in the XML
+        # path (see _CLEARS).
+        self._pending_clear = ""
 
     def _is_visible_now(self, stated: str = "") -> bool:
         """Whether words here show: the html/body stated
@@ -5452,10 +5648,25 @@ class _TextHTMLParser(HTMLParser):
                       "figcaption", "figure"):
             self._pop_emphasis(label)
 
+    def _note_clear(self, tag, values: dict) -> None:
+        # One element's stated clear joins the pending clear
+        # the next text block carries. Inside a table nothing
+        # is noted: a cell is one place in the grid, as in
+        # the XML path.
+        if self._tables or self._caption_depth:
+            return
+        self._pending_clear = _union_clear(
+            self._pending_clear,
+            _clear(values.get("style"), self._css_rules, tag,
+                   values.get("class"), values.get("id")))
+
     def _push_block_entry(self, tag, values: dict) -> None:
         # A container's stated alignment/direction/indent/
         # white-space/leading/inset/shading/border, lent to
-        # the blocks inside it as a div lends its own.
+        # the blocks inside it as a div lends its own. Its
+        # stated clear is pending for the first text block
+        # inside it, as in the XML path.
+        self._note_clear(tag, values)
         self._block_stack.append((tag, _alignment(
             values.get("style"), values.get("align"),
             self._css_rules, tag, values.get("class"),
@@ -5505,7 +5716,10 @@ class _TextHTMLParser(HTMLParser):
             line_height=self._effective_line_height(),
             inset=self._effective_inset(),
             shaded=self._effective_shaded(),
-            bordered=self._effective_bordered())
+            bordered=self._effective_bordered(),
+            clear=self._pending_clear)
+        if paragraph is not None:
+            self._pending_clear = ""
         if paragraph is not None and pending is not None:
             pending[2] = True
         self._buffer = []
@@ -5968,7 +6182,11 @@ class _TextHTMLParser(HTMLParser):
             if self._is_visible_now(_visibility(
                     values.get("style"), self._css_rules, tag,
                     values.get("class"), values.get("id"))):
+                # The rule is shown bare; a clear it states is
+                # carried to the next text block, as in the
+                # XML path.
                 self._emit_scene_break()
+                self._note_clear(tag, values)
         elif tag == "br" and not self._skip_depth:
             values = dict(attrs)
             if self._is_visible_now(_visibility(
@@ -5983,10 +6201,15 @@ class _TextHTMLParser(HTMLParser):
             if tag in ("td", "th", "tr", "caption"):
                 self._emphasis_stack = []
             if tag == "table" and not self._in_cell():
+                # A clear on the table itself is carried to
+                # the next text block after it; a clear inside
+                # the table is not read (see _note_clear).
                 self._flush()
                 if (self._block_stack
                         and self._block_stack[-1][0] == "p"):
                     self._block_stack.pop()
+                if not self._tables:
+                    self._note_clear(tag, dict(attrs))
             self._table_start(tag, attrs)
             if tag in ("td", "th", "tr", "caption"):
                 # The cell/row/caption's effective direction
@@ -6171,6 +6394,7 @@ class _TextHTMLParser(HTMLParser):
                     and self._block_stack[-1][0] == "p"):
                 self._block_stack.pop()
             values = dict(attrs)
+            self._note_clear(tag, values)
             pending = None
             if tag == "li" and self._list_stack:
                 ctx = self._list_stack[-1]
@@ -6214,6 +6438,7 @@ class _TextHTMLParser(HTMLParser):
                     and self._block_stack[-1][0] == "p"):
                 self._block_stack.pop()
             values = dict(attrs)
+            self._note_clear(tag, values)
             if tag == "ol":
                 step = -1 if "reversed" in values else 1
                 start = _list_int(values.get("start"))
@@ -6275,6 +6500,7 @@ class _TextHTMLParser(HTMLParser):
                     and self._block_stack[-1][0] == "p"):
                 self._block_stack.pop()
             values = dict(attrs)
+            self._note_clear(tag, values)
             self._block_stack.append((tag, _alignment(
                 values.get("style"), values.get("align"),
                 self._css_rules, tag, values.get("class"),
@@ -6297,6 +6523,13 @@ class _TextHTMLParser(HTMLParser):
         elif tag in ("div", "section", "article", "ul", "ol",
                      "dl"):
             self._flush()
+        elif tag in ("aside", "nav", "header", "footer",
+                     "main") and not self._skip_depth:
+            # A block container read as inline here; a clear
+            # it states is still pending for the first text
+            # block inside it, as in the XML path.
+            self._note_clear(tag, dict(attrs))
+            self._push_emphasis(tag, dict(attrs))
         elif not self._skip_depth:
             # Any other inline element (span, code, small, …)
             # states nothing unless its class/style raises or
