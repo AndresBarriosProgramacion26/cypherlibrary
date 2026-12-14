@@ -43,7 +43,7 @@ text-align-last/columns/font-stretch/hyphens/
 overflow-wrap/word-break/
 text-decoration-style/text-decoration-thickness/
 text-decoration-color/text-decoration-skip-ink/
-text-underline-offset/language/
+text-underline-offset/text-underline-position/language/
 writing-mode/text-orientation/text-combine-upright
 reading
 that keeps pull quotes beside the prose, the heading
@@ -103,7 +103,15 @@ to the nearest hundredth, and kept only between
 -0.5em and 1em — while a nested ``auto`` returns it
 to the usual distance and a stated offset beyond the
 bound, ``inherit``/``unset``, and functional values
-are not read, the
+are not read, a stated
+``text-underline-position`` keeping the underline on
+the book's stated side of the words —
+``under``/``left``/``right`` alone or ``under
+left``/``under right``, kept only in canonical
+single-spaced lowercase form — while a nested
+``auto`` returns it to the usual side and
+``from-font``, ``inherit``/``unset``, and functional
+values are not read, the
 read page
 stating the work's catalog language — when the records
 agree on a usable tag — and a passage stating its own
@@ -604,6 +612,32 @@ that a work they care about has enough copies. Those are the product.
   ``text-decoration`` shorthand names no offset, so
   it states nothing about it. The stated distance
   itself is approximated, never kept exactly.
+  Underline position done (2026-12-14): a stated CSS
+  ``text-underline-position`` (inline or stylesheet
+  class under the same cascade) keeps the book's
+  underline on its stated side of the words — under
+  them, or to their left or right in vertical text —
+  kept only as an allowlisted keyword or keyword pair
+  (``under``/``left``/``right`` alone or ``under
+  left``/``under right``, in canonical single-spaced
+  lowercase form), carried as
+  ``decoration-underline-position:<position>`` and
+  shown as the one fixed declaration it names on the
+  element carrying the line, composing with a stated
+  style, thickness, colour, skip-ink choice, and
+  offset; a nested stated position replaces an
+  enclosing one and ``auto`` returns the words to the
+  usual side, while ``from-font``,
+  ``inherit``/``unset``/``initial``, functional
+  values (``var()``/``calc()``/``url()``), a keyword
+  named twice, a pair the property does not allow
+  (``left right``, ``left under``), and
+  vendor-prefixed spellings are not read — an unread
+  value states nothing while the line beside it still
+  shows — and the ``text-decoration`` shorthand names
+  no position, so it states nothing about it. The
+  font's own preferred position (``from-font``) is
+  never kept.
   ``<mark>``
   (highlighted text) and ``<q>`` (an inline quotation) keep
   their meaning the same way, as the allowlisted words

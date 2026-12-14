@@ -76,6 +76,7 @@ from .epub_text import (
     normalize_decoration_color,
     normalize_language_tag,
     normalize_underline_offset,
+    normalize_underline_position,
 )
 from .pdf_text import PdfTextError, extract_pdf_image, extract_pdf_text
 from .node import Node
@@ -257,7 +258,10 @@ def _emphasized_html(escaped: str, emphasis: object,
     most one ``decoration-color:<colour>`` entry whose
     colour re-validates as canonical, and at most one
     ``decoration-underline-offset:<offset>`` entry whose
-    offset re-validates as canonical and bounded; this
+    offset re-validates as canonical and bounded, and
+    at most one
+    ``decoration-underline-position:<position>`` entry
+    whose position re-validates as allowlisted; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -312,7 +316,8 @@ def _emphasized_html(escaped: str, emphasis: object,
     if "small" in kinds:
         escaped = f"<small>{escaped}</small>"
     # A stated decoration style, thickness, colour,
-    # skip-ink choice, and underline offset are shown
+    # skip-ink choice, underline offset, and underline
+    # position are shown
     # from the fixed
     # declarations they name, on the very elements
     # carrying the lines — none of
@@ -323,9 +328,11 @@ def _emphasized_html(escaped: str, emphasis: object,
     # usual weight, and in the usual colour; the
     # skip-ink choice rides the same element, so the
     # line drawn there is the line that does not break
-    # around descenders, and the underline offset
-    # likewise, so the line drawn there sits at the
-    # stated distance. Extraction
+    # around descenders, the underline offset likewise,
+    # so the line drawn there sits at the stated
+    # distance, and the underline position likewise, so
+    # it sits on the stated side of the words.
+    # Extraction
     # states at most one of each; a hand-built run
     # carrying several gets the first in these fixed
     # orders (the first usable colour in sorted order).
@@ -334,10 +341,11 @@ def _emphasized_html(escaped: str, emphasis: object,
     # these fixed steps at extraction, and its stated
     # colour is re-validated here to the canonical
     # allowlisted named colour, ``transparent``, or
-    # ``#rrggbb`` hex value it names, and its stated
+    # ``#rrggbb`` hex value it names, its stated
     # offset to the canonical bounded em value it
-    # names — anything else a hand-built run carries
-    # is never emitted.
+    # names, and its stated position to the allowlisted
+    # keyword or keyword pair it names — anything else
+    # a hand-built run carries is never emitted.
     decoration_style = next(
         (word for word in ("double", "dotted", "dashed",
                            "wavy")
@@ -383,6 +391,22 @@ def _emphasized_html(escaped: str, emphasis: object,
         if offset and offset != "auto")
     underline_offset = (underline_offsets[0]
                         if underline_offsets else "")
+    underline_positions = sorted(
+        position for entry in (emphasis
+                               if isinstance(
+                                   emphasis,
+                                   (set, frozenset, list,
+                                    tuple))
+                               else ())
+        if isinstance(entry, str)
+        and entry.startswith(
+            "decoration-underline-position:")
+        for position in [normalize_underline_position(
+            entry[len(
+                "decoration-underline-position:"):])]
+        if position and position != "auto")
+    underline_position = (underline_positions[0]
+                          if underline_positions else "")
     line_declarations = []
     if decoration_style:
         line_declarations.append(
@@ -401,6 +425,10 @@ def _emphasized_html(escaped: str, emphasis: object,
     if underline_offset:
         line_declarations.append(
             f"text-underline-offset: {underline_offset}")
+    if underline_position:
+        line_declarations.append(
+            "text-underline-position: "
+            f"{underline_position}")
     line_style = (f' style="{"; ".join(line_declarations)}"'
                   if line_declarations else "")
     if "s" in kinds:
@@ -410,8 +438,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     # A stated overline is shown from one fixed style, in
     # the stated decoration style, at the stated
     # thickness, in the stated colour, with the
-    # stated skip-ink choice, and at the stated
-    # underline offset when the book states them.
+    # stated skip-ink choice, at the stated
+    # underline offset, and at the stated underline
+    # position when the book states them.
     if "overline" in kinds:
         shown = (f"overline {decoration_style}"
                  if decoration_style else "overline")
@@ -431,12 +460,17 @@ def _emphasized_html(escaped: str, emphasis: object,
         if underline_offset:
             declarations.append(
                 f"text-underline-offset: {underline_offset}")
+        if underline_position:
+            declarations.append(
+                "text-underline-position: "
+                f"{underline_position}")
         escaped = (f'<span style="{"; ".join(declarations)}">'
                    f"{escaped}</span>")
     if line_declarations and not kinds & {"s", "u",
                                           "overline", "ins"}:
-        # A style, thickness, colour, skip-ink choice, or
-        # underline offset stated with no line of its
+        # A style, thickness, colour, skip-ink choice,
+        # underline offset, or underline position stated
+        # with no line of its
         # own (the line sits on an enclosing element the
         # flat run does not carry, or on the reader's own
         # link underline): shown as the fixed declarations
@@ -453,8 +487,9 @@ def _emphasized_html(escaped: str, emphasis: object,
         if word in kinds:
             # ``<ins>`` carries an underline of its own, so
             # it takes the stated decoration style,
-            # thickness, colour, skip-ink choice, and
-            # underline offset too.
+            # thickness, colour, skip-ink choice,
+            # underline offset, and underline position
+            # too.
             attr = line_style if word == "ins" else ""
             escaped = f"<{word}{attr}>{escaped}</{word}>"
     # A stated text-transform is shown, not rewritten: the words

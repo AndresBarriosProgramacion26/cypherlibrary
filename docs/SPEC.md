@@ -633,7 +633,35 @@ the line beside it still shows; the offset shows
 only where an underline is drawn, the stated
 distance is approximated never kept exactly, and the
 ``text-decoration`` shorthand names no offset, so it
-states nothing about it), and a stated CSS
+states nothing about it), a stated CSS
+``text-underline-position`` (inline or stylesheet
+class under the same cascade; kept only as an
+allowlisted keyword or keyword pair —
+``under``/``left``/``right`` alone or ``under
+left``/``under right`` — in canonical single-spaced
+lowercase form, however the book spaced or cased it;
+carried as
+``decoration-underline-position:<position>`` on the
+run, links and table cells included, shown as the
+one fixed declaration it names on the element
+carrying the line, composing with a stated style,
+thickness, colour, skip-ink choice, and offset, no
+CSS text from the book kept; carried from a
+container around the prose until a nested element
+states its own and restored after it, ``auto``
+stated, not absent, returning words an enclosing
+element set on a stated side to the usual side;
+``from-font``, ``inherit``/``unset``/``initial``,
+functional values (``var()``/``calc()``/``url()``
+and the rest), a keyword named twice, a pair the
+property does not allow, and vendor-prefixed
+spellings are not read — an unread value states
+nothing while the line beside it still shows; the
+position shows only where an underline is drawn,
+the font's own preferred position is never kept,
+and the ``text-decoration`` shorthand names no
+position, so it states nothing about it), and a
+stated CSS
 ``vertical-align`` of ``super``/``sub``/``baseline`` (inline or
 stylesheet class, same cascade as alignment; lengths,
 percentages, and table-cell values are not read; a stated

@@ -490,6 +490,7 @@ says plainly which is which.
   ``text-decoration-thickness``/
   ``text-decoration-color``/
   ``text-decoration-skip-ink``/``text-underline-offset``/
+  ``text-underline-position``/
   ``text-transform``/``font-variant``/``font-variant-caps``/
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
@@ -605,6 +606,21 @@ says plainly which is which.
   and emits only the one fixed declaration it names,
   on the element carrying the line, so no CSS text
   from the book reaches the page),
+  ``text-underline-position`` declarations reduced to
+  one allowlisted keyword or keyword pair in canonical
+  single-spaced lowercase form (``under``/``left``/
+  ``right`` alone or ``under left``/``under right``;
+  ``auto`` switching an enclosing position back to
+  the usual side; ``from-font``, ``inherit``/
+  ``unset``/``initial``, functional values, a keyword
+  named twice, a pair the property does not allow,
+  and vendor-prefixed spellings not read, an unread
+  value stating nothing while the line beside it
+  still shows; the reader re-validates the position
+  against the allowlist and emits only the one fixed
+  declaration it names, on the element carrying the
+  line, so no CSS text from the book reaches the
+  page),
   ``font-style``/``font-weight`` declarations reduced to
   on/off states, ``text-transform`` declarations reduced
   to one of three fixed showings, and ``font-variant``/

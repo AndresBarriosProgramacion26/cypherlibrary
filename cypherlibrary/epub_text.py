@@ -358,7 +358,14 @@ class EpubEmphasis:
     stated CSS ``text-underline-offset`` (how far below
     the words the book sets its underline, kept only as
     a canonical bounded em value; a stated ``auto`` is
-    the usual distance again and rides as no word),
+    the usual distance again and rides as no word), one
+    ``decoration-underline-position:<position>`` entry
+    for a stated CSS ``text-underline-position`` (which
+    side of the words the book sets its underline on —
+    under them, or to their left or right in vertical
+    text — kept only as an allowlisted keyword or
+    keyword pair; a stated ``auto`` is the usual side
+    again and rides as no word),
     ``upper``/``lower``/
     ``capitalize`` for a stated CSS ``text-transform``, and
     ``small-caps``/``all-small-caps`` for a stated CSS
@@ -392,8 +399,9 @@ class EpubEmphasis:
     entry for a stated language (``lang``/``xml:lang``),
     combined when nested. Only the allowlisted words, the
     one normalized language tag, the one canonical
-    decoration colour, and the one canonical underline
-    offset can ride here — the book's
+    decoration colour, the one canonical underline
+    offset, and the one allowlisted underline position
+    can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
 
@@ -1190,6 +1198,96 @@ def _with_underline_offset(emphasis: frozenset,
     return result
 
 
+# The only underline position a run may carry. A book
+# states ``text-underline-position: under`` (the
+# underline set below the words, clear of descenders,
+# as CJK and dictionary entries state it) or ``left``/
+# ``right`` (the side the line sits on in vertical
+# text), alone or as the pair ``under left``/
+# ``under right``, beside its underline, inline or by
+# class, on a container, a paragraph, or an inline
+# span, and a nested passage states its own the same
+# way. Only those allowlisted keywords survive, in
+# canonical single-spaced lowercase form, so nothing
+# of the book's CSS text itself reaches the page.
+# ``auto`` is the side every underline starts on, so
+# it rides as no word at all — it is read only as the
+# reset that takes an enclosing position away, as
+# ``auto`` resets the skip-ink choice and the offset.
+# ``from-font`` (the font's own preferred position),
+# ``inherit``/``unset``/``initial``, functional values
+# (``var()``, ``calc()``, ``url()``), a keyword named
+# twice (``under under``), a pair the property does
+# not allow (``left right``, ``left under``), and
+# vendor-prefixed spellings are not read: an unread
+# value states nothing, so the line beside it still
+# shows at the position already carried. The
+# ``text-decoration`` shorthand names no position, so
+# it states nothing about it either. The position
+# only shows where an underline is drawn, but it is
+# carried wherever stated, as the style, thickness,
+# colour, skip-ink choice, and offset are.
+_UNDERLINE_POSITION_PREFIX = (
+    "decoration-underline-position:")
+_UNDERLINE_POSITION_VALUES = {
+    "auto", "under", "left", "right",
+    "under left", "under right"}
+
+
+def normalize_underline_position(value: object) -> str:
+    """One stated underline position reduced to its
+    canonical form — ``auto`` (the reset) or an
+    allowlisted keyword or keyword pair, single-spaced
+    and lowercase — or "" when it states nothing this
+    reader honours. The reader shares this re-check
+    before emitting a position, so a hand-built run
+    can only ever produce an allowlisted position."""
+    if not isinstance(value, str):
+        return ""
+    canonical = " ".join(value.strip().lower().split())
+    if canonical in _UNDERLINE_POSITION_VALUES:
+        return canonical
+    return ""
+
+
+def _stated_underline_position(emphasis: frozenset) -> str:
+    """The underline position an emphasis set carries,
+    or "". Extraction states at most one; a hand-built
+    set carrying several or an unusable position keeps
+    only the first usable one in sorted order,
+    re-checked here so only an allowlisted position
+    can ride."""
+    positions = sorted(
+        position for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(_UNDERLINE_POSITION_PREFIX)
+        for position in [normalize_underline_position(
+            entry[len(_UNDERLINE_POSITION_PREFIX):])]
+        if position and position != "auto")
+    return positions[0] if positions else ""
+
+
+def _with_underline_position(emphasis: frozenset,
+                             position: str) -> frozenset:
+    """``emphasis`` with its underline position
+    replaced by a stated one ("" keeps the carried
+    position, until a nested element states its own —
+    ``auto`` the stated reset back to the usual side,
+    riding as no word)."""
+    reduced = normalize_underline_position(position)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _UNDERLINE_POSITION_PREFIX)))
+    if reduced != "auto":
+        result = result | {
+            f"{_UNDERLINE_POSITION_PREFIX}{reduced}"}
+    return result
+
+
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
     "sub": "sub", "sup": "sup", "code": "code", "small": "small",
@@ -1271,6 +1369,17 @@ def _clean_emphasis(emphasis) -> frozenset:
     if offset:
         cleaned = cleaned | {
             f"{_UNDERLINE_OFFSET_PREFIX}{offset}"}
+    # At most one stated underline position rides a
+    # run, as its canonical
+    # ``decoration-underline-position:<position>``
+    # entry; a hand-built set carrying several or an
+    # unusable position keeps only the first usable
+    # one, so nothing else can ride along.
+    position = _stated_underline_position(
+        frozenset(emphasis))
+    if position:
+        cleaned = cleaned | {
+            f"{_UNDERLINE_POSITION_PREFIX}{position}"}
     return cleaned
 
 
@@ -1294,6 +1403,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   decoration_color: str = "",
                   decoration_skip_ink: str = "",
                   underline_offset: str = "",
+                  underline_position: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -1362,6 +1472,11 @@ def _emphasis_for(tag: str, current: frozenset,
     underline that far from the words, replacing any
     enclosing offset; ``auto`` returns it to the usual
     distance), and a
+    stated CSS ``text-underline-position`` the same way
+    (an allowlisted keyword or keyword pair sets the
+    run's underline on that side of the words,
+    replacing any enclosing position; ``auto`` returns
+    it to the usual side), and a
     stated CSS ``writing-mode`` the same way
     (``vertical-rl``/``vertical-lr`` set the words in
     vertical columns; ``horizontal-tb`` returns words an
@@ -1461,6 +1576,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if underline_offset:
         result = _with_underline_offset(
             result, underline_offset)
+    if underline_position:
+        result = _with_underline_position(
+            result, underline_position)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -2768,7 +2886,8 @@ class _CssAlignRule:
     ``text-decoration-thickness``,
     ``text-decoration-color``,
     ``text-decoration-skip-ink``,
-    ``text-underline-offset``, ``text-transform``,
+    ``text-underline-offset``,
+    ``text-underline-position``, ``text-transform``,
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -2941,12 +3060,13 @@ def _parse_css_rules(text: str, order: int) -> list:
                     reducer(declarations).items()):
                 stated.append((prop, value, important))
         # The text-decoration shorthand and the thickness,
-        # colour, and underline-offset longhands likewise:
-        # their values are not allowlisted words, so they
-        # are read beside the loop above; the rule keeps
-        # only the reduced lines/style/thickness/colour
-        # markers, the bucketed thickness step, the
-        # canonical colour, or the canonical offset.
+        # colour, underline-offset, and underline-position
+        # longhands likewise: their values are not single
+        # allowlisted words, so they are read beside the
+        # loop above; the rule keeps only the reduced
+        # lines/style/thickness/colour markers, the
+        # bucketed thickness step, the canonical colour,
+        # the canonical offset, or the canonical position.
         for prop, reducer in (
                 ("text-decoration", _text_decoration_value),
                 ("text-decoration-thickness",
@@ -2954,7 +3074,9 @@ def _parse_css_rules(text: str, order: int) -> list:
                 ("text-decoration-color",
                  normalize_decoration_color),
                 ("text-underline-offset",
-                 normalize_underline_offset)):
+                 normalize_underline_offset),
+                ("text-underline-position",
+                 normalize_underline_position)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
@@ -4639,6 +4761,27 @@ def _underline_offset(style: str | None,
     return _cascaded_decoration(
         style, "text-underline-offset",
         normalize_underline_offset, rules, tag,
+        class_attr, element_id)
+
+
+def _underline_position(style: str | None,
+                        rules: list | None = None,
+                        tag: str = "",
+                        class_attr: str | None = None,
+                        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``text-underline-position``, reduced to "auto", an
+    allowlisted keyword or keyword pair in canonical
+    form, or "" when it states none this reader
+    honours, under the same cascade as alignment.
+    "auto" is stated, not absent: it returns an
+    underline an enclosing element set on a stated
+    side to the usual side. The ``text-decoration``
+    shorthand names no position, so a shorthand beside
+    it states nothing about it."""
+    return _cascaded_decoration(
+        style, "text-underline-position",
+        normalize_underline_position, rules, tag,
         class_attr, element_id)
 
 
@@ -7128,6 +7271,9 @@ def _inline_flow(
         underline_offset=_underline_offset(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        underline_position=_underline_position(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -7258,6 +7404,9 @@ def _cell_runs(element, images: list, href: str | None = None,
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
             underline_offset=_underline_offset(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
+            underline_position=_underline_position(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
@@ -7994,6 +8143,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             underline_offset=_underline_offset(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            underline_position=_underline_position(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -9717,6 +9869,8 @@ class _TextHTMLParser(HTMLParser):
         (decsi-none/decsi-auto, auto the reset), and a
         stated underline offset likewise
         (decuo-<offset>, auto the reset), and a
+        stated underline position likewise
+        (decup-<position>, auto the reset), and a
         stated relative font-size
         likewise (fs-large/fs-small/fs-medium), and a stated
         float likewise (fl-float-left/fl-float-right/fl-none),
@@ -9798,6 +9952,9 @@ class _TextHTMLParser(HTMLParser):
                     result, kind[6:])
             elif kind.startswith("decuo-"):
                 result = _with_underline_offset(
+                    result, kind[6:])
+            elif kind.startswith("decup-"):
+                result = _with_underline_position(
                     result, kind[6:])
             elif kind == "ff-mono":
                 result = result | {"mono"}
@@ -9935,6 +10092,12 @@ class _TextHTMLParser(HTMLParser):
         if underline_offset:
             self._emphasis_stack.append(
                 (tag, f"decuo-{underline_offset}"))
+        underline_position = _underline_position(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if underline_position:
+            self._emphasis_stack.append(
+                (tag, f"decup-{underline_position}"))
         writing_mode = _writing_mode(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))
