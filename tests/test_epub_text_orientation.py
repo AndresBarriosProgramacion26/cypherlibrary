@@ -11,8 +11,8 @@ orientation on its block/cell, shown as the one fixed
 declaration each names; ``mixed`` switches an inherited
 upright/sideways setting back, ``sideways-right`` reads
 as ``sideways``, ``sideways-left``, vendor-prefixed, and
-unknown values state nothing, ``text-combine-upright``
-is not read, and no CSS text reaches the page."""
+unknown values state nothing, and no CSS text
+reaches the page."""
 
 from cypherlibrary import extract_epub_text
 from cypherlibrary.epub_text import EpubCell, EpubParagraph
@@ -159,7 +159,6 @@ def test_cascade_and_unread_values():
         'g <span style="text-orientation: upright; '
         'text-orientation: bogus; '
         'text-orientation: sideways">7</span> '
-        'h <span style="text-combine-upright: all">8</span>'
         " fim.</p>",
         ".x { text-orientation: upright; }"
         ".y { text-orientation: upright !important; }")
@@ -167,9 +166,9 @@ def test_cascade_and_unread_values():
     # Inline beats the normal rule (1 mixed); sheet
     # !important beats a normal inline (2); inline
     # !important beats everything (3 mixed);
-    # sideways-left, vendor-prefixed, and
-    # text-combine-upright state nothing (4, 5, 8
-    # plain); sideways-right reads as sideways beside a
+    # sideways-left and vendor-prefixed state
+    # nothing (4, 5 plain); sideways-right reads as
+    # sideways beside a
     # hostile declaration (6); the last valid
     # declaration wins (7).
     assert [shape for shape in shapes(block)
@@ -188,7 +187,6 @@ def test_cascade_and_unread_values():
     html = _segments_html(block.segments)
     assert "example.invalid" not in html and "url(" not in html
     assert "sideways-left" not in html
-    assert "text-combine" not in html
 
 
 def test_html_fallback_text_orientation():

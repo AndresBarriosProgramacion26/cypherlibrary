@@ -473,7 +473,7 @@ says plainly which is which.
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
   ``font-stretch``/``hyphens``/``writing-mode``/
-  ``text-orientation``/
+  ``text-orientation``/``text-combine-upright``/
   ``float``/``clear``/``break-before``/``break-after``/
   ``page-break-before``/``page-break-after``/``line-height``/
   ``display``/``visibility``/``opacity`` and the
@@ -493,7 +493,9 @@ says plainly which is which.
   ``writing-vertical-rl``, ``writing-vertical-lr``,
   ``writing-horizontal-tb``, ``orientation-upright``,
   ``orientation-mixed``, ``orientation-sideways``,
-  ``lang:<tag>``}
+  ``combine-all``, ``combine-none``,
+  ``combine-digits-2``, ``combine-digits-3``,
+  ``combine-digits-4``, ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -535,7 +537,14 @@ says plainly which is which.
   inherited upright/sideways setting off;
   ``sideways-right`` read as sideways;
   ``sideways-left``, unknown, and vendor-prefixed
-  values and ``text-combine-upright`` not read; the
+  values not read; the reader emits only the one
+  fixed declaration each value names), and
+  ``text-combine-upright`` declarations reduced to
+  all, none, or digits 2/3/4 (``none`` switching an
+  enclosing combined passage off; ``digits`` with a
+  count outside 2-4 or no count, unknown values, and
+  the vendor-prefixed ``-webkit-text-combine``/
+  ``-epub-text-combine`` spellings not read; the
   reader emits only the one fixed declaration each
   value names), and a stated
   ``lang``/``xml:lang``

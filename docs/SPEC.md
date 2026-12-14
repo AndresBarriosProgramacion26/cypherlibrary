@@ -677,8 +677,26 @@ nested element states its own and restored after it,
 enclosing element set upright or sideways to the
 usual mixed setting; ``sideways-right`` is read as
 ``sideways``; ``sideways-left``, unknown, and
-vendor-prefixed values and ``text-combine-upright``
-are not read),
+vendor-prefixed values are not read), a stated CSS
+``text-combine-upright`` (inline or stylesheet class
+under the same cascade; ``all`` carried as
+``combine-all``, ``none`` as ``combine-none``, and
+``digits 2``/``digits 3``/``digits 4`` as
+``combine-digits-2``/``combine-digits-3``/
+``combine-digits-4`` on the run, links and table
+cells included, and the one combine every run of a
+block or cell states on the block/cell itself, shown
+as the one fixed declaration each value names — no
+CSS text from the book kept; carried from the
+chapter's html/body or a container until a nested
+element states its own and restored after it, so it
+reaches a vertical passage nested inside, ``none``
+stated, not absent, returning words an enclosing
+element combined to the column's usual setting;
+``digits`` with a count outside 2-4 or no count,
+unknown values, and the vendor-prefixed
+``-webkit-text-combine``/``-epub-text-combine``
+spellings are not read),
 and a stated CSS ``line-height`` (inline or
 stylesheet class under the same cascade; inherited from the
 html/body or a container, a stated ``normal`` or an ordinary

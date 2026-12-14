@@ -39,7 +39,8 @@ curator page no longer scans the whole catalog, and sync ingest
 that counts chunk references once instead of rescanning every
 chunk on the shelf per work, and EPUB
 float/clear/page-break/font-stretch/hyphens/language/
-writing-mode/text-orientation reading
+writing-mode/text-orientation/text-combine-upright
+reading
 that keeps pull quotes beside the prose, the heading
 after them below it, a stated fresh page before a
 part title apart from what precedes it, a heading
@@ -60,9 +61,16 @@ into columns, and a stated ``text-orientation:
 upright`` (or ``sideways``) keeping a vertical
 column's glyphs upright (or turned with the column)
 per block, cell, and run, a nested ``mixed`` passage
-switching back; ``sideways-rl``/``sideways-lr``,
-``sideways-left``, and ``text-combine-upright`` not
-read).
+switching back, and a stated
+``text-combine-upright: all`` (or ``digits 2``/
+``digits 3``/``digits 4``) keeping a short run — a
+year, a number — set horizontally inside a vertical
+column (tate-chu-yoko) per block, cell, and run, a
+nested ``none`` passage switching back;
+``sideways-rl``/``sideways-lr``, ``sideways-left``,
+``digits`` outside 2-4, and the vendor-prefixed
+``-webkit-text-combine``/``-epub-text-combine``
+spellings not read).
 
 ## v0.1 — The seed (done; ~20% of the way to software v1.0)
 

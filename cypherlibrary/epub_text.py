@@ -346,7 +346,13 @@ class EpubEmphasis:
     ``orientation-upright``/``orientation-mixed``/
     ``orientation-sideways`` for a stated CSS
     ``text-orientation`` (how the glyphs sit in a vertical
-    column: upright, mixed, or turned sideways), and one
+    column: upright, mixed, or turned sideways),
+    ``combine-all``/``combine-none``/
+    ``combine-digits-2``/``combine-digits-3``/
+    ``combine-digits-4`` for a stated CSS
+    ``text-combine-upright`` (a short run — a year, a
+    number — set horizontally inside a vertical column,
+    tate-chu-yoko), and one
     ``lang:<tag>``
     entry for a stated language (``lang``/``xml:lang``),
     combined when nested. Only the allowlisted words and
@@ -509,8 +515,20 @@ def _segment_text(segment) -> str:
 # ``orientation-mixed``/``orientation-sideways``, so a
 # vertical column keeps the glyph setting the book
 # states instead of the browser's mixed default; the
-# ``sideways-left`` value and ``text-combine-upright``
-# (tate-chu-yoko) are not read (documented limit); and a
+# ``sideways-left`` value is not read (documented
+# limit); and a stated CSS ``text-combine-upright`` —
+# ``all`` where a short run (a year, a number) is set
+# horizontally inside a vertical column
+# (tate-chu-yoko), ``digits 2``/``digits 3``/
+# ``digits 4`` where only a run of that many digits
+# combines, ``none`` where a nested passage returns to
+# the column's usual setting — as ``combine-all``/
+# ``combine-digits-2``/``combine-digits-3``/
+# ``combine-digits-4``/``combine-none``, so the combined
+# run stays combined instead of stacking digit over
+# digit; the vendor-prefixed ``-webkit-text-combine``/
+# ``-epub-text-combine`` spellings are not read
+# (documented limit); and a
 # stated language — ``lang``/``xml:lang`` on the chapter, a
 # block, or a foreign passage inside one — as one
 # ``lang:<tag>`` entry carrying only the normalized tag
@@ -536,7 +554,9 @@ _EMPHASIS_KINDS = frozenset(
      "hyphens-auto", "hyphens-none", "writing-vertical-rl",
      "writing-vertical-lr", "writing-horizontal-tb",
      "orientation-upright", "orientation-mixed",
-     "orientation-sideways"})
+     "orientation-sideways", "combine-all", "combine-none",
+     "combine-digits-2", "combine-digits-3",
+     "combine-digits-4"})
 
 # The only writing modes a block, cell, or run may carry.
 # A vertical book states ``writing-mode: vertical-rl``
@@ -564,16 +584,45 @@ _WRITING_KINDS = frozenset(
 # setting as ``sideways`` and is read as it. Either way
 # only one of these three words survives, so nothing of
 # the book's CSS text itself reaches the page.
-# ``sideways-left``, vendor-prefixed spellings, and
-# ``text-combine-upright`` state nothing this reader
-# honours. The orientation only shows inside a vertical
-# writing mode, but it is carried wherever stated, as
-# it inherits into any vertical passage nested inside.
+# ``sideways-left`` and vendor-prefixed spellings state
+# nothing this reader honours. The orientation only
+# shows inside a vertical writing mode, but it is
+# carried wherever stated, as it inherits into any
+# vertical passage nested inside.
 _TEXT_ORIENTATIONS = {"upright", "mixed", "sideways"}
 _TEXT_ORIENTATION_VALUES = _TEXT_ORIENTATIONS | {
     "sideways-right"}
 _ORIENTATION_KINDS = frozenset(
     f"orientation-{value}" for value in _TEXT_ORIENTATIONS)
+
+# The only text combines a block, cell, or run may
+# carry. Inside a vertical writing mode a book states
+# ``text-combine-upright: all`` on a short run — a
+# year, a number, a short Latin word — to set it
+# horizontally inside the column (tate-chu-yoko),
+# ``digits 2``/``digits 3``/``digits 4`` to combine
+# only a run of that many digits, and ``none`` where
+# a nested passage returns to the column's usual
+# setting, inline or by class, on the chapter, a
+# container, a paragraph, or an inline span. Either
+# way only one of these five values survives, so
+# nothing of the book's CSS text itself reaches the
+# page. The vendor-prefixed ``-webkit-text-combine``/
+# ``-epub-text-combine`` spellings state nothing this
+# reader honours. The combine only shows inside a
+# vertical writing mode, but it is carried wherever
+# stated, as it is carried into any vertical passage
+# nested inside.
+_TEXT_COMBINES = {"all", "none", "digits 2", "digits 3",
+                  "digits 4"}
+_TEXT_COMBINE_ORDER = ("all", "none", "digits 2",
+                       "digits 3", "digits 4")
+_COMBINE_KIND_BY_VALUE = {
+    "all": "combine-all", "none": "combine-none",
+    "digits 2": "combine-digits-2",
+    "digits 3": "combine-digits-3",
+    "digits 4": "combine-digits-4"}
+_COMBINE_KINDS = frozenset(_COMBINE_KIND_BY_VALUE.values())
 
 
 def _stated_writing_mode(emphasis: frozenset) -> str:
@@ -620,6 +669,30 @@ def _with_text_orientation(emphasis: frozenset,
         return (emphasis - _ORIENTATION_KINDS) | {
             f"orientation-{text_orientation}"}
     return emphasis
+
+
+def _stated_text_combine(emphasis: frozenset) -> str:
+    """The text combine an emphasis set carries, or
+    "". Extraction states at most one; a hand-built set
+    carrying several gets the first in this fixed
+    order."""
+    for value in _TEXT_COMBINE_ORDER:
+        if _COMBINE_KIND_BY_VALUE[value] in emphasis:
+            return value
+    return ""
+
+
+def _with_text_combine(emphasis: frozenset,
+                       text_combine: str) -> frozenset:
+    """``emphasis`` with its text combine replaced by
+    a stated one ("" keeps the carried combine, until
+    a nested element states its own — ``none`` the
+    stated reset back to the column's usual
+    setting)."""
+    if text_combine in _TEXT_COMBINES:
+        return (emphasis - _COMBINE_KINDS) | {
+            _COMBINE_KIND_BY_VALUE[text_combine]}
+    return emphasis
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
     "sub": "sub", "sup": "sup", "code": "code", "small": "small",
@@ -654,6 +727,12 @@ def _clean_emphasis(emphasis) -> frozenset:
     if text_orientation:
         cleaned = (cleaned - _ORIENTATION_KINDS) | {
             f"orientation-{text_orientation}"}
+    # At most one stated text combine rides a run,
+    # the same way.
+    text_combine = _stated_text_combine(cleaned)
+    if text_combine:
+        cleaned = (cleaned - _COMBINE_KINDS) | {
+            _COMBINE_KIND_BY_VALUE[text_combine]}
     return cleaned
 
 
@@ -672,6 +751,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   hyphens: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
+                  text_combine: str = "",
                   language: str = "") -> frozenset:
     """The emphasis/position inside one element: its tag's kind,
     with a stated CSS ``vertical-align`` winning over both the
@@ -720,7 +800,13 @@ def _emphasis_for(tag: str, current: frozenset,
     vertical column as stated; ``mixed`` returns words
     an enclosing element set upright or sideways to the
     usual mixed setting, as ``text-orientation``
-    inherits), and a stated language (``lang``/``xml:lang``, already
+    inherits), and a stated CSS
+    ``text-combine-upright`` the same way (``all`` and
+    ``digits 2``/``digits 3``/``digits 4`` set a short
+    run horizontally inside a vertical column;
+    ``none`` returns words an enclosing element
+    combined to the column's usual setting), and a
+    stated language (``lang``/``xml:lang``, already
     normalized by ``_element_language``) replaces any
     inherited one the same way, so a foreign passage
     inside a chapter hyphenates and is pronounced as its
@@ -790,6 +876,8 @@ def _emphasis_for(tag: str, current: frozenset,
     if text_orientation in _TEXT_ORIENTATIONS:
         result = _with_text_orientation(
             result, text_orientation)
+    if text_combine in _TEXT_COMBINES:
+        result = _with_text_combine(result, text_combine)
     if float_side:
         # A stated float replaces any enclosing one (a floated
         # drop cap inside a floated aside floats its own way);
@@ -1746,7 +1834,7 @@ class _CssAlignRule:
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
     ``hyphens``, ``writing-mode``, ``text-orientation``,
-    ``line-height``,
+    ``text-combine-upright``, ``line-height``,
     ``background-color``, ``border``, ``float``,
     ``clear``, ``break-before``, ``break-after`` (the legacy
     ``page-break-*`` aliases read as the same property), or a
@@ -1834,6 +1922,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                               ("writing-mode", _WRITING_MODES),
                               ("text-orientation",
                                _TEXT_ORIENTATION_VALUES),
+                              ("text-combine-upright",
+                               _TEXT_COMBINES),
                               ("white-space", _WHITE_SPACES),
                               ("float", _FLOATS),
                               ("clear", _CLEARS),
@@ -2572,6 +2662,25 @@ def _text_orientation(style: str | None,
     return "sideways" if stated == "sideways-right" else stated
 
 
+def _text_combine(style: str | None,
+                  rules: list | None = None, tag: str = "",
+                  class_attr: str | None = None,
+                  element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``text-combine-upright``, reduced to "all", "none",
+    "digits 2", "digits 3", "digits 4", or "" when it
+    states none this reader honours, under the same
+    cascade as alignment. "none" is stated, not
+    absent: it returns words an enclosing element
+    combined to the column's usual setting. The
+    vendor-prefixed ``-webkit-text-combine``/
+    ``-epub-text-combine`` spellings state nothing
+    here."""
+    return _cascaded(style, "text-combine-upright",
+                     _TEXT_COMBINES, rules, tag,
+                     class_attr, element_id)
+
+
 def _line_height(style: str | None,
                  rules: list | None = None, tag: str = "",
                  class_attr: str | None = None,
@@ -3203,6 +3312,11 @@ class EpubCell:
     # own, or inherited the same way), never CSS text
     # copied from the book.
     text_orientation: str = ""
+    # One of _TEXT_COMBINES or "": the text combine
+    # the book states for this cell (its own, or
+    # carried the same way), never CSS text copied
+    # from the book.
+    text_combine: str = ""
 
     def __post_init__(self) -> None:
         if self.direction not in _DIRECTIONS:
@@ -3212,6 +3326,8 @@ class EpubCell:
             self.writing_mode = ""
         if self.text_orientation not in _TEXT_ORIENTATIONS:
             self.text_orientation = ""
+        if self.text_combine not in _TEXT_COMBINES:
+            self.text_combine = ""
 
 
 class EpubParagraph(str):
@@ -3245,6 +3361,7 @@ class EpubParagraph(str):
     language: str
     writing_mode: str
     text_orientation: str
+    text_combine: str
     indent: str
     white_space: str
     line_height: str
@@ -3268,7 +3385,8 @@ class EpubParagraph(str):
                 inset: str = "", shaded: bool = False, bordered: bool = False,
                 clear: str = "", page_break_before: bool = False,
                 language: str = "", writing_mode: str = "",
-                text_orientation: str = ""):
+                text_orientation: str = "",
+                text_combine: str = ""):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
@@ -3312,6 +3430,18 @@ class EpubParagraph(str):
         paragraph.text_orientation = (
             text_orientation
             if text_orientation in _TEXT_ORIENTATIONS
+            else "")
+        # One of _TEXT_COMBINES or "": the text
+        # combine the book states for this block
+        # (its own, or carried from a container or
+        # the chapter), so the reader sets the whole
+        # block's short runs — not only its inline
+        # runs' — horizontally inside a vertical
+        # column, or back to the column's usual
+        # setting, as stated. Never CSS text from
+        # the book.
+        paragraph.text_combine = (
+            text_combine if text_combine in _TEXT_COMBINES
             else "")
         # One of _INDENTS or "": the first-line indent the book
         # states for this block (its own, or inherited from a
@@ -4149,6 +4279,24 @@ def _uniform_run_writing_mode(runs: list) -> str:
     return modes.pop() if len(modes) == 1 else ""
 
 
+def _uniform_run_text_combine(runs: list) -> str:
+    """The one text combine every word-bearing run
+    states, or "". A block whose words all state the
+    same combine carries it on the block itself, so
+    the reader states it once there instead of on
+    every run; a block mixing combines (a combined
+    year inside an uncombined column, a ``none``
+    passage inside a combined one) states none at
+    block level and each run states its own. A run
+    stating no combine among stated ones breaks the
+    uniformity the same way — its words' combine is
+    the enclosing one the runs alone do not prove."""
+    values = {
+        _stated_text_combine(_clean_emphasis(emphasis))
+        for raw, _href, emphasis in runs if raw.strip()}
+    return values.pop() if len(values) == 1 else ""
+
+
 def _uniform_run_text_orientation(runs: list) -> str:
     """The one text orientation every word-bearing run
     states, or "". A block whose words all state the
@@ -4178,7 +4326,8 @@ def _preserved_paragraph(runs: list, kind: str, align: str,
                          page_break_before: bool = False,
                          language: str = "",
                          writing_mode: str = "",
-                         text_orientation: str = ""
+                         text_orientation: str = "",
+                         text_combine: str = ""
                          ) -> EpubParagraph | None:
     """One paragraph whose line breaks are the author's (see
     ``_paragraph_from_runs``): the runs cleaned with their
@@ -4245,7 +4394,10 @@ def _preserved_paragraph(runs: list, kind: str, align: str,
                       or _uniform_run_writing_mode(runs)),
         text_orientation=(
             text_orientation
-            or _uniform_run_text_orientation(runs)))
+            or _uniform_run_text_orientation(runs)),
+        text_combine=(
+            text_combine
+            or _uniform_run_text_combine(runs)))
 
 
 def _paragraph_from_runs(runs: list, kind: str = "p",
@@ -4262,7 +4414,8 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
                          page_break_before: bool = False,
                          language: str = "",
                          writing_mode: str = "",
-                         text_orientation: str = ""
+                         text_orientation: str = "",
+                         text_combine: str = ""
                          ) -> EpubParagraph | None:
     """One paragraph from raw (text, href-or-None, emphasis) runs,
     or None when the runs hold no words. The paragraph's plain
@@ -4302,7 +4455,7 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
             white_space if white_space in _PRESERVED_WHITE_SPACES
             else "pre", line_height, inset, shaded, bordered,
             clear, page_break_before, language, writing_mode,
-            text_orientation)
+            text_orientation, text_combine)
     if any(_LINE_BREAK in raw for raw, _, _ in runs):
         lines: list = [[]]
         for raw, href, emphasis in runs:
@@ -4348,7 +4501,10 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
                           or _uniform_run_writing_mode(runs)),
             text_orientation=(
                 text_orientation
-                or _uniform_run_text_orientation(runs)))
+                or _uniform_run_text_orientation(runs)),
+            text_combine=(
+                text_combine
+                or _uniform_run_text_combine(runs)))
     segments = []
     # The whitespace between one cleaned run and the next, so a
     # separating space is stated once — and so source formatting
@@ -4425,7 +4581,10 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
                       or _uniform_run_writing_mode(runs)),
         text_orientation=(
             text_orientation
-            or _uniform_run_text_orientation(runs)))
+            or _uniform_run_text_orientation(runs)),
+        text_combine=(
+            text_combine
+            or _uniform_run_text_combine(runs)))
 
 
 def _span(value, cap: int) -> int:
@@ -4493,6 +4652,8 @@ def _row_blocks(raw_cells: list, images: list) -> list:
                           if paragraph else ""),
             text_orientation=(paragraph.text_orientation
                               if paragraph else ""),
+            text_combine=(paragraph.text_combine
+                          if paragraph else ""),
         ))
     if not any(cell.text for cell in cells):
         return list(images)
@@ -4533,7 +4694,8 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
                 inset: str = "", shaded: bool = False, bordered: bool = False,
                 clear_holder: list | None = None,
                 page_break_holder: list | None = None,
-                text_orientation: str = "") -> None:
+                text_orientation: str = "",
+                text_combine: str = "") -> None:
     runs: list = []
 
     def flush_runs() -> None:
@@ -4559,7 +4721,8 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
             clear_holder[0] if clear_holder else "",
             bool(page_break_holder and page_break_holder[0]),
             writing_mode=writing_mode,
-            text_orientation=text_orientation)
+            text_orientation=text_orientation,
+            text_combine=text_combine)
         if paragraph is not None and clear_holder:
             clear_holder[0] = ""
         if paragraph is not None and page_break_holder:
@@ -4675,6 +4838,9 @@ def _inline_flow(
         text_orientation=_text_orientation(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        text_combine=_text_combine(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         language=_element_language(element))
     if visible:
         _append_text(buffer, element.text or "", href, emphasis)
@@ -4786,6 +4952,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             text_orientation=_text_orientation(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            text_combine=_text_combine(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             language=_element_language(node))
         # A float inside a table is not read: a cell is one
         # place in the grid (see _FLOATS).
@@ -4852,15 +5021,19 @@ def _row_cells_xml(tr, images: list,
     them stay put."""
     # The row's own stated direction is inherited by its
     # cells, as in a browser; a cell stating its own wins.
-    emphasis = _with_text_orientation(_with_writing_mode(
-        _with_language(
-            _with_direction(emphasis, _direction(
-                tr.get("style"), tr.get("dir"), rules, "tr",
-                tr.get("class"), tr.get("id"))),
-            _element_language(tr)), _writing_mode(
+    emphasis = _with_text_combine(_with_text_orientation(
+        _with_writing_mode(
+            _with_language(
+                _with_direction(emphasis, _direction(
+                    tr.get("style"), tr.get("dir"), rules,
+                    "tr", tr.get("class"), tr.get("id"))),
+                _element_language(tr)), _writing_mode(
+                    tr.get("style"), rules, "tr",
+                    tr.get("class"), tr.get("id"))),
+            _text_orientation(
                 tr.get("style"), rules, "tr",
                 tr.get("class"), tr.get("id"))),
-        _text_orientation(
+        _text_combine(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id"))) - _FLOAT_KINDS
     visible = _effective_visible(
@@ -4950,22 +5123,29 @@ def _table_parts_xml(table,
             return
         visible = _effective_visible(
             _element_visibility(element, rules), visible)
-        # A stated direction (or writing mode, or text
-        # orientation) on the
+        # A stated direction (or writing mode, text
+        # orientation, or text combine) on the
         # table, a section, or a wrapper is inherited by
         # the rows and cells inside it, as in a browser.
         tag = _local_name(element.tag)
-        current = _with_text_orientation(_with_writing_mode(
-            _with_language(
-                _with_direction(current, _direction(
-                    element.get("style"), element.get("dir"),
-                    rules, tag, element.get("class"),
-                    element.get("id"))),
-                _element_language(element)), _writing_mode(
+        current = _with_text_combine(_with_text_orientation(
+            _with_writing_mode(
+                _with_language(
+                    _with_direction(current, _direction(
+                        element.get("style"),
+                        element.get("dir"), rules, tag,
+                        element.get("class"),
+                        element.get("id"))),
+                    _element_language(element)),
+                _writing_mode(
                     element.get("style"), rules, tag,
                     element.get("class"),
                     element.get("id"))),
-            _text_orientation(
+                _text_orientation(
+                    element.get("style"), rules, tag,
+                    element.get("class"),
+                    element.get("id"))),
+            _text_combine(
                 element.get("style"), rules, tag,
                 element.get("class"),
                 element.get("id"))) - _FLOAT_KINDS
@@ -5075,8 +5255,8 @@ def _nested_table_runs(table, images: list, href,
             continue
         if runs:
             runs.append(("; ", href, emphasis))
-        # A direction, size, language, writing mode, or
-        # text orientation the
+        # A direction, size, language, writing mode,
+        # text orientation, or text combine the
         # inner table stated wins over the outer cell's;
         # the union would carry both.
         runs.extend(
@@ -5092,6 +5272,10 @@ def _nested_table_runs(table, images: list, href,
                              - (_ORIENTATION_KINDS
                                 if run_emphasis
                                 & _ORIENTATION_KINDS
+                                else frozenset())
+                             - (_COMBINE_KINDS
+                                if run_emphasis
+                                & _COMBINE_KINDS
                                 else frozenset())
                              - ({"large", "small"}
                                 if run_emphasis
@@ -5238,8 +5422,8 @@ def _blocks_from_xml(root: ElementTree.Element,
             # on the block element itself changes nothing.
             # writing-mode is wired the same way: a
             # vertical chapter states it on the body/div
-            # around the prose, and text-orientation with
-            # it.
+            # around the prose, and text-orientation and
+            # text-combine-upright with it.
             hyphens=_hyphens(element.get("style"), rules, tag,
                              element.get("class"),
                              element.get("id")),
@@ -5247,6 +5431,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             text_orientation=_text_orientation(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            text_combine=_text_combine(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             language=_element_language(element))
@@ -5455,7 +5642,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         indent, white_space, line_height, inset,
                         shaded, bordered, clear_holder=clear_holder,
                         page_break_holder=page_break_holder,
-                        text_orientation=_stated_text_orientation(emphasis))
+                        text_orientation=_stated_text_orientation(emphasis),
+                        text_combine=_stated_text_combine(emphasis))
                     label_at = len(blocks)
                     label_blocks = collect(
                         child, "p", align, emphasis, None, None,
@@ -5472,7 +5660,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         indent, white_space, line_height, inset,
                         shaded, bordered, clear_holder=clear_holder,
                         page_break_holder=page_break_holder,
-                        text_orientation=_stated_text_orientation(emphasis))
+                        text_orientation=_stated_text_orientation(emphasis),
+                        text_combine=_stated_text_combine(emphasis))
                     if _effective_visible(
                             _element_visibility(child, rules),
                             visible) and not _element_hidden(
@@ -5513,7 +5702,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         indent, white_space, line_height, inset,
                         shaded, bordered, clear_holder=clear_holder,
                         page_break_holder=page_break_holder,
-                        text_orientation=_stated_text_orientation(emphasis))
+                        text_orientation=_stated_text_orientation(emphasis),
+                        text_combine=_stated_text_combine(emphasis))
                     blocks.extend(collect(
                         child, content_context, align, emphasis,
                         list_ctx, None, indent, white_space,
@@ -5591,7 +5781,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                             shaded, bordered,
                             clear_holder=clear_holder,
                             page_break_holder=page_break_holder,
-                            text_orientation=_stated_text_orientation(emphasis))
+                            text_orientation=_stated_text_orientation(emphasis),
+                            text_combine=_stated_text_combine(emphasis))
                         if stated in _CLEAR_VALUES:
                             clear_holder[0] = _union_clear(
                                 clear_holder[0], stated)
@@ -5609,7 +5800,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                             shaded, bordered,
                             clear_holder=clear_holder,
                             page_break_holder=page_break_holder,
-                            text_orientation=_stated_text_orientation(emphasis))
+                            text_orientation=_stated_text_orientation(emphasis),
+                            text_combine=_stated_text_combine(emphasis))
                         page_break_holder[0] = True
                 if visible:
                     _append_text(buffer, child.tail or "",
@@ -5620,7 +5812,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         white_space, line_height, inset, shaded,
                         bordered, clear_holder=clear_holder,
                         page_break_holder=page_break_holder,
-                        text_orientation=_stated_text_orientation(emphasis))
+                        text_orientation=_stated_text_orientation(emphasis),
+                        text_combine=_stated_text_combine(emphasis))
             if tag == "figure":
                 if not label_seen:
                     # No caption stated: not a group, the
@@ -5652,7 +5845,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         white_space, line_height, inset, shaded, bordered,
                             clear_holder=clear_holder,
                             page_break_holder=page_break_holder,
-                            text_orientation=_stated_text_orientation(emphasis))
+                            text_orientation=_stated_text_orientation(emphasis),
+                            text_combine=_stated_text_combine(emphasis))
             return blocks
         # A container that is itself a list item or quotation lends
         # its kind to the paragraphs and loose words inside it.
@@ -5679,7 +5873,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                             white_space, line_height, inset,
                             shaded, bordered, clear_holder=clear_holder,
                             page_break_holder=page_break_holder,
-                            text_orientation=_stated_text_orientation(emphasis))
+                            text_orientation=_stated_text_orientation(emphasis),
+                            text_combine=_stated_text_combine(emphasis))
                 if _effective_visible(
                         _element_visibility(child, rules),
                         visible) and not _element_hidden(
@@ -5720,7 +5915,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                             white_space, line_height, inset, shaded, bordered,
                                 clear_holder=clear_holder,
                                 page_break_holder=page_break_holder,
-                                text_orientation=_stated_text_orientation(emphasis))
+                                text_orientation=_stated_text_orientation(emphasis),
+                                text_combine=_stated_text_combine(emphasis))
                 blocks.extend(collect(
                     child, context, align, emphasis,
                     list_ctx, pending, indent,
@@ -5795,7 +5991,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         shaded, bordered,
                         clear_holder=clear_holder,
                         page_break_holder=page_break_holder,
-                        text_orientation=_stated_text_orientation(emphasis))
+                        text_orientation=_stated_text_orientation(emphasis),
+                        text_combine=_stated_text_combine(emphasis))
                     if stated in _CLEAR_VALUES:
                         clear_holder[0] = _union_clear(
                             clear_holder[0], stated)
@@ -5813,7 +6010,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         shaded, bordered,
                         clear_holder=clear_holder,
                         page_break_holder=page_break_holder,
-                        text_orientation=_stated_text_orientation(emphasis))
+                        text_orientation=_stated_text_orientation(emphasis),
+                        text_combine=_stated_text_combine(emphasis))
                     page_break_holder[0] = True
             if visible:
                 _append_text(buffer, child.tail or "",
@@ -5825,7 +6023,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                     white_space, line_height, inset, shaded, bordered,
                         clear_holder=clear_holder,
                         page_break_holder=page_break_holder,
-                        text_orientation=_stated_text_orientation(emphasis))
+                        text_orientation=_stated_text_orientation(emphasis),
+                        text_combine=_stated_text_combine(emphasis))
         return blocks
 
     if _element_hidden(root, rules):
@@ -5866,6 +6065,13 @@ def _blocks_from_xml(root: ElementTree.Element,
         # is inherited the same way.
         seed = _with_text_orientation(
             seed, _text_orientation(
+                root.get("style"), rules,
+                _local_name(root.tag), root.get("class"),
+                root.get("id")))
+        # A text combine stated on the html element is
+        # carried the same way.
+        seed = _with_text_combine(
+            seed, _text_combine(
                 root.get("style"), rules,
                 _local_name(root.tag), root.get("class"),
                 root.get("id")))
@@ -6030,11 +6236,12 @@ class _TextHTMLParser(HTMLParser):
         self._svg_count = 0
         # (tag, align, pending, direction, indent, white_space,
         # line_height, inset, shaded, bordered, language,
-        # writing_mode, text_orientation), outermost first
+        # writing_mode, text_orientation, text_combine),
+        # outermost first
         self._block_stack: list = []
         # [kind, next value, step, new, style, direction, inset,
         # shaded, bordered, language, writing_mode,
-        # text_orientation]
+        # text_orientation, text_combine]
         # per list
         self._list_stack: list = []
         # The html/body elements' attributes, for a direction
@@ -6047,6 +6254,7 @@ class _TextHTMLParser(HTMLParser):
         self._caption_language = ""
         self._caption_writing_mode = ""
         self._caption_text_orientation = ""
+        self._caption_text_combine = ""
         # Open tables, outermost first. Each context holds the row
         # and cell being read (``cell`` is [header, runs, colspan,
         # rowspan]), images
@@ -6113,7 +6321,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to) in (
+                _shd, _brd, _lang, _wm, _to, _tc) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -6130,7 +6338,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -6156,7 +6364,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to) in (
+                _shd, _brd, _lang, _wm, _to, _tc) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -6293,6 +6501,52 @@ class _TextHTMLParser(HTMLParser):
             return self._list_stack[-1][11]
         return ""
 
+    def _document_text_combine(self) -> str:
+        # A text combine stated on the body wins over
+        # one stated on the html element; either is
+        # carried to every block that states none
+        # nearer.
+        for tag, attrs in (("body", self._body_attrs),
+                           ("html", self._html_attrs)):
+            if attrs is not None:
+                stated = _text_combine(
+                    attrs.get("style"), self._css_rules, tag,
+                    attrs.get("class"), attrs.get("id"))
+                if stated:
+                    return stated
+        return ""
+
+    def _effective_text_combine(self) -> str:
+        # The innermost stated text combine wins:
+        # block/container first, then the enclosing
+        # list, then the document's own. A block
+        # start clears the emphasis stack, so the
+        # block's combine is read from here at flush
+        # time, as its text orientation is.
+        for entry in reversed(self._block_stack):
+            if len(entry) > 13 and entry[13]:
+                return entry[13]
+        if self._list_stack and len(self._list_stack[-1]) > 12:
+            if self._list_stack[-1][12]:
+                return self._list_stack[-1][12]
+        return self._document_text_combine()
+
+    def _entry_text_combine(self, tag, values: dict) -> str:
+        # A block entry's text combine: its own
+        # stated one, or the enclosing list's — a list
+        # sits between its items and any container
+        # around it, so an item stating none is
+        # carried the list's combine, not the
+        # container's outside the list.
+        stated = _text_combine(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if stated:
+            return stated
+        if self._list_stack and len(self._list_stack[-1]) > 12:
+            return self._list_stack[-1][12]
+        return ""
+
     def _document_indent(self) -> str:
         # An indent stated on the body wins over one stated on
         # the html element; either is inherited by every block
@@ -6313,7 +6567,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to) in (
+                _shd, _brd, _lang, _wm, _to, _tc) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -6343,7 +6597,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to) in (
+                _shd, _brd, _lang, _wm, _to, _tc) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -6370,7 +6624,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to) in (
+                _shd, _brd, _lang, _wm, _to, _tc) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -6464,6 +6718,8 @@ class _TextHTMLParser(HTMLParser):
         likewise (wm-vertical-rl/wm-vertical-lr/
         wm-horizontal-tb), and a stated text orientation
         likewise (to-upright/to-mixed/to-sideways), and a
+        stated text combine likewise (tc-all/tc-none/
+        tc-digits 2/tc-digits 3/tc-digits 4), and a
         stated language likewise
         (lang:<tag>), and a stated relative font-size
         likewise (fs-large/fs-small/fs-medium), and a stated
@@ -6499,6 +6755,9 @@ class _TextHTMLParser(HTMLParser):
                 result = _with_writing_mode(result, kind[3:])
             elif kind.startswith("to-"):
                 result = _with_text_orientation(
+                    result, kind[3:])
+            elif kind.startswith("tc-"):
+                result = _with_text_combine(
                     result, kind[3:])
             elif kind.startswith("lang:"):
                 # A stated language replaces any inherited
@@ -6632,6 +6891,12 @@ class _TextHTMLParser(HTMLParser):
         if text_orientation:
             self._emphasis_stack.append(
                 (tag, f"to-{text_orientation}"))
+        text_combine = _text_combine(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if text_combine:
+            self._emphasis_stack.append(
+                (tag, f"tc-{text_combine}"))
         language = _attrs_language(values)
         if language:
             self._emphasis_stack.append(
@@ -6987,7 +7252,7 @@ class _TextHTMLParser(HTMLParser):
     def _push_block_entry(self, tag, values: dict) -> None:
         # A container's stated alignment/direction/indent/
         # white-space/leading/inset/shading/border/language/
-        # writing-mode/text-orientation,
+        # writing-mode/text-orientation/text-combine,
         # lent to the blocks inside it as a div lends its
         # own. Its
         # stated clear is pending for the first text block
@@ -7014,19 +7279,21 @@ class _TextHTMLParser(HTMLParser):
             self._stated_bordered(tag, values),
             self._entry_language(values),
             self._entry_writing_mode(tag, values),
-            self._entry_text_orientation(tag, values)))
+            self._entry_text_orientation(tag, values),
+            self._entry_text_combine(tag, values)))
 
     def _flush(self, kind: str | None = None,
                direction: str | None = None,
                language: str | None = None,
                writing_mode: str | None = None,
-               text_orientation: str | None = None) -> None:
+               text_orientation: str | None = None,
+               text_combine: str | None = None) -> None:
         effective = kind or self._effective_kind()
         list_info: tuple = ()
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -7061,7 +7328,11 @@ class _TextHTMLParser(HTMLParser):
             text_orientation=(
                 self._effective_text_orientation()
                 if text_orientation is None
-                else text_orientation))
+                else text_orientation),
+            text_combine=(
+                self._effective_text_combine()
+                if text_combine is None
+                else text_combine))
         if paragraph is not None:
             self._pending_clear = ""
             self._pending_page_break = False
@@ -7172,7 +7443,8 @@ class _TextHTMLParser(HTMLParser):
     def _new_table(self, implicit: bool = False,
                    direction: str = "", language: str = "",
                    writing_mode: str = "",
-                   text_orientation: str = ""):
+                   text_orientation: str = "",
+                   text_combine: str = ""):
         outer = self._tables[-1] if self._tables else None
         flatten = bool(outer and (outer["cell"] is not None
                                   or outer["caption_runs"] is not None))
@@ -7198,6 +7470,9 @@ class _TextHTMLParser(HTMLParser):
             # Inherited the same way.
             text_orientation = (
                 self._effective_text_orientation())
+        if not text_combine:
+            # Carried the same way.
+            text_combine = self._effective_text_combine()
         context = {
             "row": None, "cell": None, "images": [],
             "flatten": flatten, "outer": outer if flatten else None,
@@ -7218,6 +7493,11 @@ class _TextHTMLParser(HTMLParser):
             "row_text_orientation": "",
             "caption_text_orientation": "",
             "cell_text_orientation": "",
+            "text_combine": text_combine,
+            "section_text_combine": "",
+            "row_text_combine": "",
+            "caption_text_combine": "",
+            "cell_text_combine": "",
         }
         self._tables.append(context)
         return context
@@ -7284,6 +7564,9 @@ class _TextHTMLParser(HTMLParser):
         stated_text_orientation = _text_orientation(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))
+        stated_text_combine = _text_combine(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
         if tag == "table":
             if (self._tables and self._tables[-1]["implicit"]
                     and self._tables[-1]["row"] is None
@@ -7293,7 +7576,8 @@ class _TextHTMLParser(HTMLParser):
                 direction=stated,
                 language=stated_language,
                 writing_mode=stated_writing_mode,
-                text_orientation=stated_text_orientation)
+                text_orientation=stated_text_orientation,
+                text_combine=stated_text_combine)
             return
         if tag in ("col", "colgroup"):
             return
@@ -7313,6 +7597,10 @@ class _TextHTMLParser(HTMLParser):
                     "caption_text_orientation"] = (
                     stated_text_orientation
                     or self._tables[-1]["text_orientation"])
+                self._tables[-1][
+                    "caption_text_combine"] = (
+                    stated_text_combine
+                    or self._tables[-1]["text_combine"])
             else:
                 if self._tables:
                     self._emit_row(self._tables[-1])
@@ -7336,6 +7624,11 @@ class _TextHTMLParser(HTMLParser):
                         self._tables[-1]["text_orientation"]
                         if self._tables
                         else self._effective_text_orientation()))
+                self._caption_text_combine = (
+                    stated_text_combine or (
+                        self._tables[-1]["text_combine"]
+                        if self._tables
+                        else self._effective_text_combine()))
             return
         if self._caption_depth or (
                 self._tables
@@ -7352,6 +7645,9 @@ class _TextHTMLParser(HTMLParser):
                 self._tables[-1][
                     "section_text_orientation"] = (
                     stated_text_orientation)
+                self._tables[-1][
+                    "section_text_combine"] = (
+                    stated_text_combine)
             return
         context = (self._tables[-1] if self._tables
                    else self._new_table(implicit=True))
@@ -7374,6 +7670,10 @@ class _TextHTMLParser(HTMLParser):
                 stated_text_orientation
                 or context["section_text_orientation"]
                 or context["text_orientation"])
+            context["row_text_combine"] = (
+                stated_text_combine
+                or context["section_text_combine"]
+                or context["text_combine"])
         else:  # td / th: a new cell closes the previous one
             if context["row"] is None:
                 if not context["flatten"]:
@@ -7391,6 +7691,9 @@ class _TextHTMLParser(HTMLParser):
                 context["row_text_orientation"] = (
                     context["section_text_orientation"]
                     or context["text_orientation"])
+                context["row_text_combine"] = (
+                    context["section_text_combine"]
+                    or context["text_combine"])
             self._close_cell(context)
             context["cell"] = [
                 tag == "th", [],
@@ -7409,6 +7712,10 @@ class _TextHTMLParser(HTMLParser):
                 stated_text_orientation
                 or context["row_text_orientation"]
                 or context["text_orientation"])
+            context["cell_text_combine"] = (
+                stated_text_combine
+                or context["row_text_combine"]
+                or context["text_combine"])
 
     def _table_end(self, tag) -> None:
         if tag == "table":
@@ -7429,16 +7736,18 @@ class _TextHTMLParser(HTMLParser):
             elif self._caption_depth:
                 self._caption_depth -= 1
                 # a caption stays a paragraph, in its
-                # direction, language, writing mode, and
-                # text orientation
+                # direction, language, writing mode, text
+                # orientation, and text combine
                 self._flush("p", self._caption_direction,
                             self._caption_language,
                             self._caption_writing_mode,
-                            self._caption_text_orientation)
+                            self._caption_text_orientation,
+                            self._caption_text_combine)
                 self._caption_direction = ""
                 self._caption_language = ""
                 self._caption_writing_mode = ""
                 self._caption_text_orientation = ""
+                self._caption_text_combine = ""
         elif tag in ("thead", "tbody", "tfoot", "tr"):
             if self._tables:
                 self._emit_row(self._tables[-1])
@@ -7449,6 +7758,8 @@ class _TextHTMLParser(HTMLParser):
                         "section_writing_mode"] = ""
                     self._tables[-1][
                         "section_text_orientation"] = ""
+                    self._tables[-1][
+                        "section_text_combine"] = ""
         elif tag in ("td", "th"):
             if self._tables:
                 self._close_cell(self._tables[-1])
@@ -7688,12 +7999,13 @@ class _TextHTMLParser(HTMLParser):
             self._table_start(tag, attrs)
             if tag in ("td", "th", "tr", "caption"):
                 # The cell/row/caption's effective direction,
-                # language, writing mode, and text
-                # orientation (its own, or inherited from
-                # the row, table, or container) ride its
-                # runs, so a nested passage stating the
-                # other direction, language, mode, or
-                # orientation switches and the words after
+                # language, writing mode, text orientation,
+                # and text combine (its own, or carried
+                # from the row, table, or container) ride
+                # its runs, so a nested passage stating
+                # the other direction, language, mode,
+                # orientation, or combine switches and the
+                # words after
                 # it switch back. The matching end tag
                 # clears the stack, as before.
                 values = dict(attrs)
@@ -7702,6 +8014,7 @@ class _TextHTMLParser(HTMLParser):
                 language = ""
                 writing_mode = ""
                 text_orientation = ""
+                text_combine = ""
                 if self._tables:
                     context = self._tables[-1]
                     if tag in ("td", "th") and context["cell"]:
@@ -7711,6 +8024,8 @@ class _TextHTMLParser(HTMLParser):
                             context["cell_writing_mode"])
                         text_orientation = (
                             context["cell_text_orientation"])
+                        text_combine = (
+                            context["cell_text_combine"])
                     elif tag == "tr":
                         direction = context["row_direction"]
                         language = context["row_language"]
@@ -7718,6 +8033,8 @@ class _TextHTMLParser(HTMLParser):
                             context["row_writing_mode"])
                         text_orientation = (
                             context["row_text_orientation"])
+                        text_combine = (
+                            context["row_text_combine"])
                     elif tag == "caption":
                         direction = (context["caption_direction"]
                                      or self._caption_direction)
@@ -7730,12 +8047,16 @@ class _TextHTMLParser(HTMLParser):
                             context[
                                 "caption_text_orientation"]
                             or self._caption_text_orientation)
+                        text_combine = (
+                            context["caption_text_combine"]
+                            or self._caption_text_combine)
                 elif tag == "caption":
                     direction = self._caption_direction
                     language = self._caption_language
                     writing_mode = self._caption_writing_mode
                     text_orientation = (
                         self._caption_text_orientation)
+                    text_combine = self._caption_text_combine
                 if direction:
                     self._emphasis_stack.append(
                         (tag, f"dir-{direction}"))
@@ -7748,6 +8069,9 @@ class _TextHTMLParser(HTMLParser):
                 if text_orientation:
                     self._emphasis_stack.append(
                         (tag, f"to-{text_orientation}"))
+                if text_combine:
+                    self._emphasis_stack.append(
+                        (tag, f"tc-{text_combine}"))
         elif (self._in_cell() and not self._skip_depth
               and tag in _CELL_BLOCK_TAGS):
             # A block inside a cell flattens into it, separated
@@ -7945,7 +8269,8 @@ class _TextHTMLParser(HTMLParser):
                 self._stated_bordered(tag, values),
                 self._entry_language(values),
                 self._entry_writing_mode(tag, values),
-                self._entry_text_orientation(tag, values)))
+                self._entry_text_orientation(tag, values),
+                self._entry_text_combine(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
                 and not self._tables:
@@ -7997,7 +8322,13 @@ class _TextHTMLParser(HTMLParser):
                                              self._css_rules, tag,
                                              values.get("class"),
                                              values.get("id"))
-                                         or self._effective_text_orientation()])
+                                         or self._effective_text_orientation(),
+                                         _text_combine(
+                                             values.get("style"),
+                                             self._css_rules, tag,
+                                             values.get("class"),
+                                             values.get("id"))
+                                         or self._effective_text_combine()])
             else:
                 self._list_stack.append(["ul", None, 0, True,
                                          _list_style(
@@ -8032,7 +8363,13 @@ class _TextHTMLParser(HTMLParser):
                                              self._css_rules, tag,
                                              values.get("class"),
                                              values.get("id"))
-                                         or self._effective_text_orientation()])
+                                         or self._effective_text_orientation(),
+                                         _text_combine(
+                                             values.get("style"),
+                                             self._css_rules, tag,
+                                             values.get("class"),
+                                             values.get("id"))
+                                         or self._effective_text_combine()])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
             self._emphasis_stack = []
@@ -8065,7 +8402,8 @@ class _TextHTMLParser(HTMLParser):
                 self._stated_bordered(tag, values),
                 self._entry_language(values),
                 self._entry_writing_mode(tag, values),
-                self._entry_text_orientation(tag, values)))
+                self._entry_text_orientation(tag, values),
+                self._entry_text_combine(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
                      "dl"):
