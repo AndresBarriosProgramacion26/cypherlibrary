@@ -118,6 +118,7 @@ from .release import ReleaseError, ReleaseReport, VerifyReport, build_release, v
 from .reader import Reader, make_reader_server, serve_reader, serve_reader_in_thread
 from .repair import RepairReport, repair_shelf
 from .reachability import AddressAssessment, ProbeResult, assess_address, probe_address
+from .display import DisplaySettings
 from .reading import ReadingEntry, ReadingState
 from .search import SearchFilters, search_records
 from .socks import ProxyConfig, SocksProxyError, make_proxy_opener, parse_proxy
@@ -223,6 +224,7 @@ __all__ = [
     "build_release",
     "verify_release",
     "RepairReport",
+    "DisplaySettings",
     "ReadingEntry",
     "ReadingState",
     "adopt_commons",

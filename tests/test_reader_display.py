@@ -1,0 +1,263 @@
+"""Reader display settings: text size and typeface, kept locally.
+
+Reading comfort is personal state like progress: persisted beside
+the node, never synced or bundled, loaded as hostile input (it can
+arrive via a restored backup or copied shelf), and only ever
+allowlisted words — a planted value must fall back to defaults,
+never reach the stylesheet as CSS.
+"""
+
+import http.client
+import json
+import os
+import re
+import urllib.parse
+import zipfile
+
+import pytest
+
+from cypherlibrary import Identity, Node, serve_reader_in_thread
+from cypherlibrary.backup import create_backup, restore_backup
+from cypherlibrary.bundle import export_bundle
+from cypherlibrary.display import (
+    MAX_FILE_BYTES,
+    TEXT_SIZES,
+    TYPEFACES,
+    DisplaySettings,
+)
+from cypherlibrary.reader import Reader
+
+
+def test_defaults_in_memory_and_on_empty_shelf(tmp_path):
+    for settings in (DisplaySettings(), DisplaySettings(tmp_path)):
+        assert settings.text_size == "default"
+        assert settings.typeface == "serif"
+        assert settings.body_class() == "text-default font-serif"
+    # Reading defaults writes nothing.
+    assert not (tmp_path / "display.json").exists()
+
+
+def test_every_allowlisted_pair_round_trips(tmp_path):
+    for text_size in TEXT_SIZES:
+        for typeface in TYPEFACES:
+            DisplaySettings(tmp_path).set(text_size, typeface)
+            loaded = DisplaySettings(tmp_path)
+            assert (loaded.text_size, loaded.typeface) == \
+                (text_size, typeface)
+            assert loaded.body_class() == \
+                f"text-{text_size} font-{typeface}"
+    saved = json.loads((tmp_path / "display.json").read_text())
+    assert set(saved) == {"text_size", "typeface"}
+    if os.name == "posix":
+        # Personal state, owner-only like reading.json.
+        assert (tmp_path / "display.json").stat().st_mode & 0o777 == 0o600
+
+
+def test_set_validates_and_rolls_back_on_save_failure(tmp_path,
+                                                      monkeypatch):
+    settings = DisplaySettings(tmp_path)
+    settings.set("large", "sans")
+    for bad in (("huge", "serif"), ("large", "mono"), (None, "serif"),
+                ("large", 3), ("", "")):
+        with pytest.raises(ValueError):
+            settings.set(*bad)
+    assert (settings.text_size, settings.typeface) == ("large", "sans")
+
+    def fail():
+        raise OSError("disk full")
+
+    monkeypatch.setattr(settings, "_save", fail)
+    with pytest.raises(OSError):
+        settings.set("small", "serif")
+    # Memory matches what a restart would load from disk.
+    assert (settings.text_size, settings.typeface) == ("large", "sans")
+    assert DisplaySettings(tmp_path).text_size == "large"
+
+
+HOSTILE = [
+    "{not json",
+    json.dumps(["large", "sans"]),
+    json.dumps({"text_size": "large"}),  # missing field
+    json.dumps({"text_size": "large", "typeface": "sans",
+                "extra": "field"}),
+    json.dumps({"text_size": "large", "typeface": "sans",
+                "css": "body{display:none}"}),
+    # CSS-injection-shaped values are not allowlisted words.
+    json.dumps({"text_size": "large}body{display:none",
+                "typeface": "sans"}),
+    json.dumps({"text_size": "large",
+                "typeface": "serif;background:url(x)"}),
+    json.dumps({"text_size": 2, "typeface": "sans"}),
+    json.dumps({"text_size": "large", "typeface": None}),
+    json.dumps({"text_size": True, "typeface": ["sans"]}),
+    json.dumps({"text_size": "LARGE", "typeface": "SANS"}),
+    "[" * 500 + "]" * 500,  # nested past the depth cap
+]
+
+
+@pytest.mark.parametrize("payload", HOSTILE)
+def test_hostile_file_falls_back_to_defaults(tmp_path, payload):
+    (tmp_path / "display.json").write_text(payload, encoding="utf-8")
+    settings = DisplaySettings(tmp_path)
+    assert (settings.text_size, settings.typeface) == ("default", "serif")
+
+
+def test_oversized_file_is_refused_unread(tmp_path):
+    payload = json.dumps({"text_size": "large", "typeface": "sans"})
+    payload += " " * (MAX_FILE_BYTES + 1)
+    (tmp_path / "display.json").write_text(payload, encoding="utf-8")
+    assert DisplaySettings(tmp_path).text_size == "default"
+
+
+def test_symlink_is_not_followed_and_save_replaces_it(tmp_path):
+    outside = tmp_path / "outside.json"
+    outside.write_text(json.dumps(
+        {"text_size": "large", "typeface": "sans"}), encoding="utf-8")
+    shelf = tmp_path / "shelf"
+    shelf.mkdir()
+    (shelf / "display.json").symlink_to(outside)
+    assert DisplaySettings(shelf).text_size == "default"
+    DisplaySettings(shelf).set("small", "sans")
+    # The link itself was replaced; its target was never written.
+    assert not (shelf / "display.json").is_symlink()
+    assert json.loads(outside.read_text())["text_size"] == "large"
+    assert DisplaySettings(shelf).text_size == "small"
+
+
+def test_hostile_value_never_reaches_the_page(tmp_path):
+    node = Node(name="display-shelf", path=tmp_path)
+    (tmp_path / "display.json").write_text(json.dumps({
+        "text_size": "x}body{display:none}/*",
+        "typeface": "y;background:red",
+    }), encoding="utf-8")
+    page = Reader(node).home().decode()
+    assert 'class="text-default font-serif"' in page
+    assert "display:none}/*" not in page
+    assert "background:red" not in page
+
+
+def test_reader_pages_carry_the_chosen_class(tmp_path):
+    node = Node(name="display-shelf", path=tmp_path)
+    record = node.add_work(b"Chapter one.\n", Identity.generate(),
+                           title="A Book", format="txt")
+    DisplaySettings(tmp_path).set("extra-large", "sans")
+    reader = Reader(node)
+    for page in (reader.home(), reader.help_page(),
+                 reader.display_page(), reader.collections_page(),
+                 reader.work_page(record.work_id),
+                 reader.read_page(record.work_id)):
+        assert 'class="text-extra-large font-sans"' in page.decode()
+    # The stylesheet defines the fixed classes and print sizes.
+    home = reader.home().decode()
+    assert "body.text-small{font-size:.9rem}" in home
+    assert "body.text-large{font-size:1.15rem}" in home
+    assert "body.text-extra-large{font-size:1.35rem}" in home
+    assert "body.font-sans,body.font-sans pre{" in home
+    assert "font-size:1.02em" in home  # pre scales with the setting
+    print_block = home.split("@media print{", 1)[1]
+    assert "body.text-large{font-size:13pt}" in print_block
+    assert "body.text-extra-large{font-size:15pt}" in print_block
+    assert '<a href="/display">Display</a>' in home
+
+
+def test_display_page_form_shows_current_values(tmp_path):
+    node = Node(name="display-shelf", path=tmp_path)
+    DisplaySettings(tmp_path).set("large", "sans")
+    page = Reader(node).display_page().decode()
+    assert '<form action="/display" method="post">' in page
+    assert '<label>Text size <select name="text_size">' in page
+    assert '<option value="large" selected>Large</option>' in page
+    assert '<option value="extra-large">Extra large</option>' in page
+    assert '<label>Typeface <select name="typeface">' in page
+    assert '<option value="sans" selected>Sans-serif</option>' in page
+    assert "kept only on this machine" in page
+    assert "quick brown fox" in page
+    help_page = Reader(node).help_page().decode()
+    assert '<a href="/display">display page</a>' in help_page
+
+
+def _request(base, method, path, body=None):
+    conn = http.client.HTTPConnection(base.split("://", 1)[1], timeout=5)
+    headers = {"Content-Type": "application/x-www-form-urlencoded"} \
+        if body is not None else {}
+    conn.request(method, path, body=body, headers=headers)
+    response = conn.getresponse()
+    data = response.read()
+    result = (response.status, dict(response.getheaders()), data)
+    conn.close()
+    return result
+
+
+def test_display_post_flow_and_guards(tmp_path):
+    node = Node(name="display-shelf", path=tmp_path)
+    server, base = serve_reader_in_thread(node)
+    try:
+        status, _, body = _request(base, "GET", "/display")
+        assert status == 200
+        token = re.search(r'name="token" value="([0-9a-f]+)"',
+                          body.decode()).group(1)
+
+        # Another website can post here but cannot read the token.
+        form = urllib.parse.urlencode(
+            {"token": "wrong", "text_size": "large", "typeface": "sans"})
+        status, _, _ = _request(base, "POST", "/display", form)
+        assert status == 403
+        assert DisplaySettings(tmp_path).text_size == "default"
+
+        form = urllib.parse.urlencode(
+            {"token": token, "text_size": "enormous",
+             "typeface": "sans"})
+        status, _, _ = _request(base, "POST", "/display", form)
+        assert status == 400
+        assert DisplaySettings(tmp_path).text_size == "default"
+
+        # Oversized forms are refused before parsing, as /progress.
+        status, _, _ = _request(base, "POST", "/display",
+                                "token=" + token + "&pad=" + "x" * 9000)
+        assert status == 413
+
+        form = urllib.parse.urlencode(
+            {"token": token, "text_size": "large", "typeface": "sans"})
+        status, headers, _ = _request(base, "POST", "/display", form)
+        assert status == 303 and headers["Location"] == "/display"
+        assert DisplaySettings(tmp_path).text_size == "large"
+
+        status, _, body = _request(base, "GET", "/")
+        assert status == 200
+        assert 'class="text-large font-sans"' in body.decode()
+        # The 404 page carries the reader's settings too.
+        status, _, body = _request(base, "GET", "/no-such-page")
+        assert status == 404
+        assert 'class="text-large font-sans"' in body.decode()
+    finally:
+        server.shutdown()
+
+
+def test_settings_never_enter_a_catalog_bundle(tmp_path):
+    node = Node(name="display-shelf", path=tmp_path)
+    node.add_work(b"Chapter one.\n", Identity.generate(),
+                  title="A Book", format="txt")
+    DisplaySettings(tmp_path).set("extra-large", "sans")
+    bundle = export_bundle(node)
+    assert b"display.json" not in bundle
+    assert b"text_size" not in bundle
+    assert b"extra-large" not in bundle
+
+
+def test_backup_carries_display_json_as_private_state(tmp_path):
+    shelf = tmp_path / "shelf"
+    node = Node(name="display-shelf", path=shelf)
+    node.add_work(b"Chapter one.\n", Identity.generate(),
+                  title="A Book", format="txt")
+    DisplaySettings(shelf).set("large", "sans")
+    archive = tmp_path / "shelf.zip"
+    create_backup(shelf, archive)
+    with zipfile.ZipFile(archive) as bundle:
+        assert "display.json" in bundle.namelist()
+    restored = tmp_path / "restored"
+    restore_backup(archive, restored)
+    assert (restored / "display.json").read_bytes() == \
+        (shelf / "display.json").read_bytes()
+    assert DisplaySettings(restored).text_size == "large"
+    if os.name == "posix":
+        assert (restored / "display.json").stat().st_mode & 0o777 == 0o600

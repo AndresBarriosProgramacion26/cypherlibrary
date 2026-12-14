@@ -52,6 +52,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
 from .catalog import CatalogRecord, Collection
+from .display import TEXT_SIZES, TYPEFACES, DisplaySettings
 from .httpserver import HANDLER_TIMEOUT_SECONDS, BoundedThreadingHTTPServer
 from .epub_text import (
     EpubDetails,
@@ -95,10 +96,14 @@ _STYLE = """
 body{font-family:Georgia,serif;max-width:46rem;margin:2rem auto;padding:0 1rem;
 line-height:1.55;color:#1a1a1a;background:#fdfcf8}
 a{color:#5b3a8e} nav a{margin-right:1rem}
+body.text-small{font-size:.9rem}
+body.text-large{font-size:1.15rem}
+body.text-extra-large{font-size:1.35rem}
+body.font-sans,body.font-sans pre{font-family:ui-sans-serif,system-ui,sans-serif}
 .work{border-bottom:1px solid #ddd;padding:.6rem 0}
 .badge{font-size:.8rem;border:1px solid #999;border-radius:.6rem;padding:.05rem .5rem}
 .meta{color:#555;font-size:.92rem} pre{white-space:pre-wrap;word-wrap:break-word;
-font-family:Georgia,serif;font-size:1.02rem}
+font-family:Georgia,serif;font-size:1.02em}
 input[type=search]{width:70%;padding:.4rem;font-size:1rem}
 blockquote{margin:1rem 0 1rem 1rem;padding-left:1rem;
 border-left:3px solid #ccc;color:#333}
@@ -157,6 +162,9 @@ outline-color:#c9a7eb}
 :root{color-scheme:light}
 body{max-width:none;margin:0;padding:0;font-size:11pt;
 color:#000;background:#fff}
+body.text-small{font-size:10pt}
+body.text-large{font-size:13pt}
+body.text-extra-large{font-size:15pt}
 *{color:#000!important;background:transparent!important;
 box-shadow:none!important;text-shadow:none!important}
 nav,.skip,form{display:none!important}
@@ -1186,15 +1194,20 @@ def _block_html(block: object, inner: str) -> str:
     return f"<p{direction}{language}{align}>{inner}</p>"
 
 
-def _page(title: str, body: str) -> bytes:
+def _page(title: str, body: str, body_class: str = "") -> bytes:
+    # body_class comes only from DisplaySettings.body_class(),
+    # built from allowlisted words; escaped anyway so no caller
+    # can smuggle an attribute through it.
+    class_attr = f' class="{_esc(body_class)}"' if body_class else ""
     return (
         "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
         "<meta name=\"color-scheme\" content=\"light dark\">"
         f"<title>{_esc(title)} — CypherLibrary</title><style>{_STYLE}</style></head>"
-        "<body><a class=\"skip\" href=\"#main\">Skip to content</a>"
+        f"<body{class_attr}><a class=\"skip\" href=\"#main\">Skip to content</a>"
         "<nav aria-label=\"Library\"><a href=\"/\">Shelf</a>"
         "<a href=\"/collections\">Collections</a>"
+        "<a href=\"/display\">Display</a>"
         "<a href=\"/help\">Help</a></nav>"
         f"<main id=\"main\" tabindex=\"-1\">{body}</main></body></html>"
     ).encode("utf-8")
@@ -1334,6 +1347,18 @@ _STATUS_LABELS = {
     "finished": "finished",
 }
 
+_TEXT_SIZE_LABELS = {
+    "small": "Small",
+    "default": "Default",
+    "large": "Large",
+    "extra-large": "Extra large",
+}
+
+_TYPEFACE_LABELS = {
+    "serif": "Serif",
+    "sans": "Sans-serif",
+}
+
 
 class Reader:
     """Renders pages from one node. Split from the HTTP handler so the
@@ -1341,18 +1366,26 @@ class Reader:
     without sockets.
 
     Reading progress/bookmarks live in a :class:`ReadingState` beside
-    the node (``reading.json``) — personal, local, never synced.
-    The one state-changing route (``POST /progress/<work>``) requires
-    a per-process token embedded in the forms: the Host guard stops
-    DNS rebinding, but any website can still *post* a form to
-    127.0.0.1, and it must not be able to rewrite someone's place
-    in their books.
+    the node (``reading.json``) and display settings (text size,
+    typeface) in a :class:`DisplaySettings` beside it
+    (``display.json``) — personal, local, never synced. The
+    state-changing routes (``POST /progress/<work>`` and
+    ``POST /display``) require a per-process token embedded in the
+    forms: the Host guard stops DNS rebinding, but any website can
+    still *post* a form to 127.0.0.1, and it must not be able to
+    rewrite someone's place in their books or their settings.
     """
 
-    def __init__(self, node: Node, reading: ReadingState | None = None) -> None:
+    def __init__(self, node: Node, reading: ReadingState | None = None,
+                 display: DisplaySettings | None = None) -> None:
         self.node = node
         self.reading = reading if reading is not None else ReadingState(node.path)
+        self.display = display if display is not None \
+            else DisplaySettings(node.path)
         self.form_token = secrets.token_hex(16)
+
+    def _render(self, title: str, body: str) -> bytes:
+        return _page(title, body, self.display.body_class())
 
     def _progress_form(self, work_id: str, return_to: str = "work") -> str:
         entry = self.reading.get(work_id)
@@ -1479,6 +1512,13 @@ class Reader:
             + "<h2>Your reading progress</h2>"
             "<p>Status, percent, and bookmark notes are kept only on "
             "this machine and are never synced or shared.</p>"
+            "<h2>Display</h2>"
+            "<p>Text size and typeface are set on the "
+            "<a href=\"/display\">display page</a> and kept only on "
+            "this machine. They style these pages and the text "
+            "extracted from books; sizes and colors a book states "
+            "for itself remain the book's, and your browser's zoom "
+            "still works on top.</p>"
             "<h2>If something looks wrong</h2>"
             "<p><code>cypherlibrary doctor</code> audits this shelf "
             "read-only and names any problem with a suggested next "
@@ -1486,7 +1526,44 @@ class Reader:
             "copies the shelf into one archive first. Neither dials "
             "anyone.</p>"
         )
-        return _page("Help", body)
+        return self._render("Help", body)
+
+    def display_page(self) -> bytes:
+        def options(values, labels, current):
+            return "".join(
+                f"<option value=\"{v}\"{' selected' if v == current else ''}>"
+                f"{labels[v]}</option>"
+                for v in values
+            )
+
+        body = (
+            "<h1>Display</h1>"
+            "<p>Choose the text size and typeface for this shelf's "
+            "reader. The choice is kept only on this machine and is "
+            "never synced or shared; it belongs to the shelf, not "
+            "to a person, because there are no accounts.</p>"
+            "<form action=\"/display\" method=\"post\">"
+            f"<input type=\"hidden\" name=\"token\" value=\"{self.form_token}\">"
+            "<label>Text size <select name=\"text_size\">"
+            + options(TEXT_SIZES, _TEXT_SIZE_LABELS,
+                      self.display.text_size)
+            + "</select></label> "
+            "<label>Typeface <select name=\"typeface\">"
+            + options(TYPEFACES, _TYPEFACE_LABELS,
+                      self.display.typeface)
+            + "</select></label> "
+            "<button type=\"submit\">Save display settings</button>"
+            "</form>"
+            "<p>The quick brown fox jumps over the lazy dog — a "
+            "sample sentence at the current size and typeface, so "
+            "saving and reloading shows the change here first.</p>"
+            "<p class=\"meta\">These settings style the reader's "
+            "pages and the text extracted from books. Sizes and "
+            "colors a book states for itself remain the book's, "
+            "and your browser's zoom still works on top. A large "
+            "or extra-large size also prints larger.</p>"
+        )
+        return self._render("Display", body)
 
     def home(self) -> bytes:
         records = _dedupe_by_work(
@@ -1505,7 +1582,7 @@ class Reader:
             + ("".join(_record_line(self.node, r) for r in records)
                or self._first_run_guide())
         )
-        return _page("Your shelf", body)
+        return self._render("Your shelf", body)
 
     def search(
         self, query: str, full_text: bool = False,
@@ -1517,7 +1594,7 @@ class Reader:
                     f"<p>That search filter does not work: "
                     f"{_esc(error)}. Nothing was searched; fix the "
                     "filter and try again.</p>")
-            return _page("Search", body)
+            return self._render("Search", body)
         if full_text:
             report = self.node.search_full_text(query, limit=MAX_RESULTS)
             parts = [
@@ -1541,7 +1618,7 @@ class Reader:
                 )
             if not report.hits:
                 parts.append("<p>No matches inside held works.</p>")
-            return _page("Search", "".join(parts))
+            return self._render("Search", "".join(parts))
         results = _dedupe_by_work(self.node.search(
             query, limit=MAX_RESULTS, filters=filters))
         body = (
@@ -1551,7 +1628,7 @@ class Reader:
                or "<p>No matches. You only find what this shelf has seen — "
                   "sync from more peers to widen the catalog.</p>")
         )
-        return _page("Search", body)
+        return self._render("Search", body)
 
     def work_page(self, work_id: str) -> bytes | None:
         records = self.node.records_for(work_id)
@@ -1603,7 +1680,7 @@ class Reader:
                 _record_line(self.node, r) for r in _dedupe_by_work(editions)
             ))
         parts.append(f"<p class=\"meta\">Work ID: <code>{_esc(work_id)}</code></p>")
-        return _page(title, "".join(parts))
+        return self._render(title, "".join(parts))
 
     def read_page(self, work_id: str) -> bytes | None:
         """TXT/MD in place, escaped; EPUB/PDF in place as extracted
@@ -1630,9 +1707,9 @@ class Reader:
             work_id, return_to="read"
         )
         if any(r.format == "epub" for r in records):
-            return _page(title, header + f"<article{lang}>" + self._epub_body(data, work_id) + "</article>" + footer)
+            return self._render(title, header + f"<article{lang}>" + self._epub_body(data, work_id) + "</article>" + footer)
         if any(r.format == "pdf" for r in records):
-            return _page(title, header + f"<article{lang}>" + self._pdf_body(data, work_id) + "</article>" + footer)
+            return self._render(title, header + f"<article{lang}>" + self._pdf_body(data, work_id) + "</article>" + footer)
         text = data.decode("utf-8", errors="replace")
         truncated = len(text) > MAX_READ_CHARS
         body = (
@@ -1642,7 +1719,7 @@ class Reader:
                if truncated else "")
             + footer
         )
-        return _page(title, body)
+        return self._render(title, body)
 
     def _summary_html(self, blocks, work_id: str,
                       state: dict, depth: int) -> str:
@@ -2416,7 +2493,7 @@ class Reader:
                 "claim to be the newest; neither is shown as current. "
                 f"{links}</div></div>"
             )
-        return _page("Collections",
+        return self._render("Collections",
                      "<h1>Collections</h1><p class=\"meta\">Signed reading lists. "
                      "Following one is your choice; none is canonical.</p>"
                      + (items or "<p>No collections on this shelf yet. Collections arrive "
@@ -2475,7 +2552,7 @@ class Reader:
                     f"<div class=\"work\"><code>{_esc(work_id)}</code> "
                     "<span class=\"badge\">not in local catalog</span></div>"
                 )
-        return _page(collection.name, "".join(parts))
+        return self._render(collection.name, "".join(parts))
 
     def curator_page(self, curator: str) -> bytes | None:
         records = self.node.records_for_curator(curator)
@@ -2541,7 +2618,7 @@ class Reader:
                     sorted(records, key=lambda r: r.title.lower())
                 )[:MAX_RESULTS]
             ))
-        return _page(pseudonym, "".join(parts))
+        return self._render(pseudonym, "".join(parts))
 
 
 def _is_loopback_name(host: str) -> bool:
@@ -2626,7 +2703,8 @@ def make_reader_server(
         def _html(self, body: bytes | None):
             if body is None:
                 body = _page("Not found", "<h1>Not found</h1>"
-                             "<p>That is not on this shelf.</p>")
+                             "<p>That is not on this shelf.</p>",
+                             reader.display.body_class())
                 self._send(body, "text/html; charset=utf-8", status=404,
                            extra={"Content-Security-Policy": _PAGE_CSP})
             else:
@@ -2645,16 +2723,19 @@ def make_reader_server(
             if not self._host_ok():
                 return
             path = urlparse(self.path).path
-            if not path.startswith("/progress/"):
+            if path != "/display" and not path.startswith("/progress/"):
                 self._html(None)
                 return
             work_id = path.removeprefix("/progress/")
             # Progress only for works this shelf knows; the form token
             # stops other websites posting here (they can reach
             # 127.0.0.1, but they cannot read the token off our pages).
-            if not is_valid_work_id(work_id) or (
-                not reader.node.records_for(work_id)
-                and work_id not in reader.node.manifests
+            # The same token guards the display settings.
+            if path != "/display" and (
+                not is_valid_work_id(work_id) or (
+                    not reader.node.records_for(work_id)
+                    and work_id not in reader.node.manifests
+                )
             ):
                 self._html(None)
                 return
@@ -2671,6 +2752,23 @@ def make_reader_server(
             if not secrets.compare_digest(token, reader.form_token):
                 self._send(b"bad form token", "text/plain; charset=utf-8",
                            status=403)
+                return
+            if path == "/display":
+                try:
+                    reader.display.set(
+                        fields.get("text_size", [""])[0],
+                        fields.get("typeface", [""])[0],
+                    )
+                except ValueError:
+                    self._send(b"invalid display settings",
+                               "text/plain; charset=utf-8", status=400)
+                    return
+                except OSError:
+                    self._send(b"could not save display settings",
+                               "text/plain; charset=utf-8", status=500)
+                    return
+                self._send(b"", "text/plain; charset=utf-8", status=303,
+                           extra={"Location": "/display"})
                 return
             try:
                 percent = int(fields.get("percent", ["0"])[0])
@@ -2712,6 +2810,8 @@ def make_reader_server(
                         query, full_text=full, filters=filters))
             elif path == "/help":
                 self._html(reader.help_page())
+            elif path == "/display":
+                self._html(reader.display_page())
             elif path == "/collections":
                 self._html(reader.collections_page())
             elif path.startswith("/work/"):

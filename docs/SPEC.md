@@ -1267,8 +1267,9 @@ work to whoever can reach the port; serving peers is `serve`.
 Reading progress (want/reading/finished, percent, bookmark note) is
 the reader's personal state in `reading.json` beside the node:
 local only, never signed, synced, gossiped, or bundled. Saving it
-(`POST /progress/<work-id>`) is the reader's one state-changing
-route and requires a per-process form token embedded in its pages,
+(`POST /progress/<work-id>`) is one of the reader's two
+state-changing routes and requires a per-process form token
+embedded in its pages,
 because the Host guard alone cannot stop another website posting a
 form to 127.0.0.1. Entries are bounded and validated; a corrupt
 file loses bookmarks, never books. Because the file can arrive via
@@ -1286,6 +1287,26 @@ over `reading.json`, so a symlink planted at a predictable
 temporary name is never followed and the saved file is never a
 symlink; a failed save rolls the in-memory state back to match
 disk.
+
+Display settings — text size (`small`/`default`/`large`/
+`extra-large`) and typeface (`serif`/`sans`), chosen on the
+`/display` page — are the same kind of personal state, in
+`display.json` beside the node: local only, never signed, synced,
+gossiped, or bundled, per shelf rather than per person (there are
+no accounts). They style the reader's own chrome and the text it
+extracts; sizes and colors a book states for itself remain the
+book's, browser zoom still works on top, and a large or
+extra-large size prints larger (13pt/15pt against the default
+11pt). Saving (`POST /display`) requires the same per-process form
+token as progress. Loading treats the file as hostile input like
+`reading.json`: a 64 KiB cap before parsing, deeply nested JSON
+refused, and the content must be exactly the two written fields
+holding allowlisted words — anything else (extra fields, wrong
+types, a value shaped like CSS) falls back to the defaults whole,
+because only the fixed words ever map to fixed stylesheet classes
+and no file value is interpolated as style. Saving writes an
+exclusively created 0600 temporary file renamed over
+`display.json`, and a failed save rolls memory back to disk.
 
 ## 9. Catalog bundles (move a catalog by file)
 
@@ -1742,7 +1763,8 @@ aborts it. Contents are an allowlist: the known state files
 `pinned.json`, `pending.json`, `peers.json`, `holdings.json`,
 `holder_statements.json`, `trust.json`, `policy.json`,
 `declined.json`, `pledges.json`, `key_statements.json`,
-`reading.json`) and `chunks/<64 lowercase hex>` files.
+`reading.json`, `display.json`) and `chunks/<64 lowercase hex>`
+files.
 `curator.key`/`node.key` travel only with `--include-keys`; the
 derived `fulltext_index.json` never travels (it is rebuilt from
 the works). Unknown files and symlinks are skipped and reported,
@@ -1785,7 +1807,8 @@ staging directory is renamed into place (an empty target
 directory is removed first and restored if the rename fails; the
 target is re-checked just before the rename, so a directory that
 appeared or filled during extraction is never silently replaced),
-restored key files and `reading.json` are written owner-only
+restored key files, `reading.json`, and `display.json` are
+written owner-only
 (0600 from the first byte, whatever the umask), and the restored
 `chunks` directory is 0755, never umask-writable. Other file modes
 are not preserved: state returns at 0644 subject to umask. The CLI then

@@ -61,7 +61,8 @@ restore fine and then crash the CLI printing the date, so the
 post-restore ``doctor`` never ran), the entry-count cap is read
 from the zip end-of-central-directory before the central directory
 is parsed into memory, files the shelf keeps private (the keys and
-``reading.json``) come back owner-only whatever the umask, and the
+``reading.json`` and ``display.json``) come back owner-only
+whatever the umask, and the
 target is re-checked just before the staging directory moves into
 place, so a directory that appeared during extraction is never
 silently replaced. Remaining limits: a writer racing the final
@@ -111,13 +112,15 @@ STATE_FILES = (
     "pledges.json",
     "key_statements.json",
     "reading.json",
+    "display.json",
 )
 KEY_FILES = ("curator.key", "node.key")
-# Files the shelf itself keeps owner-only: the keys, and
-# reading.json (what someone reads stays private — its writer saves
-# through an exclusively created 0600 temporary file). A restore
-# must not widen them to the umask's idea of a state file.
-PRIVATE_FILES = KEY_FILES + ("reading.json",)
+# Files the shelf itself keeps owner-only: the keys, reading.json
+# (what someone reads stays private), and display.json (personal
+# reader settings) — their writers save through an exclusively
+# created 0600 temporary file. A restore must not widen them to
+# the umask's idea of a state file.
+PRIVATE_FILES = KEY_FILES + ("reading.json", "display.json")
 # Derived data: rebuilt from the held works, so a backup neither
 # needs it nor should carry a stale copy of it.
 DERIVED_FILES = ("fulltext_index.json", "fulltext_index.key",
@@ -1067,7 +1070,8 @@ def restore_backup(archive_path: str | Path,
                     os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
                 if relative in PRIVATE_FILES and os.name == "posix":
                     # Exact from the first byte, whatever the
-                    # umask did: a restored key — and reading.json,
+                    # umask did: a restored key — and reading.json
+                    # and display.json,
                     # which the shelf keeps just as private — is
                     # never group/world-readable, not even until a
                     # later chmod.

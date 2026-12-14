@@ -82,10 +82,11 @@ _FAIL_CLOSED = {
         "rotated until statements gossip back"
     ),
 }
-# Derived or personal state: losing it loses speed or bookmarks,
+# Derived or personal state: losing it loses speed, bookmarks, or
+# display settings,
 # never books, so corruption is a warning rather than a problem.
 _DERIVED = {"holdings.json", "fulltext_index.json", "reading.json",
-            "reputation.json"}
+            "display.json", "reputation.json"}
 
 
 def _printable(text: object, limit: int = 120) -> str:
