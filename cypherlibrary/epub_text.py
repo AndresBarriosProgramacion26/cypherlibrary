@@ -473,7 +473,17 @@ class EpubEmphasis:
     when it fits or always — kept only as those
     allowlisted keywords in canonical order; a
     stated ``none``, the initial setting, is the
-    usual margins again and rides as no word),
+    usual margins again and rides as no word), one
+    ``font-synthesis:<tokens>`` entry for a stated
+    CSS ``font-synthesis`` (whether the browser may
+    fake a missing bold, italic, or small-caps face
+    — ``none`` forbidding every fake, or the
+    allowlisted ``weight``/``style``/``small-caps``
+    keywords naming which fakes are allowed — kept
+    only as those keywords in canonical order; a
+    stated ``weight style``, the initial setting,
+    is the usual faking again and rides as no
+    word),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -514,8 +524,9 @@ class EpubEmphasis:
     one allowlisted alternates setting, the
     one allowlisted kerning setting, the
     one allowlisted text-justify setting, the
-    one allowlisted line-break setting, and the
-    one allowlisted hanging-punctuation setting
+    one allowlisted line-break setting, the
+    one allowlisted hanging-punctuation setting,
+    and the one allowlisted font-synthesis setting
     can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -708,7 +719,21 @@ def _segment_text(segment) -> str:
 # the usual margins and rides as no word, while
 # ``inherit``/``unset`` state nothing and keep the
 # enclosing setting, as ``hanging-punctuation``
-# inherits;
+# inherits, and a stated CSS ``font-synthesis``
+# (the passage forbidding faked bold/italic faces,
+# the heading allowing only a faked weight) as one
+# ``font-synthesis:<tokens>`` entry carrying only
+# ``none`` or a combination of ``weight``,
+# ``style``, and ``small-caps`` in that canonical
+# order (see ``normalize_font_synthesis``) —
+# ``weight style`` is the initial setting, so a
+# stated ``weight style`` (or ``initial``) returns
+# the words to the usual faking and rides as no
+# word, while ``inherit``/``unset`` state nothing
+# and keep the enclosing setting, as
+# ``font-synthesis`` inherits; the ``font``
+# shorthand is not read, so its resetting of
+# synthesis is not modelled;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -2193,6 +2218,17 @@ def _clean_emphasis(emphasis) -> frozenset:
     if hanging:
         cleaned = cleaned | {
             f"{_HANGING_PUNCTUATION_PREFIX}{hanging}"}
+    # At most one stated font-synthesis setting
+    # rides a run, as its canonical
+    # ``font-synthesis:<tokens>`` entry; a
+    # hand-built set carrying several or an
+    # unusable setting keeps only the first usable
+    # one, so nothing else can ride along.
+    synthesis = _stated_font_synthesis(
+        frozenset(emphasis))
+    if synthesis:
+        cleaned = cleaned | {
+            f"{_FONT_SYNTHESIS_PREFIX}{synthesis}"}
     return cleaned
 
 
@@ -2230,6 +2266,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   text_justify: str = "",
                   line_break: str = "",
                   hanging_punctuation: str = "",
+                  font_synthesis: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -2309,7 +2346,14 @@ def _emphasis_for(tag: str, current: frozenset,
     replacing any enclosing setting; ``none`` —
     the initial setting, ``initial`` stating the
     same — returns the words to the usual
-    margins), and a
+    margins), and a stated CSS ``font-synthesis``
+    the same way (``none`` or a canonical
+    combination of ``weight``/``style``/
+    ``small-caps`` allow only those faked faces,
+    replacing any enclosing setting; ``weight
+    style`` — the initial setting, ``initial``
+    stating the same — returns the words to the
+    usual faking), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -2424,6 +2468,9 @@ def _emphasis_for(tag: str, current: frozenset,
     "anywhere", ``hanging_punctuation`` is "",
     "none", "initial", or a canonical allowlisted
     hanging-punctuation combination,
+    ``font_synthesis`` is "", "initial", or a
+    canonical allowlisted font-synthesis
+    combination,
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -2523,6 +2570,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if hanging_punctuation:
         result = _with_hanging_punctuation(
             result, hanging_punctuation)
+    if font_synthesis:
+        result = _with_font_synthesis(
+            result, font_synthesis)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -3482,6 +3532,35 @@ _LINE_BREAK_PREFIX = "line-break:"
 _HANGING_PUNCTUATION_TOKENS = ("first", "allow-end",
                                "force-end", "last")
 _HANGING_PUNCTUATION_PREFIX = "hanging-punctuation:"
+# The only font-synthesis setting a run may carry:
+# ``none`` (no faked face at all) or a combination
+# of ``weight``/``style``/``small-caps`` naming
+# which missing faces the browser may fake — bold,
+# italic/oblique, small caps — inline or by class,
+# on a container, a paragraph, or an inline span, a
+# nested passage stating its own the same way, as
+# ``font-synthesis`` inherits. Only those
+# allowlisted keywords survive, kept in canonical
+# order however the book ordered them, so nothing
+# of the book's CSS text itself reaches the page.
+# ``weight style`` is the initial setting every run
+# starts in, so it rides as no word at all — it is
+# read only as the reset that takes an enclosing
+# setting away, and ``initial`` states that same
+# reset. ``inherit``/``unset`` state nothing (the
+# enclosing setting is kept, as the property
+# inherits), and ``none`` beside another keyword, a
+# keyword twice, ``revert``, quoted or functional
+# values (``var()``, ``calc()``, ``url()``), and
+# vendor-prefixed spellings are not read: an unread
+# value states nothing, so the words beside it
+# still show with the setting already carried. The
+# setting only governs faces the reader's font
+# lacks, so where the real face exists it changes
+# nothing shown (documented limit).
+_FONT_SYNTHESIS_TOKENS = ("weight", "style",
+                          "small-caps")
+_FONT_SYNTHESIS_PREFIX = "font-synthesis:"
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
 # leading hyphen, then a letter or underscore, then
@@ -3769,6 +3848,38 @@ def normalize_hanging_punctuation(value: object) -> str:
         return ""
     return " ".join(
         word for word in _HANGING_PUNCTUATION_TOKENS
+        if word in words)
+
+
+def normalize_font_synthesis(value: object) -> str:
+    """One stated font-synthesis setting reduced
+    to its canonical form — ``weight style`` (the
+    reset, which a stated ``initial`` also states,
+    ``weight style`` being the initial setting),
+    ``none``, or a combination of ``weight``,
+    ``style``, and ``small-caps``, in that canonical
+    order and lowercase however the book stated it
+    — or "" when it states nothing this reader
+    honours: ``none`` beside another keyword, a
+    keyword twice, and any unknown, quoted, or
+    functional token state nothing. The reader
+    shares this re-check before emitting a setting,
+    so a hand-built run can only ever produce an
+    allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["initial"]:
+        return "weight style"
+    if words == ["none"]:
+        return "none"
+    if not words or len(set(words)) != len(words):
+        return ""
+    if any(word not in _FONT_SYNTHESIS_TOKENS
+           for word in words):
+        return ""
+    return " ".join(
+        word for word in _FONT_SYNTHESIS_TOKENS
         if word in words)
 
 
@@ -4305,6 +4416,48 @@ def _with_hanging_punctuation(
     if reduced != "none":
         result = result | {
             f"{_HANGING_PUNCTUATION_PREFIX}{reduced}"}
+    return result
+
+
+def _stated_font_synthesis(
+        emphasis: frozenset) -> str:
+    """The font-synthesis setting an emphasis set
+    carries, or "". Extraction states at most one;
+    a hand-built set carrying several or an
+    unusable setting keeps only the first usable
+    one in sorted order, re-checked here so only an
+    allowlisted combination can ride."""
+    settings = sorted(
+        setting for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(_FONT_SYNTHESIS_PREFIX)
+        for setting in [normalize_font_synthesis(
+            entry[len(_FONT_SYNTHESIS_PREFIX):])]
+        if setting and setting != "weight style")
+    return settings[0] if settings else ""
+
+
+def _with_font_synthesis(
+        emphasis: frozenset, synthesis: str) -> frozenset:
+    """``emphasis`` with its font-synthesis
+    setting replaced by a stated one ("" keeps the
+    carried setting, until a nested element states
+    its own — ``weight style`` (or ``initial``) the
+    stated reset back to the usual faking, riding
+    as no word; ``none`` or a canonical combination
+    of ``weight``/``style``/``small-caps`` riding
+    as stated)."""
+    reduced = normalize_font_synthesis(synthesis)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _FONT_SYNTHESIS_PREFIX)))
+    if reduced != "weight style":
+        result = result | {
+            f"{_FONT_SYNTHESIS_PREFIX}{reduced}"}
     return result
 
 
@@ -5039,6 +5192,7 @@ class _CssAlignRule:
     six longhands it resets together),
     ``font-kerning``, ``text-justify``,
     ``line-break``, ``hanging-punctuation``,
+    ``font-synthesis``,
     ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -5268,6 +5422,19 @@ def _parse_css_rules(text: str, order: int) -> list:
             normalize_hanging_punctuation)
         if value:
             stated.append(("hanging-punctuation", value,
+                           important))
+        # font-synthesis likewise: its value is a
+        # combination of keywords, not one
+        # allowlisted word, so it is read beside the
+        # loop above through its reducer; the rule
+        # keeps only the canonical combination, or
+        # ``weight style`` — the reset a stated
+        # ``initial`` also states.
+        value, important = _decoration_declaration(
+            declarations, "font-synthesis",
+            normalize_font_synthesis)
+        if value:
+            stated.append(("font-synthesis", value,
                            important))
         # letter-spacing/word-spacing values are lengths, not
         # allowlisted words, so they are read beside the loop
@@ -6701,6 +6868,31 @@ def _hanging_punctuation(
     return _cascaded_decoration(
         style, "hanging-punctuation",
         normalize_hanging_punctuation, rules, tag,
+        class_attr, element_id)
+
+
+def _font_synthesis(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``font-synthesis``, a canonical combination of
+    ``weight``, ``style``, and ``small-caps`` — or
+    ``none``, or ``weight style`` — or "" when it
+    states none this reader honours, under the same
+    cascade as alignment, its combination reduced
+    through ``normalize_font_synthesis`` as the
+    decoration properties are. ``weight style``
+    (and ``initial``, the same reset) is stated,
+    not absent: it switches off a font-synthesis
+    setting an enclosing element stated, as
+    ``font-synthesis`` inherits; ``inherit``/
+    ``unset`` state nothing, so the enclosing
+    setting is kept."""
+    return _cascaded_decoration(
+        style, "font-synthesis",
+        normalize_font_synthesis, rules, tag,
         class_attr, element_id)
 
 
@@ -9762,6 +9954,9 @@ def _inline_flow(
         hanging_punctuation=_hanging_punctuation(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        font_synthesis=_font_synthesis(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -9928,6 +10123,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             hanging_punctuation=_hanging_punctuation(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            font_synthesis=_font_synthesis(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -10018,8 +10216,9 @@ def _row_cells_xml(tr, images: list,
     # east-asian setting, and alternates setting
     # together), a stated kerning setting, a
     # stated text-justify setting, a stated
-    # line-break setting, and a stated
-    # hanging-punctuation setting likewise.
+    # line-break setting, a stated
+    # hanging-punctuation setting, and a stated
+    # font-synthesis setting likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -10038,6 +10237,10 @@ def _row_cells_xml(tr, images: list,
         tr.get("id")))
     emphasis = _with_hanging_punctuation(
         emphasis, _hanging_punctuation(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_font_synthesis(
+        emphasis, _font_synthesis(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -10191,7 +10394,8 @@ def _table_parts_xml(table,
         # orientation, text combine, text colour,
         # font variant, kerning setting,
         # text-justify setting, line-break setting,
-        # or hanging-punctuation setting) on the
+        # hanging-punctuation setting, or
+        # font-synthesis setting) on the
         # table, a section, or a wrapper is inherited
         # by the rows and cells inside it, as in a
         # browser.
@@ -10217,6 +10421,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_hanging_punctuation(
             current, _hanging_punctuation(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_font_synthesis(
+            current, _font_synthesis(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -10751,6 +10959,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             hanging_punctuation=_hanging_punctuation(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            font_synthesis=_font_synthesis(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -12477,7 +12688,11 @@ class _TextHTMLParser(HTMLParser):
         lb-auto/lb-initial the reset), a stated
         hanging-punctuation setting likewise
         (hp-<tokens> in canonical combination,
-        hp-none/hp-initial the reset), and a
+        hp-none/hp-initial the reset), a stated
+        font-synthesis setting likewise
+        (fsyn-<tokens> in canonical combination,
+        fsyn-weight style/fsyn-initial the reset),
+        and a
         stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -12536,6 +12751,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("hp-"):
                 result = _with_hanging_punctuation(
                     result, kind[3:])
+            elif kind.startswith("fsyn-"):
+                result = _with_font_synthesis(
+                    result, kind[5:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -12722,6 +12940,12 @@ class _TextHTMLParser(HTMLParser):
         if hanging:
             self._emphasis_stack.append(
                 (tag, f"hp-{hanging}"))
+        synthesis = _font_synthesis(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if synthesis:
+            self._emphasis_stack.append(
+                (tag, f"fsyn-{synthesis}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

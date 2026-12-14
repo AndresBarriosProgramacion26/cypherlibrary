@@ -83,6 +83,7 @@ from .epub_text import (
     normalize_font_variant_east_asian,
     normalize_font_variant_position,
     normalize_font_kerning,
+    normalize_font_synthesis,
     normalize_hanging_punctuation,
     normalize_language_tag,
     normalize_line_break,
@@ -300,6 +301,8 @@ def _emphasized_html(escaped: str, emphasis: object,
     ``line-break:<setting>`` entry whose setting
     re-validates as allowlisted, and at most one
     ``hanging-punctuation:<tokens>`` entry whose
+    setting re-validates as allowlisted, and at most
+    one ``font-synthesis:<tokens>`` entry whose
     setting re-validates as allowlisted; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
@@ -945,6 +948,40 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="hanging-punctuation: '
             f'{hanging_settings[0]}">{escaped}</span>')
+    # A stated font-synthesis setting is shown the
+    # same way, as the one fixed ``font-synthesis``
+    # declaration it names, and the small caps, the
+    # figures, the letter joining, the position, the
+    # East Asian forms, the alternate forms, the
+    # letter-pair spacing, the justified-line
+    # spreading, the CJK line breaking, the hanging
+    # punctuation, and the faked-face permission
+    # compose as the book stated them. Extraction
+    # states at most one; a hand-built run carrying
+    # several gets the first usable one in sorted
+    # order, re-validated here to the allowlisted
+    # combination in canonical order — a
+    # conflicting, duplicated, hostile, or reset
+    # kind is never emitted, while ``none`` (every
+    # fake forbidden) is emitted as stated, so no
+    # CSS text from the book reaches the page.
+    synthesis_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("font-synthesis:")
+        for setting in [
+            normalize_font_synthesis(
+                entry[len("font-synthesis:"):])]
+        if setting and setting != "weight style")
+    if synthesis_settings:
+        escaped = (
+            '<span style="font-synthesis: '
+            f'{synthesis_settings[0]}">{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.

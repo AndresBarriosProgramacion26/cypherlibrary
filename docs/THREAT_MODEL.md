@@ -499,7 +499,8 @@ says plainly which is which.
   ``font-variant-east-asian``/
   ``font-variant-alternates``/``font-kerning``/
   ``text-justify``/``line-break``/
-  ``hanging-punctuation``/``letter-spacing``/``word-spacing``/
+  ``hanging-punctuation``/``font-synthesis``/
+  ``letter-spacing``/``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
   ``font-family``/
   ``font-stretch``/``hyphens``/``overflow-wrap``/``word-wrap``/``word-break``/``writing-mode``/
@@ -553,7 +554,8 @@ says plainly which is which.
   ``kerning:<setting>``,
   ``text-justify:<setting>``,
   ``line-break:<setting>``,
-  ``hanging-punctuation:<tokens>``, ``lang:<tag>``}
+  ``hanging-punctuation:<tokens>``,
+  ``font-synthesis:<tokens>``, ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -810,6 +812,22 @@ says plainly which is which.
   stating nothing and keeping the enclosing
   setting; the conflicting pair, a keyword
   twice, ``none`` beside another keyword,
+  ``revert``, quoted and functional values, and
+  vendor-prefixed spellings not read, an unread
+  value stating nothing while the words beside
+  it still show; the reader re-validates the
+  setting and emits only the one fixed
+  declaration it names, so a forged marker value
+  never reaches the page),
+  and ``font-synthesis`` declarations reduced to
+  the allowlisted ``none``, ``weight``, ``style``,
+  and ``small-caps`` keywords in canonical
+  combination (``weight style`` — the initial
+  setting, which ``initial`` also states —
+  switching an inherited setting back to the
+  usual faking, ``inherit``/``unset`` stating
+  nothing and keeping the enclosing setting; a
+  keyword twice, ``none`` beside another keyword,
   ``revert``, quoted and functional values, and
   vendor-prefixed spellings not read, an unread
   value stating nothing while the words beside

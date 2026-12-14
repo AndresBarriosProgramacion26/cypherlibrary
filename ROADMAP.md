@@ -897,6 +897,21 @@ that a work they care about has enough copies. Those are the product.
   setting only moves punctuation at a line's
   edge, so in a browser without support for it
   the words keep the usual margins. A stated CSS
+  ``font-synthesis`` (the passage forbidding faked
+  bold/italic faces, the heading allowing only a
+  faked weight; ``none`` or ``weight``/``style``/
+  ``small-caps`` in canonical combination only;
+  inline or stylesheet class, same cascade;
+  ``weight style`` — the initial setting, which
+  ``initial`` also states — switches it off over
+  inheritance, while ``inherit``/``unset`` state
+  nothing and keep the enclosing setting; a
+  conflicting, duplicated, quoted, or functional
+  value not read) is shown the same way, as one
+  ``font-synthesis:<tokens>`` entry — the setting
+  only governs faces the reader's font lacks, so
+  where the real face exists it changes nothing
+  shown. A stated CSS
   ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off

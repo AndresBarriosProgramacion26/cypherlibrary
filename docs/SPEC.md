@@ -970,7 +970,31 @@ unread value states nothing while the words
 beside it still show with the setting already
 carried; the setting only moves punctuation at
 a line's edge, so in a browser without support
-for it the words keep the usual margins), and
+for it the words keep the usual margins), and a
+stated CSS ``font-synthesis`` (inline or
+stylesheet class under the same cascade; ``none``
+or ``weight``/``style``/``small-caps`` in
+canonical combination only, whether the browser
+may fake a missing bold, italic, or small-caps
+face, carried as ``font-synthesis:<tokens>`` on
+the run, links and table cells included, shown
+as the one fixed declaration it names, no CSS
+text from the book kept; carried from a
+container around the prose until a nested
+element states its own and restored after it, a
+stated ``weight style`` — the initial setting,
+which a stated ``initial`` also states —
+returning the words to the usual faking, while
+``inherit``/``unset`` state nothing and keep the
+enclosing setting; a duplicated keyword,
+``none`` beside another keyword, ``revert``,
+quoted and functional values, and
+vendor-prefixed spellings are not read — an
+unread value states nothing while the words
+beside it still show with the setting already
+carried; the setting only governs faces the
+reader's font lacks, so where the real face
+exists it changes nothing shown), and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
 inheritance; a unitless nonzero value is not read; shown at
