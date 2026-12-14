@@ -55,6 +55,7 @@ from .catalog import CatalogRecord, Collection
 from .display import (
     ALIGNMENTS,
     LINE_SPACINGS,
+    PARAGRAPH_SPACINGS,
     READING_WIDTHS,
     TEXT_SIZES,
     THEMES,
@@ -136,6 +137,12 @@ body.align-left article,body.align-left .sample{text-align:left}
 body.align-justified article,body.align-justified .sample{
 text-align:justify}
 body.align-justified article pre{text-align:left}
+body.para-compact article p,body.para-compact .sample{
+margin-top:.35em;margin-bottom:.35em}
+body.para-default article p,body.para-default .sample{
+margin-top:1em;margin-bottom:1em}
+body.para-relaxed article p,body.para-relaxed .sample{
+margin-top:1.7em;margin-bottom:1.7em}
 .work{border-bottom:1px solid var(--rule);padding:.6rem 0}
 .badge{font-size:.8rem;border:1px solid var(--badge);border-radius:.6rem;padding:.05rem .5rem}
 .meta{color:var(--muted);font-size:.92rem} pre{white-space:pre-wrap;word-wrap:break-word;
@@ -1411,6 +1418,12 @@ _ALIGNMENT_LABELS = {
     "justified": "Justified",
 }
 
+_PARAGRAPH_SPACING_LABELS = {
+    "compact": "Compact",
+    "default": "Default",
+    "relaxed": "Relaxed",
+}
+
 
 class Reader:
     """Renders pages from one node. Split from the HTTP handler so the
@@ -1419,8 +1432,8 @@ class Reader:
 
     Reading progress/bookmarks live in a :class:`ReadingState` beside
     the node (``reading.json``) and display settings (text size,
-    typeface, line spacing, theme, reading width, text alignment)
-    in a :class:`DisplaySettings`
+    typeface, line spacing, theme, reading width, text alignment,
+    paragraph spacing) in a :class:`DisplaySettings`
     beside it
     (``display.json``) — personal, local, never synced. The
     state-changing routes (``POST /progress/<work>`` and
@@ -1568,13 +1581,13 @@ class Reader:
             "this machine and are never synced or shared.</p>"
             "<h2>Display</h2>"
             "<p>Text size, typeface, line spacing, theme, reading "
-            "width, and text alignment are "
+            "width, text alignment, and paragraph spacing are "
             "set on the <a href=\"/display\">display page</a> and "
             "kept only on this machine. The theme follows your "
             "system unless you choose light or dark there. They "
             "style these pages and the text extracted from books; "
-            "sizes, colors, line spacing, and alignment a book "
-            "states for "
+            "sizes, colors, line spacing, alignment, and "
+            "paragraph margins a book states for "
             "itself remain the book's, and your browser's zoom "
             "still works on top.</p>"
             "<h2>If something looks wrong</h2>"
@@ -1597,8 +1610,8 @@ class Reader:
         body = (
             "<h1>Display</h1>"
             "<p>Choose the text size, typeface, line spacing, theme, "
-            "reading width, and text alignment for this shelf's "
-            "reader. The choice is kept "
+            "reading width, text alignment, and paragraph spacing "
+            "for this shelf's reader. The choice is kept "
             "only on this machine and is never synced or shared; "
             "it belongs to the shelf, not to a person, because "
             "there "
@@ -1628,23 +1641,38 @@ class Reader:
             + options(ALIGNMENTS, _ALIGNMENT_LABELS,
                       self.display.alignment)
             + "</select></label> "
+            "<label>Paragraph spacing "
+            "<select name=\"paragraph_spacing\">"
+            + options(PARAGRAPH_SPACINGS,
+                      _PARAGRAPH_SPACING_LABELS,
+                      self.display.paragraph_spacing)
+            + "</select></label> "
             "<button type=\"submit\">Save display settings</button>"
             "</form>"
             "<p class=\"sample\">The quick brown fox jumps over the "
             "lazy dog and keeps running across the wide open field "
             "while the morning light spreads slowly over the quiet "
             "hills — a sample at the current size, typeface, line "
-            "spacing, theme, width, and alignment, so saving and "
-            "reloading shows "
+            "spacing, theme, width, alignment, and paragraph "
+            "spacing, so saving and reloading shows "
             "the change here first.</p>"
+            "<p class=\"sample\">This second sample paragraph sits "
+            "below the first, so the gap between paragraphs — "
+            "compact, default, or relaxed — shows here too.</p>"
             "<p class=\"meta\">These settings style the reader's "
             "pages and the text extracted from books. Sizes, "
-            "colors, line spacing, and alignment a book states for "
-            "itself remain the book's, and your browser's zoom still "
-            "works on top. Alignment applies to the reading text, "
+            "colors, line spacing, alignment, and paragraph "
+            "margins a book states for itself remain the book's "
+            "where they are stated on the block itself, and your "
+            "browser's zoom still works on top. Alignment and "
+            "paragraph spacing apply to the reading text, "
             "not the pages around it, and plain-text works stay "
-            "left-aligned. A large or extra-large size also "
-            "prints larger, and the line spacing and alignment you "
+            "left-aligned with their own spacing. Paragraph "
+            "spacing is three fixed steps; the default is the "
+            "paragraph gap this reader always had. A large or "
+            "extra-large size also "
+            "prints larger, and the line spacing, alignment, and "
+            "paragraph spacing you "
             "choose apply when printing too; the theme and reading "
             "width do not — printing stays black on white at "
             "the paper's own width. On a phone every width is "
@@ -2849,6 +2877,7 @@ def make_reader_server(
                         fields.get("theme", [""])[0],
                         fields.get("width", [""])[0],
                         fields.get("alignment", [""])[0],
+                        fields.get("paragraph_spacing", [""])[0],
                     )
                 except ValueError:
                     self._send(b"invalid display settings",

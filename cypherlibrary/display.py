@@ -1,4 +1,5 @@
-"""Reader display settings: size, typeface, spacing, theme, width, alignment.
+"""Reader display settings: size, typeface, spacing, theme, width,
+alignment, paragraph spacing.
 
 Reading comfort is personal and local only, like reading progress:
 the choice lives in ``display.json`` beside the node's other state
@@ -18,7 +19,8 @@ defaults whole; a half-valid file is not half-applied. The
 exceptions are files written before a setting existed, holding
 exactly the older fields — two fields from before line spacing,
 three from before the theme, four from before the reading width,
-five from before text alignment: they load with the defaults for the
+five from before text alignment, six from before paragraph
+spacing: they load with the defaults for the
 settings they predate, because refusing them would silently
 discard a choice the reader already made. Those legacy shapes
 are exact field sets too, not a general licence to omit fields —
@@ -37,13 +39,18 @@ somewhere else; if saving fails, the in-memory settings roll back
 to match what is still on disk.
 
 Honest limits: the setting styles the reader's own chrome and the
-text it extracts; sizes, colors, line spacing, and alignment a
-book states for itself remain the book's (a stated leading or
-alignment is an inline style on that block, which wins over the
-value inherited from the page). Alignment applies to the reading
-text only, not the chrome around it, and preformatted text (a
-plain-text work) stays left-aligned either way. The chosen
-spacing and alignment also apply when printing, like the
+text it extracts; sizes, colors, line spacing, alignment, and
+paragraph margins a book states for itself remain the book's
+where they reach the page as an inline style on that block,
+which wins over the stylesheet (a stated leading or alignment
+is such a style, and so is a stated block margin). Alignment
+and paragraph spacing apply to the reading text only, not the
+chrome around it, and preformatted text (a plain-text work)
+stays left-aligned and keeps its own spacing either way.
+Paragraph spacing is three fixed steps, not a free length: the
+default step is the one-em paragraph gap the reader always had.
+The chosen line spacing, alignment, and paragraph spacing also
+apply when printing, like the
 text size; the theme and the reading width do not — print stays
 black on white at the paper's own width whatever is chosen, so a
 dark page never reaches paper and a narrow column never wastes it.
@@ -67,6 +74,7 @@ LINE_SPACINGS = ("compact", "default", "relaxed")
 THEMES = ("system", "light", "dark")
 READING_WIDTHS = ("narrow", "default", "wide")
 ALIGNMENTS = ("left", "justified")
+PARAGRAPH_SPACINGS = ("compact", "default", "relaxed")
 DEFAULT_TEXT_SIZE = "default"
 DEFAULT_TYPEFACE = "serif"
 DEFAULT_LINE_SPACING = "default"
@@ -75,6 +83,10 @@ DEFAULT_READING_WIDTH = "default"
 # Left is the appearance the reader always had; justified is the
 # opt-in, book-like alternative.
 DEFAULT_ALIGNMENT = "left"
+# The default step is the paragraph gap the reader always had
+# (the browser's one-em paragraph margin, stated explicitly in
+# the stylesheet); compact and relaxed are the opt-ins.
+DEFAULT_PARAGRAPH_SPACING = "default"
 # Two short words and their field names are a few dozen bytes;
 # anything larger was not written by this module and is refused
 # unread.
@@ -82,17 +94,20 @@ MAX_FILE_BYTES = 64 * 1024
 FILENAME = "display.json"
 _FIELDS = frozenset(
     {"text_size", "typeface", "line_spacing", "theme", "width",
-     "alignment"})
-# The exact shapes written before text alignment, before the
-# reading width, before the theme, and before line spacing
-# existed; see above.
+     "alignment", "paragraph_spacing"})
+# The exact shapes written before paragraph spacing, before text
+# alignment, before the reading width, before the theme, and
+# before line spacing existed; see above.
 _LEGACY_FIELDS = frozenset(
-    {"text_size", "typeface", "line_spacing", "theme", "width"})
+    {"text_size", "typeface", "line_spacing", "theme", "width",
+     "alignment"})
 _OLDER_FIELDS = frozenset(
-    {"text_size", "typeface", "line_spacing", "theme"})
+    {"text_size", "typeface", "line_spacing", "theme", "width"})
 _OLDER_LEGACY_FIELDS = frozenset(
+    {"text_size", "typeface", "line_spacing", "theme"})
+_OLDEST_FIELDS = frozenset(
     {"text_size", "typeface", "line_spacing"})
-_OLDEST_FIELDS = frozenset({"text_size", "typeface"})
+_OLDEST_LEGACY_FIELDS = frozenset({"text_size", "typeface"})
 
 
 class DisplaySettings:
@@ -106,6 +121,7 @@ class DisplaySettings:
         self.theme = DEFAULT_THEME
         self.width = DEFAULT_READING_WIDTH
         self.alignment = DEFAULT_ALIGNMENT
+        self.paragraph_spacing = DEFAULT_PARAGRAPH_SPACING
         if self.path:
             self._load()
 
@@ -125,7 +141,8 @@ class DisplaySettings:
             return
         if not isinstance(data, dict) or set(data) not in (
                 _FIELDS, _LEGACY_FIELDS, _OLDER_FIELDS,
-                _OLDER_LEGACY_FIELDS, _OLDEST_FIELDS):
+                _OLDER_LEGACY_FIELDS, _OLDEST_FIELDS,
+                _OLDEST_LEGACY_FIELDS):
             return
         text_size = data["text_size"]
         typeface = data["typeface"]
@@ -134,6 +151,8 @@ class DisplaySettings:
         theme = data.get("theme", DEFAULT_THEME)
         width = data.get("width", DEFAULT_READING_WIDTH)
         alignment = data.get("alignment", DEFAULT_ALIGNMENT)
+        paragraph_spacing = data.get(
+            "paragraph_spacing", DEFAULT_PARAGRAPH_SPACING)
         # Exact allowlist words only. Membership in a tuple of
         # strings also refuses non-strings, so no file value can
         # reach a class name or a stylesheet.
@@ -141,7 +160,8 @@ class DisplaySettings:
                 or line_spacing not in LINE_SPACINGS
                 or theme not in THEMES
                 or width not in READING_WIDTHS
-                or alignment not in ALIGNMENTS):
+                or alignment not in ALIGNMENTS
+                or paragraph_spacing not in PARAGRAPH_SPACINGS):
             return
         self.text_size = text_size
         self.typeface = typeface
@@ -149,6 +169,7 @@ class DisplaySettings:
         self.theme = theme
         self.width = width
         self.alignment = alignment
+        self.paragraph_spacing = paragraph_spacing
 
     def _save(self) -> None:
         if not self.path:
@@ -157,7 +178,8 @@ class DisplaySettings:
         payload = json.dumps(
             {"text_size": self.text_size, "typeface": self.typeface,
              "line_spacing": self.line_spacing, "theme": self.theme,
-             "width": self.width, "alignment": self.alignment},
+             "width": self.width, "alignment": self.alignment,
+             "paragraph_spacing": self.paragraph_spacing},
             ensure_ascii=False, indent=1,
         )
         # Write-then-replace so a crash mid-save cannot truncate
@@ -189,14 +211,15 @@ class DisplaySettings:
         """
         return (f"text-{self.text_size} font-{self.typeface} "
                 f"spacing-{self.line_spacing} theme-{self.theme} "
-                f"width-{self.width} align-{self.alignment}")
+                f"width-{self.width} align-{self.alignment} "
+                f"para-{self.paragraph_spacing}")
 
     def set(self, text_size: str, typeface: str,
             line_spacing: str, theme: str, width: str,
-            alignment: str) -> None:
+            alignment: str, paragraph_spacing: str) -> None:
         """Record new settings. Raises ValueError off the allowlists.
 
-        All six are required, so no caller can silently reset a
+        All seven are required, so no caller can silently reset a
         choice it did not mean to touch.
         """
         if text_size not in TEXT_SIZES:
@@ -213,15 +236,20 @@ class DisplaySettings:
         if alignment not in ALIGNMENTS:
             raise ValueError(
                 f"alignment must be one of {ALIGNMENTS}")
+        if paragraph_spacing not in PARAGRAPH_SPACINGS:
+            raise ValueError(
+                "paragraph_spacing must be one of "
+                f"{PARAGRAPH_SPACINGS}")
         previous = (self.text_size, self.typeface,
                     self.line_spacing, self.theme, self.width,
-                    self.alignment)
+                    self.alignment, self.paragraph_spacing)
         self.text_size = text_size
         self.typeface = typeface
         self.line_spacing = line_spacing
         self.theme = theme
         self.width = width
         self.alignment = alignment
+        self.paragraph_spacing = paragraph_spacing
         try:
             self._save()
         except BaseException:
@@ -229,5 +257,5 @@ class DisplaySettings:
             # claim a choice a restart would silently lose.
             (self.text_size, self.typeface,
              self.line_spacing, self.theme, self.width,
-             self.alignment) = previous
+             self.alignment, self.paragraph_spacing) = previous
             raise
