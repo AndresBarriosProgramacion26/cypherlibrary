@@ -494,7 +494,8 @@ says plainly which is which.
   ``text-emphasis-color``/``text-emphasis-position``/
   ``text-emphasis``/``color``/
   ``text-transform``/``font-variant``/``font-variant-caps``/
-  ``font-variant-numeric``/``letter-spacing``/``word-spacing``/``direction``/
+  ``font-variant-numeric``/``font-variant-ligatures``/
+  ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
   ``font-stretch``/``hyphens``/``overflow-wrap``/``word-wrap``/``word-break``/``writing-mode``/
   ``text-orientation``/``text-combine-upright``/
@@ -542,7 +543,7 @@ says plainly which is which.
   ``decoration-skip-ink-none``,
   ``decoration-underline-offset:<offset>``,
   ``text-color:<colour>``, ``numeric:<setting>``,
-  ``lang:<tag>``}
+  ``ligatures:<setting>``, ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -689,14 +690,27 @@ says plainly which is which.
   duplicated keyword, ``normal`` beside another keyword,
   ``inherit``/``unset``, and functional values not read,
   an unread value stating nothing while the numbers
-  beside it still show; the ``font-variant`` shorthand
-  expanded to the caps and numeric longhands it resets
-  together, declaration order and ``!important`` deciding
-  per longhand, a shorthand naming another sub-property
-  stating nothing at all; the reader re-validates the
-  setting against the allowlist and emits only the one
-  fixed declaration it names, so no CSS text from the
-  book reaches the page), and ``letter-spacing``/
+  beside it still show), and
+  ``font-variant-ligatures`` declarations reduced to the
+  allowlisted common/discretionary/historical/contextual
+  keywords, each stated on or off, in canonical form, at
+  most one from each pair (``none`` every ligature off,
+  carried as stated; ``normal`` switching an inherited
+  setting back to the usual joining; a conflicting or
+  duplicated keyword, ``normal`` or ``none`` beside
+  another keyword, ``inherit``/``unset``/``initial``, and
+  functional values not read, an unread value stating
+  nothing while the words beside it still show; the
+  ``font-variant`` shorthand expanded to the caps,
+  numeric, and ligature longhands it resets together —
+  ``none`` alone stating ligatures off with the other
+  two reset — declaration order and ``!important``
+  deciding per longhand, a shorthand naming another
+  sub-property stating nothing at all; the reader
+  re-validates each setting against its allowlist and
+  emits only the one fixed declaration it names, so no
+  CSS text from the book reaches the page), and
+  ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and
   relative ``font-size`` declarations reduced to one fixed

@@ -406,7 +406,17 @@ class EpubEmphasis:
     ordinal letters, a slashed zero — kept only as
     allowlisted keywords in canonical form, at most
     one from each pair; a stated ``normal`` is the
-    usual figures again and rides as no word),
+    usual figures again and rides as no word), one
+    ``ligatures:<setting>`` entry for a stated CSS
+    ``font-variant-ligatures`` (which ligatures the
+    book joins its letters with — common,
+    discretionary, and historical ligatures and
+    contextual alternates, each stated on or off —
+    kept only as allowlisted keywords in canonical
+    form, at most one from each pair; a stated
+    ``none`` is every ligature off and rides as
+    stated, a stated ``normal`` is the usual
+    joining again and rides as no word),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -440,7 +450,8 @@ class EpubEmphasis:
     decoration colour, the one canonical text colour,
     the one canonical underline
     offset, the one allowlisted underline position,
-    and the one allowlisted numeric setting
+    the one allowlisted numeric setting, and the
+    one allowlisted ligature setting
     can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -556,8 +567,15 @@ def _segment_text(segment) -> str:
 # tabular figures by class, the running text in oldstyle
 # ones) as one ``numeric:<setting>`` entry carrying only
 # the allowlisted keywords it names in canonical form
-# (see ``normalize_font_variant_numeric``), the shorthand
-# resetting the caps and the numeric setting together;
+# (see ``normalize_font_variant_numeric``), and a
+# stated CSS ``font-variant-ligatures`` (the passage
+# set without ligatures, the display line with
+# discretionary ones) as one ``ligatures:<setting>``
+# entry carrying only the allowlisted keywords it
+# names in canonical form (see
+# ``normalize_font_variant_ligatures``), the shorthand
+# resetting the caps, the numeric setting, and the
+# ligature setting together;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -1958,6 +1976,16 @@ def _clean_emphasis(emphasis) -> frozenset:
     if numeric:
         cleaned = cleaned | {
             f"{_NUMERIC_PREFIX}{numeric}"}
+    # At most one stated ligature setting rides a
+    # run, as its canonical ``ligatures:<setting>``
+    # entry; a hand-built set carrying several or an
+    # unusable setting keeps only the first usable
+    # one, so nothing else can ride along.
+    ligatures = _stated_font_variant_ligatures(
+        frozenset(emphasis))
+    if ligatures:
+        cleaned = cleaned | {
+            f"{_LIGATURES_PREFIX}{ligatures}"}
     return cleaned
 
 
@@ -1987,6 +2015,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   emphasis_position: str = "",
                   text_color: str = "",
                   numeric: str = "",
+                  ligatures: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -2012,6 +2041,14 @@ def _emphasis_for(tag: str, current: frozenset,
     stated, replacing any enclosing setting; ``normal``
     returns them to the usual figures — the shorthand
     stating both, resetting the one it omits), and a
+    stated CSS ``font-variant-ligatures`` the same way
+    (an allowlisted common/discretionary/historical/
+    contextual setting, each stated on or off, sets
+    the run's letter joining as stated, replacing any
+    enclosing setting; ``none`` switches every
+    ligature off and ``normal`` returns the words to
+    the usual joining — the shorthand stating all
+    three, resetting the ones it omits), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -2111,7 +2148,9 @@ def _emphasis_for(tag: str, current: frozenset,
     ``transform`` is "", "upper", "lower", "capitalize", or
     "none", ``caps`` is "", "small-caps", "all-small-caps",
     or "normal", ``numeric`` is "", "normal", or a canonical
-    allowlisted numeric setting, ``spacing``/``word_spacing``
+    allowlisted numeric setting, ``ligatures`` is "",
+    "normal", "none", or a canonical allowlisted
+    ligature setting, ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
     "ltr", ``font_size`` is "", "large", "small", or
@@ -2137,8 +2176,9 @@ def _emphasis_for(tag: str, current: frozenset,
         result = result - {"upper", "lower", "capitalize"}
         if transform != "none":
             result = result | {transform}
-    if caps or numeric:
-        result = _with_font_variant(result, caps, numeric)
+    if caps or numeric or ligatures:
+        result = _with_font_variant(
+            result, caps, numeric, ligatures)
     if spacing:
         result = result - {"spaced"}
         if spacing == "spaced":
@@ -2839,23 +2879,63 @@ _COLUMN_TAGS = (_BREAK_INSIDE_TAGS | {"caption"}) - {
 # so the numbers beside it still show with the setting
 # already carried.
 #
-# The ``font-variant`` shorthand names the caps and the
-# numeric setting together (``small-caps tabular-nums``);
-# both are read, and the shorthand resets the two
-# longhands together, as CSS states it: a shorthand
-# naming only caps states ``normal`` for the numeric
-# setting, and one naming only a numeric setting states
-# ``normal`` for the caps, so a later shorthand overrides
-# an earlier longhand and a later longhand overrides the
+# The only font-variant ligature setting a run may
+# carry: which letter joinings the book states —
+# ``common-ligatures``/``no-common-ligatures`` (the
+# fi/fl joins of ordinary text, or a passage set
+# without them), ``discretionary-ligatures``/``no-
+# discretionary-ligatures`` (the rarer joins a
+# display line asks for), ``historical-ligatures``/
+# ``no-historical-ligatures``, and ``contextual``/
+# ``no-contextual`` (contextual alternates) — inline
+# or by class, on a container, a paragraph, or an
+# inline span, a nested passage stating its own the
+# same way. Only the allowlisted keywords survive, at
+# most one from each pair, in the canonical order the
+# pairs are listed here however the book ordered
+# them, so nothing of the book's CSS text itself
+# reaches the page. ``normal`` alone is the usual
+# joining every run starts in, so it rides as no word
+# at all — it is read only as the reset that takes
+# an enclosing setting away, as ``normal`` resets the
+# caps and the numeric setting beside it. ``none``
+# alone is every ligature off, a showing of its own
+# rather than the usual one, so it rides as stated.
+# A keyword named twice, both halves of a pair,
+# ``normal`` or ``none`` beside another keyword,
+# ``inherit``/``unset``/``initial``, functional values
+# (``var()``, ``calc()``, ``url()``), and vendor-
+# prefixed spellings are not read: an unread value
+# states nothing, so the words beside it still show
+# with the setting already carried.
+#
+# The ``font-variant`` shorthand names the caps, the
+# numeric setting, and the ligature setting together
+# (``small-caps tabular-nums no-common-ligatures``);
+# all three are read, and the shorthand resets the
+# three longhands together, as CSS states it: a
+# shorthand naming only caps states ``normal`` for
+# the numeric and ligature settings, one naming only
+# a numeric setting states ``normal`` for the caps
+# and the ligatures, and one naming only ligatures
+# states ``normal`` for the caps and the numeric
+# setting, so a later shorthand overrides an earlier
+# longhand and a later longhand overrides the
 # shorthand's component beside it (see
-# ``_font_variant_declarations``). A shorthand naming a
-# showing this reader does not render — the other caps
-# values, ligatures, position ``sub``/``super``, east-
-# asian variants, ``none`` — or a keyword twice, or
-# ``normal`` beside another keyword states nothing at
-# all, as a ``text-emphasis`` shorthand naming an unread
-# form does, and the shorthand's resetting of those other
-# sub-properties is not modelled.
+# ``_font_variant_declarations``). ``normal`` alone
+# in the shorthand states ``normal`` for all three,
+# and ``none`` alone states ``none`` for the
+# ligatures with ``normal`` for the caps and the
+# numeric setting, as CSS states them; either beside
+# another keyword is not a shorthand value and states
+# nothing. A shorthand naming a showing this reader
+# does not render — the other caps values, position
+# ``sub``/``super``, east-asian variants, alternates
+# — or a keyword twice, or both halves of a pair
+# states nothing at all, as a ``text-emphasis``
+# shorthand naming an unread form does, and the
+# shorthand's resetting of those other sub-properties
+# is not modelled.
 _FONT_VARIANT_CAPS = {"small-caps": "small-caps",
                       "all-small-caps": "all-small-caps",
                       "normal": "normal"}
@@ -2869,6 +2949,16 @@ _FONT_VARIANT_NUMERIC_TOKENS = frozenset(
     token for group in _FONT_VARIANT_NUMERIC_GROUPS
     for token in group)
 _NUMERIC_PREFIX = "numeric:"
+_FONT_VARIANT_LIGATURE_GROUPS = (
+    ("common-ligatures", "no-common-ligatures"),
+    ("discretionary-ligatures",
+     "no-discretionary-ligatures"),
+    ("historical-ligatures", "no-historical-ligatures"),
+    ("contextual", "no-contextual"))
+_FONT_VARIANT_LIGATURE_TOKENS = frozenset(
+    token for group in _FONT_VARIANT_LIGATURE_GROUPS
+    for token in group)
+_LIGATURES_PREFIX = "ligatures:"
 
 
 def normalize_font_variant_numeric(value: object) -> str:
@@ -2901,49 +2991,95 @@ def normalize_font_variant_numeric(value: object) -> str:
     return " ".join(chosen)
 
 
-def _font_variant_shorthand_pair(value: str) -> tuple:
+def normalize_font_variant_ligatures(value: object) -> str:
+    """One stated ligature setting reduced to its
+    canonical form — ``normal`` (the reset), ``none``
+    (every ligature off, carried as stated), or the
+    allowlisted keywords, at most one from each
+    common/discretionary/historical/contextual pair,
+    in canonical order, single-spaced and lowercase
+    however the book ordered them — or "" when it
+    states nothing this reader honours. The reader
+    shares this re-check before emitting a setting,
+    so a hand-built run can only ever produce an
+    allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["normal"]:
+        return "normal"
+    if words == ["none"]:
+        return "none"
+    if (not words or len(words) > 4
+            or len(set(words)) != len(words)):
+        return ""
+    chosen = []
+    for group in _FONT_VARIANT_LIGATURE_GROUPS:
+        hits = [word for word in words if word in group]
+        if len(hits) > 1:
+            return ""
+        chosen.extend(hits)
+    if len(chosen) != len(words):
+        return ""
+    return " ".join(chosen)
+
+
+def _font_variant_shorthand_triple(value: str) -> tuple:
     """One ``font-variant`` shorthand value reduced to
-    the (caps, numeric) pair it states, or ("", "")
-    when it states nothing this reader honours. The
-    shorthand resets the two longhands together, so
-    an omitted caps states ``normal`` and an omitted
-    numeric setting states ``normal``; a shorthand
-    naming an unread showing, a keyword twice, both
-    halves of a numeric pair, or ``normal`` beside
-    another keyword states nothing at all.
+    the (caps, numeric, ligatures) triple it states,
+    or ("", "", "") when it states nothing this
+    reader honours. The shorthand resets the three
+    longhands together, so an omitted caps, numeric
+    setting, or ligature setting states ``normal``;
+    ``normal`` alone states ``normal`` for all three
+    and ``none`` alone states ``none`` for the
+    ligatures with ``normal`` for the other two, as
+    CSS states them. A shorthand naming an unread
+    showing, a keyword twice, both halves of a pair,
+    or ``normal``/``none`` beside another keyword
+    states nothing at all.
     ``inherit``/``unset``/``initial`` as the whole
     shorthand are not read either, as with the
     longhands."""
     words = value.split()
     if words == ["normal"]:
-        return ("normal", "normal")
+        return ("normal", "normal", "normal")
+    if words == ["none"]:
+        return ("normal", "normal", "none")
     caps = ""
     numeric_words = []
+    ligature_words = []
     for word in words:
         if word in ("small-caps", "all-small-caps"):
             if caps:
-                return ("", "")
+                return ("", "", "")
             caps = word
         elif word in _FONT_VARIANT_NUMERIC_TOKENS:
             numeric_words.append(word)
+        elif word in _FONT_VARIANT_LIGATURE_TOKENS:
+            ligature_words.append(word)
         else:
-            return ("", "")
-    if not caps and not numeric_words:
-        return ("", "")
+            return ("", "", "")
+    if not caps and not numeric_words and not ligature_words:
+        return ("", "", "")
     numeric = (normalize_font_variant_numeric(
         " ".join(numeric_words)) if numeric_words
         else "normal")
-    if not numeric:
-        return ("", "")
-    return (caps or "normal", numeric)
+    ligatures = (normalize_font_variant_ligatures(
+        " ".join(ligature_words)) if ligature_words
+        else "normal")
+    if not numeric or not ligatures:
+        return ("", "", "")
+    return (caps or "normal", numeric, ligatures)
 
 
 def _font_variant_declarations(declarations: str) -> list:
     """The font-variant declarations one declaration
     block states, as [(longhand, value, important)]
     with at most one entry per longhand — the
-    ``font-variant`` shorthand expanded to the caps
-    and numeric longhands it resets together, read
+    ``font-variant`` shorthand expanded to the caps,
+    numeric, and ligature longhands it resets
+    together, read
     in declaration order, so a later shorthand
     overrides an earlier longhand and a later
     longhand overrides the shorthand's component
@@ -2962,24 +3098,30 @@ def _font_variant_declarations(declarations: str) -> list:
         name = name.strip().lower()
         if name not in ("font-variant",
                         "font-variant-caps",
-                        "font-variant-numeric"):
+                        "font-variant-numeric",
+                        "font-variant-ligatures"):
             continue
         value = value.strip().lower()
         important = value.endswith("!important")
         if important:
             value = value[:-len("!important")].strip()
         if name == "font-variant":
-            caps, numeric = _font_variant_shorthand_pair(
-                value)
+            caps, numeric, ligatures = \
+                _font_variant_shorthand_triple(value)
             stated = (("font-variant-caps", caps),
-                      ("font-variant-numeric", numeric)) \
-                if caps else ()
+                      ("font-variant-numeric", numeric),
+                      ("font-variant-ligatures",
+                       ligatures)) if caps else ()
         elif name == "font-variant-caps":
             stated = ((name, _FONT_VARIANT_CAPS.get(
                 value, "")),)
-        else:
+        elif name == "font-variant-numeric":
             stated = ((name, normalize_font_variant_numeric(
                 value)),)
+        else:
+            stated = ((name,
+                       normalize_font_variant_ligatures(
+                           value)),)
         for prop, reduced in stated:
             if not reduced:
                 continue
@@ -3030,20 +3172,61 @@ def _with_font_variant_numeric(emphasis: frozenset,
     return result
 
 
+def _stated_font_variant_ligatures(
+        emphasis: frozenset) -> str:
+    """The ligature setting an emphasis set carries,
+    or "". Extraction states at most one; a
+    hand-built set carrying several or an unusable
+    setting keeps only the first usable one in sorted
+    order, re-checked here so only an allowlisted
+    setting can ride — ``none`` among them, since
+    every ligature off is a showing of its own."""
+    settings = sorted(
+        setting for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(_LIGATURES_PREFIX)
+        for setting in [normalize_font_variant_ligatures(
+            entry[len(_LIGATURES_PREFIX):])]
+        if setting and setting != "normal")
+    return settings[0] if settings else ""
+
+
+def _with_font_variant_ligatures(emphasis: frozenset,
+                                 ligatures: str) -> frozenset:
+    """``emphasis`` with its ligature setting replaced
+    by a stated one ("" keeps the carried setting,
+    until a nested element states its own —
+    ``normal`` the stated reset back to the usual
+    joining, riding as no word; ``none`` every
+    ligature off, riding as stated)."""
+    reduced = normalize_font_variant_ligatures(ligatures)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(_LIGATURES_PREFIX)))
+    if reduced != "normal":
+        result = result | {f"{_LIGATURES_PREFIX}{reduced}"}
+    return result
+
+
 def _with_font_variant(emphasis: frozenset, caps: str,
-                       numeric: str) -> frozenset:
-    """``emphasis`` with its small caps and numeric
-    setting replaced by stated ones ("" keeps the
-    carried one of either, until a nested element
-    states its own — ``normal`` the stated reset
-    back to the usual casing/figures, riding as no
-    word)."""
+                       numeric: str,
+                       ligatures: str = "") -> frozenset:
+    """``emphasis`` with its small caps, numeric
+    setting, and ligature setting replaced by stated
+    ones ("" keeps the carried one of any, until a
+    nested element states its own — ``normal`` the
+    stated reset back to the usual casing, figures,
+    or joining, riding as no word)."""
     result = emphasis
     if caps in _FONT_VARIANT_CAPS:
         result = result - {"small-caps", "all-small-caps"}
         if caps != "normal":
             result = result | {caps}
-    return _with_font_variant_numeric(result, numeric)
+    result = _with_font_variant_numeric(result, numeric)
+    return _with_font_variant_ligatures(result, ligatures)
 
 # The only letter/word spacing a run may carry: a stated
 # positive length (the chapter heading tracked out by class,
@@ -3739,9 +3922,10 @@ class _CssAlignRule:
     longhands it resets together; it names no
     position), ``color``,
     ``text-transform``,
-    ``font-variant-caps``/``font-variant-numeric``
+    ``font-variant-caps``/``font-variant-numeric``/
+    ``font-variant-ligatures``
     (the ``font-variant`` shorthand expanded to the
-    two longhands it resets together),
+    three longhands it resets together),
     ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -3942,13 +4126,13 @@ def _parse_css_rules(text: str, order: int) -> list:
         stated.extend(_emphasis_declarations(declarations))
         # The font-variant longhands and shorthand are
         # read in declaration order the same way, the
-        # shorthand expanded to the caps and numeric
-        # longhands it resets together, so a later
-        # shorthand overrides an earlier longhand in
-        # the same block and a later longhand overrides
-        # the shorthand beside it; the rule keeps only
-        # the reduced caps word or canonical numeric
-        # keywords.
+        # shorthand expanded to the caps, numeric, and
+        # ligature longhands it resets together, so a
+        # later shorthand overrides an earlier longhand
+        # in the same block and a later longhand
+        # overrides the shorthand beside it; the rule
+        # keeps only the reduced caps word or canonical
+        # numeric/ligature keywords.
         stated.extend(
             _font_variant_declarations(declarations))
         # letter-spacing/word-spacing values are lengths, not
@@ -5203,28 +5387,29 @@ def _font_variant(style: str | None,
                   class_attr: str | None = None,
                   element_id: str | None = None) -> tuple:
     """An element's stated CSS font variant as the
-    (``font-variant-caps``, ``font-variant-numeric``)
-    pair it states — each "" when it states none this
-    reader honours, ``normal`` the stated reset —
-    under the same cascade as alignment. The
-    ``font-variant`` shorthand states the two
-    longhands together and resets the one it omits,
-    so declaration order decides between a shorthand
-    and a longhand beside it, inline and in a
-    stylesheet block alike (see
-    ``_font_variant_declarations``). Across the
+    (``font-variant-caps``, ``font-variant-numeric``,
+    ``font-variant-ligatures``) triple it states —
+    each "" when it states none this reader honours,
+    ``normal`` the stated reset — under the same
+    cascade as alignment. The ``font-variant``
+    shorthand states the three longhands together
+    and resets the ones it omits, so declaration
+    order decides between a shorthand and a longhand
+    beside it, inline and in a stylesheet block alike
+    (see ``_font_variant_declarations``). Across the
     inline style and the sheets, inline
     ``!important`` beats sheet ``!important`` beats
     inline beats sheet, per longhand. ``normal`` is
-    stated, not absent: it switches off small caps
-    or a numeric setting an enclosing element
-    stated."""
+    stated, not absent: it switches off small caps,
+    a numeric setting, or a ligature setting an
+    enclosing element stated."""
     inline = {prop: (value, important)
               for prop, value, important in
               _font_variant_declarations(style or "")}
     stated = []
     for prop in ("font-variant-caps",
-                 "font-variant-numeric"):
+                 "font-variant-numeric",
+                 "font-variant-ligatures"):
         inline_value, inline_important = inline.get(
             prop, ("", False))
         sheet, sheet_important = _sheet_value(
@@ -5243,7 +5428,7 @@ def _font_variant_caps(style: str | None,
                        rules: list | None = None, tag: str = "",
                        class_attr: str | None = None,
                        element_id: str | None = None) -> str:
-    """The caps half of ``_font_variant``."""
+    """The caps third of ``_font_variant``."""
     return _font_variant(
         style, rules, tag, class_attr, element_id)[0]
 
@@ -5253,9 +5438,19 @@ def _font_variant_numeric(style: str | None,
                           tag: str = "",
                           class_attr: str | None = None,
                           element_id: str | None = None) -> str:
-    """The numeric half of ``_font_variant``."""
+    """The numeric third of ``_font_variant``."""
     return _font_variant(
         style, rules, tag, class_attr, element_id)[1]
+
+
+def _font_variant_ligatures(style: str | None,
+                            rules: list | None = None,
+                            tag: str = "",
+                            class_attr: str | None = None,
+                            element_id: str | None = None) -> str:
+    """The ligature third of ``_font_variant``."""
+    return _font_variant(
+        style, rules, tag, class_attr, element_id)[2]
 
 
 def _stated_spacing(prop: str, style: str | None,
@@ -8230,7 +8425,7 @@ def _inline_flow(
         if visible:
             buffer.append(_SCENE_BREAK)
         return
-    caps, numeric = _font_variant(
+    caps, numeric, ligatures = _font_variant(
         element.get("style"), rules, tag,
         element.get("class"), element.get("id"))
     emphasis = _emphasis_for(
@@ -8299,6 +8494,7 @@ def _inline_flow(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
         numeric=numeric,
+        ligatures=ligatures,
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -8379,7 +8575,7 @@ def _cell_runs(element, images: list, href: str | None = None,
         if _local_name(node.tag) == "a":
             href = _link_href(node) or href
         node_tag = _local_name(node.tag)
-        caps, numeric = _font_variant(
+        caps, numeric, ligatures = _font_variant(
             node.get("style"), rules, node_tag,
             node.get("class"), node.get("id"))
         emphasis = _emphasis_for(
@@ -8448,6 +8644,7 @@ def _cell_runs(element, images: list, href: str | None = None,
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
             numeric=numeric,
+            ligatures=ligatures,
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -8533,8 +8730,9 @@ def _row_cells_xml(tr, images: list,
     # The row's own stated direction is inherited by its
     # cells, as in a browser; a cell stating its own wins.
     # A stated text colour on the row is inherited the
-    # same way, and a stated font variant (small caps
-    # and numeric setting together) likewise.
+    # same way, and a stated font variant (small caps,
+    # numeric setting, and ligature setting together)
+    # likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -9133,7 +9331,7 @@ def _blocks_from_xml(root: ElementTree.Element,
         # walked; only its own words and pictures are withheld.
         visible = _effective_visible(
             _element_visibility(element, rules), visible)
-        caps, numeric = _font_variant(
+        caps, numeric, ligatures = _font_variant(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id"))
         emphasis = _emphasis_for(
@@ -9219,6 +9417,7 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             numeric=numeric,
+            ligatures=ligatures,
             writing_mode=_writing_mode(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
@@ -10241,7 +10440,8 @@ class _TextHTMLParser(HTMLParser):
         # tt-upper/tt-lower/tt-capitalize/tt-none from a stated
         # text-transform, or fv-small-caps/fv-all-small-caps/
         # fv-normal from a stated font-variant small caps, or
-        # fvn-<setting> from a stated numeric setting.
+        # fvn-<setting> from a stated numeric setting, or
+        # fvl-<setting> from a stated ligature setting.
         self._emphasis_stack: list = []
         self._skip_depth = 0
         # Tags of the hidden subtree being skipped (display:
@@ -10922,7 +11122,9 @@ class _TextHTMLParser(HTMLParser):
         their own casing) and a stated font-variant small caps
         does the same (fv-normal switches it off) and a stated
         numeric setting likewise (fvn-<setting>, fvn-normal
-        the reset) and a stated
+        the reset) and a stated ligature setting likewise
+        (fvl-<setting>, fvl-normal the reset, fvl-none
+        every ligature off) and a stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
         and a stated direction replaces any inherited one
@@ -10968,6 +11170,9 @@ class _TextHTMLParser(HTMLParser):
                 result = result - {"upper", "lower", "capitalize"}
                 if kind != "tt-none":
                     result = result | {kind[3:]}
+            elif kind.startswith("fvl-"):
+                result = _with_font_variant_ligatures(
+                    result, kind[4:])
             elif kind.startswith("fvn-"):
                 result = _with_font_variant_numeric(
                     result, kind[4:])
@@ -11097,7 +11302,7 @@ class _TextHTMLParser(HTMLParser):
             values.get("class"), values.get("id"))
         if transform:
             self._emphasis_stack.append((tag, f"tt-{transform}"))
-        caps, numeric = _font_variant(
+        caps, numeric, ligatures = _font_variant(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))
         if caps:
@@ -11105,6 +11310,9 @@ class _TextHTMLParser(HTMLParser):
         if numeric:
             self._emphasis_stack.append(
                 (tag, f"fvn-{numeric}"))
+        if ligatures:
+            self._emphasis_stack.append(
+                (tag, f"fvl-{ligatures}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

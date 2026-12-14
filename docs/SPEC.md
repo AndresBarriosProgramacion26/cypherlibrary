@@ -789,12 +789,33 @@ returning the numbers to the usual figures;
 keyword, ``normal`` beside another keyword, and
 functional values are not read — an unread value states
 nothing while the numbers beside it still show with the
-setting already carried), the ``font-variant`` shorthand
-stating the caps and numeric longhands together and
-resetting the one it omits, declaration order and
+setting already carried), and a stated CSS
+``font-variant-ligatures`` (inline or stylesheet class
+under the same cascade; common/discretionary/historical
+ligatures and contextual alternates, each stated on or
+off — at most one from each pair, carried as
+``ligatures:<setting>`` on the run, links and table
+cells included, in canonical order however the book
+ordered them, shown as the one fixed declaration it
+names, no CSS text from the book kept; carried from a
+container around the prose until a nested element
+states its own and restored after it, a stated ``none``
+switching every ligature off and riding as stated, a
+stated ``normal`` returning the words to the usual
+joining; ``inherit``/``unset``/``initial``, a
+conflicting or duplicated keyword, ``normal`` or
+``none`` beside another keyword, and functional values
+are not read — an unread value states nothing while the
+words beside it still show with the setting already
+carried), the ``font-variant`` shorthand
+stating the caps, numeric, and ligature longhands
+together and resetting the ones it omits (``normal``
+alone stating ``normal`` for all three, ``none`` alone
+stating ligatures off with the other two reset),
+declaration order and
 ``!important`` deciding per longhand inline and in a
 stylesheet block alike, a shorthand naming another
-sub-property (ligatures, position, east-asian variants,
+sub-property (position, east-asian variants,
 the other caps values) stating nothing at all and its
 resetting of those sub-properties not modelled, and
 a stated CSS ``letter-spacing`` of a positive length

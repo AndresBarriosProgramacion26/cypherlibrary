@@ -783,11 +783,24 @@ that a work they care about has enough copies. Those are the product.
   class, same cascade; ``normal`` switches it off over
   inheritance; a conflicting, duplicated, or functional
   value not read) is shown the same way, as one
-  ``numeric:<setting>`` entry. The ``font-variant``
-  shorthand states the caps and the numeric setting
-  together and resets the one it omits, declaration order
+  ``numeric:<setting>`` entry. A stated CSS
+  ``font-variant-ligatures`` (the passage set without
+  ligatures, the display line with discretionary ones;
+  common/discretionary/historical ligatures and
+  contextual alternates, each stated on or off — at
+  most one from each pair, kept in canonical order
+  however the book ordered them; inline or stylesheet
+  class, same cascade; ``none`` is every ligature off,
+  carried as stated, ``normal`` switches it off over
+  inheritance; a conflicting, duplicated, or functional
+  value not read) is shown the same way, as one
+  ``ligatures:<setting>`` entry. The ``font-variant``
+  shorthand states the caps, the numeric setting, and
+  the ligature setting together and resets the ones it
+  omits (``none`` alone stating ligatures off with the
+  other two reset), declaration order
   and ``!important`` deciding per longhand; a shorthand
-  naming another sub-property (ligatures, position,
+  naming another sub-property (position,
   east-asian variants, the other caps values) states
   nothing at all, and its resetting of those
   sub-properties is not modelled. A stated CSS

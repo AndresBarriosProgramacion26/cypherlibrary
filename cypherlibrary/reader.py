@@ -77,6 +77,7 @@ from .epub_text import (
     normalize_emphasis_color,
     normalize_emphasis_position,
     normalize_emphasis_style,
+    normalize_font_variant_ligatures,
     normalize_font_variant_numeric,
     normalize_language_tag,
     normalize_text_color,
@@ -276,6 +277,8 @@ def _emphasized_html(escaped: str, emphasis: object,
     one ``text-color:<colour>`` entry whose colour
     re-validates as canonical, and at most one
     ``numeric:<setting>`` entry whose setting
+    re-validates as allowlisted, and at most one
+    ``ligatures:<setting>`` entry whose setting
     re-validates as allowlisted; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
@@ -668,6 +671,38 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="font-variant-numeric: '
             f'{numeric_settings[0]}">{escaped}</span>')
+    # A stated ligature setting is shown the same
+    # way, as the one fixed
+    # ``font-variant-ligatures`` declaration it names
+    # — the longhand, so showing it resets nothing
+    # else, and the small caps, the figures, and the
+    # letter joining compose as the book stated them.
+    # Extraction states at most one; a hand-built run
+    # carrying several gets the first usable one in
+    # sorted order, re-validated here to the
+    # allowlisted keywords in canonical form — a
+    # conflicting, duplicated, or hostile setting, and
+    # the ``normal`` reset, are never emitted, while
+    # ``none`` (every ligature off) is emitted as
+    # stated, so no CSS text from the book reaches
+    # the page.
+    ligature_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("ligatures:")
+        for setting in [
+            normalize_font_variant_ligatures(
+                entry[len("ligatures:"):])]
+        if setting and setting != "normal")
+    if ligature_settings:
+        escaped = (
+            '<span style="font-variant-ligatures: '
+            f'{ligature_settings[0]}">{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.
