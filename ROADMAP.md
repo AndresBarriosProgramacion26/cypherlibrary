@@ -1134,7 +1134,31 @@ that a work they care about has enough copies. Those are the product.
   governs column sizing where the browser
   applies it to the rebuilt table, and does
   not by itself size that table's columns
-  in the current layout. A
+  in the current layout.
+  A stated CSS ``border-spacing`` (how far apart
+  adjoining table cell borders sit when they are
+  kept separate; only one canonical bounded
+  length, or a horizontal and a vertical one,
+  read — px up to 512, em/rem up to 32, ch up to
+  64, or a unitless ``0``, the stated arity kept
+  even when both lengths are equal; inline or
+  stylesheet class, same cascade; ``0`` is the
+  initial value and rides unstated, stating it —
+  or ``initial`` — only resetting an inherited
+  value, while ``inherit``/``unset`` state
+  nothing and keep the enclosing value, as the
+  property inherits; a negative, over-bound,
+  unitless-nonzero, percentage, multiple,
+  quoted, or functional value not read) is shown
+  the same way, as one
+  ``border-spacing:<value>`` entry on the run
+  and the one fixed declaration it names — this
+  reader rebuilds tables with ``border-collapse:
+  collapse`` by default, where spacing has no
+  effect, and the carried value rides on the
+  run's span, so it does not space the rebuilt
+  table's cells in the current layout; no
+  spacing is invented. A
   stated CSS ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off

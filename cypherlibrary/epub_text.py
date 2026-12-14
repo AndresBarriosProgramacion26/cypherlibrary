@@ -592,7 +592,17 @@ class EpubEmphasis:
     only as that one allowlisted keyword;
     ``auto`` is the initial value and rides
     unstated, stating it only resetting a
-    carried value),
+    carried value), one
+    ``border-spacing:<value>`` entry for a
+    stated CSS ``border-spacing`` (how far
+    apart adjoining table cell borders sit
+    when they are kept separate — one
+    length, or a horizontal and a vertical
+    length — kept only as those one or two
+    canonical bounded lengths; ``0`` is the
+    initial value and rides unstated,
+    stating it only resetting an inherited
+    value),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -646,9 +656,10 @@ class EpubEmphasis:
     canonical bounded tab-size setting, the one
     allowlisted caption-side setting, the one
     allowlisted empty-cells setting, the one
-    allowlisted border-collapse setting, and
-    the one allowlisted table-layout setting
-    can ride
+    allowlisted border-collapse setting, the
+    one allowlisted table-layout setting, and
+    the one canonical bounded border-spacing
+    setting can ride
     here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -1131,6 +1142,44 @@ def _segment_text(segment) -> str:
 # and does not by itself size that table's
 # columns in the current layout; elsewhere
 # it changes nothing shown;
+# and a stated CSS ``border-spacing`` (how
+# far apart adjoining table cell borders
+# sit when they are kept separate) as one
+# ``border-spacing:<value>`` entry carrying
+# only one canonical bounded length, or a
+# horizontal and a vertical one — a length
+# in px (up to 512), em/rem (up to 32), or
+# ch (up to 64), or a unitless ``0``, a
+# leading ``+``/zeros and trailing fraction
+# zeros stripped and the unit lowercased
+# however the book cased it, the stated
+# arity kept (see
+# ``normalize_border_spacing``) — ``0`` is
+# the initial value, so it rides as no
+# entry at all and is read only as the
+# reset that takes an enclosing value away,
+# a stated ``initial`` stating that same
+# ``0`` again, as ``border-spacing``
+# inherits; ``inherit``/``unset`` state
+# nothing and keep the enclosing value, and
+# a negative or over-bound length, a
+# unitless nonzero length, a percentage,
+# more than two lengths, ``revert``, quoted
+# or functional values (``var()``,
+# ``calc()``, ``url()``), other units, and
+# vendor-prefixed spellings are not read:
+# an unread value states nothing, so the
+# words beside it still show with the value
+# already carried. The value only spaces
+# table cell borders the book itself states
+# — no spacing is invented — and this
+# reader rebuilds tables with
+# ``border-collapse: collapse`` by default,
+# where spacing has no effect, the carried
+# value riding on the run's span, so it
+# does not space the rebuilt table's cells
+# in the current layout; elsewhere it
+# changes nothing shown;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -2757,6 +2806,20 @@ def _clean_emphasis(emphasis) -> frozenset:
         cleaned = cleaned | {
             f"{_TABLE_LAYOUT_PREFIX}"
             f"{table_layout}"}
+    # At most one stated border-spacing
+    # setting rides a run, as its canonical
+    # ``border-spacing:<value>`` entry; a
+    # hand-built set carrying several or an
+    # unusable setting keeps only the first
+    # usable one, so nothing else can ride
+    # along. The initial ``0`` rides as no
+    # entry at all.
+    border_spacing = _stated_border_spacing(
+        frozenset(emphasis))
+    if border_spacing:
+        cleaned = cleaned | {
+            f"{_BORDER_SPACING_PREFIX}"
+            f"{border_spacing}"}
     return cleaned
 
 
@@ -2806,6 +2869,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   empty_cells: str = "",
                   border_collapse: str = "",
                   table_layout: str = "",
+                  border_spacing: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -2969,7 +3033,14 @@ def _emphasis_for(tag: str, current: frozenset,
     contents again; the property does not
     inherit, so the value rides only inside
     the element stating it, as ``float``
-    does), and a
+    does), and a stated CSS
+    ``border-spacing`` the same way (one or
+    two canonical bounded lengths space
+    adjoining table cell borders as stated,
+    replacing any enclosing value; ``0`` —
+    the initial value, ``initial`` stating
+    the same — takes the spacing away again,
+    as ``border-spacing`` inherits), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -3119,6 +3190,9 @@ def _emphasis_for(tag: str, current: frozenset,
     riding as no entry), ``table_layout`` is
     "", "auto", or "fixed" (``auto`` the
     stated reset, riding as no entry),
+    ``border_spacing`` is "" or one or two
+    canonical bounded lengths (``0`` the
+    stated reset, riding as no entry),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -3253,6 +3327,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if table_layout:
         result = _with_table_layout(
             result, table_layout)
+    if border_spacing:
+        result = _with_border_spacing(
+            result, border_spacing)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -4660,6 +4737,60 @@ _BORDER_COLLAPSE_PREFIX = "border-collapse:"
 # (documented limit).
 _TABLE_LAYOUT_VALUES = {"auto", "fixed"}
 _TABLE_LAYOUT_PREFIX = "table-layout:"
+# The only border spacing a run may carry:
+# how far apart adjoining table cell
+# borders sit when they are kept separate,
+# inline or by class, on the table, a cell,
+# a container, or an inline span, a nested
+# passage stating its own the same way, as
+# ``border-spacing`` inherits. Only a
+# bounded safe subset is read, reduced to
+# one canonical length (horizontal and
+# vertical alike) or two (horizontal then
+# vertical), the stated arity kept even
+# when both lengths are equal: a length in
+# px up to 512, em/rem up to 32, or ch up
+# to 64, or a unitless ``0`` — stated-value
+# bounds, so a wider stated spacing states
+# nothing rather than pushing cells across
+# the column. The canonical form strips a
+# leading ``+``/zeros and trailing fraction
+# zeros, lowercases the unit, and states a
+# zero length as plain ``0`` whatever unit
+# it carried, so nothing of the book's CSS
+# text itself reaches the page. ``0`` is
+# the initial value, so it rides as no
+# entry at all — it is read only as the
+# reset that takes an enclosing value away,
+# a stated ``initial`` stating that same
+# ``0`` again. ``inherit``/``unset`` state
+# nothing (the enclosing value is kept, as
+# the property inherits), and a negative or
+# over-bound length, a unitless nonzero
+# length, a percentage, more than two
+# lengths, ``revert``, quoted or functional
+# values (``var()``, ``calc()``,
+# ``url()``), other units, and
+# vendor-prefixed spellings are not read:
+# an unread value states nothing, so the
+# words beside it still show with the value
+# already carried. The value only spaces
+# table cell borders the book itself states
+# — no spacing is invented — and this
+# reader rebuilds tables with
+# ``border-collapse: collapse`` by default,
+# where spacing has no effect, the carried
+# value riding on the run's span, so it
+# does not space the rebuilt table's cells
+# in the current layout (documented limit).
+_BORDER_SPACING_PREFIX = "border-spacing:"
+_BORDER_SPACING_VALUE = re.compile(
+    r"^(\+?(?:\d+(?:\.\d+)?|\.\d+))"
+    r"(px|em|rem|ch)?$")
+_BORDER_SPACING_BOUNDS = {
+    None: 0.0, "px": 512.0, "em": 32.0,
+    "rem": 32.0, "ch": 64.0}
+
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
 # leading hyphen, then a letter or underscore, then
@@ -5264,6 +5395,60 @@ def normalize_table_layout(value: object) -> str:
                 if words[0] in _TABLE_LAYOUT_VALUES
                 else "")
     return ""
+
+def normalize_border_spacing(value: object) -> str:
+    """One stated border spacing reduced to
+    its canonical form — one bounded length
+    (``8px``, ``0.5em``, ``4ch``) or a
+    horizontal and a vertical one
+    (``8px 4px``), the stated arity kept
+    even when both are equal, a leading
+    ``+``/zeros and trailing fraction zeros
+    stripped and the unit lowercase however
+    the book cased it, a zero length stated
+    as plain ``0`` whatever unit it carried,
+    or ``0`` (the initial value, which a
+    stated ``initial`` also states, and an
+    all-zero pair stating the same) — or ""
+    when it states nothing this reader
+    honours (a negative or over-bound
+    length, a unitless nonzero length, a
+    percentage, another unit, more than two
+    lengths, and ``inherit``/``unset``
+    included). The reader shares this
+    re-check before emitting a spacing, so a
+    hand-built run can only ever produce a
+    canonical bounded one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["initial"]:
+        return "0"
+    if not words or len(words) > 2:
+        return ""
+    lengths = []
+    for word in words:
+        match = _BORDER_SPACING_VALUE.fullmatch(word)
+        if match is None:
+            return ""
+        amount = float(match.group(1))
+        unit = match.group(2)
+        if not amount <= _BORDER_SPACING_BOUNDS[unit]:
+            return ""
+        if amount == 0:
+            lengths.append("0")
+            continue
+        whole, _, fraction = (
+            match.group(1).lstrip("+").partition("."))
+        whole = whole.lstrip("0") or "0"
+        fraction = fraction.rstrip("0")
+        number = (f"{whole}.{fraction}"
+                  if fraction else whole)
+        lengths.append(f"{number}{unit}")
+    if all(length == "0" for length in lengths):
+        return "0"
+    return " ".join(lengths)
+
 
 def _text_wrap_shorthand_pair(value: str) -> tuple:
     """One ``text-wrap`` shorthand value reduced
@@ -6460,6 +6645,54 @@ def _with_table_layout(
             f"{_TABLE_LAYOUT_PREFIX}{reduced}"}
     return result
 
+
+def _stated_border_spacing(
+        emphasis: frozenset) -> str:
+    """The border spacing an emphasis set
+    carries, or "". Extraction states at
+    most one; a hand-built set carrying
+    several or an unusable value keeps only
+    the first usable one in sorted order,
+    re-checked here so only a canonical
+    bounded spacing can ride. The initial
+    ``0`` is no value at all here: it rides
+    unstated."""
+    values = sorted(
+        value for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(
+            _BORDER_SPACING_PREFIX)
+        for value in [normalize_border_spacing(
+            entry[len(_BORDER_SPACING_PREFIX):])]
+        if value and value != "0")
+    return values[0] if values else ""
+
+
+def _with_border_spacing(
+        emphasis: frozenset, value: str) -> frozenset:
+    """``emphasis`` with its border spacing
+    replaced by a stated one ("" keeps the
+    carried value, until a nested element
+    states its own — ``0``, the initial
+    value a stated ``initial`` also states,
+    the stated reset back to no spacing,
+    riding as no entry, and a stated spacing
+    riding as stated, so a cell stated back
+    to ``0`` inside a table stated with
+    spacing keeps its own closeness)."""
+    reduced = normalize_border_spacing(value)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _BORDER_SPACING_PREFIX)))
+    if reduced != "0":
+        result = result | {
+            f"{_BORDER_SPACING_PREFIX}{reduced}"}
+    return result
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -7200,7 +7433,8 @@ class _CssAlignRule:
     ``ruby-position``, ``ruby-align``,
     ``tab-size``, ``caption-side``,
     ``empty-cells``, ``border-collapse``,
-    ``table-layout``, ``letter-spacing``,
+    ``table-layout``, ``border-spacing``,
+    ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
     ``hyphens``, ``overflow-wrap`` (the legacy
@@ -7383,8 +7617,8 @@ def _parse_css_rules(text: str, order: int) -> list:
         # colour, underline-offset, underline-position,
         # ruby-position, ruby-align, tab-size,
         # caption-side, empty-cells,
-        # border-collapse, and table-layout
-        # longhands likewise:
+        # border-collapse, table-layout, and
+        # border-spacing longhands likewise:
         # their values are not single
         # allowlisted words (``initial`` states
         # the initial position, alignment, size,
@@ -7395,8 +7629,9 @@ def _parse_css_rules(text: str, order: int) -> list:
         # bucketed thickness step, the canonical colour,
         # the canonical offset, the canonical position,
         # the canonical alignment, the canonical
-        # bounded tab size, the canonical side, or
-        # the canonical value.
+        # bounded tab size, the canonical side,
+        # the canonical value, or the canonical
+        # bounded border spacing.
         # The emphasis-mark longhands and shorthand are
         # read in declaration order below, the shorthand
         # expanded to the style and colour longhands it
@@ -7428,7 +7663,9 @@ def _parse_css_rules(text: str, order: int) -> list:
                 ("border-collapse",
                  normalize_border_collapse),
                 ("table-layout",
-                 normalize_table_layout)):
+                 normalize_table_layout),
+                ("border-spacing",
+                 normalize_border_spacing)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
@@ -9210,6 +9447,29 @@ def _table_layout(
     return _cascaded_decoration(
         style, "table-layout",
         normalize_table_layout, rules, tag,
+        class_attr, element_id)
+
+
+def _border_spacing(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``border-spacing``, reduced to one or
+    two canonical bounded lengths, "0", or
+    "" when it states none this reader
+    honours, under the same cascade as
+    alignment. ``0`` (and ``initial``, the
+    same value) is stated, not absent: it is
+    the reset, replacing a spacing an
+    enclosing element stated, as
+    ``border-spacing`` inherits;
+    ``inherit``/``unset`` state nothing, so
+    the enclosing value is kept."""
+    return _cascaded_decoration(
+        style, "border-spacing",
+        normalize_border_spacing, rules, tag,
         class_attr, element_id)
 
 def _stated_spacing(prop: str, style: str | None,
@@ -12306,6 +12566,9 @@ def _inline_flow(
         table_layout=_table_layout(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        border_spacing=_border_spacing(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -12508,6 +12771,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             table_layout=_table_layout(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            border_spacing=_border_spacing(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -12609,8 +12875,9 @@ def _row_cells_xml(tr, images: list,
     # ruby-align setting, a stated tab-size
     # setting, a stated caption-side setting, a
     # stated empty-cells setting, a stated
-    # border-collapse setting, and a stated
-    # table-layout setting likewise.
+    # border-collapse setting, a stated
+    # table-layout setting, and a stated
+    # border-spacing setting likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -12677,6 +12944,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_table_layout(
         emphasis, _table_layout(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_border_spacing(
+        emphasis, _border_spacing(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -12837,8 +13108,9 @@ def _table_parts_xml(table,
         # text-rendering setting, ruby-position
         # setting, ruby-align setting, tab-size
         # setting, caption-side setting,
-        # empty-cells setting, or border-collapse
-        # setting) on the
+        # empty-cells setting, border-collapse
+        # setting, or border-spacing setting)
+        # on the
         # table, a section, or a wrapper is inherited
         # by the rows and cells inside it, as in a
         # browser; a stated table-layout setting
@@ -12915,6 +13187,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_table_layout(
             current, _table_layout(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_border_spacing(
+            current, _border_spacing(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -13485,6 +13761,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             table_layout=_table_layout(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            border_spacing=_border_spacing(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -15249,7 +15528,10 @@ class _TextHTMLParser(HTMLParser):
         bordercollapse-separate the reset), a
         stated table-layout likewise
         (tablelayout-<value>,
-        tablelayout-auto the reset), and a
+        tablelayout-auto the reset), a stated
+        border-spacing likewise
+        (borderspacing-<value>,
+        borderspacing-0 the reset), and a
         stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -15347,6 +15629,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("tablelayout-"):
                 result = _with_table_layout(
                     result, kind[12:])
+            elif kind.startswith("borderspacing-"):
+                result = _with_border_spacing(
+                    result, kind[14:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -15610,6 +15895,13 @@ class _TextHTMLParser(HTMLParser):
             self._emphasis_stack.append(
                 (tag,
                  f"tablelayout-{table_layout}"))
+        border_spacing = _border_spacing(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if border_spacing:
+            self._emphasis_stack.append(
+                (tag,
+                 f"borderspacing-{border_spacing}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

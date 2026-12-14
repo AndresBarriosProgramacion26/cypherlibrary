@@ -94,6 +94,7 @@ from .epub_text import (
     normalize_caption_side,
     normalize_empty_cells,
     normalize_border_collapse,
+    normalize_border_spacing,
     normalize_table_layout,
     normalize_tab_size,
     normalize_text_color,
@@ -340,7 +341,11 @@ def _emphasized_html(escaped: str, emphasis: object,
     most one ``border-collapse:<value>`` entry
     whose value re-validates as allowlisted, and
     at most one ``table-layout:<value>`` entry
-    whose value re-validates as allowlisted;
+    whose value re-validates as allowlisted,
+    and at most one
+    ``border-spacing:<value>`` entry whose
+    value re-validates as canonical and
+    bounded;
     this checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -1456,6 +1461,47 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="table-layout: '
             f'{table_layout_settings[0]}">'
+            f'{escaped}</span>')
+    # A stated border spacing is shown the
+    # same way, as the one fixed
+    # ``border-spacing`` declaration it names,
+    # composing with every other stated
+    # setting as the book stated them.
+    # Extraction states at most one; a
+    # hand-built run carrying several gets
+    # the first usable one in sorted order,
+    # re-validated here to the canonical
+    # bounded length or pair however it was
+    # cased — a multiple or hostile kind is
+    # never emitted; ``0`` is the initial
+    # value and needs no declaration, so a
+    # forged ``0``/``initial`` marker emits
+    # nothing either, and no CSS text from
+    # the book reaches the page. It only
+    # spaces table cell borders the book
+    # states; this reader rebuilds tables
+    # with ``border-collapse: collapse`` by
+    # default, where spacing has no effect,
+    # and the declaration rides on the run's
+    # span, so it does not space the rebuilt
+    # table's cells in the current layout.
+    border_spacing_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("border-spacing:")
+        for setting in [
+            normalize_border_spacing(
+                entry[len("border-spacing:"):])]
+        if setting and setting != "0")
+    if border_spacing_settings:
+        escaped = (
+            '<span style="border-spacing: '
+            f'{border_spacing_settings[0]}">'
             f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that

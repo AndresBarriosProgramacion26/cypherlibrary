@@ -505,7 +505,8 @@ says plainly which is which.
   ``ruby-position``/``ruby-align``/
   ``tab-size``/``caption-side``/
   ``empty-cells``/``border-collapse``/
-  ``table-layout``/``letter-spacing``/
+  ``table-layout``/``border-spacing``/
+  ``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
   ``font-family``/
@@ -572,7 +573,8 @@ says plainly which is which.
   ``caption-side:<side>``,
   ``empty-cells:<value>``,
   ``border-collapse:<value>``,
-  ``table-layout:<value>``, ``lang:<tag>``}
+  ``table-layout:<value>``,
+  ``border-spacing:<value>``, ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -1085,6 +1087,32 @@ says plainly which is which.
   browser applies it to the rebuilt table,
   and does not by itself size that table's
   columns in the current layout),
+  and ``border-spacing`` declarations reduced to
+  the one canonical bounded length, or a
+  horizontal and a vertical one — px up to 512,
+  em/rem up to 32, ch up to 64, or a unitless
+  ``0``, the stated arity kept even when both
+  lengths are equal — however the book cased or
+  padded it (``0`` — the initial value, a stated
+  ``initial`` stating the same — riding unstated
+  as the reset and a stated spacing riding as
+  stated over inheritance, ``inherit``/``unset``
+  stating nothing and keeping the enclosing
+  value; a negative, over-bound, or
+  unitless-nonzero length, a percentage, more
+  than two lengths, ``revert``, quoted and
+  functional values, and vendor-prefixed
+  spellings not read, an unread value stating
+  nothing while the words beside it still show;
+  the reader re-validates the value and emits
+  only the one fixed declaration it names, so a
+  forged marker value never reaches the page;
+  this reader rebuilds tables with
+  ``border-collapse: collapse`` by default,
+  where spacing has no effect, and the carried
+  value rides on the run's span, so it does not
+  space the rebuilt table's cells in the current
+  layout; no spacing is invented),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and

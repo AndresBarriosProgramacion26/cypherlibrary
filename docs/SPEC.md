@@ -1345,6 +1345,37 @@ value rides on the run's span, so a stated
 the browser applies it to the rebuilt
 table, and does not by itself size that
 table's columns in the current layout),
+and a stated CSS ``border-spacing`` (inline or
+stylesheet class under the same cascade; how far
+apart adjoining table cell borders sit when they
+are kept separate — only one canonical bounded
+length, or a horizontal and a vertical one,
+read: px up to 512, em/rem up to 32, ch up to
+64, or a unitless ``0``, the stated arity kept
+even when both lengths are equal — carried as
+``border-spacing:<value>`` on the run, links and
+table cells included, shown as the one fixed
+declaration it names, no CSS text from the book
+kept; carried from a container around the prose
+until a nested element states its own and
+restored after it, a stated ``0`` — the initial
+value, a stated ``initial`` stating the same —
+riding unstated as the reset back to no spacing
+and a stated spacing riding as stated over
+inheritance, while ``inherit``/``unset`` state
+nothing and keep the enclosing value; a
+negative, over-bound, or unitless-nonzero
+length, a percentage, more than two lengths,
+``revert``, quoted and functional values, and
+vendor-prefixed spellings are not read — an
+unread value states nothing while the words
+beside it still show with the value already
+carried; this reader rebuilds tables with
+``border-collapse: collapse`` by default, where
+spacing has no effect, and the carried value
+rides on the run's span, so it does not space
+the rebuilt table's cells in the current layout;
+no spacing is invented),
 and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
