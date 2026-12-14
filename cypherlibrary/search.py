@@ -22,8 +22,11 @@ exception, since it is the signature's own key.
 from __future__ import annotations
 
 import re
+import threading
 import unicodedata
+from collections import OrderedDict
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 from .catalog import CatalogRecord
 
@@ -35,6 +38,30 @@ _HEX = re.compile(r"[0-9a-f]+")
 MIN_CURATOR_PREFIX = 8
 MAX_FILTER_VALUES = 32
 MAX_FILTER_LENGTH = 200
+# Bounds for the in-memory catalog-search cache below. A sync may
+# carry 100,000 records, so the entry bound covers a whole synced
+# catalog of ordinary records; the character bound is what actually
+# caps memory when records carry near-maximum fields (a 2,000-char
+# title and author plus 64 tags of 200 chars each). Past either
+# bound the least recently used entries are evicted and simply
+# re-tokenized on their next search.
+MAX_CACHED_SEARCH_RECORDS = 131_072
+MAX_CACHED_SEARCH_CHARS = 32_000_000
+
+_COMBINING_TABLE: dict[int, None] | None = None
+_ASTRAL = re.compile(r"[^\u0000-\uffff]")
+
+
+def _combining_table() -> dict[int, None]:
+    """Translation table deleting every BMP combining mark, built
+    once on first use so importing this module stays cheap."""
+    global _COMBINING_TABLE
+    table = _COMBINING_TABLE
+    if table is None:
+        table = {code: None for code in range(0x10000)
+                 if unicodedata.combining(chr(code))}
+        _COMBINING_TABLE = table
+    return table
 
 
 def _fold(text: str) -> str:
@@ -47,11 +74,102 @@ def _fold(text: str) -> str:
         # most of them take this path.
         return text.lower()
     decomposed = unicodedata.normalize("NFKD", text.lower())
-    return "".join(c for c in decomposed if not unicodedata.combining(c))
+    # Deleting combining marks through a translation table is the
+    # same filter as checking unicodedata.combining per character,
+    # at C speed: catalog fields are untrusted and may carry
+    # thousands of accented characters per record, and a per-
+    # character Python loop made one search over a few hundred
+    # near-maximum records cost most of a second, every time.
+    folded = decomposed.translate(_combining_table())
+    if _ASTRAL.search(folded):
+        # Combining marks above the BMP are not in the table; they
+        # are rare enough to filter the slow way when present.
+        folded = "".join(c for c in folded
+                         if not unicodedata.combining(c))
+    return folded
 
 
 def _tokens(text: str) -> list[str]:
     return _TOKEN.findall(_fold(text))
+
+
+class _RecordParts(NamedTuple):
+    """One record prepared for searching: each weighted field as its
+    distinct folded words joined by spaces, and the folded tag set.
+    A query token contains
+    no space, so ``token in joined`` is true exactly when the token
+    appears inside one of the field's words — the same match the
+    word-by-word scan made, answered by one substring search."""
+
+    fields: tuple[tuple[int, str], ...]
+    folded_tags: frozenset[str]
+    chars: int
+
+
+def _joined(words: list[str]) -> str:
+    # Distinct words only: a repeated word cannot change whether a
+    # token matches, and a hostile record repeating one word
+    # thousands of times must not make every search scan them all.
+    return " ".join(dict.fromkeys(words))
+
+
+def _build_parts(record: CatalogRecord) -> _RecordParts:
+    fields = (
+        (5, _joined(_tokens(record.title))),
+        (3, _joined(_tokens(record.author))),
+        (2, _joined([t for tag in record.tags for t in _tokens(tag)])),
+        (1, _joined(_tokens(" ".join([
+            record.language, record.format, record.edition,
+            record.isbn, record.doi, str(record.year or ""),
+        ])))),
+    )
+    folded_tags = frozenset(_fold(tag) for tag in record.tags)
+    chars = (sum(len(text) for _, text in fields)
+             + sum(len(tag) for tag in folded_tags))
+    return _RecordParts(fields, folded_tags, chars)
+
+
+# Prepared records, keyed by the exact field values they were built
+# from, so a mutated or corrected record can never be searched as
+# its earlier self. The key holds references to the record's own
+# strings (whose hashes Python caches), not copies. Derived data
+# only: never persisted, synced, or trusted for anything but speed.
+_PARTS_CACHE: OrderedDict[tuple, _RecordParts] = OrderedDict()
+_PARTS_CACHE_CHARS = 0
+_PARTS_CACHE_LOCK = threading.Lock()
+
+
+def _record_parts(record: CatalogRecord) -> _RecordParts:
+    global _PARTS_CACHE_CHARS
+    try:
+        key = (record.title, record.author, tuple(record.tags),
+               record.language, record.format, record.edition,
+               record.isbn, record.doi, record.year)
+        hash(key)
+    except TypeError:
+        # Unhashable field values (a record that never passed
+        # validation): prepare it directly, cache nothing.
+        return _build_parts(record)
+    with _PARTS_CACHE_LOCK:
+        parts = _PARTS_CACHE.get(key)
+        if parts is not None:
+            _PARTS_CACHE.move_to_end(key)
+            return parts
+    parts = _build_parts(record)
+    if parts.chars > MAX_CACHED_SEARCH_CHARS:
+        return parts
+    with _PARTS_CACHE_LOCK:
+        existing = _PARTS_CACHE.get(key)
+        if existing is not None:
+            _PARTS_CACHE.move_to_end(key)
+            return existing
+        _PARTS_CACHE[key] = parts
+        _PARTS_CACHE_CHARS += parts.chars
+        while (len(_PARTS_CACHE) > MAX_CACHED_SEARCH_RECORDS
+               or _PARTS_CACHE_CHARS > MAX_CACHED_SEARCH_CHARS):
+            _, evicted = _PARTS_CACHE.popitem(last=False)
+            _PARTS_CACHE_CHARS -= evicted.chars
+    return parts
 
 
 def _clean_values(values: list[str] | tuple[str, ...], label: str) -> tuple[str, ...]:
@@ -126,6 +244,14 @@ class SearchFilters:
                 "curator filter must be a curator public key or its "
                 f"first {MIN_CURATOR_PREFIX}+ hex characters")
         object.__setattr__(self, "curator", curator)
+        # Folded once here, not once per record examined: matches()
+        # runs over the whole catalog, and rebuilding the wanted-tag
+        # set and re-tokenizing the author filter for every record
+        # made a filtered search pay that work catalog-size times.
+        object.__setattr__(self, "_folded_tags",
+                           frozenset(_fold(tag) for tag in self.tags))
+        object.__setattr__(self, "_author_tokens",
+                           tuple(_tokens(self.author)))
 
     @property
     def active(self) -> bool:
@@ -142,13 +268,15 @@ class SearchFilters:
                 not in self.formats:
             return False
         if self.tags:
-            wanted = {_fold(tag) for tag in self.tags}
-            if not wanted & {_fold(tag) for tag in record.tags}:
+            if not self._folded_tags & _record_parts(record).folded_tags:
                 return False
         if self.author:
-            author_tokens = _tokens(record.author)
-            if not all(any(token in word for word in author_tokens)
-                       for token in _tokens(self.author)):
+            # fields[1] is the author field's joined distinct words;
+            # a token has no space, so substring search over the
+            # joined text matches inside a word exactly as before.
+            author_text = _record_parts(record).fields[1][1]
+            if not all(token in author_text
+                       for token in self._author_tokens):
                 return False
         if self.year_from is not None or self.year_to is not None:
             # A record with no stated year is not inside any range:
@@ -194,22 +322,20 @@ def search_records(
         if not query_tokens:
             scored.append((0, record.title.lower(), record))
             continue
-        fields = [
-            (5, _tokens(record.title)),
-            (3, _tokens(record.author)),
-            (2, [t for tag in record.tags for t in _tokens(tag)]),
-            (1, _tokens(" ".join([
-                record.language, record.format, record.edition,
-                record.isbn, record.doi, str(record.year or ""),
-            ]))),
-        ]
+        # Prepared once per distinct record content and cached
+        # (bounded, see _record_parts): re-folding and
+        # re-tokenizing every title, author, and tag on every
+        # search made a large catalog cost seconds per query in
+        # the reader, repeatably, with nothing learned between
+        # searches.
+        parts = _record_parts(record)
         score = 0
         matched_all = True
         for token in query_tokens:
             best = 0
-            for weight, words in fields:
-                if any(token in word for word in words):
-                    best = max(best, weight)
+            for weight, text in parts.fields:
+                if weight > best and token in text:
+                    best = weight
             if best == 0:
                 matched_all = False
                 break

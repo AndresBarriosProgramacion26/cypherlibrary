@@ -457,6 +457,28 @@ audit — that remains a v1.0 roadmap item.
   read the key and forge entries, as they can replace any state
   file — the MAC stops an index arriving without this shelf's key
   from attributing words to its books.
+- **Every catalog search re-tokenized the whole catalog
+  (catalog-search hardening, 2026-12-13).** Search prepared nothing
+  between queries: each call re-folded and re-tokenized every
+  title, author, and tag, and a tag/author filter rebuilt its
+  wanted set and re-tokenized itself once per record examined.
+  Reproduced inside the catalog caps: 300 records with
+  near-maximum accented fields cost ~0.6s per search and an
+  ordinary 20,000-record catalog ~0.7s, identical on every repeat
+  in the reader. Fix: prepared record parts (distinct folded words
+  per weighted field, folded tag set) are cached in memory,
+  bounded at 131,072 records and 32M characters with LRU eviction
+  and keyed by the exact field values, so a corrected record is
+  never searched as its earlier self; matching is substring search
+  over joined distinct words (a token has no space, so it matches
+  inside a word exactly as the word scan did — pinned by a
+  differential test); filters fold their own values once; accent
+  folding deletes combining marks via a translation table instead
+  of a per-character Python loop. Repeat searches over the same
+  catalogs now cost milliseconds to ~0.1s. Remaining: the first
+  search over a catalog still pays to prepare it, and a catalog
+  whose prepared form exceeds the character bound re-prepares its
+  evicted tail each time — bounded and proportional, not free.
 - **One oversized TXT outran the full-text scan budget (scan
   hardening, 2026-12-13).** The 20M-character budget was checked
   only between works, so a single TXT inside the 64 MiB per-work

@@ -907,7 +907,14 @@ that a work they care about has enough copies. Those are the product.
   matches no year range, and malformed filters are reported as
   errors instead of looking like an empty library. Honest limit:
   facet fields are curator-asserted claims — only the curator key
-  is proven by the signature. Persistent full-text index done
+  is proven by the signature. Catalog-search hardening
+  (2026-12-13): prepared records are cached in memory (bounded by
+  entries and characters, keyed by exact field values) and filters
+  fold their own values once, instead of every search re-folding
+  and re-tokenizing the whole catalog — a few hundred
+  near-maximum accented records, or an ordinary 20,000-record
+  catalog, previously cost most of a second per query, paid again
+  identically on every repeat. Persistent full-text index done
   (2026-12-12): extracted segments are cached in
   `fulltext_index.json` beside the node's state (2,000 works / 20M
   characters, oldest evicted, 64 MiB file cap on load) so repeat

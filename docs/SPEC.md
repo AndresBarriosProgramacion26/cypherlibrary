@@ -428,7 +428,19 @@ with no stated year matches no year range. Malformed filters
 (backwards range, short/non-hex curator, empty value) are errors
 reported to the searcher, not empty results. Facet fields are
 curator-asserted metadata; only the curator key is proven by the
-signature.
+signature. Prepared catalog records (each weighted field's distinct
+folded words, the folded tag set) are cached in memory only —
+bounded at 131,072 records and 32M characters, least recently used
+evicted, keyed by the exact field values they were built from so a
+corrected record is never searched as its earlier self — because
+re-folding and re-tokenizing every title, author, and tag on every
+search made a large catalog cost seconds per reader query,
+repeatably. Filters fold their own tag/author values once when
+built, not once per record examined. The cache is derived data:
+never persisted, synced, or bundled, and eviction loses only
+speed. Honest limit: the first search over a catalog still pays to
+prepare it, and a catalog whose prepared form exceeds the
+character bound re-prepares its evicted tail on each search.
 
 ## 8. The local reader
 
