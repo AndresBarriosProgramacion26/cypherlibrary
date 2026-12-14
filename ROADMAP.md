@@ -43,7 +43,7 @@ text-align-last/columns/font-stretch/hyphens/
 overflow-wrap/word-break/
 text-decoration-style/text-decoration-thickness/
 text-decoration-color/text-decoration-skip-ink/
-language/
+text-underline-offset/language/
 writing-mode/text-orientation/text-combine-upright
 reading
 that keeps pull quotes beside the prose, the heading
@@ -95,7 +95,15 @@ colour and functional colours are not read, a stated
 through descenders instead of breaking around them
 while a nested ``auto`` returns them to the usual
 breaking and ``all``/``inherit``/``unset`` and
-functional values are not read, the
+functional values are not read, a stated
+``text-underline-offset`` keeping the underline at
+the book's stated distance from the words — a length
+or percentage converted approximately to em, rounded
+to the nearest hundredth, and kept only between
+-0.5em and 1em — while a nested ``auto`` returns it
+to the usual distance and a stated offset beyond the
+bound, ``inherit``/``unset``, and functional values
+are not read, the
 read page
 stating the work's catalog language — when the records
 agree on a usable tag — and a passage stating its own
@@ -569,6 +577,33 @@ that a work they care about has enough copies. Those are the product.
   value states nothing while the line beside it still
   shows — and the ``text-decoration`` shorthand names
   no skip-ink choice, so it states nothing about it.
+  Underline offset done (2026-12-14): a stated CSS
+  ``text-underline-offset`` (inline or stylesheet
+  class under the same cascade) keeps the book's
+  underline at its stated distance from the words,
+  reduced to one canonical bounded em value — a
+  length in em/rem/px/pt or a percentage converted
+  approximately to em (px against a 16px base, pt at
+  4/3px, a percentage of the font size), rounded to
+  the nearest hundredth, and kept only between
+  -0.5em and 1em inclusive, a negative offset
+  honoured within that bound as CSS allows — carried
+  as ``decoration-underline-offset:<offset>`` and
+  shown as the one fixed declaration it names on the
+  element carrying the line, composing with a stated
+  style, thickness, colour, and skip-ink choice; a
+  nested stated offset replaces an enclosing one and
+  ``auto`` returns the words to the usual distance,
+  while a stated offset beyond either bound,
+  unitless nonzero, ``from-font``,
+  ``inherit``/``unset``/``initial``, functional
+  values (``calc()``/``var()``/``url()``), non-finite
+  amounts, and vendor-prefixed spellings are not
+  read — an unread value states nothing while the
+  line beside it still shows — and the
+  ``text-decoration`` shorthand names no offset, so
+  it states nothing about it. The stated distance
+  itself is approximated, never kept exactly.
   ``<mark>``
   (highlighted text) and ``<q>`` (an inline quotation) keep
   their meaning the same way, as the allowlisted words

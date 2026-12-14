@@ -604,8 +604,36 @@ and vendor-prefixed spellings are not read — an unread
 value states nothing while the line beside it still
 shows; the choice shows only where a line is drawn,
 and the ``text-decoration`` shorthand names no
-skip-ink choice, so it states nothing about it), and a
-stated CSS
+skip-ink choice, so it states nothing about it), a
+stated CSS ``text-underline-offset`` (inline or
+stylesheet class under the same cascade; a stated
+length in em/rem/px/pt or percentage converted
+approximately to em — px against a 16px base, pt at
+4/3px, a percentage of the font size — rounded to
+the nearest hundredth and kept only between -0.5em
+and 1em inclusive, a negative offset honoured within
+that bound as CSS allows, a unitless zero carried as
+``0em``; carried as
+``decoration-underline-offset:<offset>`` on the run,
+links and table cells included, shown as the one
+fixed declaration it names on the element carrying
+the line, composing with a stated style, thickness,
+colour, and skip-ink choice, no CSS text from the
+book kept; carried from a container around the prose
+until a nested element states its own and restored
+after it, ``auto`` stated, not absent, returning
+words an enclosing element set at a stated distance
+to the usual distance; a stated offset beyond either
+bound, unitless nonzero, ``from-font``,
+``inherit``/``unset``/``initial``, functional values
+(``calc()``/``var()``/``url()`` and the rest),
+non-finite amounts, and vendor-prefixed spellings
+are not read — an unread value states nothing while
+the line beside it still shows; the offset shows
+only where an underline is drawn, the stated
+distance is approximated never kept exactly, and the
+``text-decoration`` shorthand names no offset, so it
+states nothing about it), and a stated CSS
 ``vertical-align`` of ``super``/``sub``/``baseline`` (inline or
 stylesheet class, same cascade as alignment; lengths,
 percentages, and table-cell values are not read; a stated

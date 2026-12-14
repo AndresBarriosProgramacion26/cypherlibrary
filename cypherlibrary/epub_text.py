@@ -353,7 +353,13 @@ class EpubEmphasis:
     ``text-decoration-skip-ink: none`` (the line drawn
     through descenders instead of breaking around them; a
     stated ``auto`` is the usual breaking again and rides
-    as no word), ``upper``/``lower``/
+    as no word), one
+    ``decoration-underline-offset:<offset>`` entry for a
+    stated CSS ``text-underline-offset`` (how far below
+    the words the book sets its underline, kept only as
+    a canonical bounded em value; a stated ``auto`` is
+    the usual distance again and rides as no word),
+    ``upper``/``lower``/
     ``capitalize`` for a stated CSS ``text-transform``, and
     ``small-caps``/``all-small-caps`` for a stated CSS
     ``font-variant``/``font-variant-caps``, ``spaced`` for a
@@ -385,8 +391,9 @@ class EpubEmphasis:
     ``lang:<tag>``
     entry for a stated language (``lang``/``xml:lang``),
     combined when nested. Only the allowlisted words, the
-    one normalized language tag, and the one canonical
-    decoration colour can ride here — the book's
+    one normalized language tag, the one canonical
+    decoration colour, and the one canonical underline
+    offset can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
 
@@ -1058,6 +1065,131 @@ def _with_decoration_skip_ink(emphasis: frozenset,
     return emphasis
 
 
+# The only underline offset a run may carry. A book
+# states ``text-underline-offset: 0.2em`` (the underline
+# set clear of descenders, or drawn closer with a small
+# negative offset) beside its underline, inline or by
+# class, on a container, a paragraph, or an inline span,
+# and a nested passage states its own the same way.
+# Only a bounded safe subset is read, reduced to one
+# canonical em value: a length in em/rem/px/pt or a
+# percentage (of the font size, as CSS states it),
+# converted approximately to em (px against a 16px
+# base, pt at 4/3 px), rounded to the nearest
+# hundredth, and kept only between -0.5em and 1em
+# inclusive — CSS allows a negative offset, so one is
+# honoured within that bound, while a stated offset
+# beyond either bound states nothing rather than
+# moving the line across the neighbouring text. A
+# unitless value is read only for zero, as CSS allows.
+# ``auto`` is the distance every underline starts at,
+# so it rides as no word at all — it is read only as
+# the reset that takes an enclosing offset away, as
+# ``auto`` resets the thickness and the skip-ink
+# choice. Functional values (``calc()``, ``var()``,
+# ``url()``), ``from-font`` (a thickness/position
+# value, not an offset), ``inherit``/``unset``/
+# ``initial``, non-finite amounts, and vendor-prefixed
+# spellings are not read: an unread value states
+# nothing, so the line beside it still shows at the
+# offset already carried. The ``text-decoration``
+# shorthand names no offset, so it states nothing
+# about it either. The offset only shows where an
+# underline is drawn, but it is carried wherever
+# stated, as the style, thickness, colour, and
+# skip-ink choice are.
+_UNDERLINE_OFFSET_PREFIX = "decoration-underline-offset:"
+_UNDERLINE_OFFSET_LENGTH = re.compile(
+    r"^([+-]?(?:\d+(?:\.\d+)?|\.\d+))(px|em|rem|pt|%)?$")
+_UNDERLINE_OFFSET_MIN_EM = -0.5
+_UNDERLINE_OFFSET_MAX_EM = 1.0
+
+
+def normalize_underline_offset(value: object) -> str:
+    """One stated underline offset reduced to its
+    canonical form — ``auto`` (the reset) or a bounded
+    em value rounded to the nearest hundredth
+    (``0.2em``, ``-0.1em``, ``0em``) — or "" when it
+    states nothing this reader honours. The reader
+    shares this re-check before emitting an offset, so
+    a hand-built run can only ever produce a canonical
+    bounded offset."""
+    if not isinstance(value, str):
+        return ""
+    value = value.strip().lower()
+    if value == "auto":
+        return "auto"
+    match = _UNDERLINE_OFFSET_LENGTH.fullmatch(value)
+    if match is None:
+        return ""
+    amount = float(match.group(1))
+    if amount in (float("inf"), float("-inf")):
+        return ""
+    unit = match.group(2)
+    if unit is None:
+        if amount != 0:
+            return ""
+        em = 0.0
+    elif unit == "px":
+        em = amount / 16
+    elif unit == "pt":
+        em = amount * 4 / 3 / 16
+    elif unit == "%":
+        em = amount / 100
+    else:
+        em = amount
+    if not (_UNDERLINE_OFFSET_MIN_EM - 1e-9 <= em
+            <= _UNDERLINE_OFFSET_MAX_EM + 1e-9):
+        return ""
+    hundredths = int(abs(em) * 100 + 0.5)
+    if hundredths == 0:
+        return "0em"
+    sign = "-" if em < 0 else ""
+    whole, fraction = divmod(hundredths, 100)
+    if fraction == 0:
+        return f"{sign}{whole}em"
+    if fraction % 10 == 0:
+        return f"{sign}{whole}.{fraction // 10}em"
+    return f"{sign}{whole}.{fraction:02d}em"
+
+
+def _stated_underline_offset(emphasis: frozenset) -> str:
+    """The underline offset an emphasis set carries, or
+    "". Extraction states at most one; a hand-built set
+    carrying several or an unusable offset keeps only
+    the first usable one in sorted order, re-checked
+    here so only a canonical offset can ride."""
+    offsets = sorted(
+        offset for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(_UNDERLINE_OFFSET_PREFIX)
+        for offset in [normalize_underline_offset(
+            entry[len(_UNDERLINE_OFFSET_PREFIX):])]
+        if offset and offset != "auto")
+    return offsets[0] if offsets else ""
+
+
+def _with_underline_offset(emphasis: frozenset,
+                           offset: str) -> frozenset:
+    """``emphasis`` with its underline offset replaced
+    by a stated one ("" keeps the carried offset,
+    until a nested element states its own — ``auto``
+    the stated reset back to the usual distance,
+    riding as no word)."""
+    reduced = normalize_underline_offset(offset)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _UNDERLINE_OFFSET_PREFIX)))
+    if reduced != "auto":
+        result = result | {
+            f"{_UNDERLINE_OFFSET_PREFIX}{reduced}"}
+    return result
+
+
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
     "sub": "sub", "sup": "sup", "code": "code", "small": "small",
@@ -1129,6 +1261,16 @@ def _clean_emphasis(emphasis) -> frozenset:
     if color:
         cleaned = cleaned | {
             f"{_DECORATION_COLOR_PREFIX}{color}"}
+    # At most one stated underline offset rides a run,
+    # as its canonical
+    # ``decoration-underline-offset:<offset>`` entry; a
+    # hand-built set carrying several or an unusable
+    # offset keeps only the first usable one, so
+    # nothing else can ride along.
+    offset = _stated_underline_offset(frozenset(emphasis))
+    if offset:
+        cleaned = cleaned | {
+            f"{_UNDERLINE_OFFSET_PREFIX}{offset}"}
     return cleaned
 
 
@@ -1151,6 +1293,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   decoration_thickness: str = "",
                   decoration_color: str = "",
                   decoration_skip_ink: str = "",
+                  underline_offset: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -1214,6 +1357,11 @@ def _emphasis_for(tag: str, current: frozenset,
     (``none`` draws the run's lines through descenders,
     replacing any enclosing choice; ``auto`` returns
     them to the usual breaking around descenders), and a
+    stated CSS ``text-underline-offset`` the same way
+    (a canonical bounded em value sets the run's
+    underline that far from the words, replacing any
+    enclosing offset; ``auto`` returns it to the usual
+    distance), and a
     stated CSS ``writing-mode`` the same way
     (``vertical-rl``/``vertical-lr`` set the words in
     vertical columns; ``horizontal-tb`` returns words an
@@ -1310,6 +1458,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if decoration_skip_ink:
         result = _with_decoration_skip_ink(
             result, decoration_skip_ink)
+    if underline_offset:
+        result = _with_underline_offset(
+            result, underline_offset)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -2616,7 +2767,8 @@ class _CssAlignRule:
     ``text-decoration-line``, ``text-decoration-style``,
     ``text-decoration-thickness``,
     ``text-decoration-color``,
-    ``text-decoration-skip-ink``, ``text-transform``,
+    ``text-decoration-skip-ink``,
+    ``text-underline-offset``, ``text-transform``,
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -2788,18 +2940,21 @@ def _parse_css_rules(text: str, order: int) -> list:
             for prop, (value, important) in (
                     reducer(declarations).items()):
                 stated.append((prop, value, important))
-        # The text-decoration shorthand and the thickness
-        # and colour longhands likewise: their values are
-        # not allowlisted words, so they are read beside
-        # the loop above; the rule keeps only the reduced
-        # lines/style/thickness/colour markers, the
-        # bucketed thickness step, or the canonical colour.
+        # The text-decoration shorthand and the thickness,
+        # colour, and underline-offset longhands likewise:
+        # their values are not allowlisted words, so they
+        # are read beside the loop above; the rule keeps
+        # only the reduced lines/style/thickness/colour
+        # markers, the bucketed thickness step, the
+        # canonical colour, or the canonical offset.
         for prop, reducer in (
                 ("text-decoration", _text_decoration_value),
                 ("text-decoration-thickness",
                  _decoration_thickness_value),
                 ("text-decoration-color",
-                 normalize_decoration_color)):
+                 normalize_decoration_color),
+                ("text-underline-offset",
+                 normalize_underline_offset)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
@@ -4465,6 +4620,26 @@ def _decoration_skip_ink(style: str | None,
     return _cascaded(style, "text-decoration-skip-ink",
                      _DECORATION_SKIP_INK_VALUES, rules, tag,
                      class_attr, element_id)
+
+
+def _underline_offset(style: str | None,
+                      rules: list | None = None,
+                      tag: str = "",
+                      class_attr: str | None = None,
+                      element_id: str | None = None) -> str:
+    """An element's stated CSS ``text-underline-offset``,
+    reduced to "auto", a canonical bounded em value, or
+    "" when it states none this reader honours, under
+    the same cascade as alignment. "auto" is stated,
+    not absent: it returns an underline an enclosing
+    element set at a stated distance to the usual
+    distance. The ``text-decoration`` shorthand names
+    no offset, so a shorthand beside it states nothing
+    about it."""
+    return _cascaded_decoration(
+        style, "text-underline-offset",
+        normalize_underline_offset, rules, tag,
+        class_attr, element_id)
 
 
 def _writing_mode(style: str | None,
@@ -6950,6 +7125,9 @@ def _inline_flow(
         decoration_skip_ink=_decoration_skip_ink(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        underline_offset=_underline_offset(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -7077,6 +7255,9 @@ def _cell_runs(element, images: list, href: str | None = None,
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
             decoration_skip_ink=_decoration_skip_ink(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
+            underline_offset=_underline_offset(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
@@ -7810,6 +7991,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             decoration_skip_ink=_decoration_skip_ink(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            underline_offset=_underline_offset(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -9531,6 +9715,8 @@ class _TextHTMLParser(HTMLParser):
         colour likewise (decc-<colour>, currentcolor the
         reset), and a stated decoration skip-ink likewise
         (decsi-none/decsi-auto, auto the reset), and a
+        stated underline offset likewise
+        (decuo-<offset>, auto the reset), and a
         stated relative font-size
         likewise (fs-large/fs-small/fs-medium), and a stated
         float likewise (fl-float-left/fl-float-right/fl-none),
@@ -9609,6 +9795,9 @@ class _TextHTMLParser(HTMLParser):
                     result, kind[5:])
             elif kind.startswith("decsi-"):
                 result = _with_decoration_skip_ink(
+                    result, kind[6:])
+            elif kind.startswith("decuo-"):
+                result = _with_underline_offset(
                     result, kind[6:])
             elif kind == "ff-mono":
                 result = result | {"mono"}
@@ -9740,6 +9929,12 @@ class _TextHTMLParser(HTMLParser):
         if decoration_skip_ink:
             self._emphasis_stack.append(
                 (tag, f"decsi-{decoration_skip_ink}"))
+        underline_offset = _underline_offset(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if underline_offset:
+            self._emphasis_stack.append(
+                (tag, f"decuo-{underline_offset}"))
         writing_mode = _writing_mode(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))

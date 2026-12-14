@@ -489,7 +489,8 @@ says plainly which is which.
   ``text-decoration-line``/``text-decoration-style``/
   ``text-decoration-thickness``/
   ``text-decoration-color``/
-  ``text-decoration-skip-ink``/``text-transform``/``font-variant``/``font-variant-caps``/
+  ``text-decoration-skip-ink``/``text-underline-offset``/
+  ``text-transform``/``font-variant``/``font-variant-caps``/
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
   ``font-stretch``/``hyphens``/``overflow-wrap``/``word-wrap``/``word-break``/``writing-mode``/
@@ -535,7 +536,9 @@ says plainly which is which.
   ``combine-digits-2``, ``combine-digits-3``,
   ``combine-digits-4``,
   ``decoration-color:<colour>``,
-  ``decoration-skip-ink-none``, ``lang:<tag>``}
+  ``decoration-skip-ink-none``,
+  ``decoration-underline-offset:<offset>``,
+  ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -587,6 +590,21 @@ says plainly which is which.
   fixed declaration it names, on the element carrying
   the line, so no CSS text from the book reaches the
   page),
+  ``text-underline-offset`` declarations reduced to
+  one canonical bounded em value (a stated length or
+  percentage converted approximately and rounded to
+  the nearest hundredth at extraction, kept only
+  between -0.5em and 1em; ``auto`` switching an
+  enclosing offset back to the usual distance; a
+  stated offset beyond either bound, unitless
+  nonzero, ``from-font``, ``inherit``/``unset``/
+  ``initial``, functional values, non-finite
+  amounts, and vendor-prefixed spellings not read, an
+  unread value stating nothing while the line beside
+  it still shows; the reader re-validates the offset
+  and emits only the one fixed declaration it names,
+  on the element carrying the line, so no CSS text
+  from the book reaches the page),
   ``font-style``/``font-weight`` declarations reduced to
   on/off states, ``text-transform`` declarations reduced
   to one of three fixed showings, and ``font-variant``/
