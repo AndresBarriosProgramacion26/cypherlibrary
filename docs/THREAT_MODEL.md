@@ -491,7 +491,8 @@ says plainly which is which.
   ``text-decoration-color``/
   ``text-decoration-skip-ink``/``text-underline-offset``/
   ``text-underline-position``/``text-emphasis-style``/
-  ``text-emphasis-color``/``text-emphasis``/
+  ``text-emphasis-color``/``text-emphasis-position``/
+  ``text-emphasis``/
   ``text-transform``/``font-variant``/``font-variant-caps``/
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
@@ -622,10 +623,13 @@ says plainly which is which.
   declaration it names, on the element carrying the
   line, so no CSS text from the book reaches the
   page),
-  ``text-emphasis-style``/``text-emphasis-color``
-  declarations (and the ``text-emphasis``
-  shorthand, expanded to the two longhands it
-  resets together in declaration order) reduced to
+  ``text-emphasis-style``/``text-emphasis-color``/
+  ``text-emphasis-position`` declarations (and the
+  ``text-emphasis`` shorthand, expanded to the
+  style and colour longhands it resets together in
+  declaration order; it names no position, so it
+  neither states nor resets where the marks sit)
+  reduced to
   one allowlisted
   fill and/or shape keyword in canonical
   single-spaced lowercase form (``filled``/``open``
@@ -635,7 +639,16 @@ says plainly which is which.
   bounded colour (an allowlisted named colour,
   ``transparent``, or a ``#rrggbb`` hex value;
   ``currentcolor``/``initial`` switching an
-  enclosing colour back off; the string form,
+  enclosing colour back off) and one allowlisted
+  position keyword or pair in canonical
+  single-spaced lowercase form (``over``/``under``
+  alone or before ``right``/``left``, the vertical
+  keyword first however the book ordered them, a
+  bare ``over``/``under`` kept as stated; a bare
+  ``right``/``left``, ``none`` as a position, a
+  keyword named twice, a pair the property does
+  not allow, and an extra keyword not read) — the
+  string form,
   ``inherit``/``unset``/``initial`` as the whole
   shorthand, functional values, alpha hex forms,
   system colours, a fill or shape named twice,
@@ -644,10 +657,10 @@ says plainly which is which.
   value stating nothing while the words beside it
   still show and a shorthand naming one stating
   nothing at all; the reader re-validates the style
-  against the allowlist and the colour to its
-  canonical form and emits only the fixed
-  declarations they name, so no CSS text from the
-  book reaches the page),
+  and the position against the allowlist and the
+  colour to its canonical form and emits only the
+  fixed declarations they name, so no CSS text
+  from the book reaches the page,
   ``font-style``/``font-weight`` declarations reduced to
   on/off states, ``text-transform`` declarations reduced
   to one of three fixed showings, and ``font-variant``/

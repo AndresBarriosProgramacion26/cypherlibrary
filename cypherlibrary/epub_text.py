@@ -379,7 +379,15 @@ class EpubEmphasis:
     canonical allowlisted named colour,
     ``transparent``, or a ``#rrggbb`` hex value; a
     stated ``currentcolor`` is the usual colour again
-    and rides as no word),
+    and rides as no word), one
+    ``emphasis-position:<position>`` entry for a
+    stated CSS ``text-emphasis-position`` (which side
+    of the words the book sets its emphasis marks on
+    — over or under them in horizontal text, to
+    their right or left in vertical text — kept only
+    as an allowlisted keyword or keyword pair in
+    canonical form, a bare ``over``/``under`` kept as
+    stated),
     ``upper``/``lower``/
     ``capitalize`` for a stated CSS ``text-transform``, and
     ``small-caps``/``all-small-caps`` for a stated CSS
@@ -1344,8 +1352,9 @@ def _with_underline_position(emphasis: frozenset,
 # colour, so a later shorthand overrides an earlier
 # longhand and a later longhand overrides the
 # shorthand's component beside it (see
-# ``_emphasis_declarations``). Where the marks sit
-# (``text-emphasis-position``) is not read.
+# ``_emphasis_declarations``). The shorthand names
+# no position, so it states nothing about where
+# the marks sit either.
 #
 # The marks' colour is the companion longhand: a
 # book states ``text-emphasis-color: red`` beside
@@ -1372,8 +1381,44 @@ def _with_underline_position(emphasis: frozenset,
 # nothing at all. The colour only shows where
 # marks are drawn, but it is carried wherever
 # stated, as the style is.
+#
+# Where the marks sit is the third longhand: a
+# book states ``text-emphasis-position: under``
+# (the marks below the words, as Japanese emphasis
+# often states it) or ``over right`` / ``under
+# left``, inline or by class, on a container, a
+# paragraph, or an inline span, and a nested
+# passage states its own the same way. Only the
+# allowlisted keywords survive, in canonical
+# single-spaced lowercase form with the vertical
+# keyword before the horizontal one however the
+# book ordered them, so nothing of the book's CSS
+# text itself reaches the page. A bare ``over`` or
+# ``under`` is kept as stated: CSS allows either
+# alone, the omitted half taking its usual value
+# in the browser that draws the marks, so neither
+# half is invented here — and a stated ``over``
+# rides as a word like any other position, since
+# it is what takes an enclosing ``under`` away. A
+# bare ``right``/``left`` (no vertical keyword),
+# ``none``, the string form,
+# ``inherit``/``unset``/``initial``, functional
+# values (``var()``, ``calc()``, ``url()``), a
+# keyword named twice, a pair the property does
+# not allow (``over under``, ``right left``), an
+# extra keyword, and vendor-prefixed spellings are
+# not read: an unread value states nothing, so the
+# marks beside it still show at the position
+# already carried. The ``text-emphasis`` shorthand
+# names no position, so it neither states nor
+# resets it. The position only shows where marks
+# are drawn, but it is carried wherever stated, as
+# the style and colour are.
 _EMPHASIS_STYLE_PREFIX = "emphasis-style:"
 _EMPHASIS_COLOR_PREFIX = "emphasis-color:"
+_EMPHASIS_POSITION_PREFIX = "emphasis-position:"
+_EMPHASIS_POSITION_VERTICAL = {"over", "under"}
+_EMPHASIS_POSITION_HORIZONTAL = {"right", "left"}
 _EMPHASIS_STYLE_FILLS = {"filled", "open"}
 _EMPHASIS_STYLE_SHAPES = {
     "dot", "circle", "double-circle", "triangle",
@@ -1419,6 +1464,33 @@ def normalize_emphasis_color(value: object) -> str:
     return normalize_decoration_color(value)
 
 
+def normalize_emphasis_position(value: object) -> str:
+    """One stated emphasis-mark position reduced to
+    its canonical form — an allowlisted vertical
+    keyword (``over``/``under``) alone or before a
+    horizontal one (``right``/``left``), single-spaced
+    and lowercase however the book ordered them — or
+    "" when it states nothing this reader honours. A
+    bare ``over``/``under`` is kept as stated, the
+    omitted half left to the browser. The reader
+    shares this re-check before emitting a position,
+    so a hand-built run can only ever produce an
+    allowlisted position."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    vertical = [word for word in words
+                if word in _EMPHASIS_POSITION_VERTICAL]
+    horizontal = [
+        word for word in words
+        if word in _EMPHASIS_POSITION_HORIZONTAL]
+    if (not vertical or len(words) > 2
+            or len(vertical) + len(horizontal) != len(words)
+            or len(vertical) > 1 or len(horizontal) > 1):
+        return ""
+    return " ".join(vertical + horizontal)
+
+
 def _text_emphasis_shorthand_pair(value: str) -> tuple:
     """One ``text-emphasis`` shorthand value reduced to
     the (style, colour) pair it states, or ("", "")
@@ -1458,10 +1530,13 @@ def _emphasis_declarations(declarations: str) -> list:
     block states, as [(longhand, value, important)]
     with at most one entry per longhand — the
     ``text-emphasis`` shorthand expanded to the two
-    longhands it resets together, read in declaration
-    order, so a later shorthand overrides an earlier
-    longhand and a later longhand overrides the
-    shorthand's component beside it, an
+    longhands it resets together and the
+    ``text-emphasis-position`` longhand beside them,
+    which the shorthand does not name and so neither
+    states nor resets, read in declaration order, so
+    a later shorthand overrides an earlier style or
+    colour longhand and a later longhand overrides
+    the shorthand's component beside it, an
     ``!important`` declaration winning wherever it
     sits and an unread value stating nothing. The
     same reading serves an inline style and a
@@ -1477,7 +1552,8 @@ def _emphasis_declarations(declarations: str) -> list:
         name = name.strip().lower()
         if name not in ("text-emphasis",
                         "text-emphasis-style",
-                        "text-emphasis-color"):
+                        "text-emphasis-color",
+                        "text-emphasis-position"):
             continue
         value = value.strip().lower()
         important = value.endswith("!important")
@@ -1492,8 +1568,11 @@ def _emphasis_declarations(declarations: str) -> list:
         elif name == "text-emphasis-style":
             stated = ((name, normalize_emphasis_style(
                 value)),)
-        else:
+        elif name == "text-emphasis-color":
             stated = ((name, normalize_emphasis_color(
+                value)),)
+        else:
+            stated = ((name, normalize_emphasis_position(
                 value)),)
         for prop, reduced in stated:
             if not reduced:
@@ -1583,6 +1662,43 @@ def _with_emphasis_color(emphasis: frozenset,
         result = result | {
             f"{_EMPHASIS_COLOR_PREFIX}{reduced}"}
     return result
+
+
+def _stated_emphasis_position(emphasis: frozenset) -> str:
+    """The emphasis-mark position an emphasis set
+    carries, or "". Extraction states at most one;
+    a hand-built set carrying several or an unusable
+    position keeps only the first usable one in
+    sorted order, re-checked here so only an
+    allowlisted position can ride."""
+    positions = sorted(
+        position for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(_EMPHASIS_POSITION_PREFIX)
+        for position in [normalize_emphasis_position(
+            entry[len(_EMPHASIS_POSITION_PREFIX):])]
+        if position)
+    return positions[0] if positions else ""
+
+
+def _with_emphasis_position(emphasis: frozenset,
+                            position: str) -> frozenset:
+    """``emphasis`` with its emphasis-mark position
+    replaced by a stated one ("" keeps the carried
+    position, until a nested element states its own
+    — a stated ``over`` rides as a word like any
+    other position, since it is what takes an
+    enclosing ``under`` away)."""
+    reduced = normalize_emphasis_position(position)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _EMPHASIS_POSITION_PREFIX)))
+    return result | {
+        f"{_EMPHASIS_POSITION_PREFIX}{reduced}"}
 
 
 _EMPHASIS_TAGS = {
@@ -1694,6 +1810,14 @@ def _clean_emphasis(emphasis) -> frozenset:
     if emphasis_color:
         cleaned = cleaned | {
             f"{_EMPHASIS_COLOR_PREFIX}{emphasis_color}"}
+    # At most one stated emphasis-mark position
+    # rides a run, the same way.
+    emphasis_position = _stated_emphasis_position(
+        frozenset(emphasis))
+    if emphasis_position:
+        cleaned = cleaned | {
+            f"{_EMPHASIS_POSITION_PREFIX}"
+            f"{emphasis_position}"}
     return cleaned
 
 
@@ -1720,6 +1844,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   underline_position: str = "",
                   emphasis_style: str = "",
                   emphasis_color: str = "",
+                  emphasis_position: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -1801,7 +1926,12 @@ def _emphasis_for(tag: str, current: frozenset,
     the same way (a canonical named/hex colour draws
     the run's marks in that colour, replacing any
     enclosing colour; ``currentcolor`` returns them
-    to the usual colour), and a
+    to the usual colour), and a stated CSS
+    ``text-emphasis-position`` the same way (an
+    allowlisted keyword or keyword pair sets the
+    run's marks on that side of the words, replacing
+    any enclosing position; a stated ``over`` takes
+    an enclosing ``under`` away), and a
     stated CSS ``writing-mode`` the same way
     (``vertical-rl``/``vertical-lr`` set the words in
     vertical columns; ``horizontal-tb`` returns words an
@@ -1910,6 +2040,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if emphasis_color:
         result = _with_emphasis_color(
             result, emphasis_color)
+    if emphasis_position:
+        result = _with_emphasis_position(
+            result, emphasis_position)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -3219,9 +3352,11 @@ class _CssAlignRule:
     ``text-decoration-skip-ink``,
     ``text-underline-offset``,
     ``text-underline-position``,
-    ``text-emphasis-style``/``text-emphasis-color``
-    (the ``text-emphasis`` shorthand expanded to the
-    two longhands it resets together),
+    ``text-emphasis-style``/``text-emphasis-color``/
+    ``text-emphasis-position`` (the ``text-emphasis``
+    shorthand expanded to the style and colour
+    longhands it resets together; it names no
+    position),
     ``text-transform``,
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
@@ -3404,9 +3539,10 @@ def _parse_css_rules(text: str, order: int) -> list:
         # the canonical offset, or the canonical position.
         # The emphasis-mark longhands and shorthand are
         # read in declaration order below, the shorthand
-        # expanded to the two longhands it resets
-        # together, so a later shorthand overrides an
-        # earlier longhand in the same block and a later
+        # expanded to the style and colour longhands it
+        # resets together (it names no position), so a
+        # later shorthand overrides an earlier style or
+        # colour longhand in the same block and a later
         # longhand overrides the shorthand beside it.
         for prop, reducer in (
                 ("text-decoration", _text_decoration_value),
@@ -5127,46 +5263,52 @@ def _underline_position(style: str | None,
         class_attr, element_id)
 
 
-def _emphasis_pair(style: str | None,
-                   rules: list | None = None,
-                   tag: str = "",
-                   class_attr: str | None = None,
-                   element_id: str | None = None) -> tuple:
+def _emphasis_marks(style: str | None,
+                    rules: list | None = None,
+                    tag: str = "",
+                    class_attr: str | None = None,
+                    element_id: str | None = None) -> tuple:
     """An element's stated CSS emphasis marks as the
-    (``text-emphasis-style``, ``text-emphasis-color``)
-    pair it states — each "" when it states none this
-    reader honours, ``none``/``currentcolor`` the
-    stated resets — under the same cascade as
-    alignment. The ``text-emphasis`` shorthand states
-    both longhands together and resets the one it
+    (``text-emphasis-style``, ``text-emphasis-color``,
+    ``text-emphasis-position``) triple it states —
+    each "" when it states none this reader honours,
+    ``none``/``currentcolor`` the stated resets —
+    under the same cascade as alignment. The
+    ``text-emphasis`` shorthand states the style and
+    colour longhands together and resets the one it
     omits, so declaration order decides between a
     shorthand and a longhand beside it, inline and
     in a stylesheet block alike (see
-    ``_emphasis_declarations``); across the inline
-    style and the sheets, inline ``!important`` beats
-    sheet ``!important`` beats inline beats sheet,
-    per longhand. "none"/"currentcolor" are stated,
-    not absent: they return words an enclosing
-    element set with coloured marks to no marks in
-    the usual colour."""
+    ``_emphasis_declarations``); it names no
+    position, so it neither states nor resets where
+    the marks sit. Across the inline style and the
+    sheets, inline ``!important`` beats sheet
+    ``!important`` beats inline beats sheet, per
+    longhand. "none"/"currentcolor" are stated, not
+    absent: they return words an enclosing element
+    set with coloured marks to no marks in the usual
+    colour, and a stated ``over`` likewise returns
+    words an enclosing element set with marks under
+    them to marks over them."""
     inline = {prop: (value, important)
               for prop, value, important in
               _emphasis_declarations(style or "")}
-    pair = []
+    marks = []
     for prop in ("text-emphasis-style",
-                 "text-emphasis-color"):
+                 "text-emphasis-color",
+                 "text-emphasis-position"):
         inline_value, inline_important = inline.get(
             prop, ("", False))
         sheet, sheet_important = _sheet_value(
             rules or [], prop, tag, class_attr,
             element_id)
         if inline_value and inline_important:
-            pair.append(inline_value)
+            marks.append(inline_value)
         elif sheet and sheet_important:
-            pair.append(sheet)
+            marks.append(sheet)
         else:
-            pair.append(inline_value or sheet)
-    return tuple(pair)
+            marks.append(inline_value or sheet)
+    return tuple(marks)
 
 
 def _emphasis_style(style: str | None,
@@ -5174,8 +5316,8 @@ def _emphasis_style(style: str | None,
                     tag: str = "",
                     class_attr: str | None = None,
                     element_id: str | None = None) -> str:
-    """The style half of ``_emphasis_pair``."""
-    return _emphasis_pair(
+    """The style third of ``_emphasis_marks``."""
+    return _emphasis_marks(
         style, rules, tag, class_attr, element_id)[0]
 
 
@@ -5184,9 +5326,19 @@ def _emphasis_color(style: str | None,
                     tag: str = "",
                     class_attr: str | None = None,
                     element_id: str | None = None) -> str:
-    """The colour half of ``_emphasis_pair``."""
-    return _emphasis_pair(
+    """The colour third of ``_emphasis_marks``."""
+    return _emphasis_marks(
         style, rules, tag, class_attr, element_id)[1]
+
+
+def _emphasis_position(style: str | None,
+                       rules: list | None = None,
+                       tag: str = "",
+                       class_attr: str | None = None,
+                       element_id: str | None = None) -> str:
+    """The position third of ``_emphasis_marks``."""
+    return _emphasis_marks(
+        style, rules, tag, class_attr, element_id)[2]
 
 
 def _writing_mode(style: str | None,
@@ -7684,6 +7836,9 @@ def _inline_flow(
         emphasis_color=_emphasis_color(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        emphasis_position=_emphasis_position(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -7823,6 +7978,9 @@ def _cell_runs(element, images: list, href: str | None = None,
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
             emphasis_color=_emphasis_color(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
+            emphasis_position=_emphasis_position(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
@@ -8568,6 +8726,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             emphasis_color=_emphasis_color(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            emphasis_position=_emphasis_position(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -10297,6 +10458,8 @@ class _TextHTMLParser(HTMLParser):
         (emphst-<style>, none the reset), and a
         stated emphasis-mark colour likewise
         (emphc-<colour>, currentcolor the reset), and a
+        stated emphasis-mark position likewise
+        (emphpos-<position>), and a
         stated relative font-size
         likewise (fs-large/fs-small/fs-medium), and a stated
         float likewise (fl-float-left/fl-float-right/fl-none),
@@ -10388,6 +10551,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("emphc-"):
                 result = _with_emphasis_color(
                     result, kind[6:])
+            elif kind.startswith("emphpos-"):
+                result = _with_emphasis_position(
+                    result, kind[8:])
             elif kind == "ff-mono":
                 result = result | {"mono"}
             elif kind == "ff-other":
@@ -10530,7 +10696,8 @@ class _TextHTMLParser(HTMLParser):
         if underline_position:
             self._emphasis_stack.append(
                 (tag, f"decup-{underline_position}"))
-        emphasis_style, emphasis_color = _emphasis_pair(
+        (emphasis_style, emphasis_color,
+         emphasis_position) = _emphasis_marks(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))
         if emphasis_style:
@@ -10539,6 +10706,9 @@ class _TextHTMLParser(HTMLParser):
         if emphasis_color:
             self._emphasis_stack.append(
                 (tag, f"emphc-{emphasis_color}"))
+        if emphasis_position:
+            self._emphasis_stack.append(
+                (tag, f"emphpos-{emphasis_position}"))
         writing_mode = _writing_mode(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))

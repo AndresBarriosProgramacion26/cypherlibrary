@@ -44,7 +44,8 @@ overflow-wrap/word-break/
 text-decoration-style/text-decoration-thickness/
 text-decoration-color/text-decoration-skip-ink/
 text-underline-offset/text-underline-position/
-text-emphasis-style/text-emphasis-color/language/
+text-emphasis-style/text-emphasis-color/
+text-emphasis-position/language/
 writing-mode/text-orientation/text-combine-upright
 reading
 that keeps pull quotes beside the prose, the heading
@@ -113,18 +114,22 @@ single-spaced lowercase form — while a nested
 ``auto`` returns it to the usual side and
 ``from-font``, ``inherit``/``unset``, and functional
 values are not read, a stated
-``text-emphasis-style``/``text-emphasis-color`` (or
-the ``text-emphasis`` shorthand, resetting the two
-longhands together in declaration order) keeping
-the emphasis marks beside the book's words in the
-book's stated colour — an allowlisted fill and/or
-shape keyword and a canonical bounded colour, a
-bare half kept as stated — while a nested ``none``
-returns the words to no marks, a nested
-``currentcolor`` returns the marks to the usual
-colour, and the string form, ``inherit``/``unset``,
-and functional values are not read, the marks'
-position never kept, the
+``text-emphasis-style``/``text-emphasis-color``/
+``text-emphasis-position`` (or the
+``text-emphasis`` shorthand, resetting the style
+and colour longhands together in declaration
+order and naming no position) keeping the
+emphasis marks beside the book's words in the
+book's stated colour on the book's stated side of
+them — an allowlisted fill and/or shape keyword,
+a canonical bounded colour, and an allowlisted
+position keyword or pair, a bare half kept as
+stated — while a nested ``none`` returns the
+words to no marks, a nested ``currentcolor``
+returns the marks to the usual colour, a nested
+``over`` takes an enclosing ``under`` away, and
+the string form, ``inherit``/``unset``, and
+functional values are not read, the
 read page
 stating the work's catalog language — when the records
 agree on a usable tag — and a passage stating its own
@@ -693,8 +698,35 @@ that a work they care about has enough copies. Those are the product.
   vendor-prefixed spellings are not read — an
   unread value states nothing while the words
   beside it still show, and a shorthand naming one
-  states nothing at all. Where the marks sit
-  (``text-emphasis-position``) is not read.
+  states nothing at all.
+  Emphasis-mark position done (2026-12-14): a
+  stated CSS ``text-emphasis-position`` (inline or
+  stylesheet class under the same cascade) keeps
+  which side of the words the book sets its marks
+  on — over or under them in horizontal text, to
+  their right or left in vertical text — kept only
+  as an allowlisted keyword or keyword pair
+  (``over``/``under`` alone or before
+  ``right``/``left``, in canonical single-spaced
+  lowercase form, the vertical keyword before the
+  horizontal one however the book ordered them; a
+  bare ``over``/``under`` kept as stated, the
+  omitted half left to the browser), carried as
+  ``emphasis-position:<position>`` and shown as
+  the one fixed declaration it names; a nested
+  stated position replaces an enclosing one, a
+  stated ``over`` taking an enclosing ``under``
+  away. The ``text-emphasis`` shorthand names no
+  position, so it neither states nor resets it. A
+  bare ``right``/``left``, ``none``, the string
+  form, ``inherit``/``unset``/``initial``,
+  functional values (``var()``/``calc()``/
+  ``url()``), a keyword named twice, a pair the
+  property does not allow, an extra keyword, and
+  vendor-prefixed spellings are not read — an
+  unread value states nothing while the words
+  beside it still show at the position already
+  carried.
   ``<mark>``
   (highlighted text) and ``<q>`` (an inline quotation) keep
   their meaning the same way, as the allowlisted words

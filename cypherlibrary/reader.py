@@ -75,6 +75,7 @@ from .epub_text import (
     extract_epub_text,
     normalize_decoration_color,
     normalize_emphasis_color,
+    normalize_emphasis_position,
     normalize_emphasis_style,
     normalize_language_tag,
     normalize_underline_offset,
@@ -267,7 +268,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     at most one ``emphasis-style:<style>`` entry whose
     style re-validates as allowlisted, and at most one
     ``emphasis-color:<colour>`` entry whose colour
-    re-validates as canonical; this
+    re-validates as canonical, and at most one
+    ``emphasis-position:<position>`` entry whose
+    position re-validates as allowlisted; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -413,23 +416,25 @@ def _emphasized_html(escaped: str, emphasis: object,
         if position and position != "auto")
     underline_position = (underline_positions[0]
                           if underline_positions else "")
-    # A stated emphasis-mark style and colour are
-    # shown from the fixed declarations they name, on
-    # a wrapper around the run: the marks are drawn
-    # beside the words themselves, whatever lines the
-    # run also carries, and both
-    # ``text-emphasis-style`` and
-    # ``text-emphasis-color`` inherit, so the
+    # A stated emphasis-mark style, colour, and
+    # position are shown from the fixed declarations
+    # they name, on a wrapper around the run: the
+    # marks are drawn beside the words themselves,
+    # whatever lines the run also carries, and
+    # ``text-emphasis-style``,
+    # ``text-emphasis-color``, and
+    # ``text-emphasis-position`` all inherit, so the
     # wrapper's marks are the run's marks. Extraction
     # states at most one of each; a hand-built run
     # carrying several gets the first usable one in
     # sorted order, re-validated here to the
-    # allowlisted fill and/or shape keyword and the
-    # canonical colour they name — anything else a
-    # hand-built run carries is never emitted, and no
-    # CSS text from the book reaches the page. A
-    # colour stated with no marks of its own is shown
-    # the same way, drawing nothing by itself, as the
+    # allowlisted fill and/or shape keyword, the
+    # canonical colour, and the allowlisted position
+    # they name — anything else a hand-built run
+    # carries is never emitted, and no CSS text from
+    # the book reaches the page. A colour or position
+    # stated with no marks of its own is shown the
+    # same way, drawing nothing by itself, as the
     # decoration colour is.
     emphasis_styles = sorted(
         style for entry in (emphasis
@@ -459,6 +464,20 @@ def _emphasized_html(escaped: str, emphasis: object,
         if color and color != "currentcolor")
     emphasis_color = (emphasis_colors[0]
                       if emphasis_colors else "")
+    emphasis_positions = sorted(
+        position for entry in (emphasis
+                               if isinstance(
+                                   emphasis,
+                                   (set, frozenset, list,
+                                    tuple))
+                               else ())
+        if isinstance(entry, str)
+        and entry.startswith("emphasis-position:")
+        for position in [normalize_emphasis_position(
+            entry[len("emphasis-position:"):])]
+        if position)
+    emphasis_position = (emphasis_positions[0]
+                         if emphasis_positions else "")
     line_declarations = []
     if decoration_style:
         line_declarations.append(
@@ -537,6 +556,10 @@ def _emphasized_html(escaped: str, emphasis: object,
     if emphasis_color:
         emphasis_declarations.append(
             f"text-emphasis-color: {emphasis_color}")
+    if emphasis_position:
+        emphasis_declarations.append(
+            "text-emphasis-position: "
+            f"{emphasis_position}")
     if emphasis_declarations:
         escaped = (f'<span style="'
                    f'{"; ".join(emphasis_declarations)}">'

@@ -709,8 +709,35 @@ fill or shape named twice, ``none`` beside another
 keyword, and vendor-prefixed spellings are not
 read — an unread value states nothing while the
 words beside it still show, and a shorthand naming
-one states nothing at all; where the marks sit
-(``text-emphasis-position``) is not read), and a
+one states nothing at all), a stated CSS
+``text-emphasis-position`` (inline or stylesheet
+class under the same cascade; kept only as an
+allowlisted keyword or keyword pair —
+``over``/``under`` alone or before
+``right``/``left`` — in canonical single-spaced
+lowercase form, the vertical keyword before the
+horizontal one however the book ordered or cased
+them, a bare ``over``/``under`` kept as stated
+with the omitted half left to the browser;
+carried as ``emphasis-position:<position>`` on
+the run, links and table cells included, shown
+as the one fixed declaration it names, no CSS
+text from the book kept; carried from a container
+around the prose until a nested element states
+its own and restored after it, a stated ``over``
+taking an enclosing ``under`` away; the
+``text-emphasis`` shorthand names no position, so
+it neither states nor resets it; a bare
+``right``/``left``, ``none``, the string form,
+``inherit``/``unset``/``initial``, functional
+values (``var()``/``calc()``/``url()`` and the
+rest), a keyword named twice, a pair the property
+does not allow, an extra keyword, and
+vendor-prefixed spellings are not read — an
+unread value states nothing while the words
+beside it still show at the position already
+carried; the position shows only where marks are
+drawn, but it is carried wherever stated), and a
 stated CSS
 ``vertical-align`` of ``super``/``sub``/``baseline`` (inline or
 stylesheet class, same cascade as alignment; lengths,
