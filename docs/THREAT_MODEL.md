@@ -496,6 +496,7 @@ says plainly which is which.
   ``text-transform``/``font-variant``/``font-variant-caps``/
   ``font-variant-numeric``/``font-variant-ligatures``/
   ``font-variant-position``/
+  ``font-variant-east-asian``/
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
   ``font-stretch``/``hyphens``/``overflow-wrap``/``word-wrap``/``word-break``/``writing-mode``/
@@ -710,12 +711,22 @@ says plainly which is which.
   beside another keyword, ``inherit``/``unset``/
   ``initial``, and functional values not read, an
   unread value stating nothing while the words beside
+  it still show), and
+  ``font-variant-east-asian`` declarations reduced to
+  the allowlisted variant/width/ruby keywords in
+  canonical form, at most one variant and one width
+  beside ``ruby`` (``normal`` switching an inherited
+  setting back to the usual forms; two variants or
+  two widths, a duplicated keyword, ``normal``
+  beside another keyword, ``inherit``/``unset``/
+  ``initial``, and functional values not read, an
+  unread value stating nothing while the words beside
   it still show; the ``font-variant`` shorthand
-  expanded to the caps, numeric, ligature, and
-  position longhands it resets together — ``none``
-  alone stating ligatures off with the other three
-  reset — declaration order and ``!important``
-  deciding per longhand, a shorthand naming another
+  expanded to the caps, numeric, ligature, position,
+  and east-asian longhands it resets together —
+  ``none`` alone stating ligatures off with the
+  other four reset — declaration order and
+  ``!important`` deciding per longhand, a shorthand naming another
   sub-property stating nothing at all; the reader
   re-validates each setting against its allowlist and
   emits only the one fixed declaration it names, so no

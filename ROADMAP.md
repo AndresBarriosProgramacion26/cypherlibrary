@@ -801,15 +801,27 @@ that a work they care about has enough copies. Those are the product.
   stylesheet class, same cascade; ``normal`` switches
   it off over inheritance; a multiple or functional
   value not read) is shown the same way, as one
-  ``variant-position:<position>`` entry. The
+  ``variant-position:<position>`` entry. A stated CSS
+  ``font-variant-east-asian`` (the passage set in
+  traditional forms at full width, the ruby text in
+  its own forms; a JIS or simplified/traditional
+  variant, full/proportional width, ``ruby`` — at
+  most one variant and one width beside ``ruby``,
+  kept in canonical order however the book ordered
+  them; inline or stylesheet class, same cascade;
+  ``normal`` switches it off over inheritance; a
+  conflicting, duplicated, or functional value not
+  read) is shown the same way, as one
+  ``east-asian:<setting>`` entry. The
   ``font-variant`` shorthand states the caps, the
-  numeric setting, the ligature setting, and the
-  position together and resets the ones it omits
+  numeric setting, the ligature setting, the
+  position, and the east-asian setting together
+  and resets the ones it omits
   (``none`` alone stating ligatures off with the
-  other three reset), declaration order
+  other four reset), declaration order
   and ``!important`` deciding per longhand; a shorthand
-  naming another sub-property (east-asian variants,
-  the other caps values) states nothing at all, and
+  naming another sub-property (the other caps
+  values, alternates) states nothing at all, and
   its resetting of those sub-properties is not
   modelled. A stated CSS
   ``letter-spacing`` of a positive length (the chapter heading

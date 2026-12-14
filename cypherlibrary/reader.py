@@ -79,6 +79,7 @@ from .epub_text import (
     normalize_emphasis_style,
     normalize_font_variant_ligatures,
     normalize_font_variant_numeric,
+    normalize_font_variant_east_asian,
     normalize_font_variant_position,
     normalize_language_tag,
     normalize_text_color,
@@ -282,7 +283,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     ``ligatures:<setting>`` entry whose setting
     re-validates as allowlisted, and at most one
     ``variant-position:<position>`` entry whose
-    position re-validates as allowlisted; this
+    position re-validates as allowlisted, and at most
+    one ``east-asian:<setting>`` entry whose setting
+    re-validates as allowlisted; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -735,6 +738,37 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="font-variant-position: '
             f'{variant_positions[0]}">{escaped}</span>')
+    # A stated east-asian setting is shown the same
+    # way, as the one fixed
+    # ``font-variant-east-asian`` declaration it names
+    # — the longhand, so showing it resets nothing
+    # else, and the small caps, the figures, the
+    # letter joining, the position, and the East
+    # Asian forms compose as the book stated them.
+    # Extraction states at most one; a hand-built run
+    # carrying several gets the first usable one in
+    # sorted order, re-validated here to the
+    # allowlisted keywords in canonical form — a
+    # conflicting, duplicated, hostile, or reset
+    # setting is never emitted, so no CSS text from
+    # the book reaches the page.
+    east_asian_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("east-asian:")
+        for setting in [
+            normalize_font_variant_east_asian(
+                entry[len("east-asian:"):])]
+        if setting and setting != "normal")
+    if east_asian_settings:
+        escaped = (
+            '<span style="font-variant-east-asian: '
+            f'{east_asian_settings[0]}">{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.
