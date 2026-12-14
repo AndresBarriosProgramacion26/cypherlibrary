@@ -680,3 +680,25 @@ audit — that remains a v1.0 roadmap item.
   apart from the file the operator meant to overwrite, and
   whoever can write the output directory can still replace the
   finished file afterwards.
+
+- **CCITT two-dimensional decoding was quadratic in the width.**
+  Reproduced: `_decode_2d_row` rescanned the reference row's
+  changing elements from the start for every mode code, so an
+  alternating reference row cost 0.026s / 0.098s / 0.397s / 1.514s
+  per row at widths 1,000 / 2,000 / 4,000 / 8,000 — quadrupling
+  per doubling. At the reader's own caps (20,000 columns, 16M
+  pixels, 8 MiB stream) a two-megabyte Group 4 stream of
+  alternating rows obeyed every stated cap and still cost hours
+  of CPU to serve one scanned image. Fix: the decoder walks the
+  changing elements with an index that only advances (the last
+  placed element never moves backwards, and the colour a changing
+  element switches to alternates along the list, sentinel
+  included, so the next element of the other colour is the first
+  past it or the one after), making a row's cost proportional to
+  its width and mode count; the mode-code table is also built
+  once instead of per mode. A differential test checks 300 random
+  valid two-dimensional rows against the full-scan reading of the
+  mode semantics. Remaining: a maximum-size bilevel image is
+  still 16M pixels decoded and re-encoded in Python, so serving
+  one legitimately costs seconds — bounded and proportional to
+  the stated size now, not free.

@@ -611,7 +611,9 @@ says plainly which is which.
   images and images inside form XObjects are not shown
   (CCITT fax scanned pages and one-bit image-mask stencils
   decode under the same caps, runs bounded by the stated
-  width, a stream that does not decode as claimed refused;
+  width, two-dimensional rows decoded in time proportional to
+  the stated size rather than its square, a stream that does
+  not decode as claimed refused;
   a stencil's marks are shown black, its fill colour not
   recovered, and a colour-key `/Mask` array becomes transparency only for pixels inside its stated ranges, malformed arrays ignored),
   subset fonts without a ToUnicode map may decode as noise,

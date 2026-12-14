@@ -155,14 +155,16 @@ def _colour_after(row: bytearray, width: int, change: int) -> int:
     return row[change]
 
 
+_MODE_TABLE = dict(_MODES)
+
+
 def _read_mode(reader: _BitReader):
     code = ""
-    modes = dict(_MODES)
-    while code not in modes:
+    while code not in _MODE_TABLE:
         if len(code) >= 7:
             raise CcittError("unknown fax two-dimensional mode")
         code += str(reader.bit())
-    return modes[code]
+    return _MODE_TABLE[code]
 
 
 def _decode_2d_row(reader: _BitReader, width: int,
@@ -172,19 +174,34 @@ def _decode_2d_row(reader: _BitReader, width: int,
     a0 = -1  # last changing element placed; -1 is before pixel 0
     filled = 0
     colour = 0  # white
+    # Index of the first changing element past a0. a0 never moves
+    # backwards (pass/vertical land on or past it, horizontal lands
+    # on the filled count, which is never behind it), so this index
+    # only advances. Rescanning `changes` from the start for every
+    # mode made decoding quadratic in the width: an alternating
+    # reference row at the 20,000-column cap cost seconds per row
+    # and, over the 800 rows the pixel cap allows there, hours of
+    # CPU from a two-megabyte stream — every stated cap obeyed.
+    # The colour a changing element switches to alternates along
+    # the list (the width sentinel included), so b1 — the first
+    # element past a0 switching to the other colour — is that first
+    # element or the one after it, never further.
+    index = 0
     # Each mode either fills pixels or flips the colour at a fixed
     # spot; bound the modes so a hostile stream cannot spin here.
     for _ in range(2 * width + 16):
         if filled >= width:
             return row
+        while index < len(changes) and changes[index] <= a0:
+            index += 1
         b1 = width
         b2 = width
-        for index, change in enumerate(changes):
-            if change > a0 and _colour_after(
-                    reference, width, change) != colour:
-                b1 = change
-                b2 = changes[index + 1] \
-                    if index + 1 < len(changes) else width
+        for at in (index, index + 1):
+            if at < len(changes) and _colour_after(
+                    reference, width, changes[at]) != colour:
+                b1 = changes[at]
+                b2 = changes[at + 1] \
+                    if at + 1 < len(changes) else width
                 break
         mode = _read_mode(reader)
         if mode == "pass":

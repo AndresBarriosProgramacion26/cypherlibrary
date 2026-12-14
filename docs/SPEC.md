@@ -871,7 +871,10 @@ are once their magic bytes agree; CCITT fax images
 (CCITTFaxDecode: Group 3 one- and two-dimensional and Group 4,
 the usual scanned-page encoding; `/K`, `/Columns`, `/BlackIs1`,
 `/EndOfLine`, and `/EncodedByteAlign` honoured, runs bounded by
-the stated columns, a non-bilevel or non-gray header refused)
+the stated columns, two-dimensional rows decoded in time
+proportional to the stated size — the reference row's changing
+elements are walked once, never rescanned per mode code — a
+non-bilevel or non-gray header refused)
 decode to PNG; raw/Flate/LZW samples (gray, RGB,
 CMYK, indexed; 1–16 bits per component; PNG/TIFF predictors undone;
 an SMask of matching size kept as alpha; an inverted `/Decode`
