@@ -547,7 +547,10 @@ will keep saying *incomplete* until it does.
   `fetch-list` builds a starter shelf without telling every
   collection your address (`.onion` collections included; the
   private-address refusal still applies), and on `check-address`
-  it is how a `.onion` shelf is checked at all.
+  it is how a `.onion` shelf is checked at all. A peer address
+  with an IPv6 zone (`fe80::1%eth0`) is refused through a proxy:
+  the zone names your link, not the proxy's, so it cannot mean
+  the same shelf there.
 - Encrypted serving: `serve --host 0.0.0.0 --tls-cert cert.pem
   --tls-key key.pem` serves over HTTPS (TLS 1.2+), so the catalog
   and chunks are not readable on the path; announce the `https://`

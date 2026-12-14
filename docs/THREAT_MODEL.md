@@ -60,7 +60,12 @@ says plainly which is which.
   `fetch-list --proxy ...` and `check-address --proxy ...` take
   the same proxy under the same fail-closed rules (fetch-list's
   private-address refusal applies inside it, so a shared list
-  cannot use the proxy to probe private space either). Treat the
+  cannot use the proxy to probe private space either). The
+  handshake itself is bounded by one deadline, so a dripping
+  proxy cannot pin a sync a byte at a time, and destinations are
+  judged in every spelling the resolver accepts — a scoped IPv6
+  destination, whose zone would be silently dropped on the wire,
+  is refused rather than connected to on the proxy's link. Treat the
   anonymity as exactly what the proxy network provides, no more.
 - **Metadata lies.** Signatures prove who signed a record, not that
   its claims are true. A curator can mislabel a work's author, year,

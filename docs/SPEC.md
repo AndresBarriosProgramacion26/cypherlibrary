@@ -1244,7 +1244,21 @@ addresses work and peer names do not appear in local DNS lookups;
 literal IPs travel as IPs. Only the no-authentication method is
 offered; a proxy demanding username/password, credentials embedded
 in the proxy address, a missing port, or a non-SOCKS5 scheme is
-refused before anything dials. Environment proxy variables are
+refused before anything dials. The handshake runs under one
+deadline (dialing the proxy and every greeting/reply byte), so a
+proxy dripping a byte inside each per-recv timeout cannot hold a
+sync for as many timeouts as the reply has bytes; a nonzero
+reserved byte or an empty bound address is refused. Destinations
+are judged by the same helper that judges public addresses:
+alternate IPv4 spellings travel as the address they name, never
+as a name for the proxy's resolver to reinterpret, a scoped IPv6
+destination is refused (its zone names this machine's link and
+the packed form would silently drop it), and a hostname carrying
+controls, bidi marks, or percent-encoding never travels. The
+proxy's own host is validated however the config was built —
+percent-encoded and bidi-carrying spellings refused, alternate
+IPv4 spellings normalised to the address dialed, a scoped IPv6
+proxy on this machine's link still usable. Environment proxy variables are
 ignored for proxied connections — and for direct fetch-list
 downloads and address probes too, so they cannot silently reroute
 what the operator asked to dial directly. Failure is closed: a dead or refusing

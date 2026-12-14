@@ -284,7 +284,15 @@ audit — that remains a v1.0 roadmap item.
   `fetch-list`/`check-address` (checked redirects and the
   private-address refusal hold inside the proxy, `.onion` shelves
   checkable, environment proxies cannot reroute even direct
-  downloads/probes). Remaining: plain HTTP through a proxy is
+  downloads/probes). Handshake/address hardening 2026-12-13,
+  reproduced first: the per-recv timeout let a dripping proxy
+  hold a sync for 4.4s against a 0.6s timeout, a scoped IPv6
+  destination was packed without its zone (the proxy would
+  connect on its own link), alternate IPv4 spellings travelled
+  as names, NUL/space/slash hostnames travelled verbatim, and a
+  directly built proxy config skipped every parser check. One
+  handshake deadline, destinations judged by the public-address
+  helper, both hosts validated however constructed. Remaining: plain HTTP through a proxy is
   readable at its exit unless `.onion`/HTTPS, and only
   no-authentication proxies are supported.
 - **Catalog growth.** Records are never pruned or superseded in

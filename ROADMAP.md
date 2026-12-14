@@ -843,7 +843,14 @@ that a work they care about has enough copies. Those are the product.
   `.onion` shelf, which `check-address`/`announce` now classify
   as `onion` with a proxy-only warning; both fail closed on a
   dead proxy, and environment proxy variables cannot reroute even
-  the direct forms of these commands. Self-signed serving without
+  the direct forms of these commands. Handshake/address
+  hardening done (2026-12-13): one deadline bounds dialing the
+  proxy and the whole greeting/reply (a dripping proxy held a
+  sync 4.4s against a 0.6s timeout, reproduced), scoped IPv6
+  destinations are refused instead of packed zone-less,
+  alternate IPv4 spellings travel as the address they name, and
+  the proxy host is validated however the config was built.
+  Self-signed serving without
   hand-minting done (2026-12-12): `serve --tls-auto
   [--tls-name <name-or-ip>]` generates a self-signed certificate
   once (via the `openssl` command; missing openssl fails closed),
