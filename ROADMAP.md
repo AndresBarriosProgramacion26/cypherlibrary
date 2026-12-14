@@ -1033,7 +1033,25 @@ that a work they care about has enough copies. Those are the product.
   annotation is invented, so elsewhere, and in a
   browser without ruby layout support for it, it
   changes nothing shown. A stated CSS
-  ``letter-spacing`` of a positive length (the chapter heading
+  ``tab-size`` (how wide a tab character is set,
+  as a ``pre``/code block states it; a plain
+  non-negative number up to 64, or a length in
+  px up to 512, em/rem up to 32, or ch up to
+  64, canonicalised however the book wrote it;
+  inline or stylesheet class, same cascade;
+  ``8`` is the initial size and rides unstated,
+  stating it — or ``normal``/``initial`` — only
+  resetting an inherited size, while
+  ``inherit``/``unset`` state nothing and keep
+  the enclosing size; a negative, over-bound,
+  multiple, quoted, or functional value not
+  read) is shown the same way, as one
+  ``tab-size:<size>`` entry on the run and the
+  one fixed declaration it names — the size only
+  widens or narrows tab characters the book
+  itself states, no tab is invented, so where a
+  passage has none it changes nothing shown. A
+  stated CSS ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off
   over inheritance; a unitless nonzero value is not a CSS

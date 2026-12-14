@@ -1195,7 +1195,35 @@ carried; the alignment only spreads a ruby
 annotation the book itself states, no
 annotation is invented, so elsewhere, and in
 a browser without ruby layout support for
-it, it changes nothing shown), and
+it, it changes nothing shown), and a stated CSS
+``tab-size`` (inline or stylesheet class under
+the same cascade; how wide a tab character is
+set, as a ``pre``/code block states it — a
+plain non-negative number up to 64, or a length
+in px up to 512, em/rem up to 32, or ch up to
+64, canonicalised however the book wrote it —
+carried as ``tab-size:<size>`` on the run,
+links and table cells included, shown as the
+one fixed declaration it names, no CSS text
+from the book kept; carried from a container
+around the prose until a nested element states
+its own and restored after it, a stated ``8``
+— the initial size, a stated ``normal``/
+``initial`` stating the same — riding unstated
+as the reset back to the usual tab width and
+each other size riding as stated over
+inheritance, while ``inherit``/``unset`` state
+nothing and keep the enclosing size; a
+negative or over-bound size, a size beside
+another, a size twice, ``revert``, quoted and
+functional values, other units, and
+vendor-prefixed spellings are not read — an
+unread value states nothing while the words
+beside it still show with the size already
+carried; the size only widens or narrows tab
+characters the book itself states, no tab is
+invented, so where a passage has none it
+changes nothing shown), and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
 inheritance; a unitless nonzero value is not read; shown at

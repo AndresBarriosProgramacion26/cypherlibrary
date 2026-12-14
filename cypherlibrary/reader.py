@@ -91,6 +91,7 @@ from .epub_text import (
     normalize_line_break,
     normalize_ruby_align,
     normalize_ruby_position,
+    normalize_tab_size,
     normalize_text_color,
     normalize_text_justify,
     normalize_text_rendering,
@@ -324,7 +325,10 @@ def _emphasized_html(escaped: str, emphasis: object,
     at most one ``ruby-position:<position>`` entry
     whose position re-validates as allowlisted, and
     at most one ``ruby-align:<alignment>`` entry
-    whose alignment re-validates as allowlisted;
+    whose alignment re-validates as allowlisted,
+    and at most one ``tab-size:<size>`` entry
+    whose size re-validates as canonical and
+    bounded;
     this checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -1255,6 +1259,40 @@ def _emphasized_html(escaped: str, emphasis: object,
                 '<span style="ruby-align: '
                 f'{ruby_align_settings[0]}">'
                 f'{escaped}</span>')
+    # A stated tab size is shown the same way,
+    # as the one fixed ``tab-size`` declaration
+    # it names, composing with every other stated
+    # setting as the book stated them. Extraction
+    # states at most one; a hand-built run
+    # carrying several gets the first usable one
+    # in sorted order, re-validated here to the
+    # canonical bounded number/length however it
+    # was cased — a multiple or hostile kind is
+    # never emitted, while each bounded size is
+    # emitted as stated; ``8`` is the initial
+    # size and needs no declaration, so a forged
+    # ``8``/``normal``/``initial`` marker emits
+    # nothing either, and no CSS text from the
+    # book reaches the page. It only widens or
+    # narrows tab characters the words carry.
+    tab_size_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("tab-size:")
+        for setting in [
+            normalize_tab_size(
+                entry[len("tab-size:"):])]
+        if setting and setting != "8")
+    if tab_size_settings:
+        escaped = (
+            '<span style="tab-size: '
+            f'{tab_size_settings[0]}">'
+            f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.

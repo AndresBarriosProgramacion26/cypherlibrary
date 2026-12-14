@@ -503,7 +503,7 @@ says plainly which is which.
   ``text-wrap-style``/``font-optical-sizing``/
   ``font-variant-emoji``/``text-rendering``/
   ``ruby-position``/``ruby-align``/
-  ``letter-spacing``/
+  ``tab-size``/``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
   ``font-family``/
@@ -565,7 +565,8 @@ says plainly which is which.
   ``font-variant-emoji:<setting>``,
   ``text-rendering:<setting>``,
   ``ruby-position:<position>``,
-  ``ruby-align:<alignment>``, ``lang:<tag>``}
+  ``ruby-align:<alignment>``,
+  ``tab-size:<size>``, ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -958,6 +959,28 @@ says plainly which is which.
   names, on the run and on the rebuilt ruby
   group, so a forged marker value never
   reaches the page),
+  and ``tab-size`` declarations reduced to
+  the one canonical bounded size — a plain
+  non-negative number up to 64, or a length
+  in px up to 512, em/rem up to 32, or ch up
+  to 64 — however the book wrote it (``8`` —
+  the initial size, a stated ``normal``/
+  ``initial`` stating the same — riding
+  unstated as the reset and each other size
+  riding as stated over inheritance,
+  ``inherit``/``unset`` stating nothing and
+  keeping the enclosing size; a negative or
+  over-bound size, a size beside another, a
+  size twice, ``revert``, quoted and
+  functional values, other units, and
+  vendor-prefixed spellings not read, an
+  unread value stating nothing while the
+  words beside it still show; the reader
+  re-validates the size and emits only the
+  one fixed declaration it names, so a forged
+  marker value never reaches the page, and
+  the size only affects tab characters the
+  words carry),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and

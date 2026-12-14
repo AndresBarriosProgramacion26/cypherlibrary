@@ -548,7 +548,16 @@ class EpubEmphasis:
     ``space-around`` is the initial alignment
     and rides unstated, stating it only
     resetting an inherited alignment; there is
-    no ``normal`` alignment),
+    no ``normal`` alignment), one
+    ``tab-size:<size>`` entry for a stated CSS
+    ``tab-size`` (how wide the book sets a tab
+    character — in a ``pre``/code block, say —
+    as a plain number of spaces or a length,
+    kept only as that one canonical bounded
+    number/length; ``8`` — the initial size, a
+    stated ``normal``/``initial`` stating the
+    same — rides unstated, stating it only
+    resetting an inherited size),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -597,8 +606,9 @@ class EpubEmphasis:
     the one allowlisted font-variant-emoji
     setting, the one allowlisted
     text-rendering setting, the one
-    allowlisted ruby-position setting, and the
-    one allowlisted ruby-align setting can ride
+    allowlisted ruby-position setting, the one
+    allowlisted ruby-align setting, and the one
+    canonical bounded tab-size setting can ride
     here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -947,6 +957,33 @@ def _segment_text(segment) -> str:
 # annotation is invented — so elsewhere, and
 # in a browser without ruby layout support
 # for it, it changes nothing shown;
+# and a stated CSS ``tab-size`` (how wide a tab
+# character is set, as a code block states it)
+# as one ``tab-size:<size>`` entry carrying only
+# the canonical bounded size — a plain
+# non-negative number up to 64, or a length in
+# px (up to 512), em/rem (up to 32), or ch (up
+# to 64), leading ``+``/zeros and trailing
+# fraction zeros stripped and the unit
+# lowercased however the book cased it (see
+# ``normalize_tab_size``) — ``8`` is the initial
+# size, so it rides as no entry at all and is
+# read only as the reset that takes an
+# enclosing size away, a stated ``normal`` or
+# ``initial`` stating that same ``8`` again, as
+# ``tab-size`` inherits; ``inherit``/``unset``
+# state nothing and keep the enclosing size,
+# and a negative or over-bound size, a size
+# beside another, a size twice, ``revert``,
+# quoted or functional values (``var()``,
+# ``calc()``, ``url()``), other units, and
+# vendor-prefixed spellings are not read: an
+# unread value states nothing, so the words
+# beside it still show with the size already
+# carried. The size only widens or narrows tab
+# characters the book itself states — no tab is
+# invented — so where a passage has none, as in
+# most prose, it changes nothing shown;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -2510,6 +2547,17 @@ def _clean_emphasis(emphasis) -> frozenset:
     if ruby_align:
         cleaned = cleaned | {
             f"{_RUBY_ALIGN_PREFIX}{ruby_align}"}
+    # At most one stated tab-size setting rides
+    # a run, as its canonical ``tab-size:<size>``
+    # entry; a hand-built set carrying several or
+    # an unusable setting keeps only the first
+    # usable one, so nothing else can ride along.
+    # The initial ``8`` rides as no entry at all.
+    tab_size = _stated_tab_size(
+        frozenset(emphasis))
+    if tab_size:
+        cleaned = cleaned | {
+            f"{_TAB_SIZE_PREFIX}{tab_size}"}
     return cleaned
 
 
@@ -2554,6 +2602,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   text_rendering: str = "",
                   ruby_position: str = "",
                   ruby_align: str = "",
+                  tab_size: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -2683,7 +2732,13 @@ def _emphasis_for(tag: str, current: frozenset,
     enclosing alignment; ``space-around`` —
     the initial alignment, ``initial`` stating
     the same — returns the annotation to the
-    usual spacing around it), and a
+    usual spacing around it), and a stated CSS
+    ``tab-size`` the same way (a canonical
+    bounded number/length sets how wide a tab
+    character shows, replacing any enclosing
+    size; ``8`` — the initial size, ``normal``/
+    ``initial`` stating the same — returns tabs
+    to the usual width), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -2821,6 +2876,9 @@ def _emphasis_for(tag: str, current: frozenset,
     is "", "start", "center", "space-between",
     or "space-around" (``space-around`` the
     stated reset, riding as no entry),
+    ``tab_size`` is "" or a canonical bounded
+    number/length (``8`` the stated reset,
+    riding as no entry),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -2940,6 +2998,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if ruby_align:
         result = _with_ruby_align(
             result, ruby_align)
+    if tab_size:
+        result = _with_tab_size(
+            result, tab_size)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -4181,6 +4242,47 @@ _RUBY_ALIGN_VALUES = {
     "start", "center", "space-between",
     "space-around"}
 _RUBY_ALIGN_PREFIX = "ruby-align:"
+# The only tab size a run may carry: how wide
+# the book sets a tab character — in a
+# ``pre``/code block, say — inline or by class,
+# on a container, a paragraph, or an inline
+# span, a nested passage stating its own the
+# same way, as ``tab-size`` inherits. Only a
+# bounded safe subset is read, reduced to one
+# canonical size: a plain non-negative number
+# (integer or decimal) up to 64, or a length in
+# px up to 512, em/rem up to 32, or ch up to
+# 64 — stated-value bounds, so a wider stated
+# size states nothing rather than pushing tab
+# stops across the column. The canonical form
+# strips a leading ``+``/zeros and trailing
+# fraction zeros and lowercases the unit, so
+# nothing of the book's CSS text itself reaches
+# the page. ``8`` is the initial size, so it
+# rides as no entry at all — it is read only as
+# the reset that takes an enclosing size away,
+# a stated ``normal`` or ``initial`` stating
+# that same ``8`` again. ``inherit``/``unset``
+# state nothing (the enclosing size is kept, as
+# the property inherits), and a negative size,
+# a size beside another, a size twice,
+# ``revert``, quoted or functional values
+# (``var()``, ``calc()``, ``url()``), other
+# units, and vendor-prefixed spellings are not
+# read: an unread value states nothing, so the
+# words beside it still show with the size
+# already carried. The size only widens or
+# narrows tab characters the book itself
+# states — no tab is invented — so where a
+# passage has none it changes nothing shown
+# (documented limit).
+_TAB_SIZE_PREFIX = "tab-size:"
+_TAB_SIZE_VALUE = re.compile(
+    r"^(\+?(?:\d+(?:\.\d+)?|\.\d+))"
+    r"(px|em|rem|ch)?$")
+_TAB_SIZE_BOUNDS = {
+    None: 64.0, "px": 512.0, "em": 32.0,
+    "rem": 32.0, "ch": 64.0}
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
 # leading hyphen, then a letter or underscore, then
@@ -4653,6 +4755,45 @@ def normalize_ruby_align(value: object) -> str:
                 if words[0] in _RUBY_ALIGN_VALUES
                 else "")
     return ""
+
+
+def normalize_tab_size(value: object) -> str:
+    """One stated tab size reduced to its
+    canonical form — a bounded plain number
+    (``4``, ``2.5``, ``0``) or length
+    (``32px``, ``2em``, ``4ch``), a leading
+    ``+``/zeros and trailing fraction zeros
+    stripped and the unit lowercase however the
+    book cased it, or ``8`` (the initial size,
+    which a stated ``normal``/``initial`` also
+    states) — or "" when it states nothing this
+    reader honours (a negative or over-bound
+    size, another unit, and ``inherit``/
+    ``unset`` included). The reader shares this
+    re-check before emitting a size, so a
+    hand-built run can only ever produce a
+    canonical bounded one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words in (["normal"], ["initial"]):
+        return "8"
+    if len(words) != 1:
+        return ""
+    match = _TAB_SIZE_VALUE.fullmatch(words[0])
+    if match is None:
+        return ""
+    amount = float(match.group(1))
+    unit = match.group(2)
+    if not amount <= _TAB_SIZE_BOUNDS[unit]:
+        return ""
+    whole, _, fraction = (
+        match.group(1).lstrip("+").partition("."))
+    whole = whole.lstrip("0") or "0"
+    fraction = fraction.rstrip("0")
+    number = (f"{whole}.{fraction}"
+              if fraction else whole)
+    return f"{number}{unit or ''}"
 
 
 def _text_wrap_shorthand_pair(value: str) -> tuple:
@@ -5617,6 +5758,52 @@ def _with_ruby_align(
     return result
 
 
+def _stated_tab_size(
+        emphasis: frozenset) -> str:
+    """The tab size an emphasis set carries, or
+    "". Extraction states at most one; a
+    hand-built set carrying several or an
+    unusable size keeps only the first usable
+    one in sorted order, re-checked here so
+    only a canonical bounded size can ride. The
+    initial ``8`` is no size at all here: it
+    rides unstated."""
+    sizes = sorted(
+        size for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(_TAB_SIZE_PREFIX)
+        for size in [normalize_tab_size(
+            entry[len(_TAB_SIZE_PREFIX):])]
+        if size and size != "8")
+    return sizes[0] if sizes else ""
+
+
+def _with_tab_size(
+        emphasis: frozenset, size: str) -> frozenset:
+    """``emphasis`` with its tab size replaced
+    by a stated one ("" keeps the carried size,
+    until a nested element states its own —
+    ``8``, the initial size a stated ``normal``/
+    ``initial`` also states, the stated reset
+    back to the usual tab width, riding as no
+    entry, and each other size riding as
+    stated, so a passage stated back to ``8``
+    inside one stated ``4`` keeps its own
+    showing)."""
+    reduced = normalize_tab_size(size)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _TAB_SIZE_PREFIX)))
+    if reduced != "8":
+        result = result | {
+            f"{_TAB_SIZE_PREFIX}{reduced}"}
+    return result
+
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -6355,7 +6542,7 @@ class _CssAlignRule:
     ``font-optical-sizing``,
     ``font-variant-emoji``, ``text-rendering``,
     ``ruby-position``, ``ruby-align``,
-    ``letter-spacing``,
+    ``tab-size``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
     ``hyphens``, ``overflow-wrap`` (the legacy
@@ -6536,15 +6723,17 @@ def _parse_css_rules(text: str, order: int) -> list:
                 stated.append((prop, value, important))
         # The text-decoration shorthand and the thickness,
         # colour, underline-offset, underline-position,
-        # ruby-position, and ruby-align longhands likewise:
-        # their values are not single allowlisted words
-        # (``initial`` states the initial position or
-        # alignment again), so they are read beside the
-        # loop above; the rule keeps only the reduced
+        # ruby-position, ruby-align, and tab-size
+        # longhands likewise: their values are not
+        # single allowlisted words (``initial`` states
+        # the initial position, alignment, or size
+        # again), so they are read beside the loop
+        # above; the rule keeps only the reduced
         # lines/style/thickness/colour markers, the
         # bucketed thickness step, the canonical colour,
-        # the canonical offset, the canonical position, or
-        # the canonical alignment.
+        # the canonical offset, the canonical position,
+        # the canonical alignment, or the canonical
+        # bounded tab size.
         # The emphasis-mark longhands and shorthand are
         # read in declaration order below, the shorthand
         # expanded to the style and colour longhands it
@@ -6566,7 +6755,9 @@ def _parse_css_rules(text: str, order: int) -> list:
                 ("ruby-position",
                  normalize_ruby_position),
                 ("ruby-align",
-                 normalize_ruby_align)):
+                 normalize_ruby_align),
+                ("tab-size",
+                 normalize_tab_size)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
@@ -8237,6 +8428,28 @@ def _ruby_align(
     return _cascaded_decoration(
         style, "ruby-align",
         normalize_ruby_align, rules, tag,
+        class_attr, element_id)
+
+
+def _tab_size(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS ``tab-size``,
+    reduced to a canonical bounded number/
+    length, ``8``, or "" when it states none
+    this reader honours, under the same cascade
+    as alignment. ``8`` (and ``normal``/
+    ``initial``, the same size) is stated, not
+    absent: it is the reset, replacing a size
+    an enclosing element stated, as
+    ``tab-size`` inherits; ``inherit``/``unset``
+    state nothing, so the enclosing size is
+    kept."""
+    return _cascaded_decoration(
+        style, "tab-size",
+        normalize_tab_size, rules, tag,
         class_attr, element_id)
 
 
@@ -11319,6 +11532,9 @@ def _inline_flow(
         ruby_align=_ruby_align(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        tab_size=_tab_size(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -11506,6 +11722,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             ruby_align=_ruby_align(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            tab_size=_tab_size(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -11603,8 +11822,9 @@ def _row_cells_xml(tr, images: list,
     # font-optical-sizing setting, a stated
     # font-variant-emoji setting, a stated
     # text-rendering setting, a stated
-    # ruby-position setting, and a stated
-    # ruby-align setting likewise.
+    # ruby-position setting, a stated
+    # ruby-align setting, and a stated tab-size
+    # setting likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -11651,6 +11871,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_ruby_align(
         emphasis, _ruby_align(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_tab_size(
+        emphasis, _tab_size(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -11809,7 +12033,8 @@ def _table_parts_xml(table,
         # setting, font-optical-sizing setting,
         # font-variant-emoji setting,
         # text-rendering setting, ruby-position
-        # setting, or ruby-align setting) on the
+        # setting, ruby-align setting, or tab-size
+        # setting) on the
         # table, a section, or a wrapper is inherited
         # by the rows and cells inside it, as in a
         # browser.
@@ -11863,6 +12088,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_ruby_align(
             current, _ruby_align(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_tab_size(
+            current, _tab_size(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -12418,6 +12647,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             ruby_align=_ruby_align(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            tab_size=_tab_size(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -14170,7 +14402,9 @@ class _TextHTMLParser(HTMLParser):
         rubypos-over the reset), a stated
         ruby-align likewise
         (rubyalign-<alignment>,
-        rubyalign-space-around the reset), and a
+        rubyalign-space-around the reset), a stated
+        tab-size likewise (tabsize-<size>,
+        tabsize-8 the reset), and a
         stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -14253,6 +14487,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("rubyalign-"):
                 result = _with_ruby_align(
                     result, kind[10:])
+            elif kind.startswith("tabsize-"):
+                result = _with_tab_size(
+                    result, kind[8:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -14484,6 +14721,12 @@ class _TextHTMLParser(HTMLParser):
         if ruby_align:
             self._emphasis_stack.append(
                 (tag, f"rubyalign-{ruby_align}"))
+        tab_size = _tab_size(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if tab_size:
+            self._emphasis_stack.append(
+                (tag, f"tabsize-{tab_size}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),
