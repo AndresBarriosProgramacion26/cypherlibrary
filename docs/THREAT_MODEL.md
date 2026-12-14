@@ -497,7 +497,7 @@ says plainly which is which.
   ``font-variant-numeric``/``font-variant-ligatures``/
   ``font-variant-position``/
   ``font-variant-east-asian``/
-  ``font-variant-alternates``/
+  ``font-variant-alternates``/``font-kerning``/
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
   ``font-stretch``/``hyphens``/``overflow-wrap``/``word-wrap``/``word-break``/``writing-mode``/
@@ -547,7 +547,8 @@ says plainly which is which.
   ``decoration-underline-offset:<offset>``,
   ``text-color:<colour>``, ``numeric:<setting>``,
   ``ligatures:<setting>``,
-  ``variant-position:<position>``, ``lang:<tag>``}
+  ``variant-position:<position>``,
+  ``kerning:<setting>``, ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -752,6 +753,20 @@ says plainly which is which.
   re-validates each setting against its allowlist and
   emits only the one fixed declaration it names, so no
   CSS text from the book reaches the page), and
+  ``font-kerning`` declarations reduced to the one
+  allowlisted ``normal``/``none`` keyword
+  (``auto`` switching an inherited setting back to
+  the usual one; a multiple keyword, ``auto``
+  beside another keyword, ``inherit``/``unset``/
+  ``initial``/``revert``, quoted and functional
+  values, and vendor-prefixed spellings not read,
+  an unread value stating nothing while the words
+  beside it still show; kerning is no part of the
+  ``font-variant`` shorthand and the ``font``
+  shorthand is not read, so neither resets it
+  here; the reader re-validates the setting and
+  emits only the one fixed declaration it names),
+  and
   ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and

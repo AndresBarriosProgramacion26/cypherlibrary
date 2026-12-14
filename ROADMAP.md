@@ -838,7 +838,19 @@ that a work they care about has enough copies. Those are the product.
   (the other caps values) states nothing at all,
   and
   its resetting of those sub-properties is not
-  modelled. A stated CSS
+  modelled. A stated CSS ``font-kerning`` (the
+  display line set with the font's own letter-pair
+  spacing stated on, the passage with it stated
+  off; ``normal``/``none`` only; inline or
+  stylesheet class, same cascade; ``auto``
+  switches it off over inheritance; a multiple,
+  quoted, or functional value not read) is shown
+  the same way, as one ``kerning:<setting>``
+  entry — kerning is no part of the
+  ``font-variant`` shorthand, so that shorthand
+  neither states nor resets it, and the ``font``
+  shorthand is not read, so its resetting of
+  kerning is not modelled. A stated CSS
   ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off

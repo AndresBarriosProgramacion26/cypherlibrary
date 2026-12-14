@@ -880,6 +880,26 @@ and in a stylesheet block alike, a shorthand naming
 another sub-property (the other caps values)
 stating nothing at all and its
 resetting of those sub-properties not modelled, and
+a stated CSS ``font-kerning`` (inline or stylesheet
+class under the same cascade; ``normal``/``none``
+only, the font's own letter-pair spacing stated on
+or off, carried as ``kerning:<setting>`` on the
+run, links and table cells included, shown as the
+one fixed declaration it names, no CSS text from
+the book kept; carried from a container around the
+prose until a nested element states its own and
+restored after it, a stated ``auto`` returning the
+words to the usual setting;
+``inherit``/``unset``/``initial``/``revert``, a
+multiple keyword, ``auto`` beside another keyword,
+quoted and functional values, and vendor-prefixed
+spellings are not read — an unread value states
+nothing while the words beside it still show with
+the setting already carried; kerning is no part of
+the ``font-variant`` shorthand, so that shorthand
+neither states nor resets it, and the ``font``
+shorthand is not read, so its resetting of kerning
+is not modelled), and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
 inheritance; a unitless nonzero value is not read; shown at

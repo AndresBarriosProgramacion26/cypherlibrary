@@ -443,7 +443,14 @@ class EpubEmphasis:
     allowlisted functions in canonical form, their
     names strictly bounded identifiers; a stated
     ``normal`` is the usual forms again and rides
-    as no word),
+    as no word), one
+    ``kerning:<setting>`` entry for a stated CSS
+    ``font-kerning`` (whether the book sets its
+    words with the font's own letter-pair spacing
+    — ``normal`` stated on or ``none`` stated off
+    — kept only as that one allowlisted keyword;
+    a stated ``auto`` is the usual setting again
+    and rides as no word),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -480,8 +487,9 @@ class EpubEmphasis:
     the one allowlisted numeric setting, the
     one allowlisted ligature setting, the
     one allowlisted variant position, the
-    one allowlisted east-asian setting, and the
-    one allowlisted alternates setting
+    one allowlisted east-asian setting, the
+    one allowlisted alternates setting, and the
+    one allowlisted kerning setting
     can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -628,7 +636,16 @@ def _segment_text(segment) -> str:
 # shorthand resetting the caps, the numeric
 # setting, the ligature setting, the position, the
 # east-asian setting, and the alternates setting
-# together;
+# together, and a stated CSS ``font-kerning`` (the
+# display line set with the font's own letter-pair
+# spacing stated on, the passage with it stated
+# off) as one ``kerning:<setting>`` entry carrying
+# only ``normal`` or ``none`` (see
+# ``normalize_font_kerning``) — kerning is no part
+# of the ``font-variant`` shorthand, so that
+# shorthand neither states nor resets it, and the
+# ``font`` shorthand is not read at all, so its
+# resetting of kerning is not modelled either;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -2073,6 +2090,15 @@ def _clean_emphasis(emphasis) -> frozenset:
     if alternates:
         cleaned = cleaned | {
             f"{_ALTERNATES_PREFIX}{alternates}"}
+    # At most one stated kerning setting rides a
+    # run, as its canonical ``kerning:<setting>``
+    # entry; a hand-built set carrying several or an
+    # unusable setting keeps only the first usable
+    # one, so nothing else can ride along.
+    kerning = _stated_font_kerning(frozenset(emphasis))
+    if kerning:
+        cleaned = cleaned | {
+            f"{_KERNING_PREFIX}{kerning}"}
     return cleaned
 
 
@@ -2106,6 +2132,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   variant_position: str = "",
                   east_asian: str = "",
                   alternates: str = "",
+                  kerning: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -2160,7 +2187,12 @@ def _emphasis_for(tag: str, current: frozenset,
     enclosing setting; ``normal`` returns the
     words to the usual forms — the shorthand
     stating all six, resetting the ones it
-    omits), and a
+    omits), and a stated CSS ``font-kerning`` the
+    same way (``normal``/``none`` set the run with
+    the font's own letter-pair spacing stated on
+    or off, replacing any enclosing setting;
+    ``auto`` returns the words to the usual
+    setting), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -2267,6 +2299,8 @@ def _emphasis_for(tag: str, current: frozenset,
     "normal", or a canonical allowlisted east-asian
     setting, ``alternates`` is "", "normal", or a
     canonical allowlisted alternates setting,
+    ``kerning`` is "", "auto", "normal", or
+    "none",
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -2357,6 +2391,8 @@ def _emphasis_for(tag: str, current: frozenset,
             result, emphasis_position)
     if text_color:
         result = _with_text_color(result, text_color)
+    if kerning:
+        result = _with_font_kerning(result, kerning)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -3201,6 +3237,31 @@ _FONT_VARIANT_ALTERNATES_FUNCTIONS = (
     ("ornaments", False),
     ("annotation", False))
 _ALTERNATES_PREFIX = "alternates:"
+# The only kerning setting a run may carry:
+# ``normal``/``none`` — the font's own letter-pair
+# spacing stated on or off — inline or by class, on
+# a container, a paragraph, or an inline span, a
+# nested passage stating its own the same way, as
+# ``font-kerning`` inherits. Only the one
+# allowlisted keyword survives, so nothing of the
+# book's CSS text itself reaches the page.
+# ``auto`` alone is the usual setting every run
+# starts in, so it rides as no word at all — it is
+# read only as the reset that takes an enclosing
+# setting away. A keyword beside another, a
+# keyword twice, ``inherit``/``unset``/``initial``/
+# ``revert``, quoted or functional values
+# (``var()``, ``calc()``, ``url()``), and
+# vendor-prefixed spellings are not read: an unread
+# value states nothing, so the words beside it
+# still show with the setting already carried.
+# Kerning is no part of the ``font-variant``
+# shorthand, so that shorthand neither states nor
+# resets it; the ``font`` shorthand is not read at
+# all in this reader, so its resetting of kerning
+# is not modelled either (documented limit).
+_FONT_KERNING_VALUES = {"auto", "normal", "none"}
+_KERNING_PREFIX = "kerning:"
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
 # leading hyphen, then a letter or underscore, then
@@ -3397,6 +3458,23 @@ def normalize_font_variant_alternates(
         for function, _listed
         in _FONT_VARIANT_ALTERNATES_FUNCTIONS
         if function in stated)
+
+
+def normalize_font_kerning(value: object) -> str:
+    """One stated kerning setting reduced to its
+    canonical form — ``auto`` (the reset),
+    ``normal``, or ``none``, lowercase however the
+    book stated it — or "" when it states nothing
+    this reader honours. The reader shares this
+    re-check before emitting a setting, so a
+    hand-built run can only ever produce an
+    allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if len(words) != 1:
+        return ""
+    return words[0] if words[0] in _FONT_KERNING_VALUES else ""
 
 
 def _font_variant_shorthand_sextuple(value: str) -> tuple:
@@ -3765,6 +3843,45 @@ def _with_font_variant_alternates(emphasis: frozenset,
     if reduced != "normal":
         result = result | {
             f"{_ALTERNATES_PREFIX}{reduced}"}
+    return result
+
+
+def _stated_font_kerning(emphasis: frozenset) -> str:
+    """The kerning setting an emphasis set carries,
+    or "". Extraction states at most one; a
+    hand-built set carrying several or an unusable
+    setting keeps only the first usable one in
+    sorted order, re-checked here so only an
+    allowlisted setting can ride — ``none`` among
+    them, since kerning stated off is a showing of
+    its own."""
+    settings = sorted(
+        setting for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(_KERNING_PREFIX)
+        for setting in [normalize_font_kerning(
+            entry[len(_KERNING_PREFIX):])]
+        if setting and setting != "auto")
+    return settings[0] if settings else ""
+
+
+def _with_font_kerning(emphasis: frozenset,
+                       kerning: str) -> frozenset:
+    """``emphasis`` with its kerning setting replaced
+    by a stated one ("" keeps the carried setting,
+    until a nested element states its own —
+    ``auto`` the stated reset back to the usual
+    setting, riding as no word; ``normal``/``none``
+    riding as stated)."""
+    reduced = normalize_font_kerning(kerning)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(_KERNING_PREFIX)))
+    if reduced != "auto":
+        result = result | {f"{_KERNING_PREFIX}{reduced}"}
     return result
 
 
@@ -4497,6 +4614,7 @@ class _CssAlignRule:
     ``font-variant-alternates``
     (the ``font-variant`` shorthand expanded to the
     six longhands it resets together),
+    ``font-kerning``,
     ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -4607,6 +4725,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                               ("text-combine-upright",
                                _TEXT_COMBINES),
                               ("white-space", _WHITE_SPACES),
+                              ("font-kerning",
+                               _FONT_KERNING_VALUES),
                               ("float", _FLOATS),
                               ("clear", _CLEARS),
                               ("display", _DISPLAYS),
@@ -6065,6 +6185,21 @@ def _font_variant_alternates(style: str | None,
     """The alternates sixth of ``_font_variant``."""
     return _font_variant(
         style, rules, tag, class_attr, element_id)[5]
+
+
+def _font_kerning(style: str | None,
+                  rules: list | None = None, tag: str = "",
+                  class_attr: str | None = None,
+                  element_id: str | None = None) -> str:
+    """An element's stated CSS ``font-kerning``, one
+    of ``_FONT_KERNING_VALUES`` or "" when it states
+    none this reader honours, under the same cascade
+    as alignment. ``auto`` is stated, not absent: it
+    switches off a kerning setting an enclosing
+    element stated, as ``font-kerning`` inherits."""
+    return _cascaded(style, "font-kerning",
+                     _FONT_KERNING_VALUES, rules, tag,
+                     class_attr, element_id)
 
 
 def _stated_spacing(prop: str, style: str | None,
@@ -9113,6 +9248,9 @@ def _inline_flow(
         variant_position=variant_position,
         east_asian=east_asian,
         alternates=alternates,
+        kerning=_font_kerning(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -9267,6 +9405,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             variant_position=variant_position,
             east_asian=east_asian,
             alternates=alternates,
+            kerning=_font_kerning(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -9355,7 +9496,8 @@ def _row_cells_xml(tr, images: list,
     # same way, and a stated font variant (small caps,
     # numeric setting, ligature setting, position,
     # east-asian setting, and alternates setting
-    # together) likewise.
+    # together) and a stated kerning setting
+    # likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -9363,6 +9505,9 @@ def _row_cells_xml(tr, images: list,
         emphasis, *_font_variant(
             tr.get("style"), rules, "tr", tr.get("class"),
             tr.get("id")))
+    emphasis = _with_font_kerning(emphasis, _font_kerning(
+        tr.get("style"), rules, "tr", tr.get("class"),
+        tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
         _with_writing_mode(
             _with_language(
@@ -9511,16 +9656,21 @@ def _table_parts_xml(table,
         visible = _effective_visible(
             _element_visibility(element, rules), visible)
         # A stated direction (or writing mode, text
-        # orientation, text combine, text colour, or
-        # font variant) on the table, a section, or a
-        # wrapper is inherited by the rows and cells
-        # inside it, as in a browser.
+        # orientation, text combine, text colour,
+        # font variant, or kerning setting) on the
+        # table, a section, or a wrapper is inherited
+        # by the rows and cells inside it, as in a
+        # browser.
         tag = _local_name(element.tag)
         current = _with_text_color(current, _text_color(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")))
         current = _with_font_variant(
             current, *_font_variant(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_font_kerning(
+            current, _font_kerning(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -10045,6 +10195,9 @@ def _blocks_from_xml(root: ElementTree.Element,
             variant_position=variant_position,
             east_asian=east_asian,
             alternates=alternates,
+            kerning=_font_kerning(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
@@ -11759,6 +11912,8 @@ class _TextHTMLParser(HTMLParser):
         (fvea-<setting>, fvea-normal the reset) and a
         stated alternates setting likewise
         (fva-<setting>, fva-normal the reset) and a
+        stated kerning setting likewise
+        (fk-normal/fk-none, fk-auto the reset) and a
         stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -11805,6 +11960,9 @@ class _TextHTMLParser(HTMLParser):
                 result = result - {"upper", "lower", "capitalize"}
                 if kind != "tt-none":
                     result = result | {kind[3:]}
+            elif kind.startswith("fk-"):
+                result = _with_font_kerning(
+                    result, kind[3:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -11967,6 +12125,12 @@ class _TextHTMLParser(HTMLParser):
         if alternates:
             self._emphasis_stack.append(
                 (tag, f"fva-{alternates}"))
+        kerning = _font_kerning(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if kerning:
+            self._emphasis_stack.append(
+                (tag, f"fk-{kerning}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

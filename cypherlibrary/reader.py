@@ -82,6 +82,7 @@ from .epub_text import (
     normalize_font_variant_numeric,
     normalize_font_variant_east_asian,
     normalize_font_variant_position,
+    normalize_font_kerning,
     normalize_language_tag,
     normalize_text_color,
     normalize_underline_offset,
@@ -288,6 +289,8 @@ def _emphasized_html(escaped: str, emphasis: object,
     one ``east-asian:<setting>`` entry whose setting
     re-validates as allowlisted, and at most one
     ``alternates:<setting>`` entry whose setting
+    re-validates as allowlisted, and at most one
+    ``kerning:<setting>`` entry whose setting
     re-validates as allowlisted; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
@@ -805,6 +808,37 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="font-variant-alternates: '
             f'{alternates_settings[0]}">{escaped}</span>')
+    # A stated kerning setting is shown the same
+    # way, as the one fixed ``font-kerning``
+    # declaration it names, and the small caps, the
+    # figures, the letter joining, the position, the
+    # East Asian forms, the alternate forms, and the
+    # letter-pair spacing compose as the book stated
+    # them. Extraction states at most one; a
+    # hand-built run carrying several gets the first
+    # usable one in sorted order, re-validated here
+    # to the allowlisted keyword — a multiple,
+    # hostile, or reset kind is never emitted, while
+    # ``none`` (kerning stated off) is emitted as
+    # stated, so no CSS text from the book reaches
+    # the page.
+    kerning_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("kerning:")
+        for setting in [
+            normalize_font_kerning(
+                entry[len("kerning:"):])]
+        if setting and setting != "auto")
+    if kerning_settings:
+        escaped = (
+            '<span style="font-kerning: '
+            f'{kerning_settings[0]}">{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.
