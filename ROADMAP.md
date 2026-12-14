@@ -313,7 +313,9 @@ that a work they care about has enough copies. Those are the product.
   archive only (a ``.css`` member the manifest does not
   contradict, or manifest ``text/css``; 16 sheets per chapter,
   512 KiB per sheet, 4 MiB per book, 2,000 rules, cached across
-  chapters) and reduced to alignment rules for simple
+  chapters, indexed once per chapter for lookup so a book at
+  the rule cap cannot make every element rescan every rule
+  for every property) and reduced to alignment rules for simple
   element/class/id selectors under the browser cascade
   (specificity, source order, ``!important`` against inline
   style; the ``align`` attribute is a hint any rule beats), in

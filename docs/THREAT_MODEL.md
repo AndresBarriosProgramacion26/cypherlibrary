@@ -427,7 +427,10 @@ says plainly which is which.
   browser against the block's direction; ``align="start"``,
   ``match-parent``, and ``justify-all`` state nothing), parsed
   out of an inline ``style``/``align`` attribute or a
-  stylesheet rule,
+  stylesheet rule (looked up through a per-chapter index —
+  same-selector rules collapsed, the rest bucketed by property,
+  id, and rarest class — so 2,000 rules over a chapter of small
+  paragraphs cannot hang the reader),
   and a stated text direction only as ``rtl``/``ltr``, parsed
   out of a ``dir`` attribute or a CSS ``direction``
   declaration under the same cascade (CSS beating the hint;

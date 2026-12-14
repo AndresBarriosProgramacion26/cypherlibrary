@@ -467,7 +467,12 @@ contradict, or manifest ``text/css``; at most 16 sheets per
 chapter, 512 KiB per sheet, 4 MiB per book, 2,000 rules) and
 reduced to simple element/class/id selectors under the browser
 cascade (specificity, source order, ``!important``; the ``align``
-attribute is a hint any rule beats) — at-rules, combinators,
+attribute is a hint any rule beats) and indexed once per chapter
+for lookup — same-selector rules collapsed to their winner,
+the rest bucketed by property, id, and rarest class, lookups
+memoised on the signature a rule can see — so a book at the
+2,000-rule cap cannot make every element rescan every rule for
+every property; at-rules, combinators,
 pseudo-classes, and every other property are not read, alignment
 inherits from a container unless the block states its own;
 emphasis/position survives only as a subset of {``em``,

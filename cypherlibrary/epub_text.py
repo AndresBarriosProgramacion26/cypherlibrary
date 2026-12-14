@@ -1502,29 +1502,148 @@ def _parse_css_rules(text: str, order: int) -> list:
     return rules
 
 
+class _CssRuleIndex:
+    """A chapter's rules indexed for cascade lookups.
+
+    Looking a property up used to scan every rule (up to
+    ``MAX_CSS_RULES``) for every element and every property, so a
+    hostile book inside every stated cap — 2,000 class rules and
+    a 2 MiB chapter of small paragraphs — cost minutes of CPU to
+    open in the reader. The index is built once per rule list:
+    rules stating the same property for the same selector are
+    collapsed to their cascade winner, the rest are bucketed by
+    property and then by id, by their rarest class, or as plain
+    element rules whose winner per tag is precomputed, and each
+    lookup is memoised on the part of the element's signature
+    some rule for that property can actually see (junk classes,
+    an unlisted id, or an unlisted tag cannot change the answer
+    and do not defeat the memo). The cascade itself is
+    unchanged: ``!important`` first, then specificity (id over
+    class over element), then source order, earliest rule
+    winning an exact tie, as the plain scan did."""
+
+    _MEMO_CAP = 4096
+
+    def __init__(self, rules: list) -> None:
+        self._source = rules
+        self._length = len(rules)
+        # prop -> {"plain_any": entry|None, "plain_tag": {tag:
+        # entry}, "by_id": {id: [entry]}, "by_class": {class:
+        # [entry]}, "classes": frozenset, "tags": frozenset}
+        # An entry is (cascade key, rule); the key ends with the
+        # negated position so an exact tie keeps the earliest.
+        self._props: dict = {}
+        self._memo: dict = {}
+        collapsed: dict = {}
+        for position, rule in enumerate(rules):
+            key = (rule.important, rule.specificity, rule.order,
+                   -position)
+            selector = (rule.prop, rule.tag, rule.classes,
+                        rule.element_id)
+            held = collapsed.get(selector)
+            if held is None or key > held[0]:
+                collapsed[selector] = (key, rule)
+        entries = list(collapsed.values())
+        class_counts: dict = {}
+        for _key, rule in entries:
+            for name in rule.classes:
+                class_counts[(rule.prop, name)] = (
+                    class_counts.get((rule.prop, name), 0) + 1)
+        for entry in entries:
+            _key, rule = entry
+            bucket = self._props.setdefault(rule.prop, {
+                "plain_any": None, "plain_tag": {}, "by_id": {},
+                "by_class": {}, "classes": set(), "tags": set()})
+            bucket["classes"].update(rule.classes)
+            if rule.tag not in ("", "*"):
+                bucket["tags"].add(rule.tag)
+            if rule.element_id:
+                bucket["by_id"].setdefault(
+                    rule.element_id, []).append(entry)
+            elif rule.classes:
+                rarest = min(
+                    rule.classes,
+                    key=lambda name: (
+                        class_counts[(rule.prop, name)], name))
+                bucket["by_class"].setdefault(
+                    rarest, []).append(entry)
+            elif rule.tag in ("", "*"):
+                held = bucket["plain_any"]
+                if held is None or entry[0] > held[0]:
+                    bucket["plain_any"] = entry
+            else:
+                held = bucket["plain_tag"].get(rule.tag)
+                if held is None or entry[0] > held[0]:
+                    bucket["plain_tag"][rule.tag] = entry
+        for bucket in self._props.values():
+            bucket["classes"] = frozenset(bucket["classes"])
+            bucket["tags"] = frozenset(bucket["tags"])
+
+    def matches(self, rules: list) -> bool:
+        return rules is self._source and len(rules) == self._length
+
+    def value(self, prop: str, tag: str,
+              class_attr: str | None,
+              element_id: str | None) -> tuple[str, bool]:
+        bucket = self._props.get(prop)
+        if bucket is None:
+            return ("", False)
+        classes = frozenset((class_attr or "").split()[:64])
+        relevant = classes & bucket["classes"]
+        seen_id = element_id if element_id in bucket["by_id"] \
+            else None
+        seen_tag = tag if tag in bucket["tags"] else ""
+        memo_key = (prop, seen_tag, relevant, seen_id)
+        found = self._memo.get(memo_key)
+        if found is not None:
+            return found
+        candidates = []
+        if bucket["plain_any"] is not None:
+            candidates.append(bucket["plain_any"])
+        plain_tag = bucket["plain_tag"].get(tag)
+        if plain_tag is not None:
+            candidates.append(plain_tag)
+        if seen_id is not None:
+            candidates.extend(bucket["by_id"][seen_id])
+        for name in relevant:
+            candidates.extend(bucket["by_class"].get(name, ()))
+        best: tuple | None = None
+        found = ("", False)
+        for key, rule in candidates:
+            if rule.tag not in ("", "*") and rule.tag != tag:
+                continue
+            if not rule.classes <= classes:
+                continue
+            if best is None or key > best:
+                best = key
+                found = (rule.value, rule.important)
+        if len(self._memo) < self._MEMO_CAP:
+            self._memo[memo_key] = found
+        return found
+
+
+# One chapter is read at a time, so one cached index is enough;
+# holding the source list keeps its identity unambiguous, and a
+# list that grows (an embedded sheet mid-chapter) is re-indexed
+# by length. Alternating between two rule lists rebuilds each
+# time — slower, never wrong.
+_css_index_cache: _CssRuleIndex | None = None
+
+
 def _sheet_value(rules: list, prop: str, tag: str,
                  class_attr: str | None,
                  element_id: str | None) -> tuple[str, bool]:
     """The ``prop`` value the chapter's stylesheets state for one
     element: ``!important`` first, then specificity (id over class
     over element), then source order, as in a browser."""
-    classes = frozenset((class_attr or "").split()[:64])
-    best: tuple | None = None
-    found = ("", False)
-    for rule in rules:
-        if rule.prop != prop:
-            continue
-        if rule.tag not in ("", "*") and rule.tag != tag:
-            continue
-        if rule.element_id and rule.element_id != (element_id or ""):
-            continue
-        if not rule.classes <= classes:
-            continue
-        key = (rule.important, rule.specificity, rule.order)
-        if best is None or key > best:
-            best = key
-            found = (rule.value, rule.important)
-    return found
+    global _css_index_cache
+    if not rules:
+        return ("", False)
+    index = _css_index_cache
+    if index is None or not index.matches(rules):
+        index = _CssRuleIndex(rules)
+        _css_index_cache = index
+    return index.value(prop, tag, class_attr, element_id)
 
 
 def _alignment(style: str | None, align_attr: str | None,

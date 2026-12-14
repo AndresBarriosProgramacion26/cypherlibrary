@@ -739,3 +739,23 @@ audit — that remains a v1.0 roadmap item.
   the retained budget in a very large book, are skipped and their
   pages noted rather than read — the verified download is the
   complete book.
+
+- **EPUB stylesheet lookup rescanned every rule per element.**
+  Reproduced: `_sheet_value` scanned all rules (up to the
+  2,000-rule cap) for every element and every property the
+  reader asks about, so a book inside every stated cap — 2,000
+  class rules and a chapter of small paragraphs — cost minutes
+  of CPU to open (100 rules x 500 paragraphs already ~0.6 s).
+  Fix: rules are indexed once per chapter — same property and
+  selector collapsed to their cascade winner, the rest bucketed
+  by property, id, and rarest class, plain element rules
+  precomputed per tag, lookups memoised on the part of the
+  element's signature a rule for that property can see (junk
+  classes cannot defeat the memo); a differential test pins the
+  indexed answer to the plain scan's, exact ties included
+  (`tests/test_epub_css_index_hardening.py`). The hostile shape
+  (2,000 rules, 5,000 paragraphs) now opens in ~1.4 s.
+  Remaining: adversarial selector combinations (many
+  multi-class rules sharing frequent classes, each element a
+  distinct relevant class set) still scan their candidate
+  bucket per element, bounded by the 2,000-rule cap.
