@@ -52,7 +52,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
 from .catalog import CatalogRecord, Collection
-from .display import LINE_SPACINGS, TEXT_SIZES, TYPEFACES, DisplaySettings
+from .display import (
+    LINE_SPACINGS,
+    TEXT_SIZES,
+    THEMES,
+    TYPEFACES,
+    DisplaySettings,
+)
 from .httpserver import HANDLER_TIMEOUT_SECONDS, BoundedThreadingHTTPServer
 from .epub_text import (
     EpubDetails,
@@ -92,76 +98,88 @@ _PAGE_CSP = (
     "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 )
 
+# The reader's chrome colours are CSS variables on ``body``: the
+# light palette is the default, ``theme-dark`` swaps in the dark
+# palette whatever the system says, ``theme-light`` keeps the
+# light one, and ``theme-system`` swaps only under a dark system
+# (the media query below). The dark variable values therefore
+# appear twice — once per selector that can select them — while
+# every rule that uses them appears once. ``color-scheme`` follows
+# the chosen theme so form controls and scrollbars match; the
+# forced-colours and print blocks come last and win over any theme.
 _STYLE = """
-body{font-family:Georgia,serif;max-width:46rem;margin:2rem auto;padding:0 1rem;
-line-height:1.55;color:#1a1a1a;background:#fdfcf8}
-a{color:#5b3a8e} nav a{margin-right:1rem}
+body{--ink:#1a1a1a;--paper:#fdfcf8;--link:#5b3a8e;--rule:#ddd;
+--badge:#999;--muted:#555;--border:#ccc;--quote-ink:#333;
+--wash:#f0ead8;--mark-bg:#f7e08b;--mark-ink:currentColor;
+--caption:#444;color-scheme:light;
+font-family:Georgia,serif;max-width:46rem;margin:2rem auto;padding:0 1rem;
+line-height:1.55;color:var(--ink);background:var(--paper)}
+body.theme-light{color-scheme:light}
+body.theme-dark{--ink:#e8e4d8;--paper:#171713;--link:#c9a7eb;
+--rule:#3a3a33;--badge:#8a877c;--muted:#b3afa2;--border:#55534a;
+--quote-ink:#d8d4c8;--wash:#2c2a21;--mark-bg:#6b5a1e;
+--mark-ink:#f5efdc;--caption:#c4c0b2;color-scheme:dark}
+body.theme-dark input,body.theme-dark button,body.theme-dark select,
+body.theme-dark textarea{background:#23231e;border:1px solid #55534a}
+a{color:var(--link)} nav a{margin-right:1rem}
 body.text-small{font-size:.9rem}
 body.text-large{font-size:1.15rem}
 body.text-extra-large{font-size:1.35rem}
 body.font-sans,body.font-sans pre{font-family:ui-sans-serif,system-ui,sans-serif}
 body.spacing-compact{line-height:1.35}
 body.spacing-relaxed{line-height:1.85}
-.work{border-bottom:1px solid #ddd;padding:.6rem 0}
-.badge{font-size:.8rem;border:1px solid #999;border-radius:.6rem;padding:.05rem .5rem}
-.meta{color:#555;font-size:.92rem} pre{white-space:pre-wrap;word-wrap:break-word;
+.work{border-bottom:1px solid var(--rule);padding:.6rem 0}
+.badge{font-size:.8rem;border:1px solid var(--badge);border-radius:.6rem;padding:.05rem .5rem}
+.meta{color:var(--muted);font-size:.92rem} pre{white-space:pre-wrap;word-wrap:break-word;
 font-family:Georgia,serif;font-size:1.02em}
 input[type=search]{width:70%;padding:.4rem;font-size:1rem}
 blockquote{margin:1rem 0 1rem 1rem;padding-left:1rem;
-border-left:3px solid #ccc;color:#333}
+border-left:3px solid var(--border);color:var(--quote-ink)}
 .tablewrap{overflow-x:auto;margin:1rem 0}
 table{border-collapse:collapse}
-th,td{border:1px solid #ccc;padding:.35rem .6rem;text-align:left;
+th,td{border:1px solid var(--border);padding:.35rem .6rem;text-align:left;
 vertical-align:top}
-th{background:#f0ead8}
+th{background:var(--wash)}
 dt{font-weight:bold;margin-top:.6rem} dd{margin-left:1.5rem}
-mark{background:#f7e08b;color:inherit;padding:0 .1rem}
+mark{background:var(--mark-bg);color:var(--mark-ink);padding:0 .1rem}
 details{margin:1rem 0} summary{cursor:pointer}
 figure{margin:1rem 0}
-figcaption{color:#444;font-size:.95rem;margin:.4rem 0}
-code{font-family:ui-monospace,monospace;font-size:.92em;background:#f0ead8;
+figcaption{color:var(--caption);font-size:.95rem;margin:.4rem 0}
+code{font-family:ui-monospace,monospace;font-size:.92em;background:var(--wash);
 padding:.05rem .3rem;border-radius:.25rem}
 img{max-width:100%;height:auto}
 input,button,select,textarea{font:inherit;color:inherit}
 a:focus-visible,button:focus-visible,input:focus-visible,
 select:focus-visible,textarea:focus-visible,summary:focus-visible{
-outline:3px solid #5b3a8e;outline-offset:2px}
-.skip{position:absolute;left:-9999px;top:0;background:#fdfcf8;
-color:#5b3a8e;padding:.6rem 1rem;z-index:1}
+outline:3px solid var(--link);outline-offset:2px}
+.skip{position:absolute;left:-9999px;top:0;background:var(--paper);
+color:var(--link);padding:.6rem 1rem;z-index:1}
 .skip:focus{left:0}
 nav a{display:inline-block;padding:.55rem .35rem}
 button,input[type=search]{min-height:2.75rem}
+@media (max-width:40rem){body{margin:1rem auto}
+input[type=search]{width:100%;box-sizing:border-box;margin-bottom:.4rem}}
+@media (prefers-color-scheme:dark){
+body.theme-system{--ink:#e8e4d8;--paper:#171713;--link:#c9a7eb;
+--rule:#3a3a33;--badge:#8a877c;--muted:#b3afa2;--border:#55534a;
+--quote-ink:#d8d4c8;--wash:#2c2a21;--mark-bg:#6b5a1e;
+--mark-ink:#f5efdc;--caption:#c4c0b2;color-scheme:dark}
+body.theme-system input,body.theme-system button,
+body.theme-system select,body.theme-system textarea{
+background:#23231e;border:1px solid #55534a}
+}
 @media (forced-colors:active){
+body{background:Canvas;color:CanvasText}
 a{color:LinkText} mark{background:Highlight;color:HighlightText}
 .badge,th,td,blockquote{border-color:CanvasText}
 .skip{background:Canvas;color:LinkText}
 a:focus-visible,button:focus-visible,input:focus-visible,
 select:focus-visible,textarea:focus-visible,summary:focus-visible{
 outline-color:Highlight}}
-@media (max-width:40rem){body{margin:1rem auto}
-input[type=search]{width:100%;box-sizing:border-box;margin-bottom:.4rem}}
-@media (prefers-color-scheme:dark){
-:root{color-scheme:dark}
-body{color:#e8e4d8;background:#171713}
-a{color:#c9a7eb}
-.work{border-bottom-color:#3a3a33}
-.badge{border-color:#8a877c}
-.meta{color:#b3afa2}
-blockquote{border-left-color:#55534a;color:#d8d4c8}
-th,td{border-color:#55534a}
-th{background:#2c2a21}
-mark{background:#6b5a1e;color:#f5efdc}
-figcaption{color:#c4c0b2}
-code{background:#2c2a21}
-input,button,select,textarea{background:#23231e;border:1px solid #55534a}
-.skip{background:#171713;color:#c9a7eb}
-a:focus-visible,button:focus-visible,input:focus-visible,
-select:focus-visible,textarea:focus-visible,summary:focus-visible{
-outline-color:#c9a7eb}
-}
 @page{margin:2cm}
 @media print{
 :root{color-scheme:light}
+body.theme-system,body.theme-light,body.theme-dark{color-scheme:light}
 body{max-width:none;margin:0;padding:0;font-size:11pt;
 color:#000;background:#fff}
 body.text-small{font-size:10pt}
@@ -1367,6 +1385,12 @@ _LINE_SPACING_LABELS = {
     "relaxed": "Relaxed",
 }
 
+_THEME_LABELS = {
+    "system": "System",
+    "light": "Light",
+    "dark": "Dark",
+}
+
 
 class Reader:
     """Renders pages from one node. Split from the HTTP handler so the
@@ -1375,7 +1399,8 @@ class Reader:
 
     Reading progress/bookmarks live in a :class:`ReadingState` beside
     the node (``reading.json``) and display settings (text size,
-    typeface, line spacing) in a :class:`DisplaySettings` beside it
+    typeface, line spacing, theme) in a :class:`DisplaySettings`
+    beside it
     (``display.json``) — personal, local, never synced. The
     state-changing routes (``POST /progress/<work>`` and
     ``POST /display``) require a per-process token embedded in the
@@ -1521,12 +1546,14 @@ class Reader:
             "<p>Status, percent, and bookmark notes are kept only on "
             "this machine and are never synced or shared.</p>"
             "<h2>Display</h2>"
-            "<p>Text size, typeface, and line spacing are set on the "
-            "<a href=\"/display\">display page</a> and kept only on "
-            "this machine. They style these pages and the text "
-            "extracted from books; sizes, colors, and line "
-            "spacing a book states for itself remain the book's, "
-            "and your browser's zoom still works on top.</p>"
+            "<p>Text size, typeface, line spacing, and theme are "
+            "set on the <a href=\"/display\">display page</a> and "
+            "kept only on this machine. The theme follows your "
+            "system unless you choose light or dark there. They "
+            "style these pages and the text extracted from books; "
+            "sizes, colors, and line spacing a book states for "
+            "itself remain the book's, and your browser's zoom "
+            "still works on top.</p>"
             "<h2>If something looks wrong</h2>"
             "<p><code>cypherlibrary doctor</code> audits this shelf "
             "read-only and names any problem with a suggested next "
@@ -1546,10 +1573,11 @@ class Reader:
 
         body = (
             "<h1>Display</h1>"
-            "<p>Choose the text size, typeface, and line spacing "
-            "for this shelf's reader. The choice is kept only on "
-            "this machine and is never synced or shared; it "
-            "belongs to the shelf, not to a person, because there "
+            "<p>Choose the text size, typeface, line spacing, and "
+            "theme for this shelf's reader. The choice is kept "
+            "only on this machine and is never synced or shared; "
+            "it belongs to the shelf, not to a person, because "
+            "there "
             "are no accounts.</p>"
             "<form action=\"/display\" method=\"post\">"
             f"<input type=\"hidden\" name=\"token\" value=\"{self.form_token}\">"
@@ -1565,19 +1593,23 @@ class Reader:
             + options(LINE_SPACINGS, _LINE_SPACING_LABELS,
                       self.display.line_spacing)
             + "</select></label> "
+            "<label>Theme <select name=\"theme\">"
+            + options(THEMES, _THEME_LABELS, self.display.theme)
+            + "</select></label> "
             "<button type=\"submit\">Save display settings</button>"
             "</form>"
             "<p>The quick brown fox jumps over the lazy dog — a "
-            "sample sentence at the current size, typeface, and "
-            "line spacing, so saving and reloading shows the "
-            "change here first.</p>"
+            "sample sentence at the current size, typeface, line "
+            "spacing, and theme, so saving and reloading shows "
+            "the change here first.</p>"
             "<p class=\"meta\">These settings style the reader's "
             "pages and the text extracted from books. Sizes, "
             "colors, and line spacing a book states for itself "
             "remain the book's, and your browser's zoom still "
             "works on top. A large or extra-large size also "
             "prints larger, and the line spacing you choose "
-            "applies when printing too.</p>"
+            "applies when printing too; the theme does not — "
+            "printing stays black on white.</p>"
         )
         return self._render("Display", body)
 
@@ -2775,6 +2807,7 @@ def make_reader_server(
                         fields.get("text_size", [""])[0],
                         fields.get("typeface", [""])[0],
                         fields.get("line_spacing", [""])[0],
+                        fields.get("theme", [""])[0],
                     )
                 except ValueError:
                     self._send(b"invalid display settings",

@@ -55,9 +55,13 @@ def test_search_box_has_a_real_label_not_only_a_placeholder():
 def test_keyboard_focus_is_clearly_visible_in_both_themes():
     page = _pages()["home"]
     assert ":focus-visible" in page
-    assert "outline:3px solid #5b3a8e" in page
+    # The focus outline takes the link colour variable: the
+    # light purple by default, the pale purple in the dark
+    # palette the system theme selects.
+    assert "outline:3px solid var(--link)" in page
+    assert "--link:#5b3a8e" in page
     dark = page.split("@media (prefers-color-scheme:dark)", 1)[1]
-    assert "outline-color:#c9a7eb" in dark
+    assert "--link:#c9a7eb" in dark
     # The skip link is off-screen until focused, then shown.
     assert ".skip{position:absolute;left:-9999px" in page
     assert ".skip:focus{left:0}" in page
@@ -66,6 +70,10 @@ def test_keyboard_focus_is_clearly_visible_in_both_themes():
 def test_forced_colours_theme_is_respected():
     page = _pages()["home"]
     assert "@media (forced-colors:active)" in page
+    # Forced colours come after the theme rules, so a chosen
+    # theme cannot fight the system's forced palette.
+    assert page.index("@media (forced-colors:active)") > \
+        page.index("@media (prefers-color-scheme:dark)")
     forced = page.split("@media (forced-colors:active)", 1)[1]
     for token in ("LinkText", "Highlight", "HighlightText", "CanvasText"):
         assert token in forced, token

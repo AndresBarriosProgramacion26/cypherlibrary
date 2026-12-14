@@ -42,13 +42,26 @@ def test_stylesheet_follows_the_system_dark_mode():
     page = _pages()["home"]
     assert "@media (prefers-color-scheme:dark)" in page
     assert "color-scheme:dark" in page
-    # The dark palette restyles the reader's own chrome, not just body.
+    # The dark palette is a set of chrome variables the system
+    # theme selects under a dark system; every chrome rule reads
+    # the variables, so links, meta, quotes, tables, marks, code,
+    # and fields all follow, not just body.
     dark = page.split("@media (prefers-color-scheme:dark)", 1)[1]
-    for selector in ("body{", "a{", ".meta{", "blockquote{",
-                     "th{", "mark{", "code{", "input"):
-        assert selector in dark, selector
+    assert "body.theme-system{" in dark
+    for variable in ("--ink:#e8e4d8", "--paper:#171713",
+                     "--link:#c9a7eb", "--muted:#b3afa2",
+                     "--wash:#2c2a21", "--mark-bg:#6b5a1e"):
+        assert variable in dark, variable
+    assert "body.theme-system input" in dark
+    for rule in ("a{color:var(--link)}", ".meta{color:var(--muted)",
+                 "th{background:var(--wash)}",
+                 "mark{background:var(--mark-bg)"):
+        assert rule in page, rule
+    # An explicit choice overrides the system either way.
+    assert "body.theme-dark{" in page
+    assert "body.theme-light{color-scheme:light}" in page
     # The light palette is still the default.
-    assert "background:#fdfcf8" in page
+    assert "--paper:#fdfcf8" in page
 
 
 def test_narrow_screens_and_images_fit_the_column():

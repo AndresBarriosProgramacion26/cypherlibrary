@@ -1289,31 +1289,39 @@ symlink; a failed save rolls the in-memory state back to match
 disk.
 
 Display settings — text size (`small`/`default`/`large`/
-`extra-large`), typeface (`serif`/`sans`), and line spacing
-(`compact`/`default`/`relaxed`), chosen on the `/display` page —
-are the same kind of personal state, in `display.json` beside the
-node: local only, never signed, synced, gossiped, or bundled, per
-shelf rather than per person (there are no accounts). They style
-the reader's own chrome and the text it extracts; sizes, colors,
-and line spacing a book states for itself remain the book's (a
-stated leading is an inline style on that block, which wins over
-the spacing inherited from the page), browser zoom still works on
-top, a large or extra-large size prints larger (13pt/15pt against
-the default 11pt), and the chosen line spacing applies when
-printing too. Saving (`POST /display`) requires the same
-per-process form token as progress. Loading treats the file as
-hostile input like `reading.json`: a 64 KiB cap before parsing,
-deeply nested JSON refused, and the content must be exactly the
-three written fields holding allowlisted words — anything else
-(extra fields, wrong types, a value shaped like CSS) falls back
-to the defaults whole, because only the fixed words ever map to
-fixed stylesheet classes and no file value is interpolated as
-style. The one exception is a file written before line spacing
-existed, holding exactly the two older fields: it loads with the
-default spacing rather than discarding the reader's earlier
-choice; that legacy shape is an exact field set too, so a file
-missing any other field, or carrying an unknown one alongside,
-still falls back whole. Saving writes an
+`extra-large`), typeface (`serif`/`sans`), line spacing
+(`compact`/`default`/`relaxed`), and theme (`system`/`light`/
+`dark`), chosen on the `/display` page — are the same kind of
+personal state, in `display.json` beside the node: local only,
+never signed, synced, gossiped, or bundled, per shelf rather than
+per person (there are no accounts). They style the reader's own
+chrome and the text it extracts; sizes, colors, and line spacing
+a book states for itself remain the book's (a stated leading is
+an inline style on that block, which wins over the page),
+browser zoom still works on top, a large or extra-large size
+prints larger (13pt/15pt against the default 11pt), and the
+chosen line spacing applies when printing too. The theme is an
+explicit choice over the system preference: `system` follows
+`prefers-color-scheme`, `light` keeps the light chrome on a dark
+system, and `dark` keeps the dark chrome on a light one, with
+`color-scheme` following the choice for form controls and
+scrollbars; forced-colours mode still wins over any theme, and
+the theme never prints — paper stays black on white. Saving
+(`POST /display`) requires the same per-process form token as
+progress. Loading treats the file as hostile input like
+`reading.json`: a 64 KiB cap before parsing, deeply nested JSON
+refused, and the content must be exactly the four written fields
+holding allowlisted words — anything else (extra fields, wrong
+types, a value shaped like CSS) falls back to the defaults
+whole, because only the fixed words ever map to fixed stylesheet
+classes and no file value is interpolated as style. The
+exceptions are files written before a setting existed, holding
+exactly the two older fields from before line spacing or the
+three from before the theme: they load with the defaults they
+predate rather than discarding the reader's earlier choice;
+those legacy shapes are exact field sets too, so a file missing
+any other field, or carrying an unknown one alongside, still
+falls back whole. Saving writes an
 exclusively created 0600 temporary file renamed over
 `display.json`, and a failed save rolls memory back to disk.
 
