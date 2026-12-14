@@ -1899,14 +1899,29 @@ class Node:
     def records_for(self, work_id: str) -> list[CatalogRecord]:
         return [r for r in self.records.values() if r.work_id == work_id]
 
+    def records_by_work(self) -> dict[str, list[CatalogRecord]]:
+        """Every record grouped by work, in catalog order.
+
+        One pass over the catalog. Callers that need the records of
+        many works (the health report, full-text search, packaging a
+        collection) must group once through here: asking
+        ``records_for`` per work rescans the whole catalog each time,
+        so a shelf near the per-sync record cap paid quadratic time
+        for a report that is linear in the works it lists."""
+        grouped: dict[str, list[CatalogRecord]] = {}
+        for record in self.records.values():
+            grouped.setdefault(record.work_id, []).append(record)
+        return grouped
+
     def editions_of(self, work_id: str) -> list[CatalogRecord]:
         """Records linked to this work as another edition, either way."""
+        by_work = self.records_by_work()
         linked = []
         for record in self.records.values():
             if record.edition_of == work_id:
                 linked.append(record)
             elif record.work_id == work_id and record.edition_of:
-                linked.extend(self.records_for(record.edition_of))
+                linked.extend(by_work.get(record.edition_of, []))
         return linked
 
     def search(
@@ -1932,8 +1947,9 @@ class Node:
         tampered chunk is skipped exactly as without the cache."""
         report = FullTextReport()
         held = []
+        by_work = self.records_by_work()
         for work_id, manifest in self.manifests.items():
-            records = self.records_for(work_id)
+            records = by_work.get(work_id, [])
             fmt = next((f for f in READABLE_FORMATS
                         if any(r.format == f for r in records)), "")
             if records and fmt and self.has_work(work_id):
@@ -2072,6 +2088,7 @@ class Node:
         for statement in self.known_holder_statements(now=when):
             for work_id in statement.work_ids:
                 statement_claims.setdefault(work_id, set()).add(statement.label)
+        by_work = self.records_by_work()
         report = []
         for work_id in work_ids:
             holders = self.holdings.get(work_id, {})
@@ -2085,7 +2102,7 @@ class Node:
                 | statement_claims.get(work_id, set()))
             held_here = self.has_work(work_id)
             known = len(served) + (1 if held_here else 0)
-            records = self.records_for(work_id)
+            records = by_work.get(work_id, [])
             report.append({
                 "work_id": work_id,
                 "title": records[0].title if records else "",

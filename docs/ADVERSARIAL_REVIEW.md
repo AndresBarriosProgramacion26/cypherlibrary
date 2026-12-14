@@ -796,3 +796,19 @@ audit — that remains a v1.0 roadmap item.
   multi-class rules sharing frequent classes, each element a
   distinct relevant class set) still scan their candidate
   bucket per element, bounded by the 2,000-rule cap.
+
+- **Per-work reports rescanned the whole catalog per work
+  (records-index hardening, 2026-12-14).** `records_for` is a full
+  catalog scan, and `replication_health` asked it for every work:
+  reproduced at 8,000 records costing ~4.3 s for one `health`
+  report, quadratic toward the 100,000-record per-sync cap, where
+  it would take minutes. Full-text search (per held work), edition
+  linking (per linked record), and packaging a starter commons
+  (per listed work, up to 10,000) had the same shape. Fix:
+  `records_by_work` groups the catalog in one pass and those
+  callers group once; a differential test pins the grouped
+  answers to the naive scans and a timing regression guards the
+  health report (`tests/test_records_index_hardening.py`). The
+  8,000-record report now costs ~0.07 s. Remaining: a single-work
+  lookup (`records_for`, reader work pages) still scans the
+  catalog once per page — linear per page, not per work listed.

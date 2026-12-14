@@ -221,7 +221,8 @@ def _resolve_collection(node: "Node", target: str) -> Collection:
 
 
 def _choose_record(
-    node: "Node", collection: Collection, work_id: str
+    node: "Node", collection: Collection, work_id: str,
+    records: list[CatalogRecord] | None = None,
 ) -> CatalogRecord | None:
     """The record a package stands behind for one work.
 
@@ -233,7 +234,8 @@ def _choose_record(
     shelf can carry the work.
     """
     candidates = [
-        record for record in node.records_for(work_id)
+        record for record in (
+            node.records_for(work_id) if records is None else records)
         if record.verify()
         and _visible(record.license) and _visible(record.provenance)
         and not node.trust_list.is_blocked(record.curator)
@@ -301,10 +303,15 @@ def build_commons(
 
     problems: list[str] = []
     chosen: dict[str, CatalogRecord] = {}
+    # Group once: a collection may list 10,000 works and the catalog
+    # may hold far more records; records_for per work rescans all of
+    # them for every listed work.
+    by_work = node.records_by_work()
     for work_id in work_ids:
-        record = _choose_record(node, collection, work_id)
+        record = _choose_record(
+            node, collection, work_id, by_work.get(work_id, []))
         if record is None:
-            known = [r for r in node.records_for(work_id) if r.verify()]
+            known = [r for r in by_work.get(work_id, []) if r.verify()]
             if not known:
                 problems.append(
                     f"{work_id}: no verified catalog record on this "
