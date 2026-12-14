@@ -1065,7 +1065,40 @@ optical sizing is not modelled, and a stated
 variation axis is not read either; the setting
 only governs glyph shapes a font can adjust
 for size, so where the reader's font has no
-such adjustment it changes nothing shown), and
+such adjustment it changes nothing shown),
+and a stated CSS ``font-variant-emoji`` (inline
+or stylesheet class under the same cascade;
+``normal``/``text``/``emoji``/``unicode`` only,
+which presentation the book asks for characters
+that have both a text and an emoji form — the
+heart or copyright sign set as text, or as
+emoji, or as the character's own Unicode data
+prefers — carried as
+``font-variant-emoji:<setting>`` on the run,
+links and table cells included, shown as the
+one fixed declaration it names, no CSS text
+from the book kept; carried from a container
+around the prose until a nested element states
+its own and restored after it, a stated
+``normal`` — the initial setting, which a
+stated ``initial`` also states — and a stated
+``text``/``emoji``/``unicode`` each riding as
+stated over inheritance, while
+``inherit``/``unset`` state nothing and keep
+the enclosing setting; a multiple keyword, a
+keyword twice, ``revert``, quoted and
+functional values, and vendor-prefixed
+spellings are not read — an unread value states
+nothing while the words beside it still show
+with the setting already carried; the
+``font-variant`` shorthand's own emoji keywords
+and its resetting of this setting are not
+modelled, and neither is the ``font``
+shorthand's resetting of it; the setting only
+governs characters with both a text and an
+emoji presentation, so elsewhere, and in a
+browser without support for the property, it
+changes nothing shown), and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
 inheritance; a unitless nonzero value is not read; shown at

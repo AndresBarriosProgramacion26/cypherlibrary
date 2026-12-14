@@ -505,7 +505,17 @@ class EpubEmphasis:
     or ``none`` stated off, for display type the
     adjustment would distort — kept only as that
     one allowlisted keyword; a stated ``initial``
-    is ``auto``, the initial setting, again),
+    is ``auto``, the initial setting, again), one
+    ``font-variant-emoji:<setting>`` entry for a
+    stated CSS ``font-variant-emoji`` (which
+    presentation the book asks for characters that
+    have both a text and an emoji form — ``text``
+    stated for the text form, ``emoji`` for the
+    emoji form, ``unicode`` for the form the
+    character's own Unicode data prefers — kept
+    only as that one allowlisted keyword; a stated
+    ``initial`` is ``normal``, the initial setting,
+    again),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -549,8 +559,9 @@ class EpubEmphasis:
     one allowlisted line-break setting, the
     one allowlisted hanging-punctuation setting,
     the one allowlisted font-synthesis setting,
-    the one allowlisted text-wrap setting, and
-    the one allowlisted font-optical-sizing
+    the one allowlisted text-wrap setting, the
+    one allowlisted font-optical-sizing setting,
+    and the one allowlisted font-variant-emoji
     setting can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -792,7 +803,27 @@ def _segment_text(segment) -> str:
 # ``font-optical-sizing`` inherits; the ``font``
 # shorthand is not read, so its resetting of
 # optical sizing is not modelled, and a stated
-# variation axis is not read either;
+# variation axis is not read either, and a
+# stated CSS ``font-variant-emoji`` (the passage
+# whose hearts or copyright signs are set as
+# text, the one whose are set as emoji) as one
+# ``font-variant-emoji:<setting>`` entry carrying
+# only ``normal``, ``text``, ``emoji``, or
+# ``unicode`` (see
+# ``normalize_font_variant_emoji``) — ``normal``
+# is the initial setting, so a stated ``initial``
+# states that same ``normal`` again, while
+# ``inherit``/``unset`` state nothing and keep
+# the enclosing setting, as
+# ``font-variant-emoji`` inherits; the
+# ``font-variant`` shorthand's own emoji keywords
+# and its resetting of this setting are not
+# modelled, and neither is the ``font``
+# shorthand's resetting of it; the setting only
+# governs characters with both a text and an
+# emoji presentation, so elsewhere — and in a
+# browser without support for the property — it
+# changes nothing shown;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -2309,6 +2340,17 @@ def _clean_emphasis(emphasis) -> frozenset:
     if optical:
         cleaned = cleaned | {
             f"{_FONT_OPTICAL_SIZING_PREFIX}{optical}"}
+    # At most one stated font-variant-emoji
+    # setting rides a run, as its canonical
+    # ``font-variant-emoji:<setting>`` entry; a
+    # hand-built set carrying several or an
+    # unusable setting keeps only the first usable
+    # one, so nothing else can ride along.
+    emoji = _stated_font_variant_emoji(
+        frozenset(emphasis))
+    if emoji:
+        cleaned = cleaned | {
+            f"{_FONT_VARIANT_EMOJI_PREFIX}{emoji}"}
     return cleaned
 
 
@@ -2349,6 +2391,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   font_synthesis: str = "",
                   text_wrap: tuple = ("", ""),
                   font_optical_sizing: str = "",
+                  font_variant_emoji: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -2450,7 +2493,14 @@ def _emphasis_for(tag: str, current: frozenset,
     font's size-adjusted glyph shapes stated on
     or off, replacing any enclosing setting;
     ``initial`` states ``auto``, the initial
-    setting, again), and a
+    setting, again), and a stated CSS
+    ``font-variant-emoji`` the same way
+    (``normal``/``text``/``emoji``/``unicode`` set
+    the run's characters that have both a text
+    and an emoji presentation as stated,
+    replacing any enclosing setting; ``initial``
+    states ``normal``, the initial setting,
+    again), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -2573,7 +2623,9 @@ def _emphasis_for(tag: str, current: frozenset,
     value (``wrap``/``nowrap``;
     ``auto``/``balance``/``pretty``/``stable``),
     ``font_optical_sizing`` is "", "auto",
-    "initial", or "none",
+    "initial", or "none", ``font_variant_emoji``
+    is "", "normal", "initial", "text", "emoji",
+    or "unicode",
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -2681,6 +2733,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if font_optical_sizing:
         result = _with_font_optical_sizing(
             result, font_optical_sizing)
+    if font_variant_emoji:
+        result = _with_font_variant_emoji(
+            result, font_variant_emoji)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -3767,6 +3822,45 @@ _TEXT_WRAP_PREFIX = "text-wrap:"
 _FONT_OPTICAL_SIZING_VALUES = {"auto", "none",
                                "initial"}
 _FONT_OPTICAL_SIZING_PREFIX = "font-optical-sizing:"
+# The only font-variant-emoji setting a run may
+# carry: ``normal`` (each character shown as its
+# own data and the surrounding font leave it),
+# ``text`` (the text presentation of a character
+# that has both forms — the heart or copyright
+# sign set as text), ``emoji`` (the emoji
+# presentation), or ``unicode`` (the presentation
+# the character's own Unicode data prefers) —
+# inline or by class, on a container, a
+# paragraph, or an inline span, a nested passage
+# stating its own the same way, as
+# ``font-variant-emoji`` inherits. Only the one
+# allowlisted keyword survives, so nothing of
+# the book's CSS text itself reaches the page.
+# ``normal`` is the initial setting, and a stated
+# ``initial`` states that same ``normal`` again;
+# both ride as stated, so a passage stated back
+# to ``normal`` inside one stated ``text`` keeps
+# its own showing. ``inherit``/``unset`` state
+# nothing (the enclosing setting is kept, as the
+# property inherits), and a keyword beside
+# another, a keyword twice, ``revert``, quoted or
+# functional values (``var()``, ``calc()``,
+# ``url()``), and vendor-prefixed spellings are
+# not read: an unread value states nothing, so
+# the words beside it still show with the
+# setting already carried. The ``font-variant``
+# shorthand's own emoji keywords and its
+# resetting of this setting are not modelled,
+# and neither is the ``font`` shorthand's
+# resetting of it. The setting only governs
+# characters with both a text and an emoji
+# presentation, so elsewhere — and in a browser
+# without support for the property — it changes
+# nothing shown (documented limit).
+_FONT_VARIANT_EMOJI_VALUES = {"normal", "text",
+                              "emoji", "unicode",
+                              "initial"}
+_FONT_VARIANT_EMOJI_PREFIX = "font-variant-emoji:"
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
 # leading hyphen, then a letter or underscore, then
@@ -4135,6 +4229,29 @@ def normalize_font_optical_sizing(value: object) -> str:
         return "auto"
     return (words[0]
             if words[0] in _FONT_OPTICAL_SIZING_VALUES
+            else "")
+
+
+def normalize_font_variant_emoji(value: object) -> str:
+    """One stated font-variant-emoji setting
+    reduced to its canonical form — ``normal``
+    (which a stated ``initial`` also states,
+    ``normal`` being the initial setting),
+    ``text``, ``emoji``, or ``unicode``,
+    lowercase however the book stated it — or ""
+    when it states nothing this reader honours.
+    The reader shares this re-check before
+    emitting a setting, so a hand-built run can
+    only ever produce an allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if len(words) != 1:
+        return ""
+    if words[0] == "initial":
+        return "normal"
+    return (words[0]
+            if words[0] in _FONT_VARIANT_EMOJI_VALUES
             else "")
 
 
@@ -4918,6 +5035,49 @@ def _with_font_optical_sizing(
         f"{_FONT_OPTICAL_SIZING_PREFIX}{reduced}"}
 
 
+def _stated_font_variant_emoji(
+        emphasis: frozenset) -> str:
+    """The font-variant-emoji setting an emphasis
+    set carries, or "". Extraction states at most
+    one; a hand-built set carrying several or an
+    unusable setting keeps only the first usable
+    one in sorted order, re-checked here so only
+    an allowlisted setting can ride."""
+    settings = sorted(
+        setting for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(
+            _FONT_VARIANT_EMOJI_PREFIX)
+        for setting in [
+            normalize_font_variant_emoji(
+                entry[len(
+                    _FONT_VARIANT_EMOJI_PREFIX):])]
+        if setting)
+    return settings[0] if settings else ""
+
+
+def _with_font_variant_emoji(
+        emphasis: frozenset, emoji: str) -> frozenset:
+    """``emphasis`` with its font-variant-emoji
+    setting replaced by a stated one ("" keeps
+    the carried setting, until a nested element
+    states its own — ``normal`` (or ``initial``,
+    the same setting), ``text``, ``emoji``, and
+    ``unicode`` each riding as stated, so a
+    passage stated back to ``normal`` inside one
+    stated ``text`` keeps its own showing)."""
+    reduced = normalize_font_variant_emoji(emoji)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _FONT_VARIANT_EMOJI_PREFIX)))
+    return result | {
+        f"{_FONT_VARIANT_EMOJI_PREFIX}{reduced}"}
+
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -5654,6 +5814,7 @@ class _CssAlignRule:
     (the ``text-wrap`` shorthand expanded to the
     two longhands it resets together),
     ``font-optical-sizing``,
+    ``font-variant-emoji``,
     ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -5772,6 +5933,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                                _LINE_BREAK_VALUES),
                               ("font-optical-sizing",
                                _FONT_OPTICAL_SIZING_VALUES),
+                              ("font-variant-emoji",
+                               _FONT_VARIANT_EMOJI_VALUES),
                               ("float", _FLOATS),
                               ("clear", _CLEARS),
                               ("display", _DISPLAYS),
@@ -7431,6 +7594,28 @@ def _font_optical_sizing(
     return _cascaded(
         style, "font-optical-sizing",
         _FONT_OPTICAL_SIZING_VALUES, rules, tag,
+        class_attr, element_id)
+
+
+def _font_variant_emoji(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``font-variant-emoji``, one of
+    ``_FONT_VARIANT_EMOJI_VALUES`` or "" when it
+    states none this reader honours, under the
+    same cascade as alignment. ``normal`` (and
+    ``initial``, the same setting) is stated, not
+    absent: it replaces a ``text``/``emoji``/
+    ``unicode`` an enclosing element stated, as
+    ``font-variant-emoji`` inherits;
+    ``inherit``/``unset`` state nothing, so the
+    enclosing setting is kept."""
+    return _cascaded(
+        style, "font-variant-emoji",
+        _FONT_VARIANT_EMOJI_VALUES, rules, tag,
         class_attr, element_id)
 
 
@@ -10501,6 +10686,9 @@ def _inline_flow(
         font_optical_sizing=_font_optical_sizing(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        font_variant_emoji=_font_variant_emoji(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -10676,6 +10864,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             font_optical_sizing=_font_optical_sizing(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            font_variant_emoji=_font_variant_emoji(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -10769,8 +10960,9 @@ def _row_cells_xml(tr, images: list,
     # line-break setting, a stated
     # hanging-punctuation setting, a stated
     # font-synthesis setting, a stated
-    # text-wrap setting, and a stated
-    # font-optical-sizing setting likewise.
+    # text-wrap setting, a stated
+    # font-optical-sizing setting, and a stated
+    # font-variant-emoji setting likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -10801,6 +10993,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_font_optical_sizing(
         emphasis, _font_optical_sizing(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_font_variant_emoji(
+        emphasis, _font_variant_emoji(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -10956,8 +11152,8 @@ def _table_parts_xml(table,
         # text-justify setting, line-break setting,
         # hanging-punctuation setting,
         # font-synthesis setting, text-wrap
-        # setting, or font-optical-sizing
-        # setting) on the
+        # setting, font-optical-sizing setting,
+        # or font-variant-emoji setting) on the
         # table, a section, or a wrapper is inherited
         # by the rows and cells inside it, as in a
         # browser.
@@ -10995,6 +11191,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_font_optical_sizing(
             current, _font_optical_sizing(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_font_variant_emoji(
+            current, _font_variant_emoji(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -11538,6 +11738,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             font_optical_sizing=_font_optical_sizing(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            font_variant_emoji=_font_variant_emoji(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -13275,7 +13478,11 @@ class _TextHTMLParser(HTMLParser):
         reset on its own), a stated
         font-optical-sizing setting likewise
         (fos-auto/fos-none, fos-initial stating
-        fos-auto again), and a
+        fos-auto again), a stated
+        font-variant-emoji setting likewise
+        (fvem-normal/fvem-text/fvem-emoji/
+        fvem-unicode, fvem-initial stating
+        fvem-normal again), and a
         stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -13346,6 +13553,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("fos-"):
                 result = _with_font_optical_sizing(
                     result, kind[4:])
+            elif kind.startswith("fvem-"):
+                result = _with_font_variant_emoji(
+                    result, kind[5:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -13553,6 +13763,12 @@ class _TextHTMLParser(HTMLParser):
         if optical:
             self._emphasis_stack.append(
                 (tag, f"fos-{optical}"))
+        emoji = _font_variant_emoji(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if emoji:
+            self._emphasis_stack.append(
+                (tag, f"fvem-{emoji}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

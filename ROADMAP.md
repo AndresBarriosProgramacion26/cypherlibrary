@@ -954,7 +954,26 @@ that a work they care about has enough copies. Those are the product.
   setting only governs glyph shapes a font can
   adjust for size, so where the reader's font
   has no such adjustment it changes nothing
-  shown. A stated CSS
+  shown.
+  A stated CSS ``font-variant-emoji`` (the passage
+  whose hearts or copyright signs are set as text,
+  the one whose are set as emoji;
+  ``normal``/``text``/``emoji``/``unicode`` only;
+  inline or stylesheet class, same cascade;
+  ``normal`` is the initial setting, which
+  ``initial`` also states, and each setting rides
+  as stated over inheritance, while
+  ``inherit``/``unset`` state nothing and keep the
+  enclosing setting; a multiple, quoted, or
+  functional value not read; the ``font-variant``
+  shorthand's own emoji keywords and its resetting
+  of this setting, and the ``font`` shorthand's
+  resetting of it, not modelled) is shown the same
+  way, as one ``font-variant-emoji:<setting>``
+  entry — the setting only governs characters with
+  both a text and an emoji presentation, so
+  elsewhere, and in a browser without support for
+  the property, it changes nothing shown. A stated CSS
   ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off
