@@ -1312,7 +1312,40 @@ layout collapses borders by default, the
 carried value riding on the run's span, so
 a stated ``separate`` does not separate
 the table's borders in the current
-layout), and
+layout), and a stated CSS ``table-layout``
+(inline or stylesheet class under the same
+cascade; how the book's table column
+widths are sized — only ``auto``/``fixed``
+read, the values the CSS table model
+states — carried as
+``table-layout:<value>`` on the run, links
+and table cells included, shown as the one
+fixed declaration it names, no CSS text
+from the book kept; the property does not
+inherit, so the value rides the runs
+inside the element stating it until that
+element closes and the enclosing value
+resumes, as a stated ``float`` does, a
+stated ``auto`` — the initial value, a
+stated ``initial`` stating the same —
+riding unstated as the reset back to
+sizing by the cells' contents and
+``fixed`` riding as stated, while
+``inherit``/``unset`` state nothing and
+keep the value already carried; a keyword
+beside another, a keyword twice,
+``revert``, quoted and functional values,
+and vendor-prefixed spellings are not read
+— an unread value states nothing while the
+words beside it still show with the value
+already carried; this reader rebuilds
+tables in its own grid and the carried
+value rides on the run's span, so a stated
+``fixed`` only governs column sizing where
+the browser applies it to the rebuilt
+table, and does not by itself size that
+table's columns in the current layout),
+and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
 inheritance; a unitless nonzero value is not read; shown at

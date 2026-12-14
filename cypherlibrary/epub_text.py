@@ -583,7 +583,16 @@ class EpubEmphasis:
     that one allowlisted keyword; ``separate``
     is the initial value and rides unstated,
     stating it only resetting an inherited
-    value),
+    value), one
+    ``table-layout:<value>`` entry for a
+    stated CSS ``table-layout`` (how the
+    book's table column widths are sized —
+    ``fixed`` by the table and its first row,
+    ``auto`` by the cells' contents — kept
+    only as that one allowlisted keyword;
+    ``auto`` is the initial value and rides
+    unstated, stating it only resetting a
+    carried value),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -636,8 +645,9 @@ class EpubEmphasis:
     allowlisted ruby-align setting, the one
     canonical bounded tab-size setting, the one
     allowlisted caption-side setting, the one
-    allowlisted empty-cells setting, and the
-    one allowlisted border-collapse setting
+    allowlisted empty-cells setting, the one
+    allowlisted border-collapse setting, and
+    the one allowlisted table-layout setting
     can ride
     here — the book's
     markup itself never reaches the reader, which rebuilds them
@@ -1090,6 +1100,37 @@ def _segment_text(segment) -> str:
 # a stated ``separate`` does not separate the
 # table's borders in the current layout;
 # elsewhere it changes nothing shown;
+# and a stated CSS ``table-layout`` (how the
+# book's table column widths are sized) as
+# one ``table-layout:<value>`` entry carrying
+# only the allowlisted keyword ``fixed`` —
+# ``auto`` is the initial value, so it rides
+# as no entry at all and is read only as the
+# reset that takes a carried value away, a
+# stated ``initial`` stating that same
+# ``auto`` again. ``table-layout`` does not
+# inherit, so — as with ``float`` — the value
+# rides the runs inside the element stating
+# it (the table's cells, the container's
+# words) until that element closes and the
+# enclosing value resumes, a nested stated
+# value replacing it for its own passage;
+# ``inherit``/``unset`` state nothing and
+# keep the value already carried, and a
+# keyword beside another, a keyword twice,
+# ``revert``, quoted or functional values
+# (``var()``, ``calc()``, ``url()``), and
+# vendor-prefixed spellings are not read: an
+# unread value states nothing, so the words
+# beside it still show with the value already
+# carried. This reader rebuilds tables in
+# its own grid and the carried value rides
+# on the run's span, so a stated ``fixed``
+# only governs column sizing where the
+# browser applies it to the rebuilt table,
+# and does not by itself size that table's
+# columns in the current layout; elsewhere
+# it changes nothing shown;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -2702,6 +2743,20 @@ def _clean_emphasis(emphasis) -> frozenset:
         cleaned = cleaned | {
             f"{_BORDER_COLLAPSE_PREFIX}"
             f"{border_collapse}"}
+    # At most one stated table-layout setting
+    # rides a run, as its canonical
+    # ``table-layout:<value>`` entry; a
+    # hand-built set carrying several or an
+    # unusable setting keeps only the first
+    # usable one, so nothing else can ride
+    # along. The initial ``auto`` rides as no
+    # entry at all.
+    table_layout = _stated_table_layout(
+        frozenset(emphasis))
+    if table_layout:
+        cleaned = cleaned | {
+            f"{_TABLE_LAYOUT_PREFIX}"
+            f"{table_layout}"}
     return cleaned
 
 
@@ -2750,6 +2805,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   caption_side: str = "",
                   empty_cells: str = "",
                   border_collapse: str = "",
+                  table_layout: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -2904,6 +2960,16 @@ def _emphasis_for(tag: str, current: frozenset,
     enclosing value; ``separate`` — the
     initial value, ``initial`` stating the
     same — keeps them apart again), and a
+    stated CSS ``table-layout`` the same way
+    (``fixed`` sizes the table's columns by
+    the table and its first row as stated,
+    replacing any carried value; ``auto`` —
+    the initial value, ``initial`` stating
+    the same — sizes them by the cells'
+    contents again; the property does not
+    inherit, so the value rides only inside
+    the element stating it, as ``float``
+    does), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -3050,7 +3116,9 @@ def _emphasis_for(tag: str, current: frozenset,
     stated reset, riding as no entry),
     ``border_collapse`` is "", "separate", or
     "collapse" (``separate`` the stated reset,
-    riding as no entry),
+    riding as no entry), ``table_layout`` is
+    "", "auto", or "fixed" (``auto`` the
+    stated reset, riding as no entry),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -3182,6 +3250,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if border_collapse:
         result = _with_border_collapse(
             result, border_collapse)
+    if table_layout:
+        result = _with_table_layout(
+            result, table_layout)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -4556,6 +4627,39 @@ _EMPTY_CELLS_PREFIX = "empty-cells:"
 # current layout (documented limit).
 _BORDER_COLLAPSE_VALUES = {"separate", "collapse"}
 _BORDER_COLLAPSE_PREFIX = "border-collapse:"
+# The only table-layout value a run may
+# carry: how the book's table column widths
+# are sized, inline or by class, on the
+# table, a cell, a container, or an inline
+# span, a nested passage stating its own the
+# same way. Only ``auto`` and ``fixed`` are
+# read — the values the CSS table model
+# states. ``auto`` is the initial value, so
+# it rides as no entry at all — it is read
+# only as the reset that takes a carried
+# value away, a stated ``initial`` stating
+# that same ``auto`` again.
+# ``table-layout`` does not inherit, so — as
+# with ``float`` — the value rides the runs
+# inside the element stating it until that
+# element closes; ``inherit``/``unset``
+# state nothing (the value already carried
+# is kept), and a keyword beside another, a
+# keyword twice, ``revert``, quoted or
+# functional values (``var()``, ``calc()``,
+# ``url()``), and vendor-prefixed spellings
+# are not read: an unread value states
+# nothing, so the words beside it still show
+# with the value already carried. This
+# reader rebuilds tables in its own grid and
+# the carried value rides on the run's span,
+# so a stated ``fixed`` only governs column
+# sizing where the browser applies it to the
+# rebuilt table, and does not by itself size
+# that table's columns in the current layout
+# (documented limit).
+_TABLE_LAYOUT_VALUES = {"auto", "fixed"}
+_TABLE_LAYOUT_PREFIX = "table-layout:"
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
 # leading hyphen, then a letter or underscore, then
@@ -5135,6 +5239,29 @@ def normalize_border_collapse(value: object) -> str:
     if len(words) == 1:
         return (words[0]
                 if words[0] in _BORDER_COLLAPSE_VALUES
+                else "")
+    return ""
+
+
+def normalize_table_layout(value: object) -> str:
+    """One stated table-layout value reduced
+    to its canonical form — ``auto`` (the
+    initial value, which a stated ``initial``
+    also states) or ``fixed``, lowercase
+    however the book cased it — or "" when it
+    states nothing this reader honours
+    (``inherit``/``unset`` included). The
+    reader shares this re-check before
+    emitting a value, so a hand-built run can
+    only ever produce an allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["initial"]:
+        return "auto"
+    if len(words) == 1:
+        return (words[0]
+                if words[0] in _TABLE_LAYOUT_VALUES
                 else "")
     return ""
 
@@ -6285,6 +6412,54 @@ def _with_border_collapse(
             f"{_BORDER_COLLAPSE_PREFIX}{reduced}"}
     return result
 
+
+def _stated_table_layout(
+        emphasis: frozenset) -> str:
+    """The table-layout value an emphasis set
+    carries, or "". Extraction states at most
+    one; a hand-built set carrying several or
+    an unusable value keeps only the first
+    usable one in sorted order, re-checked
+    here so only an allowlisted value can
+    ride. The initial ``auto`` is no value at
+    all here: it rides unstated."""
+    values = sorted(
+        value for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(
+            _TABLE_LAYOUT_PREFIX)
+        for value in [normalize_table_layout(
+            entry[len(_TABLE_LAYOUT_PREFIX):])]
+        if value and value != "auto")
+    return values[0] if values else ""
+
+
+def _with_table_layout(
+        emphasis: frozenset, value: str) -> frozenset:
+    """``emphasis`` with its table-layout
+    value replaced by a stated one (""
+    keeps the carried value, until a nested
+    element states its own — ``auto``, the
+    initial value a stated ``initial`` also
+    states, the stated reset back to sizing
+    by the cells' contents, riding as no
+    entry, and ``fixed`` riding as stated, so
+    a passage stated back to ``auto`` inside
+    a table stated ``fixed`` keeps its own
+    sizing)."""
+    reduced = normalize_table_layout(value)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _TABLE_LAYOUT_PREFIX)))
+    if reduced != "auto":
+        result = result | {
+            f"{_TABLE_LAYOUT_PREFIX}{reduced}"}
+    return result
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -7025,7 +7200,7 @@ class _CssAlignRule:
     ``ruby-position``, ``ruby-align``,
     ``tab-size``, ``caption-side``,
     ``empty-cells``, ``border-collapse``,
-    ``letter-spacing``,
+    ``table-layout``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
     ``hyphens``, ``overflow-wrap`` (the legacy
@@ -7207,8 +7382,9 @@ def _parse_css_rules(text: str, order: int) -> list:
         # The text-decoration shorthand and the thickness,
         # colour, underline-offset, underline-position,
         # ruby-position, ruby-align, tab-size,
-        # caption-side, empty-cells, and
-        # border-collapse longhands likewise:
+        # caption-side, empty-cells,
+        # border-collapse, and table-layout
+        # longhands likewise:
         # their values are not single
         # allowlisted words (``initial`` states
         # the initial position, alignment, size,
@@ -7250,7 +7426,9 @@ def _parse_css_rules(text: str, order: int) -> list:
                 ("empty-cells",
                  normalize_empty_cells),
                 ("border-collapse",
-                 normalize_border_collapse)):
+                 normalize_border_collapse),
+                ("table-layout",
+                 normalize_table_layout)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
@@ -9008,6 +9186,30 @@ def _border_collapse(
     return _cascaded_decoration(
         style, "border-collapse",
         normalize_border_collapse, rules, tag,
+        class_attr, element_id)
+
+
+def _table_layout(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``table-layout``, reduced to "auto",
+    "fixed", or "" when it states none this
+    reader honours, under the same cascade
+    as alignment. ``auto`` (and ``initial``,
+    the same value) is stated, not absent: it
+    is the reset, replacing a ``fixed`` an
+    enclosing element stated, though
+    ``table-layout`` does not inherit — the
+    carried value rides only inside the
+    element stating it, as ``float`` does;
+    ``inherit``/``unset`` state nothing, so
+    the value already carried is kept."""
+    return _cascaded_decoration(
+        style, "table-layout",
+        normalize_table_layout, rules, tag,
         class_attr, element_id)
 
 def _stated_spacing(prop: str, style: str | None,
@@ -12101,6 +12303,9 @@ def _inline_flow(
         border_collapse=_border_collapse(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        table_layout=_table_layout(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -12300,6 +12505,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             border_collapse=_border_collapse(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            table_layout=_table_layout(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -12400,8 +12608,9 @@ def _row_cells_xml(tr, images: list,
     # ruby-position setting, a stated
     # ruby-align setting, a stated tab-size
     # setting, a stated caption-side setting, a
-    # stated empty-cells setting, and a stated
-    # border-collapse setting likewise.
+    # stated empty-cells setting, a stated
+    # border-collapse setting, and a stated
+    # table-layout setting likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -12464,6 +12673,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_border_collapse(
         emphasis, _border_collapse(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_table_layout(
+        emphasis, _table_layout(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -12628,7 +12841,10 @@ def _table_parts_xml(table,
         # setting) on the
         # table, a section, or a wrapper is inherited
         # by the rows and cells inside it, as in a
-        # browser.
+        # browser; a stated table-layout setting
+        # rides the same rows and cells inside the
+        # element stating it, though the property
+        # does not inherit, as with ``float``.
         tag = _local_name(element.tag)
         current = _with_text_color(current, _text_color(
             element.get("style"), rules, tag,
@@ -12695,6 +12911,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_border_collapse(
             current, _border_collapse(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_table_layout(
+            current, _table_layout(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -13262,6 +13482,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             border_collapse=_border_collapse(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            table_layout=_table_layout(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -15023,7 +15246,10 @@ class _TextHTMLParser(HTMLParser):
         emptycells-show the reset), a stated
         border-collapse likewise
         (bordercollapse-<value>,
-        bordercollapse-separate the reset), and a
+        bordercollapse-separate the reset), a
+        stated table-layout likewise
+        (tablelayout-<value>,
+        tablelayout-auto the reset), and a
         stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -15118,6 +15344,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("bordercollapse-"):
                 result = _with_border_collapse(
                     result, kind[15:])
+            elif kind.startswith("tablelayout-"):
+                result = _with_table_layout(
+                    result, kind[12:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -15374,6 +15603,13 @@ class _TextHTMLParser(HTMLParser):
             self._emphasis_stack.append(
                 (tag,
                  f"bordercollapse-{border_collapse}"))
+        table_layout = _table_layout(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if table_layout:
+            self._emphasis_stack.append(
+                (tag,
+                 f"tablelayout-{table_layout}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

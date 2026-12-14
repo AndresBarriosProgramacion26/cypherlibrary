@@ -94,6 +94,7 @@ from .epub_text import (
     normalize_caption_side,
     normalize_empty_cells,
     normalize_border_collapse,
+    normalize_table_layout,
     normalize_tab_size,
     normalize_text_color,
     normalize_text_justify,
@@ -337,6 +338,8 @@ def _emphasized_html(escaped: str, emphasis: object,
     one ``empty-cells:<value>`` entry whose
     value re-validates as allowlisted, and at
     most one ``border-collapse:<value>`` entry
+    whose value re-validates as allowlisted, and
+    at most one ``table-layout:<value>`` entry
     whose value re-validates as allowlisted;
     this checks again so the tags
     are uninjectable by construction, whatever a hand-built
@@ -1413,6 +1416,46 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="border-collapse: '
             f'{border_collapse_settings[0]}">'
+            f'{escaped}</span>')
+    # A stated table-layout value is shown the
+    # same way, as the one fixed
+    # ``table-layout`` declaration it names,
+    # composing with every other stated setting
+    # as the book stated them. Extraction
+    # states at most one; a hand-built run
+    # carrying several gets the first usable
+    # one in sorted order, re-validated here to
+    # the allowlisted value however it was
+    # cased — a multiple or hostile kind is
+    # never emitted; ``auto`` is the initial
+    # value and needs no declaration, so a
+    # forged ``auto``/``initial`` marker emits
+    # nothing either, and no CSS text from the
+    # book reaches the page. This reader
+    # rebuilds tables in its own grid and the
+    # declaration rides on the run's span, so a
+    # stated ``fixed`` only governs column
+    # sizing where the browser applies it to
+    # the rebuilt table, and does not by
+    # itself size that table's columns in the
+    # current layout.
+    table_layout_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("table-layout:")
+        for setting in [
+            normalize_table_layout(
+                entry[len("table-layout:"):])]
+        if setting and setting != "auto")
+    if table_layout_settings:
+        escaped = (
+            '<span style="table-layout: '
+            f'{table_layout_settings[0]}">'
             f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that

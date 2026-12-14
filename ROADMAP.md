@@ -1111,7 +1111,30 @@ that a work they care about has enough copies. Those are the product.
   carried value riding on the run's span, so
   a stated ``separate`` does not separate
   the table's borders in the current layout.
-  A
+  A stated CSS ``table-layout`` (how the
+  book's table column widths are sized;
+  only ``auto``/``fixed`` read — the values
+  the CSS table model states; inline or
+  stylesheet class, same cascade; ``auto``
+  is the initial value and rides unstated,
+  stating it — or ``initial`` — only
+  resetting a carried value, while
+  ``inherit``/``unset`` state nothing and
+  keep the value already carried; the
+  property does not inherit, so the value
+  rides only inside the element stating
+  it, as a stated ``float`` does; a
+  multiple, quoted, or functional value not
+  read) is shown the same way, as one
+  ``table-layout:<value>`` entry on the run
+  and the one fixed declaration it names —
+  this reader rebuilds tables in its own
+  grid and the carried value rides on the
+  run's span, so a stated ``fixed`` only
+  governs column sizing where the browser
+  applies it to the rebuilt table, and does
+  not by itself size that table's columns
+  in the current layout. A
   stated CSS ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off
