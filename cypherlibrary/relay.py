@@ -434,7 +434,10 @@ def load_or_create_relay_identity(data_dir: Path, relay_url: str):
     path = Path(data_dir) / "relay.json"
     origin = relay_url.rstrip("/")
     identities = {}
-    if path.exists():
+    # lexists: a dangling symlink at relay.json is present-but-
+    # unreadable identity state, not a fresh shelf — minting over
+    # it would silently move the shelf to a new relay address.
+    if os.path.lexists(path):
         try:
             identities = read_state_json(path, MAX_IDENTITIES_BYTES)
         except (OSError, ValueError) as error:

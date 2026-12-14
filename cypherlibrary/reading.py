@@ -42,7 +42,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from .statefile import loads_bounded_json
+from .statefile import read_state_json
 from .work import is_valid_work_id
 
 STATUSES = ("want", "reading", "finished")
@@ -132,16 +132,14 @@ class ReadingState:
 
     def _load(self) -> None:
         try:
-            if self._file().stat().st_size > MAX_FILE_BYTES:
-                return  # oversized: not ours, refused unread
-            with self._file().open("rb") as handle:
-                raw = handle.read(MAX_FILE_BYTES + 1)
-            if len(raw) > MAX_FILE_BYTES:
-                return  # grew past the cap between stat and read
-            data = loads_bounded_json(raw)
+            # Shared bounded reader: a symlink planted at
+            # reading.json is refused unfollowed (what someone
+            # reads is private state, not whatever a link names),
+            # and a FIFO swap cannot hang the load.
+            data = read_state_json(self._file(), MAX_FILE_BYTES)
         except (OSError, ValueError):
-            # Absent, corrupt, or nested past the depth cap:
-            # start empty, books unaffected.
+            # Absent, corrupt, oversized, a symlink, or nested
+            # past the depth cap: start empty, books unaffected.
             return
         if not isinstance(data, list):
             return

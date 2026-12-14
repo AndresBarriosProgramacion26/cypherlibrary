@@ -570,7 +570,12 @@ class Node:
 
         def load_list(filename: str) -> list:
             file = self.path / filename
-            if not file.exists():
+            # lexists, not exists: a dangling symlink is present
+            # state that cannot be read, not absent state — for
+            # the fail-closed files below that difference is the
+            # difference between refusing to start and silently
+            # unblocking everyone / un-revoking a curator.
+            if not os.path.lexists(file):
                 return []
             try:
                 data = read_state_json(file)
@@ -582,7 +587,7 @@ class Node:
         # policy: a corrupt file must stop the node, never silently
         # unblock curators the operator blocked.
         trust_file = self.path / "trust.json"
-        if not self._trust_list_given and trust_file.exists():
+        if not self._trust_list_given and os.path.lexists(trust_file):
             try:
                 self.trust_list = TrustList.from_dict(
                     read_state_json(trust_file)
@@ -599,7 +604,7 @@ class Node:
         # file is the operator's explicit reset; statements re-gossip
         # from peers on later syncs.
         statements_file = self.path / "key_statements.json"
-        if statements_file.exists():
+        if os.path.lexists(statements_file):
             try:
                 raw_statements = read_state_json(statements_file)
                 if not isinstance(raw_statements, list):
@@ -727,7 +732,7 @@ class Node:
                             MAX_KNOWN_HOLDER_STATEMENTS:
                         self.holder_statements[statement.node_key] = statement
         holdings_file = self.path / "holdings.json"
-        if holdings_file.exists():
+        if os.path.lexists(holdings_file):
             try:
                 raw_holdings = read_state_json(holdings_file)
             except (OSError, ValueError):
@@ -737,7 +742,7 @@ class Node:
         # file loads empty (ordering is lost, books are not), and
         # hostile entries drop one by one in sanitize_reputation.
         reputation_file = self.path / "reputation.json"
-        if reputation_file.exists():
+        if os.path.lexists(reputation_file):
             try:
                 raw_reputation = read_state_json(reputation_file)
             except (OSError, ValueError):
@@ -745,7 +750,26 @@ class Node:
             self.reputation = ReputationBook(
                 sanitize_reputation(raw_reputation, int(time.time())))
         chunk_dir = self.path / "chunks"
-        if chunk_dir.exists():
+        if os.path.lexists(chunk_dir):
+            # The chunks directory itself must be a plain directory
+            # inside the shelf. A symlink here used to be followed
+            # both ways: outside chunks loaded and were served as
+            # this shelf's, and the save-time prune then deleted
+            # every 64-hex file in the target directory that this
+            # shelf did not hold. Repair and backup already refuse
+            # to follow it; the node now refuses to start, like the
+            # fail-closed state files, rather than guess.
+            info = chunk_dir.lstat()
+            if stat.S_ISLNK(info.st_mode) or \
+                    not stat.S_ISDIR(info.st_mode):
+                raise ValueError(
+                    f"refusing to start: {chunk_dir} is "
+                    f"{'a symbolic link' if stat.S_ISLNK(info.st_mode) else 'not a directory'}, "
+                    f"not a plain chunks directory inside the shelf. "
+                    f"Move it aside and restore the chunks directory "
+                    f"from a backup, or let the shelf rebuild it by "
+                    f"syncing; 'doctor' and 'repair' report it "
+                    f"without following it")
             for chunk_file in chunk_dir.iterdir():
                 if not is_hex(chunk_file.name, 64):
                     continue
@@ -761,8 +785,25 @@ class Node:
                     if not stat.S_ISREG(info.st_mode) or \
                             info.st_size > MAX_CHUNK_SIZE:
                         continue
-                    with chunk_file.open("rb") as handle:
-                        data = handle.read(MAX_CHUNK_SIZE + 1)
+                    # O_NOFOLLOW/O_NONBLOCK + fstat: a swap for a
+                    # link or FIFO between lstat and open must not
+                    # be followed or hang the load.
+                    descriptor = os.open(
+                        chunk_file,
+                        os.O_RDONLY
+                        | getattr(os, "O_NOFOLLOW", 0)
+                        | getattr(os, "O_NONBLOCK", 0))
+                    try:
+                        opened = os.fstat(descriptor)
+                        if not stat.S_ISREG(opened.st_mode) or \
+                                opened.st_size > MAX_CHUNK_SIZE:
+                            continue
+                        with os.fdopen(descriptor, "rb") as handle:
+                            descriptor = -1
+                            data = handle.read(MAX_CHUNK_SIZE + 1)
+                    finally:
+                        if descriptor >= 0:
+                            os.close(descriptor)
                 except OSError:
                     continue
                 if len(data) <= MAX_CHUNK_SIZE and \
@@ -772,7 +813,7 @@ class Node:
         # list must stop the node, never silently widen what it pins
         # back to "everything".
         policy_file = self.path / "policy.json"
-        if self.pin_policy is None and policy_file.exists():
+        if self.pin_policy is None and os.path.lexists(policy_file):
             try:
                 self.pin_policy = PinPolicy.from_dict(
                     read_state_json(policy_file)
@@ -784,7 +825,7 @@ class Node:
                     f"the file; deleting it means pin everything."
                 ) from error
         declined_file = self.path / "declined.json"
-        if declined_file.exists():
+        if os.path.lexists(declined_file):
             try:
                 declined = read_state_json(declined_file)
             except (OSError, ValueError) as error:
@@ -818,7 +859,7 @@ class Node:
         # stop the node, never silently drop a commitment the
         # operator made to keep a collection alive.
         pledges_file = self.path / "pledges.json"
-        if pledges_file.exists():
+        if os.path.lexists(pledges_file):
             try:
                 raw_pledges = read_state_json(pledges_file)
                 if not isinstance(raw_pledges, list):
@@ -854,6 +895,21 @@ class Node:
     def _save(self) -> None:
         if not self.path:
             return
+        # Checked before anything is written: if chunks/ was
+        # swapped for a symlink (or a plain file) after load, the
+        # chunk writes and the prune below would otherwise operate
+        # on whatever directory the link names, deleting its
+        # 64-hex files. Refuse the whole save instead.
+        chunk_dir = self.path / "chunks"
+        if os.path.lexists(chunk_dir):
+            info = chunk_dir.lstat()
+            if stat.S_ISLNK(info.st_mode) or \
+                    not stat.S_ISDIR(info.st_mode):
+                raise ValueError(
+                    f"refusing to save: {chunk_dir} is not a plain "
+                    f"chunks directory inside the shelf (it is "
+                    f"{'a symbolic link' if stat.S_ISLNK(info.st_mode) else 'not a directory'}); "
+                    f"nothing was written through it")
         # Every state file is replaced atomically (see statefile.py):
         # a crash mid-save leaves the previous file whole, and a
         # symlink planted at a state file's name is replaced itself

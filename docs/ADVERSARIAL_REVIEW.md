@@ -178,6 +178,28 @@ audit — that remains a v1.0 roadmap item.
   outright, as they can the shelf itself; a state file at the cap
   is still parsed into memory, so the cap is a bound, not a
   streaming parser.
+- **State-file symlinks, second pass.** The first pass fixed saving
+  through a planted link, but loading still judged presence with
+  `Path.exists()` and opened state by path after a following
+  `stat` (`tests/test_state_symlink_hardening.py`), reproduced
+  first: a dangling symlink at `trust.json` or
+  `key_statements.json` looked like no file at all, so the
+  fail-closed files failed open (nobody blocked, no curator
+  revoked) and `doctor` reported nothing; a link to an empty trust
+  list outside the shelf was followed and trusted; a dangling
+  `relay.json` link silently minted a fresh relay identity; and
+  `chunks/` as a symlink was followed both ways — outside chunks
+  loaded and served, then the save-time prune deleted every
+  64-hex file in the target directory the shelf did not hold.
+  Fixed: presence by `lstat` everywhere on this surface, the
+  shared reader refuses a symlink unfollowed and opens
+  `O_NOFOLLOW`/`O_NONBLOCK` with an `fstat` re-check (a FIFO swap
+  cannot hang a load; `reading.json` now uses the same reader),
+  `doctor` reports dangling state links and never inventories
+  through a `chunks/` link, and the node refuses to start or save
+  while `chunks/` is not a plain directory. Remaining limit:
+  whoever can write the shelf directory can still replace state
+  outright, as they can the shelf itself.
 - **JSON nesting everywhere else.** The state-file pass left the
   other ingest sites parsing on their own, and a later audit
   (`tests/test_json_nesting_hardening.py`) reproduced the same

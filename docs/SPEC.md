@@ -118,7 +118,15 @@ multiline), and a name with no visible character is refused.
   under a shared 256 MiB cap — the same cap `doctor` and `repair`
   apply — deeply nested JSON is refused rather than crashing the
   shelf, and the fail-closed files turn that refusal into a startup
-  error naming the file. Saving replaces each state file atomically
+  error naming the file. Presence is judged without following
+  links and a symlink at a state file's name is refused unfollowed,
+  so a dangling link at `trust.json` (or a link to an empty list
+  stored elsewhere) cannot fail the fail-closed files open; the
+  `chunks/` directory must likewise be a plain directory inside
+  the shelf — the node refuses to start, and to save, while it is a
+  symlink or not a directory, because loading through it would
+  serve outside chunks as this shelf's and the save-time prune
+  would delete 64-hex files in the target directory. Saving replaces each state file atomically
   through an exclusively created temporary file renamed over it, so
   a crash mid-save leaves the previous file whole and a symlink
   planted at a state file's name is replaced itself, never followed

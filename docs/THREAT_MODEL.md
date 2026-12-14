@@ -281,6 +281,13 @@ says plainly which is which.
   hostile input: size-capped before parsing under the same limit
   the audit tools apply, deeply nested JSON refused instead of
   crashing the shelf, fail-closed files refusing startup by name.
+  Links are never followed on this surface: presence is judged by
+  `lstat`, a symlink at a state file's name (dangling, or pointing
+  at an empty trust list elsewhere) is a named refusal rather than
+  absent or trusted state, `reading.json` and `relay.json` obey
+  the same rule, and `chunks/` as a symlink or plain file refuses
+  startup and saving alike — the prune that keeps dropped chunks
+  from resurrecting must never run in a directory a link names.
   That refusal covers malformed entries inside them, not only
   unparseable files: a declined entry that is not a work ID, an
   unhashable trust entry, a future-dated key statement or pledge,

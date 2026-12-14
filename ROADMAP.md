@@ -1151,6 +1151,15 @@ whether the world uses it is the next goal, not this one.
   mid-save leaves the previous file whole, chunk files must be
   regular and within the maximum chunk size, and loaded peer
   announcements obey newest-wins under the known-peer cap.
+  State-symlink hardening (2026-12-13,
+  `tests/test_state_symlink_hardening.py`): presence is judged by
+  `lstat` and state links are refused unfollowed, so a dangling
+  symlink at a fail-closed file no longer fails it open, `doctor`
+  reports such links instead of silence, a dangling `relay.json`
+  link no longer mints a fresh identity, and `chunks/` as a
+  symlink or plain file refuses startup and saving — outside
+  chunks are never served as this shelf's and the save-time prune
+  never deletes files in a directory a link names.
   JSON-nesting hardening (2026-12-13,
   `tests/test_json_nesting_hardening.py`): every remaining JSON
   ingest site (peer answers, bundles, fetch lists, blocklists,

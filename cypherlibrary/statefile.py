@@ -8,8 +8,12 @@ ingest: a file is size-capped before it is parsed (and the read
 itself is capped, so a file that grows between the size check and
 the read is still refused), deeply nested JSON is refused as a
 plain ``ValueError`` instead of crashing the shelf with
-``RecursionError``, and a non-regular file (a device, a FIFO) is
-refused instead of being read forever.
+``RecursionError``, and a symlink or non-regular file (a device,
+a FIFO) is refused instead of being followed or read forever.
+Presence is judged with ``lstat`` by callers for the same reason:
+``Path.exists()`` follows links, so a dangling symlink planted at
+``trust.json`` used to look exactly like no trust list at all and
+the fail-closed files failed open.
 
 Saving is the mirror image. Writing straight into ``records.json``
 truncates the only copy before the new bytes land, so a crash
@@ -120,13 +124,26 @@ def read_state_json(
     """Parse a state file's JSON under a size cap.
 
     Raises ``OSError`` when the file cannot be read and
-    ``ValueError`` when it is not a regular file, is larger than
+    ``ValueError`` when it is a symlink, is not a regular file,
+    is larger than
     ``max_bytes``, is not UTF-8 JSON, or is nested past
     ``MAX_JSON_DEPTH``. Callers decide whether that is fatal (the
     fail-closed operator-choice files) or a skip (derived state).
     """
     path = Path(file)
-    info = path.stat()  # follows a link: the target must be a file
+    # lstat, never stat: a state file is a regular file in this
+    # directory, never a link to somewhere else whose contents the
+    # shelf would then trust as its own (an empty trust list stored
+    # outside the shelf unblocks everyone just as surely as a
+    # deleted one). The open carries O_NOFOLLOW and O_NONBLOCK so
+    # swapping the file for a link or a FIFO between the check and
+    # the open gains nothing and cannot hang the load, and the
+    # opened file is judged again by fstat.
+    info = path.lstat()
+    if stat.S_ISLNK(info.st_mode):
+        raise ValueError(
+            f"{path.name} is a symbolic link; refusing to follow "
+            f"it to state stored elsewhere")
     if not stat.S_ISREG(info.st_mode):
         raise ValueError(f"{path.name} is not a regular file")
     if info.st_size > max_bytes:
@@ -134,10 +151,26 @@ def read_state_json(
             f"{path.name} is {info.st_size} bytes, larger than the "
             f"{max_bytes}-byte state-file limit; refusing to parse it"
         )
-    with path.open("rb") as handle:
-        # Capped read: a file that grew past the limit after the
-        # size check is refused, never parsed whole.
-        raw = handle.read(max_bytes + 1)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags |= getattr(os, "O_NONBLOCK", 0)
+    descriptor = os.open(path, flags)
+    try:
+        opened = os.fstat(descriptor)
+        if not stat.S_ISREG(opened.st_mode):
+            raise ValueError(f"{path.name} is not a regular file")
+        if opened.st_size > max_bytes:
+            raise ValueError(
+                f"{path.name} is {opened.st_size} bytes, larger "
+                f"than the {max_bytes}-byte state-file limit; "
+                f"refusing to parse it")
+        with os.fdopen(descriptor, "rb") as handle:
+            descriptor = -1  # the handle owns it now
+            # Capped read: a file that grew past the limit after
+            # the size check is refused, never parsed whole.
+            raw = handle.read(max_bytes + 1)
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
     if len(raw) > max_bytes:
         raise ValueError(
             f"{path.name} grew past the {max_bytes}-byte state-file "

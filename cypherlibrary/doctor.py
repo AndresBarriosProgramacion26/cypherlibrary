@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import stat
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -200,11 +201,14 @@ class _Audit:
         """Parsed JSON for a state file, or None when absent or
         unusable (a finding is recorded for the unusable case)."""
         file = self.path / filename
-        if not file.exists():
+        # lexists: a dangling symlink is present-but-unreadable
+        # state (for trust.json, the difference between "nobody is
+        # blocked" and a shelf that refuses to start), not absence.
+        if not os.path.lexists(file):
             return None
         severity = WARNING if filename in _DERIVED else PROBLEM
         try:
-            size = file.stat().st_size
+            size = file.lstat().st_size
         except OSError as error:
             self.add(severity, "state-file",
                      f"{filename} cannot be examined: {error}",
@@ -601,7 +605,25 @@ class _Audit:
     def inventory_chunks(self) -> None:
         chunk_dir = self.path / "chunks"
         stray = stray_bytes = 0
-        if chunk_dir.is_dir():
+        if chunk_dir.is_symlink() or (os.path.lexists(chunk_dir)
+                                      and not chunk_dir.is_dir()):
+            # Never inventory through a link: the outside files
+            # are not this shelf's chunks, and the node refuses to
+            # start (and to save) while chunks/ is not a plain
+            # directory, because its save-time prune would delete
+            # 64-hex files in the target directory.
+            self.add(PROBLEM, "chunks",
+                     "the chunks path is "
+                     + ("a symbolic link" if chunk_dir.is_symlink()
+                        else "not a directory")
+                     + ", not a plain chunks directory inside the "
+                     "shelf; its contents were not counted as this "
+                     "shelf's chunks",
+                     "move it aside and restore the chunks "
+                     "directory from a backup, or let the shelf "
+                     "rebuild it by syncing; the shelf refuses to "
+                     "start until then")
+        elif chunk_dir.is_dir():
             try:
                 entries = list(chunk_dir.iterdir())
             except OSError as error:
@@ -613,10 +635,13 @@ class _Audit:
                 entries = []
             for entry in entries:
                 try:
-                    if not entry.is_file():
+                    # lstat: a chunk symlink to an outside file is
+                    # stray, not a chunk this shelf holds.
+                    info = entry.lstat()
+                    if not stat.S_ISREG(info.st_mode):
                         stray += 1
                         continue
-                    size = entry.stat().st_size
+                    size = info.st_size
                 except OSError:
                     stray += 1
                     continue

@@ -248,8 +248,21 @@ class FullTextIndex:
             info = self._key_file().lstat()
             if not stat.S_ISREG(info.st_mode) or info.st_size > 4096:
                 return None
-            with self._key_file().open("rb") as handle:
-                raw = handle.read(4097)
+            descriptor = os.open(
+                self._key_file(),
+                os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                | getattr(os, "O_NONBLOCK", 0))
+            try:
+                opened = os.fstat(descriptor)
+                if not stat.S_ISREG(opened.st_mode) or \
+                        opened.st_size > 4096:
+                    return None
+                with os.fdopen(descriptor, "rb") as handle:
+                    descriptor = -1
+                    raw = handle.read(4097)
+            finally:
+                if descriptor >= 0:
+                    os.close(descriptor)
         except OSError:
             return None
         try:
