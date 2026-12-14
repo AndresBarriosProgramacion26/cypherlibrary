@@ -36,7 +36,10 @@ Saving writes through an exclusively created temporary file (mode
 ``display.json``, so a planted symlink at a predictable temporary
 name is never followed and the saved file is never a symlink to
 somewhere else; if saving fails, the in-memory settings roll back
-to match what is still on disk.
+to match what is still on disk. Resetting is saving the defaults
+through that same path, so a reader who has chosen a combination
+they cannot read their way out of has one way back that touches
+nothing else — not their books, not their reading progress.
 
 Honest limits: the setting styles the reader's own chrome and the
 text it extracts; sizes, colors, line spacing, alignment, and
@@ -259,3 +262,16 @@ class DisplaySettings:
              self.line_spacing, self.theme, self.width,
              self.alignment, self.paragraph_spacing) = previous
             raise
+
+    def reset(self) -> None:
+        """Restore every setting to its default and persist that.
+
+        Goes through :meth:`set`, so the write is the same atomic,
+        owner-only save with the same rollback on failure; resetting
+        settings that are already the defaults simply saves them
+        again. Nothing outside these seven choices is touched.
+        """
+        self.set(DEFAULT_TEXT_SIZE, DEFAULT_TYPEFACE,
+                 DEFAULT_LINE_SPACING, DEFAULT_THEME,
+                 DEFAULT_READING_WIDTH, DEFAULT_ALIGNMENT,
+                 DEFAULT_PARAGRAPH_SPACING)

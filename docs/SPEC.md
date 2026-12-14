@@ -1323,7 +1323,12 @@ scrollbars; forced-colours mode still wins over any theme, and
 the theme never prints — paper stays black on white, at the
 paper's own width whatever reading width is chosen. Saving
 (`POST /display`) requires the same per-process form token as
-progress. Loading treats the file as hostile input like
+progress. The same page carries a reset control that posts
+`action=reset` to that same route — same token, same body cap —
+and restores all seven defaults through the same atomic save;
+resetting at the defaults succeeds unchanged, an unknown action
+is refused, and no other state (books, reading progress) is
+touched. Loading treats the file as hostile input like
 `reading.json`: a 64 KiB cap before parsing, deeply nested JSON
 refused, and the content must be exactly the seven written fields
 holding allowlisted words — anything else (extra fields, wrong

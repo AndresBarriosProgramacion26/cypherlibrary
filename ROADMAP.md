@@ -995,7 +995,12 @@ that a work they care about has enough copies. Those are the product.
   spacing, holding exactly six, loads
   with the defaults it predates — so no file value can reach the
   stylesheet), saving guarded by the same per-process form token
-  as progress. It styles the reader and the text extracted from
+  as progress. Reset to defaults done (2026-12-14): one button
+  on the display page puts all seven choices back through the
+  same token-guarded, atomic owner-only save — idempotent at the
+  defaults, books and reading progress untouched — so a reader
+  cannot trap themselves in a combination they cannot read. It
+  styles the reader and the text extracted from
   books; a book's own stated sizes, colors, line spacing,
   alignment, and paragraph margins remain the book's where stated
   on the block itself, the setting is per shelf rather than per

@@ -1583,7 +1583,9 @@ class Reader:
             "<p>Text size, typeface, line spacing, theme, reading "
             "width, text alignment, and paragraph spacing are "
             "set on the <a href=\"/display\">display page</a> and "
-            "kept only on this machine. The theme follows your "
+            "kept only on this machine; if a combination is hard "
+            "to read, <em>Reset to defaults</em> on that page puts "
+            "only those choices back. The theme follows your "
             "system unless you choose light or dark there. They "
             "style these pages and the text extracted from books; "
             "sizes, colors, line spacing, alignment, and "
@@ -1648,6 +1650,16 @@ class Reader:
                       self.display.paragraph_spacing)
             + "</select></label> "
             "<button type=\"submit\">Save display settings</button>"
+            "</form>"
+            "<h2>Start over</h2>"
+            "<p>Chosen a combination that is hard to read? "
+            "Resetting only puts these display choices on this "
+            "shelf back to their defaults; it does not change "
+            "your books or your reading progress.</p>"
+            "<form action=\"/display\" method=\"post\">"
+            f"<input type=\"hidden\" name=\"token\" value=\"{self.form_token}\">"
+            "<input type=\"hidden\" name=\"action\" value=\"reset\">"
+            "<button type=\"submit\">Reset to defaults</button>"
             "</form>"
             "<p class=\"sample\">The quick brown fox jumps over the "
             "lazy dog and keeps running across the wide open field "
@@ -2869,6 +2881,27 @@ def make_reader_server(
                            status=403)
                 return
             if path == "/display":
+                # Reset rides the same route, so it gets the same
+                # form-token guard and body cap as saving above;
+                # the action field is the only thing that tells
+                # the two apart, and any other action is refused
+                # rather than guessed at.
+                if fields.get("action") == ["reset"]:
+                    try:
+                        reader.display.reset()
+                    except OSError:
+                        self._send(b"could not reset display settings",
+                                   "text/plain; charset=utf-8",
+                                   status=500)
+                        return
+                    self._send(b"", "text/plain; charset=utf-8",
+                               status=303,
+                               extra={"Location": "/display"})
+                    return
+                if "action" in fields:
+                    self._send(b"invalid display settings",
+                               "text/plain; charset=utf-8", status=400)
+                    return
                 try:
                     reader.display.set(
                         fields.get("text_size", [""])[0],

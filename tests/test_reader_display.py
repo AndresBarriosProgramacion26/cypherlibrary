@@ -32,6 +32,7 @@ from cypherlibrary.display import (
     DisplaySettings,
 )
 from cypherlibrary.reader import Reader
+from cypherlibrary.reading import ReadingState
 
 
 def test_defaults_in_memory_and_on_empty_shelf(tmp_path):
@@ -776,3 +777,154 @@ def test_backup_carries_display_json_as_private_state(tmp_path):
     assert DisplaySettings(restored).paragraph_spacing == "relaxed"
     if os.name == "posix":
         assert (restored / "display.json").stat().st_mode & 0o777 == 0o600
+
+
+DEFAULTS = {"text_size": "default", "typeface": "serif",
+            "line_spacing": "default", "theme": "system",
+            "width": "default", "alignment": "left",
+            "paragraph_spacing": "default"}
+NON_DEFAULTS = ("extra-large", "sans", "relaxed", "dark", "wide",
+                "justified", "relaxed")
+
+
+def test_reset_restores_defaults_and_rolls_back_on_failure(
+        tmp_path, monkeypatch):
+    settings = DisplaySettings(tmp_path)
+    settings.set(*NON_DEFAULTS)
+    settings.reset()
+    assert (settings.text_size, settings.typeface,
+            settings.line_spacing, settings.theme, settings.width,
+            settings.alignment, settings.paragraph_spacing) == \
+        ("default", "serif", "default", "system", "default",
+         "left", "default")
+    assert json.loads((tmp_path / "display.json").read_text()) == \
+        DEFAULTS
+    if os.name == "posix":
+        # Same owner-only posture as saving.
+        assert (tmp_path / "display.json").stat().st_mode & 0o777 \
+            == 0o600
+    # Resetting at the defaults is harmless and still succeeds.
+    settings.reset()
+    assert json.loads((tmp_path / "display.json").read_text()) == \
+        DEFAULTS
+    # In memory (no shelf directory) reset works too.
+    memory = DisplaySettings()
+    memory.set(*NON_DEFAULTS)
+    memory.reset()
+    assert memory.body_class() == \
+        "text-default font-serif spacing-default theme-system " \
+        "width-default align-left para-default"
+    # A failed save rolls memory back to what is still on disk,
+    # exactly as a failed set does.
+    settings.set(*NON_DEFAULTS)
+
+    def fail():
+        raise OSError("disk full")
+
+    monkeypatch.setattr(settings, "_save", fail)
+    with pytest.raises(OSError):
+        settings.reset()
+    assert (settings.text_size, settings.theme) == \
+        ("extra-large", "dark")
+    assert DisplaySettings(tmp_path).text_size == "extra-large"
+
+
+def test_display_reset_post_flow_and_guards(tmp_path):
+    node = Node(name="display-shelf", path=tmp_path)
+    record = node.add_work(b"Chapter one.\n", Identity.generate(),
+                           title="A Book", format="txt")
+    ReadingState(tmp_path).set(record.work_id, "reading", 40,
+                               "halfway-ish")
+    DisplaySettings(tmp_path).set(*NON_DEFAULTS)
+    # Everything except display.json must survive a reset byte
+    # for byte: books, reading progress, and the rest of the
+    # shelf state are not display choices.
+    before = {str(path.relative_to(tmp_path)): path.read_bytes()
+              for path in tmp_path.rglob("*") if path.is_file()
+              and path.name != "display.json"}
+    assert "reading.json" in before
+    server, base = serve_reader_in_thread(node)
+    try:
+        status, _, body = _request(base, "GET", "/display")
+        assert status == 200
+        page = body.decode()
+        assert '<input type="hidden" name="action" ' \
+            'value="reset">' in page
+        assert '<button type="submit">Reset to defaults</button>' \
+            in page
+        assert "only puts these display choices on this " \
+            "shelf back to their defaults" in page
+        assert "does not change your books or your reading " \
+            "progress" in page
+        token = re.search(r'name="token" value="([0-9a-f]+)"',
+                          page).group(1)
+
+        # The same guard as saving: another website can post
+        # here but cannot read the token, so a missing or wrong
+        # token resets nothing.
+        for fields in ({"action": "reset"},
+                       {"token": "wrong", "action": "reset"}):
+            form = urllib.parse.urlencode(fields)
+            status, _, _ = _request(base, "POST", "/display", form)
+            assert status == 403
+            assert DisplaySettings(tmp_path).text_size == \
+                "extra-large"
+
+        # Oversized forms are refused before parsing, as saving.
+        status, _, _ = _request(
+            base, "POST", "/display",
+            "token=" + token + "&action=reset&pad=" + "x" * 9000)
+        assert status == 413
+        assert DisplaySettings(tmp_path).text_size == "extra-large"
+
+        # An action that is not reset is refused, not guessed at.
+        form = urllib.parse.urlencode(
+            {"token": token, "action": "delete-everything"})
+        status, _, _ = _request(base, "POST", "/display", form)
+        assert status == 400
+        assert DisplaySettings(tmp_path).text_size == "extra-large"
+
+        form = urllib.parse.urlencode(
+            {"token": token, "action": "reset"})
+        status, headers, _ = _request(base, "POST", "/display", form)
+        assert status == 303 and headers["Location"] == "/display"
+        assert json.loads((tmp_path / "display.json").read_text()) \
+            == DEFAULTS
+        if os.name == "posix":
+            assert (tmp_path / "display.json").stat().st_mode \
+                & 0o777 == 0o600
+
+        # The reader renders with defaults and the display page
+        # shows them selected.
+        status, _, body = _request(base, "GET", "/display")
+        assert status == 200
+        page = body.decode()
+        assert 'class="text-default font-serif spacing-default ' \
+            'theme-system width-default align-left para-default"' \
+            in page
+        assert '<option value="default" selected>Default</option>' \
+            in page
+        assert '<option value="serif" selected>Serif</option>' \
+            in page
+        assert '<option value="system" selected>System</option>' \
+            in page
+        assert '<option value="left" selected>Left</option>' in page
+        assert "selected>Extra large" not in page
+        assert "selected>Dark" not in page
+        status, _, body = _request(base, "GET", "/")
+        assert status == 200
+        assert 'class="text-default font-serif spacing-default ' \
+            'theme-system width-default align-left para-default"' \
+            in body.decode()
+
+        # Resetting again at the defaults still succeeds.
+        status, headers, _ = _request(base, "POST", "/display", form)
+        assert status == 303 and headers["Location"] == "/display"
+        assert json.loads((tmp_path / "display.json").read_text()) \
+            == DEFAULTS
+    finally:
+        server.shutdown()
+    after = {str(path.relative_to(tmp_path)): path.read_bytes()
+             for path in tmp_path.rglob("*") if path.is_file()
+             and path.name != "display.json"}
+    assert after == before
