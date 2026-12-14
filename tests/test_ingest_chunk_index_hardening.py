@@ -147,9 +147,12 @@ def test_many_partial_works_on_a_large_shelf_stay_fast():
         wid = f"cl1-{w:064x}"
         reader.manifests[wid] = Manifest(
             work_id=wid, size=200, chunk_size=10, chunk_ids=cids)
-    start = time.perf_counter()
+    # CPU time, not wall time: the regression this guards is
+    # rescanning work, and wall time on a loaded machine (other
+    # loops sharing the CPU) fails honest code.
+    start = time.process_time()
     report = reader.sync_from(peer)
-    elapsed = time.perf_counter() - start
+    elapsed = time.process_time() - start
     assert report["pending"] == 200
     # ~2.4 s of rescanning alone before the fix, on top of fetching.
     assert elapsed < 1.0, f"partial sync took {elapsed:.2f}s"

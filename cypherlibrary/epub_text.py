@@ -338,7 +338,12 @@ class EpubEmphasis:
     ``float-left``/``float-right`` for a stated CSS ``float``
     (the drop cap, the pull quote set beside the prose), and
     ``rtl``/``ltr`` for a stated text direction (the ``dir``
-    attribute or CSS ``direction``), and one ``lang:<tag>``
+    attribute or CSS ``direction``), and
+    ``writing-vertical-rl``/``writing-vertical-lr``/
+    ``writing-horizontal-tb`` for a stated CSS
+    ``writing-mode`` (a vertical Japanese/CJK chapter, a
+    Mongolian one, a horizontal passage nested in either),
+    and one ``lang:<tag>``
     entry for a stated language (``lang``/``xml:lang``),
     combined when nested. Only the allowlisted words and
     the one normalized language tag can ride here — the book's
@@ -482,6 +487,16 @@ def _segment_text(segment) -> str:
 # passage switches back — as ``rtl``/``ltr``, so the reader
 # can set the run (and its block) in the direction the book
 # states instead of flattening it left-to-right; and a
+# stated CSS ``writing-mode`` — ``vertical-rl`` on a
+# Japanese/CJK chapter (columns running top-to-bottom,
+# right to left), ``vertical-lr`` on a Mongolian one, and
+# ``horizontal-tb`` where a nested passage switches back —
+# as ``writing-vertical-rl``/``writing-vertical-lr``/
+# ``writing-horizontal-tb``, so the reader can set the run
+# (and its block) in the mode the book states instead of
+# flattening it horizontal; the ``sideways-rl``/
+# ``sideways-lr`` values and ``text-orientation`` are not
+# read (documented limit); and a
 # stated language — ``lang``/``xml:lang`` on the chapter, a
 # block, or a foreign passage inside one — as one
 # ``lang:<tag>`` entry carrying only the normalized tag
@@ -504,7 +519,46 @@ _EMPHASIS_KINDS = frozenset(
      "capitalize", "small-caps", "all-small-caps", "spaced",
      "word-spaced", "large", "mono", "rtl", "ltr", "ruby", "rt",
      "float-left", "float-right", "condensed", "expanded",
-     "hyphens-auto", "hyphens-none"})
+     "hyphens-auto", "hyphens-none", "writing-vertical-rl",
+     "writing-vertical-lr", "writing-horizontal-tb"})
+
+# The only writing modes a block, cell, or run may carry.
+# A vertical book states ``writing-mode: vertical-rl``
+# (Japanese/CJK) or ``vertical-lr`` (Mongolian) inline or
+# by class, on the chapter, a container, a paragraph, or
+# an inline span, and a nested horizontal passage states
+# ``horizontal-tb`` the same way; either way only one of
+# these three words survives, so nothing of the book's CSS
+# text itself reaches the page. ``sideways-rl``/
+# ``sideways-lr``, vendor-prefixed spellings, and
+# ``text-orientation`` state nothing this reader honours.
+_WRITING_MODES = {"vertical-rl", "vertical-lr",
+                  "horizontal-tb"}
+_WRITING_KINDS = frozenset(
+    f"writing-{mode}" for mode in _WRITING_MODES)
+
+
+def _stated_writing_mode(emphasis: frozenset) -> str:
+    """The writing mode an emphasis set carries, or "".
+    Extraction states at most one; a hand-built set
+    carrying several gets the first in this fixed order."""
+    for mode in ("vertical-rl", "vertical-lr",
+                 "horizontal-tb"):
+        if f"writing-{mode}" in emphasis:
+            return mode
+    return ""
+
+
+def _with_writing_mode(emphasis: frozenset,
+                       writing_mode: str) -> frozenset:
+    """``emphasis`` with its writing mode replaced by a
+    stated one ("" keeps the inherited mode, as
+    ``writing-mode`` inherits in a browser until a nested
+    element states its own)."""
+    if writing_mode in _WRITING_MODES:
+        return (emphasis - _WRITING_KINDS) | {
+            f"writing-{writing_mode}"}
+    return emphasis
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
     "sub": "sub", "sup": "sup", "code": "code", "small": "small",
@@ -526,6 +580,13 @@ def _clean_emphasis(emphasis) -> frozenset:
     language = _stated_language(frozenset(emphasis))
     if language:
         cleaned = cleaned | {f"lang:{language}"}
+    # At most one stated writing mode rides a run, as
+    # extraction states it; a hand-built set carrying
+    # several keeps only the first in the fixed order.
+    writing_mode = _stated_writing_mode(cleaned)
+    if writing_mode:
+        cleaned = (cleaned - _WRITING_KINDS) | {
+            f"writing-{writing_mode}"}
     return cleaned
 
 
@@ -542,6 +603,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   float_side: str = "",
                   font_stretch: str = "",
                   hyphens: str = "",
+                  writing_mode: str = "",
                   language: str = "") -> frozenset:
     """The emphasis/position inside one element: its tag's kind,
     with a stated CSS ``vertical-align`` winning over both the
@@ -580,6 +642,11 @@ def _emphasis_for(tag: str, current: frozenset,
     (``auto``/``none`` replace any inherited hyphenation;
     ``manual`` returns the words to the default, breaking
     only where the text itself offers a break), and a
+    stated CSS ``writing-mode`` the same way
+    (``vertical-rl``/``vertical-lr`` set the words in
+    vertical columns; ``horizontal-tb`` returns words an
+    enclosing vertical element set upright to horizontal
+    lines, as ``writing-mode`` inherits), and a
     stated language (``lang``/``xml:lang``, already
     normalized by ``_element_language``) replaces any
     inherited one the same way, so a foreign passage
@@ -645,6 +712,8 @@ def _emphasis_for(tag: str, current: frozenset,
         result = result - {"hyphens-auto", "hyphens-none"}
         if hyphens in ("auto", "none"):
             result = result | {f"hyphens-{hyphens}"}
+    if writing_mode in _WRITING_MODES:
+        result = _with_writing_mode(result, writing_mode)
     if float_side:
         # A stated float replaces any enclosing one (a floated
         # drop cap inside a floated aside floats its own way);
@@ -1600,7 +1669,8 @@ class _CssAlignRule:
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
-    ``hyphens``, ``line-height``, ``background-color``, ``border``, ``float``,
+    ``hyphens``, ``writing-mode``, ``line-height``,
+    ``background-color``, ``border``, ``float``,
     ``clear``, ``break-before``, ``break-after`` (the legacy
     ``page-break-*`` aliases read as the same property), or a
     margin/padding longhand) and its
@@ -1684,6 +1754,7 @@ def _parse_css_rules(text: str, order: int) -> list:
                               ("font-variant-caps",
                                _FONT_VARIANT_CAPS),
                               ("direction", _DIRECTIONS),
+                              ("writing-mode", _WRITING_MODES),
                               ("white-space", _WHITE_SPACES),
                               ("float", _FLOATS),
                               ("clear", _CLEARS),
@@ -2385,6 +2456,23 @@ def _hyphens(style: str | None,
     return inline or sheet
 
 
+def _writing_mode(style: str | None,
+                  rules: list | None = None, tag: str = "",
+                  class_attr: str | None = None,
+                  element_id: str | None = None) -> str:
+    """An element's stated CSS ``writing-mode``, reduced to
+    "vertical-rl", "vertical-lr", "horizontal-tb", or ""
+    when it states none this reader honours, under the
+    same cascade as alignment. "horizontal-tb" is stated,
+    not absent: it returns words an enclosing vertical
+    element set upright to horizontal lines, as
+    ``writing-mode`` inherits. ``sideways-rl``/
+    ``sideways-lr`` and vendor-prefixed spellings state
+    nothing here."""
+    return _cascaded(style, "writing-mode", _WRITING_MODES,
+                     rules, tag, class_attr, element_id)
+
+
 def _line_height(style: str | None,
                  rules: list | None = None, tag: str = "",
                  class_attr: str | None = None,
@@ -3006,11 +3094,18 @@ class EpubCell:
     # it states none usable — never attribute text copied
     # from the book.
     language: str = ""
+    # One of _WRITING_MODES or "": the writing mode the
+    # book states for this cell (its own, or inherited
+    # from the row, table, or a container), never CSS
+    # text copied from the book.
+    writing_mode: str = ""
 
     def __post_init__(self) -> None:
         if self.direction not in _DIRECTIONS:
             self.direction = ""
         self.language = normalize_language_tag(self.language) or ""
+        if self.writing_mode not in _WRITING_MODES:
+            self.writing_mode = ""
 
 
 class EpubParagraph(str):
@@ -3042,6 +3137,7 @@ class EpubParagraph(str):
     align: str
     direction: str
     language: str
+    writing_mode: str
     indent: str
     white_space: str
     line_height: str
@@ -3064,7 +3160,7 @@ class EpubParagraph(str):
                 white_space: str = "", line_height: str = "",
                 inset: str = "", shaded: bool = False, bordered: bool = False,
                 clear: str = "", page_break_before: bool = False,
-                language: str = ""):
+                language: str = "", writing_mode: str = ""):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
@@ -3088,6 +3184,15 @@ class EpubParagraph(str):
         # screen readers. Never attribute text from the book.
         paragraph.language = (
             normalize_language_tag(language) or "")
+        # One of _WRITING_MODES or "": the writing mode
+        # the book states for this block (its own, or
+        # inherited from a container or the chapter), so
+        # the reader sets the whole block — not only its
+        # inline runs — in vertical columns or horizontal
+        # lines as stated. Never CSS text from the book.
+        paragraph.writing_mode = (
+            writing_mode if writing_mode in _WRITING_MODES
+            else "")
         # One of _INDENTS or "": the first-line indent the book
         # states for this block (its own, or inherited from a
         # container) — "indent" for a stated positive
@@ -3908,6 +4013,22 @@ def _uniform_run_language(runs: list) -> str:
     return languages.pop() if len(languages) == 1 else ""
 
 
+def _uniform_run_writing_mode(runs: list) -> str:
+    """The one writing mode every word-bearing run states,
+    or "". A block whose words all state the same mode
+    carries it on the block itself, so the reader states
+    it once there instead of on every run; a block mixing
+    modes (a horizontal passage inside a vertical one)
+    states none at block level and each run states its
+    own. A run stating no mode among stated ones breaks
+    the uniformity the same way — its words' mode is the
+    enclosing one the runs alone do not prove."""
+    modes = {
+        _stated_writing_mode(_clean_emphasis(emphasis))
+        for raw, _href, emphasis in runs if raw.strip()}
+    return modes.pop() if len(modes) == 1 else ""
+
+
 def _preserved_paragraph(runs: list, kind: str, align: str,
                          list_info: tuple, direction: str,
                          indent: str,
@@ -3918,7 +4039,8 @@ def _preserved_paragraph(runs: list, kind: str, align: str,
                          bordered: bool = False,
                          clear: str = "",
                          page_break_before: bool = False,
-                         language: str = ""
+                         language: str = "",
+                         writing_mode: str = ""
                          ) -> EpubParagraph | None:
     """One paragraph whose line breaks are the author's (see
     ``_paragraph_from_runs``): the runs cleaned with their
@@ -3980,7 +4102,9 @@ def _preserved_paragraph(runs: list, kind: str, align: str,
         white_space=white_space, line_height=line_height,
         inset=inset, shaded=shaded, bordered=bordered,
         clear=clear, page_break_before=page_break_before,
-        language=language or _uniform_run_language(runs))
+        language=language or _uniform_run_language(runs),
+        writing_mode=(writing_mode
+                      or _uniform_run_writing_mode(runs)))
 
 
 def _paragraph_from_runs(runs: list, kind: str = "p",
@@ -3995,7 +4119,8 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
                          bordered: bool = False,
                          clear: str = "",
                          page_break_before: bool = False,
-                         language: str = ""
+                         language: str = "",
+                         writing_mode: str = ""
                          ) -> EpubParagraph | None:
     """One paragraph from raw (text, href-or-None, emphasis) runs,
     or None when the runs hold no words. The paragraph's plain
@@ -4034,7 +4159,7 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
             runs, kind, align, list_info, direction, indent,
             white_space if white_space in _PRESERVED_WHITE_SPACES
             else "pre", line_height, inset, shaded, bordered,
-            clear, page_break_before, language)
+            clear, page_break_before, language, writing_mode)
     if any(_LINE_BREAK in raw for raw, _, _ in runs):
         lines: list = [[]]
         for raw, href, emphasis in runs:
@@ -4075,7 +4200,9 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
             line_height=line_height, inset=inset, shaded=shaded,
             bordered=bordered, clear=clear,
             page_break_before=page_break_before,
-            language=language or _uniform_run_language(runs))
+            language=language or _uniform_run_language(runs),
+        writing_mode=(writing_mode
+                      or _uniform_run_writing_mode(runs)))
     segments = []
     # The whitespace between one cleaned run and the next, so a
     # separating space is stated once — and so source formatting
@@ -4147,7 +4274,9 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
         line_height=line_height, inset=inset, shaded=shaded,
         bordered=bordered, clear=clear,
         page_break_before=page_break_before,
-        language=language or _uniform_run_language(runs))
+        language=language or _uniform_run_language(runs),
+        writing_mode=(writing_mode
+                      or _uniform_run_writing_mode(runs)))
 
 
 def _span(value, cap: int) -> int:
@@ -4211,6 +4340,8 @@ def _row_blocks(raw_cells: list, images: list) -> list:
             rowspan=max(1, min(MAX_ROWSPAN, rowspan)),
             direction=direction,
             language=paragraph.language if paragraph else "",
+            writing_mode=(paragraph.writing_mode
+                          if paragraph else ""),
         ))
     if not any(cell.text for cell in cells):
         return list(images)
@@ -4244,7 +4375,8 @@ def _resolve_kind(tag: str, context: str) -> str:
 
 def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
                 align: str = "", pending: list | None = None,
-                direction: str = "", indent: str = "",
+                direction: str = "", writing_mode: str = "",
+                indent: str = "",
                 white_space: str = "",
                 line_height: str = "",
                 inset: str = "", shaded: bool = False, bordered: bool = False,
@@ -4273,7 +4405,8 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
             runs, kind, align, list_info, direction, indent,
             white_space, line_height, inset, shaded, bordered,
             clear_holder[0] if clear_holder else "",
-            bool(page_break_holder and page_break_holder[0]))
+            bool(page_break_holder and page_break_holder[0]),
+            writing_mode=writing_mode)
         if paragraph is not None and clear_holder:
             clear_holder[0] = ""
         if paragraph is not None and page_break_holder:
@@ -4383,6 +4516,9 @@ def _inline_flow(
                       element.get("id")),
         _hyphens(element.get("style"), rules, tag,
                  element.get("class"), element.get("id")),
+        writing_mode=_writing_mode(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         language=_element_language(element))
     if visible:
         _append_text(buffer, element.text or "", href, emphasis)
@@ -4488,6 +4624,9 @@ def _cell_runs(element, images: list, href: str | None = None,
                           node.get("id")),
             _hyphens(node.get("style"), rules, node_tag,
                      node.get("class"), node.get("id")),
+            writing_mode=_writing_mode(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             language=_element_language(node))
         # A float inside a table is not read: a cell is one
         # place in the grid (see _FLOATS).
@@ -4554,10 +4693,13 @@ def _row_cells_xml(tr, images: list,
     them stay put."""
     # The row's own stated direction is inherited by its
     # cells, as in a browser; a cell stating its own wins.
-    emphasis = _with_language(_with_direction(emphasis, _direction(
-        tr.get("style"), tr.get("dir"), rules, "tr",
-        tr.get("class"), tr.get("id"))),
-        _element_language(tr)) - _FLOAT_KINDS
+    emphasis = _with_writing_mode(_with_language(
+        _with_direction(emphasis, _direction(
+            tr.get("style"), tr.get("dir"), rules, "tr",
+            tr.get("class"), tr.get("id"))),
+        _element_language(tr)), _writing_mode(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id"))) - _FLOAT_KINDS
     visible = _effective_visible(
         _element_visibility(tr, rules), visible)
     cells: list = []
@@ -4645,14 +4787,19 @@ def _table_parts_xml(table,
             return
         visible = _effective_visible(
             _element_visibility(element, rules), visible)
-        # A stated direction on the table, a section, or a
-        # wrapper is inherited by the rows and cells inside
-        # it, as in a browser.
+        # A stated direction (or writing mode) on the
+        # table, a section, or a wrapper is inherited by
+        # the rows and cells inside it, as in a browser.
         tag = _local_name(element.tag)
-        current = _with_language(_with_direction(current, _direction(
-            element.get("style"), element.get("dir"), rules, tag,
-            element.get("class"), element.get("id"))),
-            _element_language(element)) - _FLOAT_KINDS
+        current = _with_writing_mode(_with_language(
+            _with_direction(current, _direction(
+                element.get("style"), element.get("dir"),
+                rules, tag, element.get("class"),
+                element.get("id"))),
+            _element_language(element)), _writing_mode(
+                element.get("style"), rules, tag,
+                element.get("class"),
+                element.get("id"))) - _FLOAT_KINDS
         if element.text and element.text.strip() and visible:
             stray_part([(element.text, None, current)], [],
                        _stated_direction(current))
@@ -4759,15 +4906,18 @@ def _nested_table_runs(table, images: list, href,
             continue
         if runs:
             runs.append(("; ", href, emphasis))
-        # A direction, size, or language the inner table
-        # stated wins over the outer cell's; the union would
-        # carry both.
+        # A direction, size, language, or writing mode the
+        # inner table stated wins over the outer cell's;
+        # the union would carry both.
         runs.extend(
             (raw, run_href if run_href is not None else href,
              (run_emphasis - _FLOAT_KINDS)
              | (emphasis - _FLOAT_KINDS
                              - (_DIRECTIONS
                                 if run_emphasis & _DIRECTIONS
+                                else frozenset())
+                             - (_WRITING_KINDS
+                                if run_emphasis & _WRITING_KINDS
                                 else frozenset())
                              - ({"large", "small"}
                                 if run_emphasis
@@ -4912,9 +5062,15 @@ def _blocks_from_xml(root: ElementTree.Element,
             # path; hyphens is, as books state it on the
             # body/div around the prose, and re-applying it
             # on the block element itself changes nothing.
+            # writing-mode is wired the same way: a
+            # vertical chapter states it on the body/div
+            # around the prose.
             hyphens=_hyphens(element.get("style"), rules, tag,
                              element.get("class"),
                              element.get("id")),
+            writing_mode=_writing_mode(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
             language=_element_language(element))
         # Alignment inherits: a centred container centres the
         # blocks inside it unless a block states its own.
@@ -5117,6 +5273,7 @@ def _blocks_from_xml(root: ElementTree.Element,
                     _flush_flow(
                         buffer, blocks, content_context, align,
                         None, _stated_direction(emphasis),
+                        _stated_writing_mode(emphasis),
                         indent, white_space, line_height, inset,
                         shaded, bordered, clear_holder=clear_holder,
                         page_break_holder=page_break_holder)
@@ -5132,6 +5289,7 @@ def _blocks_from_xml(root: ElementTree.Element,
                     _flush_flow(
                         buffer, blocks, content_context, align,
                         None, _stated_direction(emphasis),
+                        _stated_writing_mode(emphasis),
                         indent, white_space, line_height, inset,
                         shaded, bordered, clear_holder=clear_holder,
                         page_break_holder=page_break_holder)
@@ -5171,6 +5329,7 @@ def _blocks_from_xml(root: ElementTree.Element,
                     _flush_flow(
                         buffer, blocks, content_context, align,
                         None, _stated_direction(emphasis),
+                        _stated_writing_mode(emphasis),
                         indent, white_space, line_height, inset,
                         shaded, bordered, clear_holder=clear_holder,
                         page_break_holder=page_break_holder)
@@ -5245,7 +5404,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         _flush_flow(
                             buffer, blocks, content_context,
                             align, None,
-                            _stated_direction(emphasis), indent,
+                            _stated_direction(emphasis),
+                            _stated_writing_mode(emphasis), indent,
                             white_space, line_height, inset,
                             shaded, bordered,
                             clear_holder=clear_holder,
@@ -5261,7 +5421,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         _flush_flow(
                             buffer, blocks, content_context,
                             align, None,
-                            _stated_direction(emphasis), indent,
+                            _stated_direction(emphasis),
+                            _stated_writing_mode(emphasis), indent,
                             white_space, line_height, inset,
                             shaded, bordered,
                             clear_holder=clear_holder,
@@ -5271,7 +5432,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                     _append_text(buffer, child.tail or "",
                                  emphasis=emphasis)
             _flush_flow(buffer, blocks, content_context, align,
-                        None, _stated_direction(emphasis), indent,
+                        None, _stated_direction(emphasis),
+                        _stated_writing_mode(emphasis), indent,
                         white_space, line_height, inset, shaded,
                         bordered, clear_holder=clear_holder,
                         page_break_holder=page_break_holder)
@@ -5301,7 +5463,8 @@ def _blocks_from_xml(root: ElementTree.Element,
             blocks: list = []
             _flush_flow(buffer, blocks, _resolve_kind(tag, context),
                         align, pending,
-                        _stated_direction(emphasis), indent,
+                        _stated_direction(emphasis),
+                        _stated_writing_mode(emphasis), indent,
                         white_space, line_height, inset, shaded, bordered,
                             clear_holder=clear_holder,
                             page_break_holder=page_break_holder)
@@ -5326,7 +5489,8 @@ def _blocks_from_xml(root: ElementTree.Element,
             elif child_tag == "hr":
                 _flush_flow(buffer, blocks, context, align,
                             pending if context == "li" else None,
-                            _stated_direction(emphasis), indent,
+                            _stated_direction(emphasis),
+                            _stated_writing_mode(emphasis), indent,
                             white_space, line_height, inset,
                             shaded, bordered, clear_holder=clear_holder,
                             page_break_holder=page_break_holder)
@@ -5365,7 +5529,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                   or _has_block_descendant(child)):
                 _flush_flow(buffer, blocks, context, align,
                             pending if context == "li" else None,
-                            _stated_direction(emphasis), indent,
+                            _stated_direction(emphasis),
+                            _stated_writing_mode(emphasis), indent,
                             white_space, line_height, inset, shaded, bordered,
                                 clear_holder=clear_holder,
                                 page_break_holder=page_break_holder)
@@ -5437,7 +5602,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                     _flush_flow(
                         buffer, blocks, context, align,
                         pending if context == "li" else None,
-                        _stated_direction(emphasis), indent,
+                        _stated_direction(emphasis),
+                        _stated_writing_mode(emphasis), indent,
                         white_space, line_height, inset,
                         shaded, bordered,
                         clear_holder=clear_holder,
@@ -5453,7 +5619,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                     _flush_flow(
                         buffer, blocks, context, align,
                         pending if context == "li" else None,
-                        _stated_direction(emphasis), indent,
+                        _stated_direction(emphasis),
+                        _stated_writing_mode(emphasis), indent,
                         white_space, line_height, inset,
                         shaded, bordered,
                         clear_holder=clear_holder,
@@ -5464,7 +5631,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                              emphasis=emphasis)
         _flush_flow(buffer, blocks, context, align,
                     pending if context == "li" else None,
-                    _stated_direction(emphasis), indent,
+                    _stated_direction(emphasis),
+                    _stated_writing_mode(emphasis), indent,
                     white_space, line_height, inset, shaded, bordered,
                         clear_holder=clear_holder,
                         page_break_holder=page_break_holder)
@@ -5496,6 +5664,14 @@ def _blocks_from_xml(root: ElementTree.Element,
         # the same way, until the body or a nearer element
         # states its own.
         seed = _with_language(seed, _element_language(root))
+        # A writing mode stated on the html element (the
+        # usual ``<html style="writing-mode: vertical-rl">``
+        # of a vertical book, or its class rule) is
+        # inherited the same way.
+        seed = _with_writing_mode(seed, _writing_mode(
+            root.get("style"), rules,
+            _local_name(root.tag), root.get("class"),
+            root.get("id")))
         stated = _text_indent(
             root.get("style"), rules, _local_name(root.tag),
             root.get("class"), root.get("id"))
@@ -5656,11 +5832,11 @@ class _TextHTMLParser(HTMLParser):
         self._svg_refused = False  # past the element cap: show nothing
         self._svg_count = 0
         # (tag, align, pending, direction, indent, white_space,
-        # line_height, inset, shaded, bordered, language),
-        # outermost first
+        # line_height, inset, shaded, bordered, language,
+        # writing_mode), outermost first
         self._block_stack: list = []
         # [kind, next value, step, new, style, direction, inset,
-        # shaded, bordered, language]
+        # shaded, bordered, language, writing_mode]
         # per list
         self._list_stack: list = []
         # The html/body elements' attributes, for a direction
@@ -5671,6 +5847,7 @@ class _TextHTMLParser(HTMLParser):
         self._body_attrs: dict | None = None
         self._caption_direction = ""
         self._caption_language = ""
+        self._caption_writing_mode = ""
         # Open tables, outermost first. Each context holds the row
         # and cell being read (``cell`` is [header, runs, colspan,
         # rowspan]), images
@@ -5737,7 +5914,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang) in (
+                _shd, _brd, _lang, _wm) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -5754,7 +5931,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang) in reversed(
+                _shd, _brd, _lang, _wm) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -5780,7 +5957,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang) in (
+                _shd, _brd, _lang, _wm) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -5827,6 +6004,50 @@ class _TextHTMLParser(HTMLParser):
             return self._list_stack[-1][9]
         return ""
 
+    def _document_writing_mode(self) -> str:
+        # A writing mode stated on the body wins over one
+        # stated on the html element; either is inherited
+        # by every block that states none nearer.
+        for tag, attrs in (("body", self._body_attrs),
+                           ("html", self._html_attrs)):
+            if attrs is not None:
+                stated = _writing_mode(
+                    attrs.get("style"), self._css_rules, tag,
+                    attrs.get("class"), attrs.get("id"))
+                if stated:
+                    return stated
+        return ""
+
+    def _effective_writing_mode(self) -> str:
+        # The innermost stated writing mode wins, as in a
+        # browser: block/container first, then the
+        # enclosing list, then the document's own. A block
+        # start clears the emphasis stack, so the block's
+        # mode is read from here at flush time, as its
+        # direction and language are.
+        for entry in reversed(self._block_stack):
+            if len(entry) > 11 and entry[11]:
+                return entry[11]
+        if self._list_stack and len(self._list_stack[-1]) > 10:
+            if self._list_stack[-1][10]:
+                return self._list_stack[-1][10]
+        return self._document_writing_mode()
+
+    def _entry_writing_mode(self, tag, values: dict) -> str:
+        # A block entry's writing mode: its own stated
+        # one, or the enclosing list's — a list sits
+        # between its items and any container around it,
+        # so an item stating none inherits the list's
+        # mode, not the container's outside the list.
+        stated = _writing_mode(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if stated:
+            return stated
+        if self._list_stack and len(self._list_stack[-1]) > 10:
+            return self._list_stack[-1][10]
+        return ""
+
     def _document_indent(self) -> str:
         # An indent stated on the body wins over one stated on
         # the html element; either is inherited by every block
@@ -5847,7 +6068,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang) in (
+                _shd, _brd, _lang, _wm) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -5877,7 +6098,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang) in (
+                _shd, _brd, _lang, _wm) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -5904,7 +6125,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang) in (
+                _shd, _brd, _lang, _wm) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -5994,7 +6215,9 @@ class _TextHTMLParser(HTMLParser):
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
         and a stated direction replaces any inherited one
-        (dir-rtl/dir-ltr), and a stated language likewise
+        (dir-rtl/dir-ltr), and a stated writing mode
+        likewise (wm-vertical-rl/wm-vertical-lr/
+        wm-horizontal-tb), and a stated language likewise
         (lang:<tag>), and a stated relative font-size
         likewise (fs-large/fs-small/fs-medium), and a stated
         float likewise (fl-float-left/fl-float-right/fl-none),
@@ -6025,6 +6248,8 @@ class _TextHTMLParser(HTMLParser):
                     result = result | {"word-spaced"}
             elif kind.startswith("dir-"):
                 result = (result - {"rtl", "ltr"}) | {kind[4:]}
+            elif kind.startswith("wm-"):
+                result = _with_writing_mode(result, kind[3:])
             elif kind.startswith("lang:"):
                 # A stated language replaces any inherited
                 # one; the words after the element closes
@@ -6145,6 +6370,12 @@ class _TextHTMLParser(HTMLParser):
         if hyphens:
             self._emphasis_stack.append(
                 (tag, f"hyph-{hyphens}"))
+        writing_mode = _writing_mode(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if writing_mode:
+            self._emphasis_stack.append(
+                (tag, f"wm-{writing_mode}"))
         language = _attrs_language(values)
         if language:
             self._emphasis_stack.append(
@@ -6499,7 +6730,8 @@ class _TextHTMLParser(HTMLParser):
 
     def _push_block_entry(self, tag, values: dict) -> None:
         # A container's stated alignment/direction/indent/
-        # white-space/leading/inset/shading/border/language,
+        # white-space/leading/inset/shading/border/language/
+        # writing-mode,
         # lent to the blocks inside it as a div lends its
         # own. Its
         # stated clear is pending for the first text block
@@ -6524,17 +6756,19 @@ class _TextHTMLParser(HTMLParser):
             self._stated_inset(tag, values),
             self._stated_shaded(tag, values),
             self._stated_bordered(tag, values),
-            self._entry_language(values)))
+            self._entry_language(values),
+            self._entry_writing_mode(tag, values)))
 
     def _flush(self, kind: str | None = None,
                direction: str | None = None,
-               language: str | None = None) -> None:
+               language: str | None = None,
+               writing_mode: str | None = None) -> None:
         effective = kind or self._effective_kind()
         list_info: tuple = ()
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang) in reversed(
+                    _shd, _brd, _lang, _wm) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -6562,7 +6796,10 @@ class _TextHTMLParser(HTMLParser):
             clear=self._pending_clear,
             page_break_before=self._pending_page_break,
             language=(self._effective_language()
-                      if language is None else language))
+                      if language is None else language),
+            writing_mode=(self._effective_writing_mode()
+                          if writing_mode is None
+                          else writing_mode))
         if paragraph is not None:
             self._pending_clear = ""
             self._pending_page_break = False
@@ -6671,7 +6908,8 @@ class _TextHTMLParser(HTMLParser):
             self._append_block(_scene_break())
 
     def _new_table(self, implicit: bool = False,
-                   direction: str = "", language: str = ""):
+                   direction: str = "", language: str = "",
+                   writing_mode: str = ""):
         outer = self._tables[-1] if self._tables else None
         flatten = bool(outer and (outer["cell"] is not None
                                   or outer["caption_runs"] is not None))
@@ -6689,6 +6927,10 @@ class _TextHTMLParser(HTMLParser):
             # block/document (a nested table's outer cell
             # language rides its runs already).
             language = self._effective_language()
+        if not writing_mode:
+            # Inherited the same way (a nested table's
+            # outer cell mode rides its runs already).
+            writing_mode = self._effective_writing_mode()
         context = {
             "row": None, "cell": None, "images": [],
             "flatten": flatten, "outer": outer if flatten else None,
@@ -6699,6 +6941,11 @@ class _TextHTMLParser(HTMLParser):
             "language": language,
             "section_language": "", "row_language": "",
             "caption_language": "", "cell_language": "",
+            "writing_mode": writing_mode,
+            "section_writing_mode": "",
+            "row_writing_mode": "",
+            "caption_writing_mode": "",
+            "cell_writing_mode": "",
         }
         self._tables.append(context)
         return context
@@ -6759,13 +7006,17 @@ class _TextHTMLParser(HTMLParser):
             self._css_rules, tag, values.get("class"),
             values.get("id"))
         stated_language = _attrs_language(values)
+        stated_writing_mode = _writing_mode(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
         if tag == "table":
             if (self._tables and self._tables[-1]["implicit"]
                     and self._tables[-1]["row"] is None
                     and self._tables[-1]["cell"] is None):
                 self._tables.pop()
             self._new_table(direction=stated,
-                            language=stated_language)
+                            language=stated_language,
+                            writing_mode=stated_writing_mode)
             return
         if tag in ("col", "colgroup"):
             return
@@ -6778,6 +7029,9 @@ class _TextHTMLParser(HTMLParser):
                 self._tables[-1]["caption_language"] = (
                     stated_language
                     or self._tables[-1]["language"])
+                self._tables[-1]["caption_writing_mode"] = (
+                    stated_writing_mode
+                    or self._tables[-1]["writing_mode"])
             else:
                 if self._tables:
                     self._emit_row(self._tables[-1])
@@ -6791,6 +7045,11 @@ class _TextHTMLParser(HTMLParser):
                     self._tables[-1]["language"]
                     if self._tables
                     else self._effective_language())
+                self._caption_writing_mode = (
+                    stated_writing_mode or (
+                        self._tables[-1]["writing_mode"]
+                        if self._tables
+                        else self._effective_writing_mode()))
             return
         if self._caption_depth or (
                 self._tables
@@ -6802,6 +7061,8 @@ class _TextHTMLParser(HTMLParser):
                 self._tables[-1]["section_direction"] = stated
                 self._tables[-1]["section_language"] = (
                     stated_language)
+                self._tables[-1]["section_writing_mode"] = (
+                    stated_writing_mode)
             return
         context = (self._tables[-1] if self._tables
                    else self._new_table(implicit=True))
@@ -6816,6 +7077,10 @@ class _TextHTMLParser(HTMLParser):
             context["row_language"] = (
                 stated_language or context["section_language"]
                 or context["language"])
+            context["row_writing_mode"] = (
+                stated_writing_mode
+                or context["section_writing_mode"]
+                or context["writing_mode"])
         else:  # td / th: a new cell closes the previous one
             if context["row"] is None:
                 if not context["flatten"]:
@@ -6827,6 +7092,9 @@ class _TextHTMLParser(HTMLParser):
                 context["row_language"] = (
                     context["section_language"]
                     or context["language"])
+                context["row_writing_mode"] = (
+                    context["section_writing_mode"]
+                    or context["writing_mode"])
             self._close_cell(context)
             context["cell"] = [
                 tag == "th", [],
@@ -6837,6 +7105,10 @@ class _TextHTMLParser(HTMLParser):
             context["cell_language"] = (
                 stated_language or context["row_language"]
                 or context["language"])
+            context["cell_writing_mode"] = (
+                stated_writing_mode
+                or context["row_writing_mode"]
+                or context["writing_mode"])
 
     def _table_end(self, tag) -> None:
         if tag == "table":
@@ -6857,17 +7129,21 @@ class _TextHTMLParser(HTMLParser):
             elif self._caption_depth:
                 self._caption_depth -= 1
                 # a caption stays a paragraph, in its
-                # direction and language
+                # direction, language, and writing mode
                 self._flush("p", self._caption_direction,
-                            self._caption_language)
+                            self._caption_language,
+                            self._caption_writing_mode)
                 self._caption_direction = ""
                 self._caption_language = ""
+                self._caption_writing_mode = ""
         elif tag in ("thead", "tbody", "tfoot", "tr"):
             if self._tables:
                 self._emit_row(self._tables[-1])
                 if tag != "tr":
                     self._tables[-1]["section_direction"] = ""
                     self._tables[-1]["section_language"] = ""
+                    self._tables[-1][
+                        "section_writing_mode"] = ""
         elif tag in ("td", "th"):
             if self._tables:
                 self._close_cell(self._tables[-1])
@@ -7106,39 +7382,52 @@ class _TextHTMLParser(HTMLParser):
                     self._note_clear(tag, dict(attrs))
             self._table_start(tag, attrs)
             if tag in ("td", "th", "tr", "caption"):
-                # The cell/row/caption's effective direction
-                # and language (its own, or inherited from
-                # the row, table, or container) ride its
-                # runs, so a nested passage stating the other
-                # direction or language switches and the
-                # words after it switch back. The matching
-                # end tag clears the stack, as before.
+                # The cell/row/caption's effective direction,
+                # language, and writing mode (its own, or
+                # inherited from the row, table, or
+                # container) ride its runs, so a nested
+                # passage stating the other direction,
+                # language, or mode switches and the words
+                # after it switch back. The matching end
+                # tag clears the stack, as before.
                 values = dict(attrs)
                 self._push_emphasis(tag, values)
                 direction = ""
                 language = ""
+                writing_mode = ""
                 if self._tables:
                     context = self._tables[-1]
                     if tag in ("td", "th") and context["cell"]:
                         direction = context["cell"][4]
                         language = context["cell_language"]
+                        writing_mode = (
+                            context["cell_writing_mode"])
                     elif tag == "tr":
                         direction = context["row_direction"]
                         language = context["row_language"]
+                        writing_mode = (
+                            context["row_writing_mode"])
                     elif tag == "caption":
                         direction = (context["caption_direction"]
                                      or self._caption_direction)
                         language = (context["caption_language"]
                                     or self._caption_language)
+                        writing_mode = (
+                            context["caption_writing_mode"]
+                            or self._caption_writing_mode)
                 elif tag == "caption":
                     direction = self._caption_direction
                     language = self._caption_language
+                    writing_mode = self._caption_writing_mode
                 if direction:
                     self._emphasis_stack.append(
                         (tag, f"dir-{direction}"))
                 if language:
                     self._emphasis_stack.append(
                         (tag, f"lang:{language}"))
+                if writing_mode:
+                    self._emphasis_stack.append(
+                        (tag, f"wm-{writing_mode}"))
         elif (self._in_cell() and not self._skip_depth
               and tag in _CELL_BLOCK_TAGS):
             # A block inside a cell flattens into it, separated
@@ -7334,7 +7623,8 @@ class _TextHTMLParser(HTMLParser):
                 self._stated_inset(tag, values),
                 self._stated_shaded(tag, values),
                 self._stated_bordered(tag, values),
-                self._entry_language(values)))
+                self._entry_language(values),
+                self._entry_writing_mode(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
                 and not self._tables:
@@ -7374,7 +7664,13 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_bordered(
                                              tag, values),
                                          _attrs_language(values)
-                                         or self._effective_language()])
+                                         or self._effective_language(),
+                                         _writing_mode(
+                                             values.get("style"),
+                                             self._css_rules, tag,
+                                             values.get("class"),
+                                             values.get("id"))
+                                         or self._effective_writing_mode()])
             else:
                 self._list_stack.append(["ul", None, 0, True,
                                          _list_style(
@@ -7397,7 +7693,13 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_bordered(
                                              tag, values),
                                          _attrs_language(values)
-                                         or self._effective_language()])
+                                         or self._effective_language(),
+                                         _writing_mode(
+                                             values.get("style"),
+                                             self._css_rules, tag,
+                                             values.get("class"),
+                                             values.get("id"))
+                                         or self._effective_writing_mode()])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
             self._emphasis_stack = []
@@ -7428,7 +7730,8 @@ class _TextHTMLParser(HTMLParser):
                 self._stated_inset(tag, values),
                 self._stated_shaded(tag, values),
                 self._stated_bordered(tag, values),
-                self._entry_language(values)))
+                self._entry_language(values),
+                self._entry_writing_mode(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
                      "dl"):

@@ -472,7 +472,7 @@ says plainly which is which.
   ``text-transform``/``font-variant``/``font-variant-caps``/
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
-  ``font-stretch``/``hyphens``/
+  ``font-stretch``/``hyphens``/``writing-mode``/
   ``float``/``clear``/``break-before``/``break-after``/
   ``page-break-before``/``page-break-after``/``line-height``/
   ``display``/``visibility``/``opacity`` and the
@@ -489,7 +489,8 @@ says plainly which is which.
   ``word-spaced``, ``large``, ``mono``, ``rtl``, ``ltr``,
   ``float-left``, ``float-right``, ``condensed``,
   ``expanded``, ``hyphens-auto``, ``hyphens-none``,
-  ``lang:<tag>``}
+  ``writing-vertical-rl``, ``writing-vertical-lr``,
+  ``writing-horizontal-tb``, ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -517,7 +518,17 @@ says plainly which is which.
   percentage never kept), and ``hyphens`` declarations
   reduced to auto or none (``manual`` switching an
   inherited hyphenation off; unknown and vendor-prefixed
-  values not read), and a stated ``lang``/``xml:lang``
+  values not read), and ``writing-mode`` declarations
+  reduced to vertical-rl, vertical-lr, or
+  horizontal-tb (the last switching an inherited
+  vertical mode off; ``sideways-rl``/``sideways-lr``,
+  unknown, and vendor-prefixed values and
+  ``text-orientation`` not read; the reader emits only
+  the one fixed declaration each mode names, a
+  vertical showing bounded in height with sideways
+  scrolling, so a book cannot make the reader page
+  taller or wider than its column), and a stated
+  ``lang``/``xml:lang``
   reduced to one short normalized tag (free-text,
   hostile, quote-bearing, or overlong values state
   nothing; the reader re-validates the tag before

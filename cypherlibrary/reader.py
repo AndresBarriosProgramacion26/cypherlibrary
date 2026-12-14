@@ -124,7 +124,8 @@ def _esc(value: object) -> str:
 
 
 def _emphasized_html(escaped: str, emphasis: object,
-                     suppress_language: str = "") -> str:
+                     suppress_language: str = "",
+                     suppress_writing_mode: str = "") -> str:
     """Escaped words wrapped in the emphasis/position the book
     stated. Extraction already reduces it to a subset of
     {"em", "strong", "sub", "sup", "code", "small", "s",
@@ -133,7 +134,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     "small-caps", "all-small-caps", "spaced",
     "word-spaced", "large", "mono", "rtl", "ltr",
     "float-left", "float-right", "condensed",
-    "expanded", "hyphens-auto", "hyphens-none"} plus at
+    "expanded", "hyphens-auto", "hyphens-none",
+    "writing-vertical-rl", "writing-vertical-lr",
+    "writing-horizontal-tb"} plus at
     most one ``lang:<tag>`` stated-language entry; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
@@ -151,7 +154,10 @@ def _emphasized_html(escaped: str, emphasis: object,
                               "large", "mono", "rtl", "ltr",
                               "float-left", "float-right",
                               "condensed", "expanded",
-                              "hyphens-auto", "hyphens-none"}
+                              "hyphens-auto", "hyphens-none",
+                              "writing-vertical-rl",
+                              "writing-vertical-lr",
+                              "writing-horizontal-tb"}
              if isinstance(emphasis, (set, frozenset, list, tuple))
              else set())
     if "em" in kinds:
@@ -283,6 +289,36 @@ def _emphasized_html(escaped: str, emphasis: object,
             if tag)
         if tags and tags[0] != suppress_language:
             escaped = f'<span lang="{tags[0]}">{escaped}</span>'
+    # A stated writing mode sets the run in vertical
+    # columns (or back to horizontal lines inside a
+    # vertical block) from the one fixed declaration it
+    # names; no CSS text from the book reaches the page.
+    # Extraction states at most one; a hand-built run
+    # carrying several gets the first in this fixed order.
+    # A run stating the mode its block/cell already states
+    # needs no wrapper. The vertical declarations bound
+    # the strip (see ``_writing_mode_declarations``), and
+    # ``display:inline-block`` makes that bound apply to
+    # an inline run in every browser, so a long vertical
+    # passage wraps into further columns instead of one
+    # strip taller than the screen.
+    for word, shown in (
+            ("writing-vertical-rl", "vertical-rl"),
+            ("writing-vertical-lr", "vertical-lr"),
+            ("writing-horizontal-tb", "horizontal-tb")):
+        if word in kinds:
+            if shown != suppress_writing_mode:
+                if shown == "horizontal-tb":
+                    escaped = (
+                        '<span style="writing-mode:'
+                        f'horizontal-tb">{escaped}</span>')
+                else:
+                    escaped = (
+                        '<span style="writing-mode:'
+                        f'{shown};display:inline-block;'
+                        'max-height:70vh;overflow-x:auto">'
+                        f"{escaped}</span>")
+            break
     # A stated float sets the words apart at that side with
     # the following text wrapping around them — the drop cap,
     # the pull quote — at one fixed width and margin; the
@@ -301,7 +337,8 @@ def _emphasized_html(escaped: str, emphasis: object,
 
 
 def _segments_html(segments: list, _depth: int = 0,
-                   suppress_language: str = "") -> str:
+                   suppress_language: str = "",
+                   suppress_writing_mode: str = "") -> str:
     """Segments as HTML: every word escaped, emphasis rebuilt
     from its allowlist, a ruby group rebuilt as a bare
     ``<ruby>`` with its annotation parts in bare ``<rt>``
@@ -314,7 +351,10 @@ def _segments_html(segments: list, _depth: int = 0,
     from anything the book wrote. A run stating a language
     carries it as a ``lang`` wrapper (see
     ``_emphasized_html``), except one stating the language
-    its block already states (``suppress_language``)."""
+    its block already states (``suppress_language``); a
+    stated writing mode likewise, except one stating the
+    mode its block/cell already states
+    (``suppress_writing_mode``)."""
     parts = []
     for segment in segments:
         if isinstance(segment, EpubRuby):
@@ -333,7 +373,8 @@ def _segments_html(segments: list, _depth: int = 0,
                     continue
                 role, run = part
                 rendered = _segments_html(
-                    [run], _depth + 1, suppress_language)
+                    [run], _depth + 1, suppress_language,
+                    suppress_writing_mode)
                 if role == "annotation":
                     # Consecutive annotation parts (an emphasized
                     # syllable inside one reading) are one
@@ -356,25 +397,30 @@ def _segments_html(segments: list, _depth: int = 0,
                 f'<a href="#chapter-{segment.chapter}">'
                 + _emphasized_html(
                     _esc(segment.text), segment.emphasis,
-                    suppress_language)
+                    suppress_language, suppress_writing_mode)
                 + "</a>")
         elif isinstance(segment, (EpubLink, EpubEmphasis)):
             parts.append(_emphasized_html(
                 _esc(segment.text), segment.emphasis,
-                suppress_language))
+                suppress_language, suppress_writing_mode))
         else:
             parts.append(_esc(segment))
     return "".join(parts)
 
 
 def _paragraph_html(paragraph: EpubParagraph) -> str:
-    # The block states its language once (see
-    # ``_stated_lang_attr``); its runs stating the same
-    # language need no wrapper of their own.
+    # The block states its language and writing mode once
+    # (see ``_stated_lang_attr``/``_align_attr``); its runs
+    # stating the same need no wrapper of their own.
     return _segments_html(
         paragraph.segments,
         suppress_language=normalize_language_tag(
-            getattr(paragraph, "language", "")) or "")
+            getattr(paragraph, "language", "")) or "",
+        suppress_writing_mode=(
+            getattr(paragraph, "writing_mode", "")
+            if getattr(paragraph, "writing_mode", "") in (
+                "vertical-rl", "vertical-lr",
+                "horizontal-tb") else ""))
 
 
 def _row_html(block: object, inner: str) -> str:
@@ -402,16 +448,26 @@ def _row_html(block: object, inner: str) -> str:
                 attrs += f' {name}="{min(cap, span)}"'
         # A cell whose author broke its lines with ``<br>``
         # shows them at one fixed ``white-space:pre-line``
-        # around its escaped text, as a paragraph does.
-        style = (' style="white-space:pre-line"'
-                 if "\n" in getattr(cell, "text", "") else "")
+        # around its escaped text, as a paragraph does; a
+        # cell stating a writing mode shows it from the
+        # same fixed declarations a block does.
+        declarations = _writing_mode_declarations(cell)
+        if "\n" in getattr(cell, "text", ""):
+            declarations.append("white-space:pre-line")
+        style = (' style="' + ";".join(declarations) + '"'
+                 if declarations else "")
         rendered.append(
             f"<{tag}{_dir_attr(cell)}{_stated_lang_attr(cell)}"
             f"{attrs}{style}>"
             + _segments_html(
                 cell.segments,
                 suppress_language=normalize_language_tag(
-                    getattr(cell, "language", "")) or "")
+                    getattr(cell, "language", "")) or "",
+                suppress_writing_mode=(
+                    getattr(cell, "writing_mode", "")
+                    if getattr(cell, "writing_mode", "") in (
+                        "vertical-rl", "vertical-lr",
+                        "horizontal-tb") else ""))
             + f"</{tag}>")
     return "<tr>" + "".join(rendered) + "</tr>"
 
@@ -551,6 +607,32 @@ def _page_break_declarations(block: object) -> list:
     return []
 
 
+def _writing_mode_declarations(block: object) -> list:
+    """The block's (or cell's) stated writing mode as fixed
+    style declarations: a vertical block shows in
+    vertical columns from the one fixed declaration its
+    mode names, a stated horizontal block as horizontal
+    lines (the reset a vertical container's nested
+    passage needs). Extraction already reduces the mode
+    to one of three words; this checks again so the
+    declarations are uninjectable by construction,
+    whatever a hand-built block carries. A vertical
+    block also gets one fixed ``max-height`` and
+    ``overflow-x:auto``: unbounded, a chapter-long
+    vertical paragraph is a single strip taller than the
+    screen inside the reader's horizontal column, while
+    bounded at most of the viewport height its columns
+    wrap sideways and scroll within the column instead
+    of widening the page."""
+    writing_mode = getattr(block, "writing_mode", "")
+    if writing_mode in ("vertical-rl", "vertical-lr"):
+        return [f"writing-mode:{writing_mode}",
+                "max-height:70vh", "overflow-x:auto"]
+    if writing_mode == "horizontal-tb":
+        return ["writing-mode:horizontal-tb"]
+    return []
+
+
 def _align_attr(block: object) -> str:
     """The block's stated alignment, first-line indent, and
     preserved line breaks as one style attribute, or "".
@@ -574,6 +656,7 @@ def _align_attr(block: object) -> str:
     declarations.extend(_bordered_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_page_break_declarations(block))
+    declarations.extend(_writing_mode_declarations(block))
     declarations.extend(_break_declarations(block))
     if declarations:
         return ' style="' + ";".join(declarations) + '"'
@@ -609,8 +692,8 @@ def _block_html(block: object, inner: str) -> str:
     below the chapter title's level, a quotation, a preformatted
     block, a scene break, or a plain paragraph, aligned as the
     book states. List items are grouped by the caller. The kind,
-    alignment, direction, and language are extraction's
-    allowlists, never book markup."""
+    alignment, direction, language, and writing mode are
+    extraction's allowlists, never book markup."""
     kind = getattr(block, "kind", "p")
     if kind == "hr":
         # A scene break is a bare rule: its plain text
@@ -1090,8 +1173,9 @@ class Reader:
         stated on the label shown on it, a nested section
         rebuilt inside it. No paragraph wrapper and no
         attribute or style from the book, beyond the
-        label's stated language on one span — the label
-        has no block element to carry it."""
+        label's stated language and writing mode on one
+        span — the label has no block element to carry
+        them."""
         pieces = []
         for block in blocks:
             if isinstance(block, EpubDetails):
@@ -1110,9 +1194,13 @@ class Reader:
                         and getattr(block, "kind", "p") != "hr"):
                     piece = _paragraph_html(block)
                     language = _stated_lang_attr(block)
-                    if language:
-                        piece = (f"<span{language}>{piece}"
-                                 "</span>")
+                    writing = _writing_mode_declarations(block)
+                    if language or writing:
+                        style = (
+                            ' style="' + ";".join(writing) + '"'
+                            if writing else "")
+                        piece = (f"<span{language}{style}>"
+                                 f"{piece}</span>")
                     pieces.append(piece)
                 else:
                     pieces.append(
@@ -1394,6 +1482,8 @@ class Reader:
                             _clear_declarations(block))
                         declarations.extend(
                             _page_break_declarations(block))
+                        declarations.extend(
+                            _writing_mode_declarations(block))
                         declarations.extend(
                             _break_declarations(block))
                         list_style = getattr(

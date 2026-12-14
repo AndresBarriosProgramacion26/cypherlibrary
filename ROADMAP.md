@@ -38,8 +38,8 @@ collection shown, an indexed curator lookup so the reader
 curator page no longer scans the whole catalog, and sync ingest
 that counts chunk references once instead of rescanning every
 chunk on the shelf per work, and EPUB
-float/clear/page-break/font-stretch/hyphens/language
-reading
+float/clear/page-break/font-stretch/hyphens/language/
+writing-mode reading
 that keeps pull quotes beside the prose, the heading
 after them below it, a stated fresh page before a
 part title apart from what precedes it, a heading
@@ -51,7 +51,13 @@ stating the work's catalog language — when the records
 agree on a usable tag — and a passage stating its own
 language with ``lang``/``xml:lang`` keeping it per block
 and per run, so hyphenation and screen readers know
-each passage's language).
+each passage's language, and a vertical book stating
+``writing-mode: vertical-rl`` (or ``vertical-lr``)
+reading in vertical columns per block, cell, and run,
+a nested ``horizontal-tb`` passage switching back,
+the vertical showing bounded in height so it wraps
+into columns; ``sideways-rl``/``sideways-lr`` and
+``text-orientation`` not read).
 
 ## v0.1 — The seed (done; ~20% of the way to software v1.0)
 

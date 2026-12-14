@@ -641,7 +641,28 @@ attribute on the block, cell, or run and re-validating
 the tag before emitting; free-text, hostile, or
 overlong claims state nothing, no attribute text from
 the book is kept, and the tag is the book's claim,
-never verified against the words),
+never verified against the words), a stated CSS
+``writing-mode`` (inline or stylesheet class under
+the same cascade; ``vertical-rl`` carried as
+``writing-vertical-rl``, ``vertical-lr`` as
+``writing-vertical-lr``, and ``horizontal-tb`` as
+``writing-horizontal-tb`` on the run, links and
+table cells included, and the one mode every run
+of a block or cell states on the block/cell itself,
+shown as the one fixed declaration each mode names
+— a vertical showing also bounded by one fixed
+``max-height`` with sideways scrolling, so a long
+vertical block wraps into columns inside the
+reader's column instead of one strip taller than
+the screen — no CSS text from the book kept;
+inherited from the chapter's html/body or a
+container until a nested element states its own
+and restored after it, ``horizontal-tb`` stated,
+not absent, returning words an enclosing vertical
+element set upright to horizontal lines;
+``sideways-rl``/``sideways-lr``, unknown, and
+vendor-prefixed values are not read, and
+``text-orientation`` is not read either),
 and a stated CSS ``line-height`` (inline or
 stylesheet class under the same cascade; inherited from the
 html/body or a container, a stated ``normal`` or an ordinary
