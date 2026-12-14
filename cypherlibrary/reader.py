@@ -103,6 +103,7 @@ from .epub_text import (
     normalize_text_autospace,
     normalize_unicode_bidi,
     normalize_image_rendering,
+    normalize_object_fit,
     normalize_tab_size,
     normalize_text_color,
     normalize_text_justify,
@@ -372,6 +373,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     whose value re-validates as
     allowlisted, and at most
     one ``image-rendering:<value>`` entry
+    whose value re-validates as
+    allowlisted, and at most
+    one ``object-fit:<value>`` entry
     whose value re-validates as
     allowlisted;
     this checks again so the tags
@@ -1833,6 +1837,54 @@ def _emphasized_html(escaped: str, emphasis: object,
             '<span style="image-rendering: '
             f'{image_rendering_settings[0]}">'
             f'{escaped}</span>')
+    # A stated object-fit value is shown
+    # the same way, as the one fixed
+    # ``object-fit`` declaration it names,
+    # composing with every other stated
+    # setting as the book stated them.
+    # Extraction states at most one; a
+    # hand-built run carrying several gets
+    # the first usable one in sorted order,
+    # re-validated here to one allowlisted
+    # keyword, lowercase however it was
+    # cased or padded — a keyword beside
+    # another, a keyword twice, and a
+    # hostile kind are never emitted,
+    # while each allowlisted value is
+    # emitted as stated, ``fill`` — the
+    # initial value a stated ``initial``
+    # also states — included, and no CSS
+    # text from the book reaches the page.
+    # The declaration on the run carries
+    # the value stated for the passage;
+    # where it takes effect is the image
+    # itself, stamped at extraction and
+    # emitted on the ``<img>`` (see
+    # ``_image_style``). It only governs
+    # how the browser fits images the
+    # reader already renders into their
+    # box — no image is invented or
+    # cropped here — so where the box
+    # follows the image's own size and
+    # shape it changes nothing shown.
+    object_fit_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("object-fit:")
+        for setting in [
+            normalize_object_fit(
+                entry[len("object-fit:"):])]
+        if setting)
+    if object_fit_settings:
+        escaped = (
+            '<span style="object-fit: '
+            f'{object_fit_settings[0]}">'
+            f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.
@@ -2178,26 +2230,37 @@ def _image_style(image: object) -> str:
     ``image-rendering`` declaration the book
     stated for the image (its own stated value,
     or the one inherited from the passage around
-    it, stamped at extraction) when that value
-    re-validates here as allowlisted — ``auto``,
-    the initial value a stated ``initial`` also
+    it, stamped at extraction) and the one fixed
+    ``object-fit`` declaration it stated (its own
+    stated value, or the one carried from the
+    passage around it, stamped at extraction),
+    each when that value re-validates here as
+    allowlisted — ``auto`` and ``fill``, the
+    initial values a stated ``initial`` also
     states, included, so an image stated back to
     ``auto`` inside a container stated
-    ``pixelated`` keeps its own scaling. A
-    hand-built or mutated image carrying a
-    keyword beside another, a keyword twice, or
-    a hostile value emits no declaration, and no
-    CSS text from the book reaches the page. The
-    value only governs how the browser scales
-    this image when it shows it larger or
-    smaller than its own size; no image is
-    invented or upscaled here."""
-    setting = normalize_image_rendering(
+    ``pixelated``, or back to ``fill`` inside one
+    stated ``cover``, keeps its own scaling and
+    fitting. A hand-built or mutated image
+    carrying a keyword beside another, a keyword
+    twice, or a hostile value emits no such
+    declaration, and no CSS text from the book
+    reaches the page. The values only govern how
+    the browser scales this image when it shows
+    it larger or smaller than its own size and
+    how it fits the image into its box; no image
+    is invented, upscaled, or cropped here."""
+    declarations = ["max-width:100%"]
+    rendering = normalize_image_rendering(
         getattr(image, "image_rendering", ""))
-    if setting:
-        return (f' style="max-width:100%;'
-                f'image-rendering: {setting}"')
-    return ' style="max-width:100%"'
+    if rendering:
+        declarations.append(
+            f"image-rendering: {rendering}")
+    fit = normalize_object_fit(
+        getattr(image, "object_fit", ""))
+    if fit:
+        declarations.append(f"object-fit: {fit}")
+    return ' style="' + ";".join(declarations) + '"'
 
 
 def _paragraph_html(paragraph: EpubParagraph) -> str:

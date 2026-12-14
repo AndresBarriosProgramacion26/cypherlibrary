@@ -1379,7 +1379,44 @@ that a work they care about has enough copies. Those are the product.
   upscaled by the reader, so at an
   image's own size — and in a browser
   without support for the property —
-  it changes nothing shown. A
+  it changes nothing shown. A stated
+  CSS ``object-fit`` (how the browser
+  fits the book's images into their
+  box; only ``fill``, ``contain``,
+  ``cover``, ``none``, or
+  ``scale-down``, lowercase however
+  the book cased it — read; inline or
+  stylesheet class, same cascade;
+  ``fill`` is the initial value and
+  rides as stated, stating it — or
+  ``initial`` — resetting a carried
+  value, though the property does not
+  inherit and the carried value rides
+  only inside the element stating it,
+  while ``inherit``/``unset`` state
+  nothing and keep the enclosing
+  value; a keyword beside another, a
+  keyword twice, ``revert``, quoted
+  and functional values, and
+  vendor-prefixed spellings not read,
+  and no shorthand read as resetting
+  it) is shown the same way, as one
+  ``object-fit:<value>`` entry on the
+  run — the carried value, stamped on
+  each image inside the passage, the
+  image's own stated value winning —
+  and the one fixed ``object-fit``
+  declaration it names, on the run and
+  on the image the reader already
+  renders — the value only governs
+  how the browser fits images the
+  reader already renders into their
+  box, no image invented or cropped
+  by the reader, so where the box
+  follows the image's own size and
+  shape — and in a browser without
+  support for the property — it
+  changes nothing shown. A
   stated CSS ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off

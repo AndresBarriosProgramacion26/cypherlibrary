@@ -510,7 +510,7 @@ says plainly which is which.
   ``list-style-position``/``text-overflow``/
   ``font-size-adjust``/``text-spacing-trim``/
   ``text-autospace``/``unicode-bidi``/
-  ``image-rendering``/
+  ``image-rendering``/``object-fit``/
   ``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
@@ -587,6 +587,7 @@ says plainly which is which.
   ``text-autospace:<value>``,
   ``unicode-bidi:<value>``,
   ``image-rendering:<value>``,
+  ``object-fit:<value>``,
   ``lang:<tag>``}
   parsed
   out of
@@ -1358,6 +1359,46 @@ says plainly which is which.
   own size, and in a browser without
   support for the property, it
   changes nothing shown),
+  and ``object-fit`` declarations
+  reduced to ``fill``, ``contain``,
+  ``cover``, ``none``, or
+  ``scale-down`` — how the browser
+  fits the book's images into their
+  box, however the book cased it
+  (``fill`` — the initial value, a
+  stated ``initial`` stating the same
+  — riding as stated as the explicit
+  reset over a carried value, though
+  the property does not inherit and
+  the carried value rides only inside
+  the element stating it,
+  ``inherit``/``unset`` stating
+  nothing and keeping the enclosing
+  value; a keyword beside another, a
+  keyword twice, ``revert``, quoted
+  and functional values, and
+  vendor-prefixed spellings not read,
+  an unread value stating nothing
+  while the images beside it still
+  show, and no shorthand read as
+  resetting it; the value is stamped
+  on each image inside the passage,
+  the image's own stated value
+  winning, and the reader
+  re-validates it and emits only the
+  one fixed ``object-fit``
+  declaration it names, on the run
+  and on the image it already
+  renders, so a forged marker value
+  never reaches the page; the value
+  only governs how the browser fits
+  images the reader already renders
+  into their box — no image is
+  invented or cropped by the reader —
+  so where the box follows the
+  image's own size and shape, and in
+  a browser without support for the
+  property, it changes nothing shown),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and
