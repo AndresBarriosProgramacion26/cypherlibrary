@@ -833,3 +833,18 @@ audit — that remains a v1.0 roadmap item.
   codebase does that — records are replaced, not edited), and
   whole-catalog operations (search, health) remain linear in
   catalog size by design.
+
+- **Pledge status was quadratic in a collection's works
+  (pledge-status hardening, 2026-12-14).** `pledge_status` asked
+  `current_collections()` once per pledge — rescanning and
+  re-deriving forks over every collection each time — tested
+  membership in the held *list* for every work, and re-asked
+  `has_work` per work for the copy count. Reproduced: one pledge
+  to a collection at the 10,000-work cap, all held, cost ~1.6 s;
+  500 pledges over 2,000 collections cost ~1.3 s. Fix: follow
+  targets resolve from one current-collections pass, held checks
+  are cached per work for the report, and counts come from the
+  flags, duplicates counted as before. Timing regressions guard
+  both shapes (`tests/test_pledge_status_hardening.py`).
+  Remaining: a report listing many large collections still costs
+  linear time in the works it lists, by design.

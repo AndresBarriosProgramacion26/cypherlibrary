@@ -1512,27 +1512,46 @@ class Node:
             f"{leaders[0].series}@{leaders[0].curator}"
             for leaders in self.collection_forks()
         }
+        # Resolve every follow target and every held check once.
+        # Asking current_collections() per pledge rescans (and
+        # re-derives forks over) every collection each time, and
+        # testing membership in the held *list* made one pledge to
+        # a 10,000-work collection quadratic in its works -- a
+        # status report must stay linear in what it lists.
+        current_by_follow: dict[str, Collection] = {}
+        for collection in self.current_collections():
+            if collection.follow_id:
+                current_by_follow.setdefault(
+                    collection.follow_id, collection)
+        held_cache: dict[str, bool] = {}
+
+        def is_held(work_id: str) -> bool:
+            held = held_cache.get(work_id)
+            if held is None:
+                held = held_cache[work_id] = self.has_work(work_id)
+            return held
+
         rows = []
         for pledge in sorted(self.pledges.values(),
                              key=lambda p: (p.pledged_at, p.target)):
-            collection = None
             if pledge.is_follow:
-                collection = next(
-                    (c for c in self.current_collections()
-                     if c.follow_id == pledge.target), None)
+                collection = current_by_follow.get(pledge.target)
             else:
                 collection = self.collections.get(pledge.target)
             works = list(collection.work_ids) if collection else []
-            held = [w for w in works if self.has_work(w)]
-            pending = [w for w in works
-                       if w not in held and w in self.pending]
-            missing = [w for w in works
-                       if w not in held and w not in self.pending]
+            held_flags = [is_held(w) for w in works]
+            held = sum(held_flags)
+            pending = sum(
+                1 for w, is_held_work in zip(works, held_flags)
+                if not is_held_work and w in self.pending)
+            missing = [
+                w for w, is_held_work in zip(works, held_flags)
+                if not is_held_work and w not in self.pending]
             known = [
-                (1 if self.has_work(w) else 0) + sum(
+                (1 if is_held_work else 0) + sum(
                     1 for entry in self.holdings.get(w, {}).values()
                     if entry.get("served_at") is not None)
-                for w in works
+                for w, is_held_work in zip(works, held_flags)
             ]
             if not pledge.is_active(when):
                 state = "expired"
@@ -1555,8 +1574,8 @@ class Node:
                 "collection_version": (
                     collection.version if collection else None),
                 "works": len(works),
-                "held": len(held),
-                "pending": len(pending),
+                "held": held,
+                "pending": pending,
                 "missing": len(missing),
                 "missing_work_ids": missing,
                 "min_known_copies": min(known) if known else None,
