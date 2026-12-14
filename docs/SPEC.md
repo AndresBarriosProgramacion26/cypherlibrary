@@ -678,6 +678,22 @@ keep the inherited one; zero, a negative, fractional,
 huge, or non-integer count states nothing, and a value
 on an inline element or on a block inside a cell is
 not read), a stated
+CSS ``text-align-last`` (inline or stylesheet class
+under the same cascade as ``text-align``; the last
+line of a justified paragraph centred, or a signature
+block's last line set at the end; carried as one
+allowlisted word on the block, row, cell, or
+figure/section group, shown as the one fixed
+declaration it names; it inherits, so a container's
+or the chapter's html/body value holds for the blocks
+inside it until a nearer element states its own; the
+initial ``auto`` stamps nothing, so a stated
+``auto``/``initial`` resets an inherited value to the
+reader's own last line and ``inherit``/``unset`` keep
+the inherited one; ``match-parent``, unknown,
+expression, and vendor-prefixed values state nothing,
+and a value on an inline element or on a block inside
+a cell is not read), a stated
 CSS multi-column layout (``column-count`` of 2, 3, or 4
 — a stated 5-12 clamped to 4 — ``column-width``
 converted approximately to em and bucketed to a few

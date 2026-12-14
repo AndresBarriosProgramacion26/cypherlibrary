@@ -39,7 +39,8 @@ curator page no longer scans the whole catalog, and sync ingest
 that counts chunk references once instead of rescanning every
 chunk on the shelf per work, and EPUB
 float/clear/page-break/break-inside/orphans/widows/
-columns/font-stretch/hyphens/overflow-wrap/word-break/
+text-align-last/columns/font-stretch/hyphens/
+overflow-wrap/word-break/
 text-decoration-style/text-decoration-thickness/language/
 writing-mode/text-orientation/text-combine-upright
 reading
@@ -67,7 +68,12 @@ states ``word-break: break-all``/``keep-all`` (the
 initial ``normal`` of either unstated but resetting
 an inherited breaking, the deprecated ``word-break:
 break-word`` read as ``word-break: normal`` with
-``overflow-wrap: anywhere``), a stated
+``overflow-wrap: anywhere``), a justified
+paragraph's last line centred (or a signature
+block's set at the end) where the book states
+``text-align-last`` (the initial ``auto`` unstated
+but resetting an inherited value, ``inherit``/
+``unset`` keeping it, ``match-parent`` not read), a stated
 ``text-decoration-style: wavy`` (or ``double``/``dotted``/
 ``dashed``, or the style word in the ``text-decoration``
 shorthand) keeping the book's lines drawn as stated while
@@ -652,7 +658,24 @@ that a work they care about has enough copies. Those are the product.
   keep the inherited one. Zero, a negative,
   fractional, huge, or non-integer count states
   nothing, and a value on an inline element or on a
-  block inside a cell is not read. Multi-column
+  block inside a cell is not read. A stated CSS
+  ``text-align-last`` (the last line of a justified
+  paragraph centred, or a signature block's last
+  line set at the end; inline or stylesheet class,
+  same cascade as ``text-align``) is carried as one
+  allowlisted word on the block, row, cell, or
+  figure/section group, shown as the one fixed
+  declaration it names. It inherits, so a
+  container's or the chapter's html/body value holds
+  for the blocks inside it until a nearer element
+  states its own; the initial ``auto`` stamps
+  nothing, so a stated ``auto``/``initial`` resets
+  an inherited value to the reader's own last line
+  and ``inherit``/``unset`` keep the inherited one.
+  ``match-parent``, unknown, expression, and
+  vendor-prefixed values state nothing, and a value
+  on an inline element or on a block inside a cell
+  is not read. Multi-column
   layout done (2026-12-14): a stated CSS ``column-count``
   of 2, 3, or 4 (a stated 5-12 clamped to 4),
   ``column-width`` bucketed to a few fixed em steps, and

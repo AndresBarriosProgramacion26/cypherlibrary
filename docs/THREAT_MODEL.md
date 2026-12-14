@@ -467,7 +467,8 @@ says plainly which is which.
   and byte caps (external/escaping references and
   manifest-contradicted members load nothing, ``@import`` is
   skipped whole), and only simple element/class/id selectors
-  and the ``text-align``/``vertical-align``/``list-style-type``/
+  and the ``text-align``/``text-align-last``/
+  ``vertical-align``/``list-style-type``/
   ``font-style``/``font-weight``/``text-decoration``/
   ``text-decoration-line``/``text-decoration-style``/
   ``text-decoration-thickness``/``text-transform``/``font-variant``/``font-variant-caps``/
@@ -638,6 +639,17 @@ says plainly which is which.
   declaration through a count token, and a value on
   an inline element or inside a cell is not read; the
   reader re-checks each count and emits only the
+  fixed declaration it names), and
+  ``text-align-last`` declarations reduced to one
+  allowlisted alignment word on the block, row,
+  cell, or group (the initial ``auto`` stamps
+  nothing, so a stated ``auto``/``initial`` only
+  resets an inherited value; ``match-parent``,
+  unknown, expression, and vendor-prefixed values
+  state nothing, so a book cannot smuggle a
+  declaration through a last-line token, and a value
+  on an inline element or inside a cell is not read;
+  the reader re-checks the word and emits only the
   fixed declaration it names), and
   ``column-count``/``column-width``/
   ``columns``/``column-rule``/``column-gap``/``gap``/

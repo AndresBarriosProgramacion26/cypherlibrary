@@ -1185,6 +1185,22 @@ _PARAGRAPH_KINDS = {
 _ALIGNMENTS = {"left", "right", "center", "justify",
                "start", "end"}
 
+# The only last-line alignments a block, cell, or group may
+# carry: a stated CSS ``text-align-last`` — the justified
+# paragraph whose last line the book centres, the signature
+# block whose last line it sets at the end — reduced to the
+# same six words alignment carries, whether stated inline or
+# by class, so nothing of the book's CSS text itself reaches
+# the page. The property inherits, and its initial value is
+# ``auto`` (the last line follows ``text-align``, or the
+# start when that justifies), so a stated ``auto``/``initial``
+# resets an inherited last-line alignment and stamps nothing,
+# while a stated ``inherit``/``unset`` keeps the inherited
+# one. ``match-parent`` is not read, as with ``text-align``.
+_ALIGN_LAST_VALUES = _ALIGNMENTS
+_ALIGN_LAST_STATED = _ALIGN_LAST_VALUES | {
+    "auto", "initial", "inherit", "unset"}
+
 
 def _list_int(value) -> int | None:
     """An ``ol start`` / ``li value`` attribute as a bounded
@@ -1548,6 +1564,13 @@ _ORPHANS_WIDOWS_STATED = _ORPHANS_WIDOWS_VALUES | {"2", "inherit"}
 # block, container, table-part, and group elements,
 # and the chapter's html/body they inherit from.
 _ORPHANS_WIDOWS_TAGS = _BREAK_INSIDE_TAGS | {"html", "body"}
+# The elements whose stated ``text-align-last`` is read: the
+# same block, container, table-part, and group elements, and
+# the chapter's html/body it inherits from. A value on an
+# inline element states nothing, as the property applies to
+# block containers; a value on a block inside a cell is not
+# read either — the cell is one place in the grid.
+_ALIGN_LAST_TAGS = _ORPHANS_WIDOWS_TAGS
 
 
 def _merge_orphans_widows(inherited: tuple,
@@ -2402,7 +2425,8 @@ class _CssAlignRule:
     needs: a simple selector (element, classes, id — no
     combinators, pseudo-classes, or attribute selectors; a rule
     using those is not read), the property it states
-    (``text-align``, ``vertical-align``, ``list-style-type``,
+    (``text-align``, ``text-align-last``,
+    ``vertical-align``, ``list-style-type``,
     ``font-style``, ``font-weight``, ``text-decoration``,
     ``text-decoration-line``, ``text-decoration-style``,
     ``text-decoration-thickness``, ``text-transform``,
@@ -2494,6 +2518,8 @@ def _parse_css_rules(text: str, order: int) -> list:
         declarations = text[opening + 1:closing]
         stated = []
         for prop, allowed in (("text-align", _ALIGNMENTS),
+                              ("text-align-last",
+                               _ALIGN_LAST_STATED),
                               ("vertical-align",
                                _VERTICAL_ALIGNMENTS),
                               ("list-style-type", _LIST_STYLES),
@@ -2854,6 +2880,66 @@ def _alignment(style: str | None, align_attr: str | None,
     attr = (align_attr or "").strip().lower()
     return attr if attr in ("left", "right", "center",
                             "justify") else ""
+
+
+def _resolve_align_last(inherited: str, stated: str) -> str:
+    """An element's effective last-line alignment: its own
+    stated word where it states one, nothing where it states
+    ``auto``/``initial`` (the initial value, resetting an
+    inherited alignment to the reader's own last line), and
+    the ``inherited`` alignment where it states none or
+    ``inherit``/``unset`` — the property inherits, so
+    ``unset`` inherits too."""
+    if stated in _ALIGN_LAST_VALUES:
+        return stated
+    if stated in ("auto", "initial"):
+        return ""
+    return inherited if inherited in _ALIGN_LAST_VALUES else ""
+
+
+def _stated_align_last(style: str | None,
+                       rules: list | None = None,
+                       tag: str = "",
+                       class_attr: str | None = None,
+                       element_id: str | None = None) -> str:
+    """An element's own stated CSS ``text-align-last``,
+    reduced to one of the six alignment words or a keyword
+    (``auto``/``initial``/``inherit``/``unset``), or "" when
+    it states none this reader honours, under the same
+    cascade as alignment. Any other value — an expression, a
+    vendor-prefixed spelling, ``match-parent`` — states
+    nothing and resets nothing."""
+    inline, inline_important = _css_declaration(
+        style or "", "text-align-last", _ALIGN_LAST_STATED)
+    sheet, sheet_important = _sheet_value(
+        rules or [], "text-align-last", tag, class_attr,
+        element_id)
+    if inline and inline_important:
+        return inline
+    if sheet and sheet_important:
+        return sheet
+    return inline or sheet
+
+
+def _text_align_last(style: str | None,
+                     rules: list | None = None,
+                     tag: str = "",
+                     class_attr: str | None = None,
+                     element_id: str | None = None,
+                     inherited: str = "") -> str:
+    """An element's effective CSS ``text-align-last``, as
+    the one alignment word it stamps or "" for the initial
+    ``auto``: its own stated word under the same cascade as
+    alignment, or the ``inherited`` alignment where it
+    states none or ``inherit``/``unset``, as the property
+    inherits — a container's or the chapter's last-line
+    alignment holds for the blocks inside it until a nearer
+    element states its own, and a stated ``auto``/``initial``
+    there resets it."""
+    return _resolve_align_last(
+        inherited,
+        _stated_align_last(style, rules, tag, class_attr,
+                           element_id))
 
 
 def _vertical_align(style: str | None,
@@ -4846,6 +4932,12 @@ class EpubCell:
     # The same for the fewest lines to carry past a
     # break in this cell.
     widows: str = ""
+    # One of _ALIGN_LAST_VALUES or "": the last-line
+    # alignment the book states for this cell (its own, or
+    # inherited from the row, table, or a container), never
+    # CSS text copied from the book. A stated or inherited
+    # ``auto``, the initial value, is "" here.
+    align_last: str = ""
 
     def __post_init__(self) -> None:
         if self.direction not in _DIRECTIONS:
@@ -4865,6 +4957,8 @@ class EpubCell:
             self.orphans = ""
         if self.widows not in _ORPHANS_WIDOWS_VALUES:
             self.widows = ""
+        if self.align_last not in _ALIGN_LAST_VALUES:
+            self.align_last = ""
 
 
 class EpubParagraph(str):
@@ -4894,6 +4988,7 @@ class EpubParagraph(str):
     kind: str
     cells: list
     align: str
+    align_last: str
     direction: str
     language: str
     writing_mode: str
@@ -4931,7 +5026,8 @@ class EpubParagraph(str):
                 break_inside: str = "",
                 columns: str = "",
                 orphans: str = "",
-                widows: str = ""):
+                widows: str = "",
+                align_last: str = ""):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
@@ -4940,6 +5036,16 @@ class EpubParagraph(str):
         # for this block (its own, or inherited from a container),
         # never CSS text copied from the book.
         paragraph.align = align if align in _ALIGNMENTS else ""
+        # One of _ALIGN_LAST_VALUES or "": the last-line
+        # alignment the book states for this block (its own,
+        # or inherited from a container or the chapter), so
+        # a justified paragraph's last line sits where the
+        # book set it — never CSS text copied from the book.
+        # A stated or inherited ``auto``, the initial value,
+        # is "" here, the reader's own last line.
+        paragraph.align_last = (
+            align_last if align_last in _ALIGN_LAST_VALUES
+            else "")
         # One of _DIRECTIONS or "": the direction the book
         # states for this block (its own, or inherited from a
         # container), so the reader sets the whole block —
@@ -5146,6 +5252,7 @@ class EpubDetails(str):
     columns: str
     orphans: str
     widows: str
+    align_last: str
 
     def __new__(cls, summary_blocks: list | None = None,
                 blocks: list | None = None,
@@ -5153,7 +5260,8 @@ class EpubDetails(str):
                 break_inside: str = "",
                 columns: str = "",
                 orphans: str = "",
-                widows: str = ""):
+                widows: str = "",
+                align_last: str = ""):
         summary = [block for block in summary_blocks
                    if isinstance(block, (str, EpubImage))] \
             if isinstance(summary_blocks, (list, tuple)) else []
@@ -5188,6 +5296,12 @@ class EpubDetails(str):
         details.widows = (
             widows if widows in _ORPHANS_WIDOWS_VALUES
             else "")
+        # One of _ALIGN_LAST_VALUES or "": the last-line
+        # alignment the book states for the section (its
+        # own, or inherited from a container).
+        details.align_last = (
+            align_last if align_last in _ALIGN_LAST_VALUES
+            else "")
         details.kind = "details"
         details.segments = []
         details.cells = []
@@ -5214,7 +5328,8 @@ def _make_details(summary_blocks: list, blocks: list,
                   is_open: bool = False,
                   break_inside: str = "",
                   columns: str = "",
-                  orphans_widows: tuple = ("", "")
+                  orphans_widows: tuple = ("", ""),
+                  align_last: str = ""
                   ) -> EpubDetails | None:
     """One extracted section, or None when it is empty: a
     ``<details>`` stating no summary and no content (or only
@@ -5229,7 +5344,8 @@ def _make_details(summary_blocks: list, blocks: list,
         return None
     orphans, widows = _stamped_orphans_widows(orphans_widows)
     return EpubDetails(summary, content, is_open, break_inside,
-                       columns, orphans, widows)
+                       columns, orphans, widows,
+                       align_last=align_last)
 
 
 class EpubFigure(str):
@@ -5276,6 +5392,7 @@ class EpubFigure(str):
     columns: str
     orphans: str
     widows: str
+    align_last: str
 
     def __new__(cls, caption_blocks: list | None = None,
                 blocks: list | None = None,
@@ -5283,7 +5400,8 @@ class EpubFigure(str):
                 break_inside: str = "",
                 columns: str = "",
                 orphans: str = "",
-                widows: str = ""):
+                widows: str = "",
+                align_last: str = ""):
         caption = [block for block in caption_blocks
                    if isinstance(block, (str, EpubImage))] \
             if isinstance(caption_blocks, (list, tuple)) else []
@@ -5326,6 +5444,12 @@ class EpubFigure(str):
         figure.widows = (
             widows if widows in _ORPHANS_WIDOWS_VALUES
             else "")
+        # One of _ALIGN_LAST_VALUES or "": the last-line
+        # alignment the book states for the figure (its
+        # own, or inherited from a container).
+        figure.align_last = (
+            align_last if align_last in _ALIGN_LAST_VALUES
+            else "")
         figure.kind = "figure"
         figure.segments = []
         figure.cells = []
@@ -5352,7 +5476,8 @@ def _make_figure(caption_blocks: list, blocks: list,
                  caption_at: int = 0,
                  break_inside: str = "",
                  columns: str = "",
-                 orphans_widows: tuple = ("", "")
+                 orphans_widows: tuple = ("", ""),
+                 align_last: str = ""
                  ) -> EpubFigure | None:
     """One extracted captioned figure, or None when it is
     empty: a ``<figure>`` whose stated caption and content
@@ -5369,7 +5494,8 @@ def _make_figure(caption_blocks: list, blocks: list,
         return None
     orphans, widows = _stamped_orphans_widows(orphans_widows)
     return EpubFigure(caption, before + after, len(before),
-                      break_inside, columns, orphans, widows)
+                      break_inside, columns, orphans, widows,
+                      align_last=align_last)
 
 
 def _block_images(blocks: list) -> list:
@@ -5410,7 +5536,8 @@ def _replace_images(blocks: list, vetted_by_raw: dict) -> list:
                 getattr(block, "break_inside", ""),
                 getattr(block, "columns", ""),
                 (getattr(block, "orphans", ""),
-                 getattr(block, "widows", "")))
+                 getattr(block, "widows", "")),
+                align_last=getattr(block, "align_last", ""))
             if made is not None:
                 kept.append(made)
         elif isinstance(block, EpubFigure):
@@ -5426,7 +5553,8 @@ def _replace_images(blocks: list, vetted_by_raw: dict) -> list:
                 getattr(block, "break_inside", ""),
                 getattr(block, "columns", ""),
                 (getattr(block, "orphans", ""),
-                 getattr(block, "widows", "")))
+                 getattr(block, "widows", "")),
+                align_last=getattr(block, "align_last", ""))
             if made is not None:
                 kept.append(made)
         else:
@@ -5519,7 +5647,8 @@ def _normalize_scene_breaks(blocks: list,
                 getattr(block, "break_inside", ""),
                 getattr(block, "columns", ""),
                 (getattr(block, "orphans", ""),
-                 getattr(block, "widows", "")))
+                 getattr(block, "widows", "")),
+                align_last=getattr(block, "align_last", ""))
             if block is None:
                 continue
         elif isinstance(block, EpubFigure):
@@ -5531,7 +5660,8 @@ def _normalize_scene_breaks(blocks: list,
                 getattr(block, "break_inside", ""),
                 getattr(block, "columns", ""),
                 (getattr(block, "orphans", ""),
-                 getattr(block, "widows", "")))
+                 getattr(block, "widows", "")),
+                align_last=getattr(block, "align_last", ""))
             if block is None:
                 continue
         if _is_scene_break(block) and (
@@ -6003,7 +6133,8 @@ def _preserved_paragraph(runs: list, kind: str, align: str,
                          text_orientation: str = "",
                          text_combine: str = "",
                          break_inside: str = "",
-                         orphans_widows: tuple = ("", "")
+                         orphans_widows: tuple = ("", ""),
+                         align_last: str = ""
                          ) -> EpubParagraph | None:
     """One paragraph whose line breaks are the author's (see
     ``_paragraph_from_runs``): the runs cleaned with their
@@ -6076,7 +6207,8 @@ def _preserved_paragraph(runs: list, kind: str, align: str,
             or _uniform_run_text_combine(runs)),
         break_inside=break_inside,
         orphans=_stamped_orphans_widows(orphans_widows)[0],
-        widows=_stamped_orphans_widows(orphans_widows)[1])
+        widows=_stamped_orphans_widows(orphans_widows)[1],
+        align_last=align_last)
 
 
 def _paragraph_from_runs(runs: list, kind: str = "p",
@@ -6096,7 +6228,8 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
                          text_orientation: str = "",
                          text_combine: str = "",
                          break_inside: str = "",
-                         orphans_widows: tuple = ("", "")
+                         orphans_widows: tuple = ("", ""),
+                         align_last: str = ""
                          ) -> EpubParagraph | None:
     """One paragraph from raw (text, href-or-None, emphasis) runs,
     or None when the runs hold no words. The paragraph's plain
@@ -6137,7 +6270,7 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
             else "pre", line_height, inset, shaded, bordered,
             clear, page_break_before, language, writing_mode,
             text_orientation, text_combine, break_inside,
-            orphans_widows)
+            orphans_widows, align_last)
     if any(_LINE_BREAK in raw for raw, _, _ in runs):
         lines: list = [[]]
         for raw, href, emphasis in runs:
@@ -6191,7 +6324,8 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
             orphans=_stamped_orphans_widows(
                 orphans_widows)[0],
             widows=_stamped_orphans_widows(
-                orphans_widows)[1])
+                orphans_widows)[1],
+            align_last=align_last)
     segments = []
     # The whitespace between one cleaned run and the next, so a
     # separating space is stated once — and so source formatting
@@ -6274,7 +6408,8 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
             or _uniform_run_text_combine(runs)),
         break_inside=break_inside,
         orphans=_stamped_orphans_widows(orphans_widows)[0],
-        widows=_stamped_orphans_widows(orphans_widows)[1])
+        widows=_stamped_orphans_widows(orphans_widows)[1],
+        align_last=align_last)
 
 
 def _span(value, cap: int) -> int:
@@ -6295,19 +6430,22 @@ def _span(value, cap: int) -> int:
 
 def _row_blocks(raw_cells: list, images: list,
                 break_inside: str = "",
-                orphans_widows: tuple = ("", "")) -> list:
+                orphans_widows: tuple = ("", ""),
+                align_last: str = "") -> list:
     """One table row as flow blocks: the ``tr`` paragraph, then any
     images the row's cells embedded (an image inside a cell cannot
     sit inside the rendered table cell without breaking the row,
     so it follows the row in the flow, where the reader shows it
-    as a figure). ``raw_cells`` is ``(header, runs, colspan,
+    as a figure).     ``raw_cells`` is ``(header, runs, colspan,
     rowspan, direction, break_inside, columns,
-    orphans_widows)`` tuples, and
+    orphans_widows, align_last)`` tuples, and
     ``break_inside`` is the keep-together stated for the
     row itself (its own, or its table's, section's, or a
     container's carried to it); ``orphans_widows`` is
     the line-count pair the row states or inherits the
-    same way, each cell carrying its own pair. Empty cells keep their place; a row of only
+    same way, each cell carrying its own pair, and
+    ``align_last`` the last-line alignment the row states
+    or inherits the same way, each cell carrying its own. Empty cells keep their place; a row of only
     empty cells is dropped (its images still show). Past
     ``MAX_CELLS_PER_ROW`` cells the excess merges into the last
     cell, joined with ``" | "``, so no words are lost to the cap.
@@ -6319,8 +6457,8 @@ def _row_blocks(raw_cells: list, images: list,
         head = raw_cells[:MAX_CELLS_PER_ROW - 1]
         excess = raw_cells[MAX_CELLS_PER_ROW - 1:]
         merged_runs: list = []
-        for position, (_, runs, _, _, _, _, _, _) in enumerate(
-                excess):
+        for position, (_, runs, _, _, _, _, _, _, _) in (
+                enumerate(excess)):
             if position:
                 merged_runs.append((" | ", None, frozenset()))
             merged_runs.extend(runs)
@@ -6328,13 +6466,14 @@ def _row_blocks(raw_cells: list, images: list,
             excess[0][0], merged_runs,
             min(MAX_COLSPAN, sum(cell[2] for cell in excess)),
             excess[0][3], excess[0][4], excess[0][5],
-            excess[0][6], excess[0][7])]
+            excess[0][6], excess[0][7], excess[0][8])]
     cells = []
     used = 0
     for position, (header, runs, colspan, rowspan,
                    direction, cell_break_inside,
                    cell_columns,
-                   cell_orphans_widows) in enumerate(raw_cells):
+                   cell_orphans_widows,
+                   cell_align_last) in enumerate(raw_cells):
         # Reserve one column for every cell still to come, so
         # the grid never exceeds the cap and no cell vanishes.
         room = MAX_CELLS_PER_ROW - used - (
@@ -6362,6 +6501,7 @@ def _row_blocks(raw_cells: list, images: list,
                 cell_orphans_widows)[0],
             widows=_stamped_orphans_widows(
                 cell_orphans_widows)[1],
+            align_last=cell_align_last,
         ))
     if not any(cell.text for cell in cells):
         return list(images)
@@ -6374,7 +6514,8 @@ def _row_blocks(raw_cells: list, images: list,
         " | ".join(cell.text for cell in cells), segments, "tr",
         cells, break_inside=break_inside,
         orphans=_stamped_orphans_widows(orphans_widows)[0],
-        widows=_stamped_orphans_widows(orphans_widows)[1])
+        widows=_stamped_orphans_widows(orphans_widows)[1],
+        align_last=align_last)
     return [row, *images]
 
 
@@ -6408,7 +6549,8 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
                 text_orientation: str = "",
                 text_combine: str = "",
                 break_inside: str = "",
-                orphans_widows: tuple = ("", "")) -> None:
+                orphans_widows: tuple = ("", ""),
+                align_last: str = "") -> None:
     runs: list = []
 
     def flush_runs() -> None:
@@ -6437,7 +6579,8 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
             text_orientation=text_orientation,
             text_combine=text_combine,
             break_inside=break_inside,
-            orphans_widows=orphans_widows)
+            orphans_widows=orphans_widows,
+            align_last=align_last)
         if paragraph is not None and clear_holder:
             clear_holder[0] = ""
         if paragraph is not None and page_break_holder:
@@ -6747,13 +6890,17 @@ def _row_cells_xml(tr, images: list,
                    emphasis: frozenset = frozenset(),
                    rules: list | None = None,
                    visible: bool = True,
-                   orphans_widows: tuple = ("", "")) -> list:
+                   orphans_widows: tuple = ("", ""),
+                   align_last: str = "") -> list:
     """A ``tr`` element's ``(header, runs, colspan, rowspan,
-    direction, break_inside, columns, orphans_widows)``
+    direction, break_inside, columns, orphans_widows,
+    align_last)``
     cells, the keep-together and multi-column layout
-    stated for the cell itself and the line-count pair
+    stated for the cell itself, the line-count pair
     it states or inherits from the row (``orphans_widows``,
-    the row's effective pair). Words sitting
+    the row's effective pair), and the last-line alignment
+    it states or inherits the same way (``align_last``, the
+    row's effective alignment). Words sitting
     in the row outside any cell become a plain cell of their own
     where they sit, so nothing is lost and the columns after
     them stay put."""
@@ -6783,7 +6930,7 @@ def _row_cells_xml(tr, images: list,
         if _clean_text("".join(raw for raw, _, _ in stray)):
             cells.append((False, list(stray), 1, 1,
                           _stated_direction(emphasis), "", "",
-                          orphans_widows))
+                          orphans_widows, align_last))
         stray.clear()
 
     if tr.text and visible:
@@ -6820,14 +6967,19 @@ def _row_cells_xml(tr, images: list,
                               child.get("style"), rules, tag,
                               child.get("class"),
                               child.get("id"),
-                              inherited=orphans_widows)))
+                              inherited=orphans_widows),
+                          _text_align_last(
+                              child.get("style"), rules, tag,
+                              child.get("class"),
+                              child.get("id"),
+                              inherited=align_last)))
         elif tag == "table":
             flush_stray()
             cells.append((False,
                           _nested_table_runs(child, images, None,
                                              emphasis, rules, visible),
                           1, 1, _stated_direction(emphasis), "",
-                          "", orphans_widows))
+                          "", orphans_widows, align_last))
         elif tag in _SKIP_TAGS:
             pass
         elif tag in ("img", "image"):
@@ -6857,17 +7009,21 @@ def _table_parts_xml(table,
                      rules: list | None = None,
                      visible: bool = True,
                      break_inside: str = "",
-                     orphans_widows: tuple = ("", "")) -> list:
+                     orphans_widows: tuple = ("", ""),
+                     align_last: str = "") -> list:
     """A table's parts in order: ``("caption", runs, images,
-    direction, break_inside, columns, orphans_widows)``
+    direction, break_inside, columns, orphans_widows,
+    align_last)``
     and ``("row", raw_cells, images, break_inside,
-    orphans_widows)``, the keep-together stated for the
-    caption or row (its own, or the table's, a
-    section's, or a container's carried to it) and the
-    line-count pair it states or inherits the same way;
-    ``break_inside`` is a container's carried to the
-    table itself and ``orphans_widows`` the pair the
-    table inherits from its container or the chapter.
+    orphans_widows, align_last)``, the keep-together stated
+    for the caption or row (its own, or the table's, a
+    section's, or a container's carried to it), the
+    line-count pair it states or inherits the same way, and
+    the last-line alignment it states or inherits the same
+    way; ``break_inside`` is a container's carried to the
+    table itself, ``orphans_widows`` the pair the table
+    inherits from its container or the chapter, and
+    ``align_last`` the alignment it inherits the same way.
     Sections (thead/tbody/tfoot)
     are transparent, a caption stays a paragraph of its own, a
     cell with no row around it is a one-cell row, and stray words
@@ -6876,19 +7032,23 @@ def _table_parts_xml(table,
 
     def stray_part(runs, images, direction="",
                    stray_break_inside="",
-                   stray_orphans_widows=("", "")) -> None:
+                   stray_orphans_widows=("", ""),
+                   stray_align_last="") -> None:
         if _clean_text("".join(raw for raw, _, _ in runs)):
             parts.append(("caption", runs, images, direction,
                           stray_break_inside, "",
-                          stray_orphans_widows))
+                          stray_orphans_widows,
+                          stray_align_last))
         else:
             parts.extend(("caption", [], [image], direction,
                           stray_break_inside, "",
-                          stray_orphans_widows)
+                          stray_orphans_widows,
+                          stray_align_last)
                          for image in images)
 
     def walk(element, current, visible=True,
-             carried="", carried_ow=("", "")) -> None:
+             carried="", carried_ow=("", ""),
+             carried_al="") -> None:
         if _element_hidden(element, rules):
             return
         visible = _effective_visible(
@@ -6935,10 +7095,19 @@ def _table_parts_xml(table,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id"),
                 inherited=carried_ow)
+        # Last-line alignment inherits the same way: a
+        # value stated on the table, a section, or a
+        # wrapper holds for the caption, rows, and cells
+        # inside it until a nearer element states its own.
+        if tag in _ALIGN_LAST_TAGS:
+            carried_al = _text_align_last(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id"),
+                inherited=carried_al)
         if element.text and element.text.strip() and visible:
             stray_part([(element.text, None, current)], [],
                        _stated_direction(current), carried,
-                       carried_ow)
+                       carried_ow, carried_al)
         for child in element:
             tag = _local_name(child.tag)
             if _element_hidden(child, rules) or (
@@ -6974,27 +7143,37 @@ def _table_parts_xml(table,
                                   child.get("style"), rules,
                                   tag, child.get("class"),
                                   child.get("id"),
-                                  inherited=carried_ow)))
+                                  inherited=carried_ow),
+                              _text_align_last(
+                                  child.get("style"), rules,
+                                  tag, child.get("class"),
+                                  child.get("id"),
+                                  inherited=carried_al)))
             elif tag in ("thead", "tbody", "tfoot", "table"):
                 walk(child, current, visible, carried,
-                     carried_ow)
+                     carried_ow, carried_al)
             elif tag == "tr":
                 images = []
                 row_ow = _orphans_widows(
                     child.get("style"), rules, tag,
                     child.get("class"), child.get("id"),
                     inherited=carried_ow)
+                row_al = _text_align_last(
+                    child.get("style"), rules, tag,
+                    child.get("class"), child.get("id"),
+                    inherited=carried_al)
                 parts.append(("row",
                               _row_cells_xml(
                                   child, images, current,
-                                  rules, visible, row_ow),
+                                  rules, visible, row_ow,
+                                  row_al),
                               images,
                               _union_break_inside(
                                   carried, _break_inside(
                                       child.get("style"), rules,
                                       tag, child.get("class"),
                                       child.get("id"))),
-                              row_ow))
+                              row_ow, row_al))
             elif tag in ("td", "th"):
                 images = []
                 parts.append(("row", [(tag == "th",
@@ -7029,14 +7208,21 @@ def _table_parts_xml(table,
                                             rules, tag,
                                             child.get("class"),
                                             child.get("id"),
-                                            inherited=carried_ow))],
-                              images, carried, carried_ow))
+                                            inherited=carried_ow),
+                                        _text_align_last(
+                                            child.get("style"),
+                                            rules, tag,
+                                            child.get("class"),
+                                            child.get("id"),
+                                            inherited=carried_al))],
+                              images, carried, carried_ow,
+                              carried_al))
             elif any(_local_name(d.tag) in ("tr", "caption", "table",
                                              "td", "th")
                      for d in child.iter() if d is not child):
                 # a wrapper: look inside it
                 walk(child, current, visible, carried,
-                     carried_ow)
+                     carried_ow, carried_al)
             else:
                 images = []
                 stray_part(
@@ -7057,14 +7243,20 @@ def _table_parts_xml(table,
                         child.get("class"), child.get("id"),
                         inherited=carried_ow)
                     if tag in _ORPHANS_WIDOWS_TAGS
-                    else carried_ow)
+                    else carried_ow,
+                    _text_align_last(
+                        child.get("style"), rules, tag,
+                        child.get("class"), child.get("id"),
+                        inherited=carried_al)
+                    if tag in _ALIGN_LAST_TAGS
+                    else carried_al)
             if child.tail and child.tail.strip() and visible:
                 stray_part([(child.tail, None, current)], [],
                            _stated_direction(current), carried,
-                           carried_ow)
+                           carried_ow, carried_al)
 
     walk(table, emphasis, visible, break_inside,
-         orphans_widows)
+         orphans_widows, align_last)
     return parts
 
 
@@ -7086,12 +7278,12 @@ def _nested_table_runs(table, images: list, href,
         else:
             if not any(_clean_text(
                     "".join(raw for raw, _, _ in cell_runs))
-                       for _, cell_runs, _, _, _, _, _, _
+                       for _, cell_runs, _, _, _, _, _, _, _
                        in payload):
                 continue  # an all-empty inner row says nothing
             part_runs = []
-            for position, (_, cell_runs, _, _, _, _, _, _ow) \
-                    in enumerate(payload):
+            for position, (_, cell_runs, _, _, _, _, _, _ow,
+                           _al) in enumerate(payload):
                 if position:
                     part_runs.append((" | ", href, emphasis))
                 part_runs.extend(cell_runs)
@@ -7140,17 +7332,19 @@ def _table_blocks_xml(table,
                       rules: list | None = None,
                       visible: bool = True,
                       break_inside: str = "",
-                      orphans_widows: tuple = ("", "")) -> list:
+                      orphans_widows: tuple = ("", ""),
+                      align_last: str = "") -> list:
     blocks: list = []
     for kind, payload, images, *rest in _table_parts_xml(
             table, emphasis, rules, visible, break_inside,
-            orphans_widows):
+            orphans_widows, align_last):
         if kind == "caption":
             paragraph = _paragraph_from_runs(
                 payload, direction=rest[0] if rest else "",
                 break_inside=rest[1] if len(rest) > 1 else "",
                 orphans_widows=(rest[3]
-                                if len(rest) > 3 else ("", "")))
+                                if len(rest) > 3 else ("", "")),
+                align_last=rest[4] if len(rest) > 4 else "")
             if paragraph is not None:
                 # The caption's own stated columns ride
                 # its paragraph; a container around the
@@ -7165,7 +7359,8 @@ def _table_blocks_xml(table,
                 payload, images,
                 break_inside=rest[0] if rest else "",
                 orphans_widows=(rest[1]
-                                if len(rest) > 1 else ("", ""))))
+                                if len(rest) > 1 else ("", "")),
+                align_last=rest[2] if len(rest) > 2 else ""))
     return blocks
 
 
@@ -7188,7 +7383,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                 clear_holder: list | None = None,
                 page_break_holder: list | None = None,
                 break_inside: str = "",
-                orphans_widows: tuple = ("", "")) -> list:
+                orphans_widows: tuple = ("", ""),
+                align_last: str = "") -> list:
         # A stated ``break-after`` is pending only once the
         # element's own blocks are made, however many it
         # held, so it is noted here around the collecting
@@ -7212,7 +7408,7 @@ def _blocks_from_xml(root: ElementTree.Element,
             pending, indent, white_space, line_height, inset,
             shaded, bordered, visible, details_depth,
             figure_depth, clear_holder, page_break_holder,
-            break_inside, orphans_widows)
+            break_inside, orphans_widows, align_last)
         # A stated multi-column layout applies to this
         # container (see _COLUMN_KINDS): its kind is
         # stamped on the blocks it holds that no inner
@@ -7277,7 +7473,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                 clear_holder: list | None = None,
                 page_break_holder: list | None = None,
                 break_inside: str = "",
-                orphans_widows: tuple = ("", "")) -> list:
+                orphans_widows: tuple = ("", ""),
+                align_last: str = "") -> list:
         if _element_hidden(element, rules):
             # Hidden from the flow whole: a hidden list item
             # consumes no number, as in a browser.
@@ -7451,6 +7648,18 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id"),
                 inherited=orphans_widows)
+        # Last-line alignment inherits the same way: a
+        # value stated on this element replaces the
+        # inherited one for it and everything inside it,
+        # a stated ``auto`` resetting it; the chapter's
+        # html/body state theirs the same way (see
+        # _ALIGN_LAST_VALUES). A value on an inline
+        # element is not read.
+        if tag in _ALIGN_LAST_TAGS:
+            align_last = _text_align_last(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id"),
+                inherited=align_last)
         if tag in _SKIP_TAGS:
             return []
         # Clear does not inherit and the reader has no
@@ -7513,13 +7722,16 @@ def _blocks_from_xml(root: ElementTree.Element,
         if tag == "table":
             return _table_blocks_xml(element, emphasis, rules,
                                      visible, break_inside,
-                                     orphans_widows)
+                                     orphans_widows,
+                                     align_last)
         if tag == "tr":
             images: list = []
             return _row_blocks(
                 _row_cells_xml(element, images, emphasis, rules,
-                               visible, orphans_widows),
-                images, break_inside, orphans_widows)
+                               visible, orphans_widows,
+                               align_last),
+                images, break_inside, orphans_widows,
+                align_last)
         if tag in ("td", "th"):
             # A cell with no row around it reads as a paragraph.
             images = []
@@ -7533,7 +7745,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                 page_break_before=bool(
                     page_break_holder and page_break_holder[0]),
                 break_inside=break_inside,
-                orphans_widows=orphans_widows)
+                orphans_widows=orphans_widows,
+                align_last=align_last)
             if paragraph is not None and clear_holder:
                 clear_holder[0] = ""
             if paragraph is not None and page_break_holder:
@@ -7595,7 +7808,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         text_orientation=_stated_text_orientation(emphasis),
                         text_combine=_stated_text_combine(emphasis),
                         break_inside=break_inside,
-                        orphans_widows=orphans_widows)
+                        orphans_widows=orphans_widows,
+                        align_last=align_last)
                     label_at = len(blocks)
                     label_blocks = collect(
                         child, "p", align, emphasis, None, None,
@@ -7605,7 +7819,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                             clear_holder=clear_holder,
                             page_break_holder=page_break_holder,
                             break_inside=break_inside,
-                            orphans_widows=orphans_widows)
+                            orphans_widows=orphans_widows,
+                            align_last=align_last)
                 elif child_tag == "hr":
                     _flush_flow(
                         buffer, blocks, content_context, align,
@@ -7617,7 +7832,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         text_orientation=_stated_text_orientation(emphasis),
                         text_combine=_stated_text_combine(emphasis),
                         break_inside=break_inside,
-                        orphans_widows=orphans_widows)
+                        orphans_widows=orphans_widows,
+                        align_last=align_last)
                     if _effective_visible(
                             _element_visibility(child, rules),
                             visible) and not _element_hidden(
@@ -7661,7 +7877,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         text_orientation=_stated_text_orientation(emphasis),
                         text_combine=_stated_text_combine(emphasis),
                         break_inside=break_inside,
-                        orphans_widows=orphans_widows)
+                        orphans_widows=orphans_widows,
+                        align_last=align_last)
                     blocks.extend(collect(
                         child, content_context, align, emphasis,
                         list_ctx, None, indent, white_space,
@@ -7670,7 +7887,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         child_figure_depth, clear_holder=clear_holder,
                             page_break_holder=page_break_holder,
                             break_inside=break_inside,
-                            orphans_widows=orphans_widows))
+                            orphans_widows=orphans_widows,
+                            align_last=align_last))
                 elif child_tag in ("img", "image"):
                     image = (None if _element_hidden(child, rules)
                              or not _effective_visible(
@@ -7735,6 +7953,20 @@ def _blocks_from_xml(root: ElementTree.Element,
                         if child_tag in _ORPHANS_WIDOWS_TAGS
                         and not _element_hidden(child, rules)
                         else orphans_widows)
+                    # Last-line alignment this container
+                    # states is noted the same way: its
+                    # own words flush as their own block
+                    # carrying it, so the words around it
+                    # keep the alignment they inherit.
+                    child_align_last = (
+                        _text_align_last(
+                            child.get("style"), rules,
+                            child_tag, child.get("class"),
+                            child.get("id"),
+                            inherited=align_last)
+                        if child_tag in _ALIGN_LAST_TAGS
+                        and not _element_hidden(child, rules)
+                        else align_last)
                     # A multi-column layout this container
                     # states is noted the same way: its own
                     # words flush as their own block stamped
@@ -7772,7 +8004,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                     if (stated in _CLEAR_VALUES or break_before
                             or child_break_inside or child_columns
                             or child_orphans_widows
-                            != orphans_widows):
+                            != orphans_widows
+                            or child_align_last != align_last):
                         _flush_flow(
                             buffer, blocks, content_context,
                             align, None,
@@ -7785,7 +8018,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                             text_orientation=_stated_text_orientation(emphasis),
                             text_combine=_stated_text_combine(emphasis),
                             break_inside=break_inside,
-                            orphans_widows=orphans_widows)
+                            orphans_widows=orphans_widows,
+                            align_last=align_last)
                         if stated in _CLEAR_VALUES:
                             clear_holder[0] = _union_clear(
                                 clear_holder[0], stated)
@@ -7797,7 +8031,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                     if (break_after or child_break_inside
                             or child_columns
                             or child_orphans_widows
-                            != orphans_widows):
+                            != orphans_widows
+                            or child_align_last != align_last):
                         _flush_flow(
                             buffer, blocks, content_context,
                             align, None,
@@ -7811,7 +8046,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                             text_combine=_stated_text_combine(emphasis),
                             break_inside=_union_break_inside(
                                 break_inside, child_break_inside),
-                            orphans_widows=child_orphans_widows)
+                            orphans_widows=child_orphans_widows,
+                            align_last=child_align_last)
                         _stamp_columns(blocks[columns_at:],
                                        child_columns)
                         if break_after:
@@ -7828,7 +8064,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         text_orientation=_stated_text_orientation(emphasis),
                         text_combine=_stated_text_combine(emphasis),
                         break_inside=break_inside,
-                        orphans_widows=orphans_widows)
+                        orphans_widows=orphans_widows,
+                        align_last=align_last)
             if tag == "figure":
                 if not label_seen:
                     # No caption stated: not a group, the
@@ -7841,7 +8078,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                 # the content is the other thing carried.
                 made = _make_figure(label_blocks, blocks,
                                     label_at, break_inside,
-                                    orphans_widows=orphans_widows)
+                                    orphans_widows=orphans_widows,
+                                    align_last=align_last)
                 return [made] if made is not None else []
             # The stated ``open`` attribute, by presence
             # alone as in a browser, is the one attribute
@@ -7852,7 +8090,8 @@ def _blocks_from_xml(root: ElementTree.Element,
             made = _make_details(
                 label_blocks, blocks,
                 element.get("open") is not None, break_inside,
-                orphans_widows=orphans_widows)
+                orphans_widows=orphans_widows,
+                align_last=align_last)
             return [made] if made is not None else []
         if tag in _BLOCK_TAGS and not _has_block_descendant(element):
             buffer: _FlowBuffer = []
@@ -7869,7 +8108,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                             text_orientation=_stated_text_orientation(emphasis),
                             text_combine=_stated_text_combine(emphasis),
                             break_inside=break_inside,
-                            orphans_widows=orphans_widows)
+                            orphans_widows=orphans_widows,
+                            align_last=align_last)
             return blocks
         # A container that is itself a list item or quotation lends
         # its kind to the paragraphs and loose words inside it.
@@ -7899,7 +8139,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                             text_orientation=_stated_text_orientation(emphasis),
                             text_combine=_stated_text_combine(emphasis),
                             break_inside=break_inside,
-                            orphans_widows=orphans_widows)
+                            orphans_widows=orphans_widows,
+                            align_last=align_last)
                 if _effective_visible(
                         _element_visibility(child, rules),
                         visible) and not _element_hidden(
@@ -7943,7 +8184,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                                 text_orientation=_stated_text_orientation(emphasis),
                                 text_combine=_stated_text_combine(emphasis),
                                 break_inside=break_inside,
-                                orphans_widows=orphans_widows)
+                                orphans_widows=orphans_widows,
+                                align_last=align_last)
                 blocks.extend(collect(
                     child, context, align, emphasis,
                     list_ctx, pending, indent,
@@ -7955,7 +8197,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                                     else 0), clear_holder=clear_holder,
                             page_break_holder=page_break_holder,
                             break_inside=break_inside,
-                            orphans_widows=orphans_widows))
+                            orphans_widows=orphans_widows,
+                            align_last=align_last))
             elif child_tag in ("img", "image"):
                 image = (None if _element_hidden(child, rules)
                          or not _effective_visible(
@@ -8012,6 +8255,20 @@ def _blocks_from_xml(root: ElementTree.Element,
                     if child_tag in _ORPHANS_WIDOWS_TAGS
                     and not _element_hidden(child, rules)
                     else orphans_widows)
+                # Last-line alignment this container
+                # states is noted the same way: its
+                # own words flush as their own block
+                # carrying it, so the words around it
+                # keep the alignment they inherit.
+                child_align_last = (
+                    _text_align_last(
+                        child.get("style"), rules,
+                        child_tag, child.get("class"),
+                        child.get("id"),
+                        inherited=align_last)
+                    if child_tag in _ALIGN_LAST_TAGS
+                    and not _element_hidden(child, rules)
+                    else align_last)
                 # A multi-column layout this container
                 # states is noted the same way: its own
                 # words flush as their own block stamped
@@ -8046,7 +8303,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                 if (stated in _CLEAR_VALUES or break_before
                         or child_break_inside or child_columns
                         or child_orphans_widows
-                        != orphans_widows):
+                        != orphans_widows
+                        or child_align_last != align_last):
                     _flush_flow(
                         buffer, blocks, context, align,
                         pending if context == "li" else None,
@@ -8059,7 +8317,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         text_orientation=_stated_text_orientation(emphasis),
                         text_combine=_stated_text_combine(emphasis),
                         break_inside=break_inside,
-                        orphans_widows=orphans_widows)
+                        orphans_widows=orphans_widows,
+                        align_last=align_last)
                     if stated in _CLEAR_VALUES:
                         clear_holder[0] = _union_clear(
                             clear_holder[0], stated)
@@ -8071,7 +8330,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                 if (break_after or child_break_inside
                         or child_columns
                         or child_orphans_widows
-                        != orphans_widows):
+                        != orphans_widows
+                        or child_align_last != align_last):
                     _flush_flow(
                         buffer, blocks, context, align,
                         pending if context == "li" else None,
@@ -8085,7 +8345,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         text_combine=_stated_text_combine(emphasis),
                         break_inside=_union_break_inside(
                             break_inside, child_break_inside),
-                        orphans_widows=child_orphans_widows)
+                        orphans_widows=child_orphans_widows,
+                        align_last=child_align_last)
                     _stamp_columns(blocks[columns_at:],
                                    child_columns)
                     if break_after:
@@ -8103,7 +8364,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         text_orientation=_stated_text_orientation(emphasis),
                         text_combine=_stated_text_combine(emphasis),
                         break_inside=break_inside,
-                        orphans_widows=orphans_widows)
+                        orphans_widows=orphans_widows,
+                        align_last=align_last)
         return blocks
 
     if _element_hidden(root, rules):
@@ -8121,6 +8383,7 @@ def _blocks_from_xml(root: ElementTree.Element,
     seed_line_height = ""
     seed_inset = ""
     seed_orphans_widows: tuple = ("", "")
+    seed_align_last = ""
     seed_visible = True
     if body is not root:
         seed_visible = _effective_visible(
@@ -8179,13 +8442,20 @@ def _blocks_from_xml(root: ElementTree.Element,
         seed_orphans_widows = _orphans_widows(
             root.get("style"), rules, _local_name(root.tag),
             root.get("class"), root.get("id"))
+        # A last-line alignment stated on the html
+        # element is inherited the same way, until the
+        # body or a nearer element states its own.
+        seed_align_last = _text_align_last(
+            root.get("style"), rules, _local_name(root.tag),
+            root.get("class"), root.get("id"))
     return collect(body, emphasis=seed, indent=seed_indent,
                    white_space=seed_white_space,
                    line_height=seed_line_height,
                    inset=seed_inset,
                    visible=seed_visible, clear_holder=[""],
                    page_break_holder=[False],
-                   orphans_widows=seed_orphans_widows)
+                   orphans_widows=seed_orphans_widows,
+                   align_last=seed_align_last)
 
 
 def _drop_title_heading(
@@ -8324,14 +8594,14 @@ class _TextHTMLParser(HTMLParser):
         # (tag, align, pending, direction, indent, white_space,
         # line_height, inset, shaded, bordered, language,
         # writing_mode, text_orientation, text_combine,
-        # break_inside, columns, orphans_widows), outermost
-        # first
+        # break_inside, columns, orphans_widows, align_last),
+        # outermost first
         self._block_stack: list = []
         # [kind, next value, step, new, style, direction, inset,
         # shaded, bordered, language, writing_mode,
         # text_orientation, text_combine, break_inside,
-        # columns, block depth when opened, orphans_widows]
-        # per list
+        # columns, block depth when opened, orphans_widows,
+        # align_last] per list
         self._list_stack: list = []
         # The html/body elements' attributes, for a direction
         # stated there (``<html dir="rtl">``): read lazily, so
@@ -8347,6 +8617,7 @@ class _TextHTMLParser(HTMLParser):
         self._caption_break_inside = ""
         self._caption_columns = ""
         self._caption_orphans_widows: tuple = ("", "")
+        self._caption_align_last = ""
         # Open tables, outermost first. Each context holds the row
         # and cell being read (``cell`` is [header, runs, colspan,
         # rowspan]), images
@@ -8413,7 +8684,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -8430,7 +8701,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -8456,7 +8727,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -8659,7 +8930,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -8689,7 +8960,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -8716,7 +8987,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -8865,6 +9136,53 @@ class _TextHTMLParser(HTMLParser):
         for _position, stated in sorted(candidates):
             pair = _merge_orphans_widows(pair, stated)
         return pair
+
+    def _stated_align_last(self, tag: str,
+                           values: dict) -> str:
+        # One element's own stated ``text-align-last``, or
+        # "" for an element whose stated value is not read
+        # (inline). The keywords ride along, to resolve
+        # against whatever encloses it.
+        if tag not in _ALIGN_LAST_TAGS:
+            return ""
+        return _stated_align_last(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _document_align_last(self) -> str:
+        # A last-line alignment stated on the html element
+        # is inherited by the body and everything in it,
+        # until the body or a nearer element states its
+        # own, a stated ``auto`` there resetting it.
+        value = ""
+        for tag, attrs in (("html", self._html_attrs),
+                           ("body", self._body_attrs)):
+            if attrs is not None:
+                value = _text_align_last(
+                    attrs.get("style"), self._css_rules, tag,
+                    attrs.get("class"), attrs.get("id"),
+                    inherited=value)
+        return value
+
+    def _effective_align_last(self) -> str:
+        # The innermost stated last-line alignment wins, as
+        # it inherits in a browser: the document's value,
+        # then each open list's and open block's own stated
+        # value in the order they opened (a list sits
+        # between its items and any container around it),
+        # as in the XML path. A stated ``auto``/``initial``
+        # resets it to the reader's own last line.
+        value = self._document_align_last()
+        candidates = [
+            (index, entry[17])
+            for index, entry in enumerate(self._block_stack)
+            if len(entry) > 17]
+        candidates.extend(
+            (ctx[15] - 0.5, ctx[17])
+            for ctx in self._list_stack if len(ctx) > 17)
+        for _position, stated in sorted(candidates):
+            value = _resolve_align_last(value, stated)
+        return value
 
     def _stated_columns(self, tag: str, values: dict) -> str:
         # One element's own stated multi-column layout,
@@ -9247,7 +9565,9 @@ class _TextHTMLParser(HTMLParser):
                              frame["blocks"], frame["is_open"],
                              frame.get("break_inside", ""),
                              orphans_widows=frame.get(
-                                 "orphans_widows", ("", "")))
+                                 "orphans_widows", ("", "")),
+                             align_last=frame.get(
+                                 "align_last", ""))
         if made is not None and not made.columns:
             made.columns = frame.get("columns", "")
         if made is not None:
@@ -9267,7 +9587,9 @@ class _TextHTMLParser(HTMLParser):
                             frame["blocks"], frame["caption_at"],
                             frame.get("break_inside", ""),
                             orphans_widows=frame.get(
-                                "orphans_widows", ("", "")))
+                                "orphans_widows", ("", "")),
+                            align_last=frame.get(
+                                "align_last", ""))
         if made is not None and not made.columns:
             made.columns = frame.get("columns", "")
         if made is not None:
@@ -9568,7 +9890,8 @@ class _TextHTMLParser(HTMLParser):
             self._entry_text_combine(tag, values),
             self._stated_break_inside(tag, values),
             self._stated_columns(tag, values),
-            self._stated_orphans_widows(tag, values)))
+            self._stated_orphans_widows(tag, values),
+            self._stated_align_last(tag, values)))
 
     def _flush(self, kind: str | None = None,
                direction: str | None = None,
@@ -9578,13 +9901,14 @@ class _TextHTMLParser(HTMLParser):
                text_combine: str | None = None,
                break_inside: str | None = None,
                columns: str = "",
-               orphans_widows: tuple | None = None) -> None:
+               orphans_widows: tuple | None = None,
+               align_last: str | None = None) -> None:
         effective = kind or self._effective_kind()
         list_info: tuple = ()
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -9631,7 +9955,11 @@ class _TextHTMLParser(HTMLParser):
             orphans_widows=(
                 self._effective_orphans_widows()
                 if orphans_widows is None
-                else orphans_widows))
+                else orphans_widows),
+            align_last=(
+                self._effective_align_last()
+                if align_last is None
+                else align_last))
         if paragraph is not None:
             self._pending_clear = ""
             self._pending_page_break = False
@@ -9664,13 +9992,14 @@ class _TextHTMLParser(HTMLParser):
         if context["cell"] is not None:
             (header, runs, colspan, rowspan, direction,
              cell_break_inside, cell_columns,
-             cell_orphans_widows) = context["cell"]
+             cell_orphans_widows,
+             cell_align_last) = context["cell"]
             if context["row"] is None:
                 context["row"] = []
             context["row"].append(
                 (header, runs, colspan, rowspan, direction,
                  cell_break_inside, cell_columns,
-                 cell_orphans_widows))
+                 cell_orphans_widows, cell_align_last))
             context["cell"] = None
 
     def _flatten_target(self, context):
@@ -9692,12 +10021,12 @@ class _TextHTMLParser(HTMLParser):
             if target is not None:
                 if any(_clean_text(
                         "".join(raw for raw, _, _ in runs))
-                       for _, runs, _, _, _, _, _, _
+                       for _, runs, _, _, _, _, _, _, _
                        in cells):
                     if context["flattened"]:
                         target.append(("; ", None, frozenset()))
-                    for position, (_, runs, _, _, _, _, _, _ow) \
-                            in enumerate(cells):
+                    for position, (_, runs, _, _, _, _, _, _ow,
+                                   _al) in enumerate(cells):
                         if position:
                             target.append((" | ", None, frozenset()))
                         target.extend(runs)
@@ -9712,7 +10041,8 @@ class _TextHTMLParser(HTMLParser):
                         context.get("break_inside", ""),
                         context.get("section_break_inside", "")),
                     context.get("row_break_inside", "")),
-                context.get("row_orphans_widows", ("", ""))):
+                context.get("row_orphans_widows", ("", "")),
+                context.get("row_align_last", "")):
             self._append_block(block)
 
     def _emit_image(self, image) -> None:
@@ -9761,7 +10091,8 @@ class _TextHTMLParser(HTMLParser):
                    text_combine: str = "",
                    break_inside: str = "",
                    columns: str = "",
-                   orphans_widows: tuple = ("", "")):
+                   orphans_widows: tuple = ("", ""),
+                   align_last: str = ""):
         outer = self._tables[-1] if self._tables else None
         flatten = bool(outer and (outer["cell"] is not None
                                   or outer["caption_runs"] is not None))
@@ -9809,6 +10140,16 @@ class _TextHTMLParser(HTMLParser):
             inherited_ow = self._effective_orphans_widows()
         orphans_widows = _merge_orphans_widows(
             inherited_ow, orphans_widows)
+        # Last-line alignment inherits into the table the
+        # same way, until the table itself states its own.
+        if flatten and outer["cell"] is not None:
+            inherited_al = outer["cell"][8]
+        elif flatten:
+            inherited_al = outer.get("align_last", "")
+        else:
+            inherited_al = self._effective_align_last()
+        align_last = _resolve_align_last(
+            inherited_al, align_last)
         context = {
             "row": None, "cell": None, "images": [],
             "flatten": flatten, "outer": outer if flatten else None,
@@ -9841,6 +10182,9 @@ class _TextHTMLParser(HTMLParser):
             "orphans_widows": orphans_widows,
             "section_orphans_widows": ("", ""),
             "row_orphans_widows": ("", ""),
+            "align_last": align_last,
+            "section_align_last": "",
+            "row_align_last": "",
             "columns": columns,
             "columns_depth": len(self._block_stack),
         }
@@ -9921,6 +10265,8 @@ class _TextHTMLParser(HTMLParser):
             stated_columns = ""
         stated_orphans_widows = self._stated_orphans_widows(
             tag, values)
+        stated_align_last = self._stated_align_last(
+            tag, values)
         if tag == "table":
             if (self._tables and self._tables[-1]["implicit"]
                     and self._tables[-1]["row"] is None
@@ -9934,7 +10280,8 @@ class _TextHTMLParser(HTMLParser):
                 text_combine=stated_text_combine,
                 break_inside=stated_break_inside,
                 columns=stated_columns,
-                orphans_widows=stated_orphans_widows)
+                orphans_widows=stated_orphans_widows,
+                align_last=stated_align_last)
             return
         if tag in ("col", "colgroup"):
             return
@@ -10000,6 +10347,13 @@ class _TextHTMLParser(HTMLParser):
                         if self._tables
                         else self._effective_orphans_widows(),
                         stated_orphans_widows)
+                self._caption_align_last = \
+                    _resolve_align_last(
+                        self._tables[-1].get(
+                            "align_last", "")
+                        if self._tables
+                        else self._effective_align_last(),
+                        stated_align_last)
             return
         if self._caption_depth or (
                 self._tables
@@ -10024,6 +10378,9 @@ class _TextHTMLParser(HTMLParser):
                 self._tables[-1][
                     "section_orphans_widows"] = (
                     stated_orphans_widows)
+                self._tables[-1][
+                    "section_align_last"] = (
+                    stated_align_last)
             return
         context = (self._tables[-1] if self._tables
                    else self._new_table(implicit=True))
@@ -10060,6 +10417,13 @@ class _TextHTMLParser(HTMLParser):
                             "section_orphans_widows",
                             ("", ""))),
                     stated_orphans_widows)
+            context["row_align_last"] = \
+                _resolve_align_last(
+                    _resolve_align_last(
+                        context.get("align_last", ""),
+                        context.get(
+                            "section_align_last", "")),
+                    stated_align_last)
         else:  # td / th: a new cell closes the previous one
             if context["row"] is None:
                 if not context["flatten"]:
@@ -10088,6 +10452,11 @@ class _TextHTMLParser(HTMLParser):
                         context.get(
                             "section_orphans_widows",
                             ("", "")))
+                context["row_align_last"] = \
+                    _resolve_align_last(
+                        context.get("align_last", ""),
+                        context.get(
+                            "section_align_last", ""))
             self._close_cell(context)
             context["cell"] = [
                 tag == "th", [],
@@ -10099,7 +10468,10 @@ class _TextHTMLParser(HTMLParser):
                 _merge_orphans_widows(
                     context.get("row_orphans_widows",
                                 ("", "")),
-                    stated_orphans_widows)]
+                    stated_orphans_widows),
+                _resolve_align_last(
+                    context.get("row_align_last", ""),
+                    stated_align_last)]
             context["cell_language"] = (
                 stated_language or context["row_language"]
                 or context["language"])
@@ -10145,7 +10517,8 @@ class _TextHTMLParser(HTMLParser):
                             self._caption_text_combine,
                             self._caption_break_inside,
                             self._caption_columns,
-                            self._caption_orphans_widows)
+                            self._caption_orphans_widows,
+                            self._caption_align_last)
                 self._caption_direction = ""
                 self._caption_language = ""
                 self._caption_writing_mode = ""
@@ -10154,6 +10527,7 @@ class _TextHTMLParser(HTMLParser):
                 self._caption_break_inside = ""
                 self._caption_columns = ""
                 self._caption_orphans_widows = ("", "")
+                self._caption_align_last = ""
         elif tag in ("thead", "tbody", "tfoot", "tr"):
             if self._tables:
                 self._emit_row(self._tables[-1])
@@ -10170,6 +10544,8 @@ class _TextHTMLParser(HTMLParser):
                         "section_break_inside"] = ""
                     self._tables[-1][
                         "section_orphans_widows"] = ("", "")
+                    self._tables[-1][
+                        "section_align_last"] = ""
         elif tag in ("td", "th"):
             if self._tables:
                 self._close_cell(self._tables[-1])
@@ -10556,6 +10932,8 @@ class _TextHTMLParser(HTMLParser):
                             self._effective_break_inside(),
                         "orphans_widows":
                             self._effective_orphans_widows(),
+                        "align_last":
+                            self._effective_align_last(),
                         "seq": self._next_group_seq(),
                         "is_open": "open" in values,
                         "summary_blocks": [], "blocks": [],
@@ -10632,6 +11010,8 @@ class _TextHTMLParser(HTMLParser):
                             self._effective_break_inside(),
                         "orphans_widows":
                             self._effective_orphans_widows(),
+                        "align_last":
+                            self._effective_align_last(),
                         "seq": self._next_group_seq(),
                         "caption_blocks": [], "blocks": [],
                         "caption_seen": False,
@@ -10707,7 +11087,8 @@ class _TextHTMLParser(HTMLParser):
                 self._entry_text_combine(tag, values),
                 self._stated_break_inside(tag, values),
                 self._stated_columns(tag, values),
-                self._stated_orphans_widows(tag, values)))
+                self._stated_orphans_widows(tag, values),
+                self._stated_align_last(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
                 and not self._tables:
@@ -10772,6 +11153,8 @@ class _TextHTMLParser(HTMLParser):
                                              tag, values),
                                          len(self._block_stack),
                                          self._stated_orphans_widows(
+                                             tag, values),
+                                         self._stated_align_last(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -10820,6 +11203,8 @@ class _TextHTMLParser(HTMLParser):
                                              tag, values),
                                          len(self._block_stack),
                                          self._stated_orphans_widows(
+                                             tag, values),
+                                         self._stated_align_last(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -10857,7 +11242,8 @@ class _TextHTMLParser(HTMLParser):
                 self._entry_text_combine(tag, values),
                 self._stated_break_inside(tag, values),
                 self._stated_columns(tag, values),
-                self._stated_orphans_widows(tag, values)))
+                self._stated_orphans_widows(tag, values),
+                self._stated_align_last(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
                      "dl"):

@@ -604,13 +604,15 @@ def _row_html(block: object, inner: str) -> str:
     ``td``, each cell's segments escaped and linked exactly as a
     paragraph's are, with the book's bounded colspan/rowspan
     kept so merged cells stay merged and a stated
-    keep-together and line counts shown on the row and
-    on each cell that states them. A row built by hand
+    keep-together, line counts, and last-line alignment
+    shown on the row and on each cell that states them. A row built by hand
     without cells renders its text as one plain cell."""
     cells = getattr(block, "cells", [])
     row_declarations = _break_inside_declarations(block)
     row_declarations.extend(
         _orphans_widows_declarations(block))
+    row_declarations.extend(
+        _align_last_declarations(block))
     row_style = (' style="' + ";".join(row_declarations) + '"'
                  if row_declarations else "")
     if not cells:
@@ -639,6 +641,8 @@ def _row_html(block: object, inner: str) -> str:
         declarations = _break_inside_declarations(cell)
         declarations.extend(
             _orphans_widows_declarations(cell))
+        declarations.extend(
+            _align_last_declarations(cell))
         declarations.extend(_columns_declarations(cell))
         declarations.extend(_writing_mode_declarations(cell))
         declarations.extend(
@@ -955,6 +959,26 @@ def _orphans_widows_declarations(block: object) -> list:
     return declarations
 
 
+def _align_last_declarations(block: object) -> list:
+    """The block's (or cell's, or group's) stated
+    last-line alignment as one fixed style declaration:
+    the justified paragraph whose last line the book
+    centres, or the signature block whose last line it
+    sets at the end, keeps that last line where the
+    book set it instead of flattening to the reader's
+    own. Extraction already reduces the value to one
+    of six words (a stated or inherited ``auto``, the
+    initial value, stamps nothing) and never keeps any
+    CSS text; this checks again so the declaration is
+    uninjectable by construction, whatever a hand-built
+    block carries."""
+    align_last = getattr(block, "align_last", "")
+    if align_last in ("left", "right", "center",
+                      "justify", "start", "end"):
+        return [f"text-align-last:{align_last}"]
+    return []
+
+
 def _writing_mode_declarations(block: object) -> list:
     """The block's (or cell's) stated writing mode as fixed
     style declarations: a vertical block shows in
@@ -1016,8 +1040,9 @@ def _text_combine_declarations(block: object) -> list:
 
 
 def _align_attr(block: object) -> str:
-    """The block's stated alignment, first-line indent, and
-    preserved line breaks as one style attribute, or "".
+    """The block's stated alignment, last-line alignment,
+    first-line indent, and preserved line breaks as one
+    style attribute, or "".
     Extraction already reduces alignment to one of six words
     (the logical ``start``/``end`` included, set by the
     browser against the block's stated direction), indent to
@@ -1031,6 +1056,7 @@ def _align_attr(block: object) -> str:
     if align in ("left", "right", "center", "justify",
                  "start", "end"):
         declarations.append(f"text-align:{align}")
+    declarations.extend(_align_last_declarations(block))
     declarations.extend(_indent_declarations(block))
     declarations.extend(_line_height_declarations(block))
     declarations.extend(_inset_declarations(block))
@@ -1621,8 +1647,9 @@ class Reader:
         """One collapsible section rebuilt bare: a
         ``<details>`` carrying only the book's stated
         ``open`` (present only when the book stated it)
-        and stated keep-together as the one fixed
-        declaration it names, a
+        and stated keep-together, line counts, and
+        last-line alignment as the fixed declarations
+        they name, a
         bare ``<summary>`` around the escaped label when the
         book stated one (without one, the browser supplies
         its own default label), and the content blocks
@@ -1659,14 +1686,34 @@ class Reader:
         declarations = _break_inside_declarations(block)
         declarations.extend(
             _orphans_widows_declarations(block))
+        declarations.extend(
+            _align_last_declarations(block))
         style = (' style="' + ";".join(declarations) + '"'
                  if declarations else "")
         parts = [f"<details open{style}>"
                  if block.is_open is True
                  else f"<details{style}>"]
         if summary_blocks:
+            # The label's own stated last-line alignment
+            # rides the <summary> itself — a block
+            # container, where the property applies; the
+            # section's declaration above is inherited by
+            # it where the label states none nearer, as
+            # the summary block already carries the
+            # effective value either way.
+            summary_declarations = []
+            for summary_block in summary_blocks:
+                if isinstance(summary_block, EpubParagraph):
+                    summary_declarations = (
+                        _align_last_declarations(
+                            summary_block))
+                    break
+            summary_style = (
+                ' style="'
+                + ";".join(summary_declarations) + '"'
+                if summary_declarations else "")
             parts.append(
-                "<summary>"
+                f"<summary{summary_style}>"
                 + self._summary_html(
                     summary_blocks, work_id, state, depth)
                 + "</summary>")
@@ -1732,6 +1779,8 @@ class Reader:
         declarations = _break_inside_declarations(block)
         declarations.extend(
             _orphans_widows_declarations(block))
+        declarations.extend(
+            _align_last_declarations(block))
         style = (' style="' + ";".join(declarations) + '"'
                  if declarations else "")
         parts = [f"<figure{style}>"]
@@ -1918,6 +1967,8 @@ class Reader:
                                      "end"):
                             declarations.append(
                                 f"text-align:{align}")
+                        declarations.extend(
+                            _align_last_declarations(block))
                         declarations.extend(
                             _indent_declarations(block))
                         declarations.extend(
