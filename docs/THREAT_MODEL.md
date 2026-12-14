@@ -488,7 +488,8 @@ says plainly which is which.
   ``small-caps``, ``all-small-caps``, ``spaced``,
   ``word-spaced``, ``large``, ``mono``, ``rtl``, ``ltr``,
   ``float-left``, ``float-right``, ``condensed``,
-  ``expanded``, ``hyphens-auto``, ``hyphens-none``}
+  ``expanded``, ``hyphens-auto``, ``hyphens-none``,
+  ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -516,7 +517,15 @@ says plainly which is which.
   percentage never kept), and ``hyphens`` declarations
   reduced to auto or none (``manual`` switching an
   inherited hyphenation off; unknown and vendor-prefixed
-  values not read), and ``float`` declarations reduced to which side
+  values not read), and a stated ``lang``/``xml:lang``
+  reduced to one short normalized tag (free-text,
+  hostile, quote-bearing, or overlong values state
+  nothing; the reader re-validates the tag before
+  emitting it as a ``lang`` attribute on the block,
+  cell, or run, so no attribute text from the book can
+  ride into the page — the tag remains the book's
+  unverified claim about its words), and ``float``
+  declarations reduced to which side
   the words sit at (only the side is read, the stated width
   and margins never kept, so a book cannot push words off
   the column; the logical values and a float inside a table

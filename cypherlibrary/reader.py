@@ -63,6 +63,7 @@ from .epub_text import (
     EpubTextError,
     extract_epub_image,
     extract_epub_text,
+    normalize_language_tag,
 )
 from .pdf_text import PdfTextError, extract_pdf_image, extract_pdf_text
 from .node import Node
@@ -122,7 +123,8 @@ def _esc(value: object) -> str:
 
 
 
-def _emphasized_html(escaped: str, emphasis: object) -> str:
+def _emphasized_html(escaped: str, emphasis: object,
+                     suppress_language: str = "") -> str:
     """Escaped words wrapped in the emphasis/position the book
     stated. Extraction already reduces it to a subset of
     {"em", "strong", "sub", "sup", "code", "small", "s",
@@ -131,7 +133,8 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     "small-caps", "all-small-caps", "spaced",
     "word-spaced", "large", "mono", "rtl", "ltr",
     "float-left", "float-right", "condensed",
-    "expanded", "hyphens-auto", "hyphens-none"}; this
+    "expanded", "hyphens-auto", "hyphens-none"} plus at
+    most one ``lang:<tag>`` stated-language entry; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -239,7 +242,9 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     # ``hyphens: auto`` hyphenates only where the browser
     # knows the words' language; the read page states the
     # work's catalog language on the article when the records
-    # agree on a usable tag (see ``_work_language``).
+    # agree on a usable tag (see ``_work_language``), and a
+    # passage stating its own language carries it on the run
+    # below, so it hyphenates as itself.
     for word, shown in (("hyphens-auto", "auto"),
                         ("hyphens-none", "none")):
         if word in kinds:
@@ -260,6 +265,24 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
         if word in kinds:
             escaped = f'<span dir="{word}">{escaped}</span>'
             break
+    # A stated language wraps the run in one ``lang``
+    # attribute carrying only the normalized tag, so a
+    # foreign passage hyphenates and is pronounced as its
+    # own language, not the work's. Extraction already
+    # reduces the claim to a short well-formed tag; this
+    # re-validates it (the shared ``normalize_language_tag``)
+    # so the attribute is uninjectable by construction,
+    # whatever a hand-built run carries. A run stating the
+    # language its block already states needs no wrapper.
+    if isinstance(emphasis, (set, frozenset, list, tuple)):
+        tags = sorted(
+            tag for entry in emphasis
+            if isinstance(entry, str)
+            and entry.startswith("lang:")
+            for tag in [normalize_language_tag(entry[5:])]
+            if tag)
+        if tags and tags[0] != suppress_language:
+            escaped = f'<span lang="{tags[0]}">{escaped}</span>'
     # A stated float sets the words apart at that side with
     # the following text wrapping around them — the drop cap,
     # the pull quote — at one fixed width and margin; the
@@ -277,7 +300,8 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     return escaped
 
 
-def _segments_html(segments: list, _depth: int = 0) -> str:
+def _segments_html(segments: list, _depth: int = 0,
+                   suppress_language: str = "") -> str:
     """Segments as HTML: every word escaped, emphasis rebuilt
     from its allowlist, a ruby group rebuilt as a bare
     ``<ruby>`` with its annotation parts in bare ``<rt>``
@@ -287,7 +311,10 @@ def _segments_html(segments: list, _depth: int = 0) -> str:
     parentheses are not shown), and a link run clickable only
     when extraction vetted its target as a chapter of this
     book — the anchor is built from that chapter index, never
-    from anything the book wrote."""
+    from anything the book wrote. A run stating a language
+    carries it as a ``lang`` wrapper (see
+    ``_emphasized_html``), except one stating the language
+    its block already states (``suppress_language``)."""
     parts = []
     for segment in segments:
         if isinstance(segment, EpubRuby):
@@ -305,7 +332,8 @@ def _segments_html(segments: list, _depth: int = 0) -> str:
                         and len(part) == 2):
                     continue
                 role, run = part
-                rendered = _segments_html([run], _depth + 1)
+                rendered = _segments_html(
+                    [run], _depth + 1, suppress_language)
                 if role == "annotation":
                     # Consecutive annotation parts (an emphasized
                     # syllable inside one reading) are one
@@ -326,18 +354,27 @@ def _segments_html(segments: list, _depth: int = 0) -> str:
         elif isinstance(segment, EpubLink) and segment.chapter is not None:
             parts.append(
                 f'<a href="#chapter-{segment.chapter}">'
-                f"{_emphasized_html(_esc(segment.text), segment.emphasis)}"
-                "</a>")
+                + _emphasized_html(
+                    _esc(segment.text), segment.emphasis,
+                    suppress_language)
+                + "</a>")
         elif isinstance(segment, (EpubLink, EpubEmphasis)):
             parts.append(_emphasized_html(
-                _esc(segment.text), segment.emphasis))
+                _esc(segment.text), segment.emphasis,
+                suppress_language))
         else:
             parts.append(_esc(segment))
     return "".join(parts)
 
 
 def _paragraph_html(paragraph: EpubParagraph) -> str:
-    return _segments_html(paragraph.segments)
+    # The block states its language once (see
+    # ``_stated_lang_attr``); its runs stating the same
+    # language need no wrapper of their own.
+    return _segments_html(
+        paragraph.segments,
+        suppress_language=normalize_language_tag(
+            getattr(paragraph, "language", "")) or "")
 
 
 def _row_html(block: object, inner: str) -> str:
@@ -369,8 +406,13 @@ def _row_html(block: object, inner: str) -> str:
         style = (' style="white-space:pre-line"'
                  if "\n" in getattr(cell, "text", "") else "")
         rendered.append(
-            f"<{tag}{_dir_attr(cell)}{attrs}{style}>"
-            f"{_segments_html(cell.segments)}</{tag}>")
+            f"<{tag}{_dir_attr(cell)}{_stated_lang_attr(cell)}"
+            f"{attrs}{style}>"
+            + _segments_html(
+                cell.segments,
+                suppress_language=normalize_language_tag(
+                    getattr(cell, "language", "")) or "")
+            + f"</{tag}>")
     return "<tr>" + "".join(rendered) + "</tr>"
 
 
@@ -550,13 +592,25 @@ def _dir_attr(block: object) -> str:
     return ""
 
 
+def _stated_lang_attr(block: object) -> str:
+    """The block's (or cell's) stated language as a
+    ``lang`` attribute, or "". Extraction already reduces
+    the book's ``lang``/``xml:lang`` claim to a short
+    normalized tag; this re-validates it with the shared
+    ``normalize_language_tag`` so the attribute is
+    uninjectable by construction, whatever a hand-built
+    block carries."""
+    tag = normalize_language_tag(getattr(block, "language", ""))
+    return f' lang="{tag}"' if tag else ""
+
+
 def _block_html(block: object, inner: str) -> str:
     """One extracted block in the book's own structure: a heading
     below the chapter title's level, a quotation, a preformatted
     block, a scene break, or a plain paragraph, aligned as the
     book states. List items are grouped by the caller. The kind,
-    alignment, and direction are extraction's allowlists, never
-    book markup."""
+    alignment, direction, and language are extraction's
+    allowlists, never book markup."""
     kind = getattr(block, "kind", "p")
     if kind == "hr":
         # A scene break is a bare rule: its plain text
@@ -565,15 +619,17 @@ def _block_html(block: object, inner: str) -> str:
         return "<hr>"
     align = _align_attr(block)
     direction = _dir_attr(block)
+    language = _stated_lang_attr(block)
     if kind in ("h1", "h2", "h3", "h4", "h5", "h6"):
         level = min(6, int(kind[1]) + 2)
-        return f"<h{level}{direction}{align}>{inner}</h{level}>"
+        return (f"<h{level}{direction}{language}{align}>"
+                f"{inner}</h{level}>")
     if kind == "blockquote":
-        return (f"<blockquote{direction}{align}>"
+        return (f"<blockquote{direction}{language}{align}>"
                 f"<p>{inner}</p></blockquote>")
     if kind == "pre":
-        return f"<pre{direction}{align}>{inner}</pre>"
-    return f"<p{direction}{align}>{inner}</p>"
+        return f"<pre{direction}{language}{align}>{inner}</pre>"
+    return f"<p{direction}{language}{align}>{inner}</p>"
 
 
 def _page(title: str, body: str) -> bytes:
@@ -585,34 +641,19 @@ def _page(title: str, body: str) -> bytes:
     ).encode("utf-8")
 
 
-_LANG_TAG = re.compile(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*")
-
-
 def _language_tag(value: object) -> str | None:
     """A catalog language as a browser-usable language tag, or None.
 
     The catalog field is free text a curator typed ("pt", "pt-BR",
-    "Portuguese", or hostile markup). Only a short well-formed tag
-    (primary subtag plus alphanumeric subtags) is ever stated on a
-    page, normalized the usual way (``PT-br`` -> ``pt-BR``,
-    ``zh-hans`` -> ``zh-Hans``); anything else states nothing, so
-    no catalog text can ride into an attribute.
+    "Portuguese", or hostile markup), judged by the one shared
+    rule (``normalize_language_tag`` in ``epub_text``, which
+    also judges a book's per-passage ``lang`` claims): only a
+    short well-formed tag is ever stated on a page, normalized
+    the usual way (``PT-br`` -> ``pt-BR``); anything else
+    states nothing, so no catalog text can ride into an
+    attribute.
     """
-    if not isinstance(value, str):
-        return None
-    value = value.strip()
-    if len(value) > 35 or not _LANG_TAG.fullmatch(value):
-        return None
-    parts = value.split("-")
-    out = [parts[0].lower()]
-    for part in parts[1:]:
-        if len(part) == 4 and part.isalpha():
-            out.append(part.title())  # script subtag
-        elif len(part) == 2 and part.isalpha():
-            out.append(part.upper())  # region subtag
-        else:
-            out.append(part.lower())
-    return "-".join(out)
+    return normalize_language_tag(value)
 
 
 def _work_language(records: list) -> str | None:
@@ -1048,7 +1089,9 @@ class Reader:
         and vetted internal links as elsewhere), an image
         stated on the label shown on it, a nested section
         rebuilt inside it. No paragraph wrapper and no
-        attribute or style from the book."""
+        attribute or style from the book, beyond the
+        label's stated language on one span — the label
+        has no block element to carry it."""
         pieces = []
         for block in blocks:
             if isinstance(block, EpubDetails):
@@ -1065,7 +1108,12 @@ class Reader:
                 if (isinstance(block, EpubParagraph)
                         and len(block) <= state["budget"]
                         and getattr(block, "kind", "p") != "hr"):
-                    pieces.append(_paragraph_html(block))
+                    piece = _paragraph_html(block)
+                    language = _stated_lang_attr(block)
+                    if language:
+                        piece = (f"<span{language}>{piece}"
+                                 "</span>")
+                    pieces.append(piece)
                 else:
                     pieces.append(
                         _esc(block[:state["budget"]]))
@@ -1301,7 +1349,7 @@ class Reader:
                         in_list = ""
                         list_numbered = False
                         parts.append(
-                            f"<p{_dir_attr(block)}"
+                            f"<p{_dir_attr(block)}{_stated_lang_attr(block)}"
                             f"{_align_attr(block)}>{inner}</p>")
                     else:
                         if in_list and (in_list != list_kind
@@ -1363,6 +1411,7 @@ class Reader:
                                  + '"' if declarations else "")
                         parts.append(
                             f"<li{marker}{_dir_attr(block)}"
+                            f"{_stated_lang_attr(block)}"
                             f"{style}>{inner}</li>")
                 elif is_definition:
                     # A glossary keeps its term/definition
@@ -1377,7 +1426,7 @@ class Reader:
                         in_dl = True
                     kind = block.kind
                     parts.append(
-                        f"<{kind}{_dir_attr(block)}"
+                        f"<{kind}{_dir_attr(block)}{_stated_lang_attr(block)}"
                         f"{_align_attr(block)}>"
                         f"{inner}</{kind}>")
                 else:

@@ -629,7 +629,19 @@ language — the read page states the work's catalog
 language on the article when every record's claim is
 the same short well-formed tag, normalized; free-text,
 hostile, or disagreeing claims state nothing, and the
-reader's own chrome stays ``en``),
+reader's own chrome stays ``en``; and a language the
+book itself states with ``lang``/``xml:lang`` — on the
+chapter's html/body, a container, a block or heading, a
+table/row/cell, or a foreign passage inside one — is
+kept per block and per run as one short normalized tag
+(``lang:<tag>`` on the run, links and ruby included),
+inherited until a nested element states its own and
+restored after it, the reader emitting it as a ``lang``
+attribute on the block, cell, or run and re-validating
+the tag before emitting; free-text, hostile, or
+overlong claims state nothing, no attribute text from
+the book is kept, and the tag is the book's claim,
+never verified against the words),
 and a stated CSS ``line-height`` (inline or
 stylesheet class under the same cascade; inherited from the
 html/body or a container, a stated ``normal`` or an ordinary
