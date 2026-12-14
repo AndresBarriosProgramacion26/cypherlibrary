@@ -38,13 +38,15 @@ collection shown, an indexed curator lookup so the reader
 curator page no longer scans the whole catalog, and sync ingest
 that counts chunk references once instead of rescanning every
 chunk on the shelf per work, and EPUB
-float/clear/page-break/font-stretch/hyphens/
+float/clear/page-break/columns/font-stretch/hyphens/
 text-decoration-style/text-decoration-thickness/language/
 writing-mode/text-orientation/text-combine-upright
 reading
 that keeps pull quotes beside the prose, the heading
 after them below it, a stated fresh page before a
-part title apart from what precedes it, a heading
+part title apart from what precedes it, a passage
+the book sets in two or three columns (``column-count``/
+``column-width``/``columns``) keeping its columns, a heading
 set condensed or expanded at that width, and
 justified prose hyphenating where the book states
 ``hyphens: auto`` while a heading or URL it states
@@ -615,7 +617,34 @@ that a work they care about has enough copies. Those are the product.
   has no container box, so a container's value is
   carried to each block inside it and each block is
   kept whole, though a break between two blocks of a
-  multi-block container can still fall there. A stated
+  multi-block container can still fall there. Multi-column
+  layout done (2026-12-14): a stated CSS ``column-count``
+  of 2, 3, or 4 (a stated 5-12 clamped to 4),
+  ``column-width`` bucketed to a few fixed em steps, and
+  the ``columns`` shorthand stating both (inline or
+  stylesheet class, same cascade, each longhand
+  cascading on its own, the shorthand resetting the
+  longhand it omits) keep the reference work, newspaper,
+  or index a book sets in columns in columns:
+  consecutive blocks of one stated kind are shown inside
+  one fixed multi-column box with one fixed gap and a
+  least column width, so a narrow screen gives way to
+  fewer, wider columns instead of squeezing. Column
+  properties do not inherit — they apply to the block
+  container, and the reader has no container box, so a
+  container's kind is stamped on each block it holds,
+  the innermost stated container winning and a nested
+  ``1``/``auto`` not undoing an enclosing container's
+  columns; a figure's or section's own kind is stamped
+  on its blocks, a container around it stamps the group,
+  and a cell's own kind rides the cell. A stated
+  ``1``/``auto`` resets a stylesheet value on the same
+  element; huge, negative, fractional, percentage,
+  expression, url, and vendor-prefixed values, a value
+  on an inline element, a row or row group, a block
+  inside a cell, or the chapter's html/body, and
+  ``column-gap``/``column-rule``/``column-span`` are not
+  read, and no CSS text reaches the page. A stated
   CSS ``line-height`` (verse set close by class, a
   large-print chapter set open; inline or stylesheet class,
   same cascade; inherited from the html/body or a container,

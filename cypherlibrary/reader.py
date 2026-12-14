@@ -602,6 +602,7 @@ def _row_html(block: object, inner: str) -> str:
         # shows it from the same fixed declarations a
         # block does.
         declarations = _break_inside_declarations(cell)
+        declarations.extend(_columns_declarations(cell))
         declarations.extend(_writing_mode_declarations(cell))
         declarations.extend(
             _text_orientation_declarations(cell))
@@ -771,6 +772,50 @@ def _page_break_declarations(block: object) -> list:
     if getattr(block, "page_break_before", False) is True:
         return ["break-before:page", "margin-top:3em"]
     return []
+
+
+# The only multi-column kinds a block or cell may carry,
+# mirroring extraction's allowlist: a stated count of
+# 2-4, a bucketed stated width, or both.
+_COLUMN_KINDS = (
+    {str(count) for count in (2, 3, 4)}
+    | {f"w{step}" for step in (10, 14, 18, 24)}
+    | {f"{count}w{step}" for count in (2, 3, 4)
+       for step in (10, 14, 18, 24)})
+
+
+def _columns_kind(block: object) -> str:
+    """The block's stated multi-column kind, re-checked
+    against the allowlist, or "" — extraction already
+    reduces the book's ``column-count``/``column-width``/
+    ``columns`` to one kind and never keeps any CSS
+    text; this checks again so the declarations below
+    are uninjectable by construction, whatever a
+    hand-built block carries."""
+    kind = getattr(block, "columns", "")
+    return kind if kind in _COLUMN_KINDS else ""
+
+
+def _columns_declarations(block: object) -> list:
+    """The block's (or cell's) stated multi-column
+    layout as fixed style declarations: the stated
+    count (or, for a width alone, at most four) with
+    the stated width step as the least width a column
+    may take — 14em when the book stated a count alone
+    — so on a narrow screen the columns give way to
+    fewer, wider ones instead of squeezing, and one
+    fixed gap. Only the allowlisted kind is read."""
+    kind = _columns_kind(block)
+    if not kind:
+        return []
+    if kind.startswith("w"):
+        return ["column-count:4",
+                f"column-width:{kind[1:]}em",
+                "column-gap:2em"]
+    count, _, width = kind.partition("w")
+    return [f"column-count:{count}",
+            f"column-width:{width or '14'}em",
+            "column-gap:2em"]
 
 
 def _break_inside_declarations(block: object) -> list:
@@ -1593,7 +1638,9 @@ class Reader:
         """One block flow as HTML — a chapter's, a
         collapsible section's content, or a captioned
         figure's content or caption — with lists, tables,
-        and definition lists grouped where they run together.
+        and definition lists grouped where they run together
+        and consecutive blocks of one stated multi-column
+        kind inside one fixed multi-column box.
         ``state`` carries the display budget across chapters
         and groups: text past it and everything placed
         after it stays out, and the cut is reported there.
@@ -1606,6 +1653,7 @@ class Reader:
         list_numbered = False  # an item carried its number
         in_table = False
         in_dl = False
+        in_columns = ""  # the open multi-column kind, if any
         for block in blocks:
             is_item = (isinstance(block, str)
                        and getattr(block, "kind", "p") == "li")
@@ -1613,6 +1661,33 @@ class Reader:
                       and getattr(block, "kind", "p") == "tr")
             is_definition = (isinstance(block, str) and getattr(
                 block, "kind", "p") in ("dt", "dd"))
+            # Consecutive blocks stamped with one stated
+            # multi-column kind read inside one fixed
+            # multi-column box, balancing across its
+            # columns as the book set them; a block of
+            # another kind (or none) closes the box, the
+            # list/table/definition list inside it first.
+            columns_kind = _columns_kind(block)
+            if columns_kind != in_columns:
+                if in_list:
+                    parts.append(f"</{in_list}>")
+                    in_list = ""
+                    list_numbered = False
+                if in_table:
+                    parts.append("</table></div>")
+                    in_table = False
+                if in_dl:
+                    parts.append("</dl>")
+                    in_dl = False
+                if in_columns:
+                    parts.append("</div>")
+                    in_columns = ""
+                if columns_kind:
+                    declarations = _columns_declarations(block)
+                    parts.append(
+                        '<div style="'
+                        + ";".join(declarations) + '">')
+                    in_columns = columns_kind
             if in_list and not is_item:
                 parts.append(f"</{in_list}>")
                 in_list = ""
@@ -1808,6 +1883,8 @@ class Reader:
             parts.append("</table></div>")
         if in_dl:
             parts.append("</dl>")
+        if in_columns:
+            parts.append("</div>")
         return "".join(parts)
 
 

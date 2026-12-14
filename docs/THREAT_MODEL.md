@@ -478,6 +478,7 @@ says plainly which is which.
   ``float``/``clear``/``break-before``/``break-after``/
   ``break-inside``/``page-break-before``/
   ``page-break-after``/``page-break-inside``/
+  ``column-count``/``column-width``/``columns``/
   ``line-height``/
   ``display``/``visibility``/``opacity`` and the
   margin/padding longhands
@@ -611,7 +612,22 @@ says plainly which is which.
   group, so no CSS text reaches the page and a book
   cannot smuggle layout through it; ``avoid-region``
   and a value on an inline element or inside a cell
-  are not read), and ``line-height`` declarations
+  are not read), and ``column-count``/``column-width``/
+  ``columns`` declarations reduced to one allowlisted
+  multi-column kind (a count of 2-4, a stated 5-12
+  clamped to 4, a width bucketed to a fixed em step;
+  the stated length never kept, so a book cannot
+  squeeze words into hairline columns or smuggle a
+  declaration through a width token; huge, negative,
+  fractional, percentage, expression, url, and
+  vendor-prefixed values and a value on an inline
+  element, a row or row group, inside a cell, or on
+  the chapter's html/body are not read, and
+  ``column-gap``/``column-rule``/``column-span`` are
+  not read; the reader re-checks the kind and emits
+  only the fixed declarations it names, with one fixed
+  gap and a least column width), and ``line-height``
+  declarations
   reduced to one fixed tight/loose leading each (the stated
   value never kept; absolute lengths are not read), and
   margin/padding declarations reduced to which inline sides

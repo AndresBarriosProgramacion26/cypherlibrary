@@ -289,6 +289,15 @@ class EpubImage:
     # already-sanitized rebuild rides here and ``path`` is empty.
     # The book's own inline markup is never kept.
     inline_svg: bytes | None = None
+    # One of _COLUMN_KINDS or "": the multi-column layout
+    # of the container the image sits in, stamped on it
+    # as on the blocks around it so it flows in their
+    # columns instead of splitting them.
+    columns: str = ""
+
+    def __post_init__(self) -> None:
+        if self.columns not in _COLUMN_KINDS:
+            self.columns = ""
 
 
 @dataclass
@@ -1419,6 +1428,47 @@ def _union_break_inside(first: str, second: str) -> str:
         return "avoid"
     return values.pop() if values else ""
 
+
+# The only multi-column layout a block, cell, or group may
+# carry: a stated CSS ``column-count`` of 2, 3, or 4 (the
+# reference work, newspaper, or index a book sets in
+# columns; a stated 5-12 is clamped to 4, the most this
+# reader's column can hold, and anything larger states
+# nothing), a stated ``column-width`` bucketed to one of
+# a few fixed em steps, or both — reduced to one
+# allowlisted kind ("2", "3w18", "w14", …), so no CSS
+# text reaches the page. ``1``/``auto`` states a single
+# column, so it resets a stylesheet value on the same
+# element under the cascade. Column properties do not
+# inherit: they apply to the block container, and the
+# reader has no container box, so a container's kind is
+# stamped on each block it holds and the reader shows
+# consecutive blocks of one kind inside one fixed
+# multi-column box, where they balance across the
+# columns as the book set them. The innermost stated
+# container wins for the blocks inside it; a nested
+# ``1``/``auto`` does not undo an enclosing container's
+# columns, as in a browser that block still sits in one
+# of the outer columns. A figure's or section's own kind
+# is stamped on the blocks inside it (its content flows
+# in columns), while a container around it stamps the
+# group itself. A cell's own kind rides the cell. A
+# value on an inline element, on a row or row group, on
+# a block inside a cell, or on the chapter's html/body
+# is not read, and neither are ``column-gap``,
+# ``column-rule``, ``column-span``, or vendor-prefixed
+# spellings: the gap is the reader's one fixed gap.
+_COLUMN_WIDTH_STEPS = (10, 14, 18, 24)
+_COLUMN_KINDS = (
+    {str(count) for count in (2, 3, 4)}
+    | {f"w{step}" for step in _COLUMN_WIDTH_STEPS}
+    | {f"{count}w{step}" for count in (2, 3, 4)
+       for step in _COLUMN_WIDTH_STEPS})
+# The elements whose stated columns are read: block,
+# container, table, caption, cell, and group elements.
+_COLUMN_TAGS = (_BREAK_INSIDE_TAGS | {"caption"}) - {
+    "tr", "thead", "tbody", "tfoot"}
+
 # The only font-variant caps a run may carry: ``small-caps``/
 # ``all-small-caps`` state how the words are shown (the
 # chapter-opening line set in small caps by class) and
@@ -2127,7 +2177,9 @@ class _CssAlignRule:
     ``background-color``, ``border``, ``float``,
     ``clear``, ``break-before``, ``break-after``,
     ``break-inside`` (the legacy ``page-break-*`` aliases
-    read as the same properties), or a
+    read as the same properties), ``column-count``,
+    ``column-width`` (the ``columns`` shorthand read as
+    the two longhands), or a
     margin/padding longhand) and its
     allowlisted
     value, and its place in the cascade. Nothing else of the
@@ -2238,6 +2290,13 @@ def _parse_css_rules(text: str, order: int) -> list:
         value, important = _break_inside_declaration(declarations)
         if value:
             stated.append(("break-inside", value, important))
+        # Columns likewise: the ``columns`` shorthand
+        # states both longhands, read in declaration
+        # order and stored under the longhand names; the
+        # rule keeps only the reduced count or width step.
+        for prop, (value, important) in (
+                _columns_declaration(declarations).items()):
+            stated.append((prop, value, important))
         # The text-decoration shorthand and the thickness
         # longhand likewise: their values are not allowlisted
         # words, so they are read beside the loop above; the
@@ -2777,6 +2836,168 @@ def _break_inside(style: str | None,
     else:
         value = inline or sheet
     return value if value in _BREAK_INSIDE_VALUES else ""
+
+
+_COLUMN_COUNT_TOKEN = re.compile(r"^\+?(\d{1,3})$")
+_COLUMN_WIDTH_TOKEN = re.compile(
+    r"^(\d+(?:\.\d+)?|\.\d+)(px|em|rem|pt|pc|in|cm|mm|ch|ex)$")
+# Approximate em per unit, as the thickness conversion
+# reckons: px against a 16px base, pt at 4/3px.
+_COLUMN_WIDTH_EM = {"px": 1 / 16, "em": 1.0, "rem": 1.0,
+                    "pt": 1 / 12, "pc": 1.0, "in": 6.0,
+                    "cm": 96 / 2.54 / 16, "mm": 96 / 25.4 / 16,
+                    "ch": 0.5, "ex": 0.5}
+
+
+def _column_count_token(token: str) -> str | None:
+    """One ``column-count`` token reduced: "auto", "1" to
+    "4" (a stated 5-12 clamped to "4"), or None when the
+    token states no count this reader honours — zero, a
+    negative or fractional count, or a huge one is not a
+    column count a book can mean here, and an invalid
+    declaration states nothing, as in a browser."""
+    if token == "auto":
+        return "auto"
+    match = _COLUMN_COUNT_TOKEN.match(token)
+    if match is None:
+        return None
+    count = int(match.group(1))
+    if count < 1 or count > 12:
+        return None
+    return str(min(count, 4))
+
+
+def _column_width_token(token: str) -> str | None:
+    """One ``column-width`` token reduced: "auto", a
+    bucketed "w10"/"w14"/"w18"/"w24" step, or None. The
+    stated length is converted approximately to em and
+    bucketed, never kept; zero, a negative, a percentage
+    (not a length here), or a unitless value states
+    nothing, as in a browser."""
+    if token == "auto":
+        return "auto"
+    match = _COLUMN_WIDTH_TOKEN.match(token)
+    if match is None:
+        return None
+    em = float(match.group(1)) * _COLUMN_WIDTH_EM[match.group(2)]
+    if em <= 0:
+        return None
+    for step, ceiling in ((10, 12), (14, 16), (18, 21)):
+        if em < ceiling:
+            return f"w{step}"
+    return "w24"
+
+
+def _columns_declaration(declarations: str) -> dict:
+    """The column longhands a declaration block states,
+    as {property: (value, important)}: ``column-count``,
+    ``column-width``, and the ``columns`` shorthand
+    (which states both longhands, resetting the one it
+    omits to ``auto``) read in declaration order, the
+    last valid declaration winning within one importance,
+    as in a browser. Only reduced values are kept; an
+    invalid declaration — a huge count, a url, an
+    expression, two counts in the shorthand — states
+    nothing and resets nothing."""
+    found: dict = {}
+    for declaration in declarations[:8192].split(";"):
+        name, sep, value = declaration.partition(":")
+        if not sep:
+            continue
+        name = name.strip().lower()
+        if name not in ("column-count", "column-width",
+                        "columns"):
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        stated: dict = {}
+        if name == "column-count":
+            count = _column_count_token(value)
+            if count is not None:
+                stated["column-count"] = count
+        elif name == "column-width":
+            width = _column_width_token(value)
+            if width is not None:
+                stated["column-width"] = width
+        else:
+            tokens = value.split()
+            if not 1 <= len(tokens) <= 2:
+                continue
+            count = width = None
+            valid = True
+            for token in tokens:
+                as_count = _column_count_token(token)
+                as_width = _column_width_token(token)
+                if token == "auto":
+                    continue  # fills whichever is omitted
+                if as_count is not None and count is None:
+                    count = as_count
+                elif as_width is not None and width is None:
+                    width = as_width
+                else:
+                    valid = False
+                    break
+            if not valid:
+                continue
+            stated["column-count"] = count or "auto"
+            stated["column-width"] = width or "auto"
+        for prop, reduced in stated.items():
+            if important or not found.get(prop, ("", False))[1]:
+                found[prop] = (reduced, important)
+    return found
+
+
+def _columns(style: str | None,
+             rules: list | None = None, tag: str = "",
+             class_attr: str | None = None,
+             element_id: str | None = None) -> str:
+    """An element's stated multi-column layout, reduced
+    to one of _COLUMN_KINDS or "" when it states none
+    this reader honours, under the same cascade as
+    alignment, each longhand cascading on its own (the
+    shorthand having stated both). A stated count of 1
+    is a single column whatever width is also stated,
+    as in a browser; ``auto``/``auto`` likewise. A
+    width alone states as many columns of about that
+    width as fit."""
+    inline = _columns_declaration(style or "")
+    stated = {}
+    for prop in ("column-count", "column-width"):
+        inline_value, inline_important = inline.get(
+            prop, ("", False))
+        sheet, sheet_important = _sheet_value(
+            rules or [], prop, tag, class_attr, element_id)
+        if inline_value and inline_important:
+            stated[prop] = inline_value
+        elif sheet and sheet_important:
+            stated[prop] = sheet
+        else:
+            stated[prop] = inline_value or sheet
+    count = stated["column-count"]
+    width = stated["column-width"]
+    if count in ("2", "3", "4"):
+        if width in ("w10", "w18", "w24"):
+            return count + width
+        return count
+    if count in ("", "auto") and width.startswith("w"):
+        return width
+    return ""
+
+
+def _stamp_columns(blocks: list, kind: str) -> None:
+    """Stamp a container's column kind on each block it
+    holds that no inner container has already stamped —
+    the innermost stated container wins, as the blocks
+    sit in its columns, not the outer one's."""
+    if kind not in _COLUMN_KINDS:
+        return
+    for block in blocks:
+        if (isinstance(block, (EpubParagraph, EpubDetails,
+                               EpubFigure, EpubImage))
+                and not getattr(block, "columns", "")):
+            block.columns = kind
 
 
 def _font_variant_caps(style: str | None,
@@ -3773,6 +3994,10 @@ class EpubCell:
     # keep-together the book states for this cell
     # itself, never CSS text copied from the book.
     break_inside: str = ""
+    # One of _COLUMN_KINDS or "": the multi-column layout
+    # the book states for this cell itself, never CSS
+    # text copied from the book.
+    columns: str = ""
 
     def __post_init__(self) -> None:
         if self.direction not in _DIRECTIONS:
@@ -3786,6 +4011,8 @@ class EpubCell:
             self.text_combine = ""
         if self.break_inside not in _BREAK_INSIDE_VALUES:
             self.break_inside = ""
+        if self.columns not in _COLUMN_KINDS:
+            self.columns = ""
 
 
 class EpubParagraph(str):
@@ -3829,6 +4056,7 @@ class EpubParagraph(str):
     clear: str
     page_break_before: bool
     break_inside: str
+    columns: str
     list_kind: str
     list_value: int | None
     list_new: bool
@@ -3846,7 +4074,8 @@ class EpubParagraph(str):
                 language: str = "", writing_mode: str = "",
                 text_orientation: str = "",
                 text_combine: str = "",
-                break_inside: str = ""):
+                break_inside: str = "",
+                columns: str = ""):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
@@ -3970,6 +4199,16 @@ class EpubParagraph(str):
         paragraph.break_inside = (
             break_inside if break_inside in _BREAK_INSIDE_VALUES
             else "")
+        # One of _COLUMN_KINDS or "": the multi-column
+        # layout of the container this block sits in (or
+        # the block's own), stamped on it so the reader
+        # shows it with its neighbours inside one fixed
+        # multi-column box. One allowlisted kind only,
+        # never CSS text from the book, and it carries
+        # no words, so search and the text cap never
+        # see it.
+        paragraph.columns = (
+            columns if columns in _COLUMN_KINDS else "")
         # A list item also carries which list it sits in and, for
         # an ordered list, the marker number the book counts it
         # as — steps and references lose their meaning flattened
@@ -4030,11 +4269,13 @@ class EpubDetails(str):
     segments: list
     cells: list
     break_inside: str
+    columns: str
 
     def __new__(cls, summary_blocks: list | None = None,
                 blocks: list | None = None,
                 is_open: bool = False,
-                break_inside: str = ""):
+                break_inside: str = "",
+                columns: str = ""):
         summary = [block for block in summary_blocks
                    if isinstance(block, (str, EpubImage))] \
             if isinstance(summary_blocks, (list, tuple)) else []
@@ -4054,6 +4295,12 @@ class EpubDetails(str):
         details.break_inside = (
             break_inside if break_inside in _BREAK_INSIDE_VALUES
             else "")
+        # One of _COLUMN_KINDS or "": the multi-column
+        # layout of a container around the section,
+        # stamped on the group itself; the section's own
+        # stated columns are stamped on its blocks.
+        details.columns = (
+            columns if columns in _COLUMN_KINDS else "")
         details.kind = "details"
         details.segments = []
         details.cells = []
@@ -4078,7 +4325,8 @@ class EpubDetails(str):
 
 def _make_details(summary_blocks: list, blocks: list,
                   is_open: bool = False,
-                  break_inside: str = "") -> EpubDetails | None:
+                  break_inside: str = "",
+                  columns: str = "") -> EpubDetails | None:
     """One extracted section, or None when it is empty: a
     ``<details>`` stating no summary and no content (or only
     scene breaks at its content's edges, which separate
@@ -4090,7 +4338,8 @@ def _make_details(summary_blocks: list, blocks: list,
     content = _normalize_scene_breaks(list(blocks))
     if not summary and not content:
         return None
-    return EpubDetails(summary, content, is_open, break_inside)
+    return EpubDetails(summary, content, is_open, break_inside,
+                       columns)
 
 
 class EpubFigure(str):
@@ -4134,11 +4383,13 @@ class EpubFigure(str):
     segments: list
     cells: list
     break_inside: str
+    columns: str
 
     def __new__(cls, caption_blocks: list | None = None,
                 blocks: list | None = None,
                 caption_at: int = 0,
-                break_inside: str = ""):
+                break_inside: str = "",
+                columns: str = ""):
         caption = [block for block in caption_blocks
                    if isinstance(block, (str, EpubImage))] \
             if isinstance(caption_blocks, (list, tuple)) else []
@@ -4166,6 +4417,12 @@ class EpubFigure(str):
         figure.break_inside = (
             break_inside if break_inside in _BREAK_INSIDE_VALUES
             else "")
+        # One of _COLUMN_KINDS or "": the multi-column
+        # layout of a container around the figure,
+        # stamped on the group itself; the figure's own
+        # stated columns are stamped on its blocks.
+        figure.columns = (
+            columns if columns in _COLUMN_KINDS else "")
         figure.kind = "figure"
         figure.segments = []
         figure.cells = []
@@ -4190,7 +4447,8 @@ class EpubFigure(str):
 
 def _make_figure(caption_blocks: list, blocks: list,
                  caption_at: int = 0,
-                 break_inside: str = "") -> EpubFigure | None:
+                 break_inside: str = "",
+                 columns: str = "") -> EpubFigure | None:
     """One extracted captioned figure, or None when it is
     empty: a ``<figure>`` whose stated caption and content
     are both empty (or only scene breaks at their edges,
@@ -4205,7 +4463,7 @@ def _make_figure(caption_blocks: list, blocks: list,
     if not caption and not before and not after:
         return None
     return EpubFigure(caption, before + after, len(before),
-                      break_inside)
+                      break_inside, columns)
 
 
 def _block_images(blocks: list) -> list:
@@ -4243,7 +4501,8 @@ def _replace_images(blocks: list, vetted_by_raw: dict) -> list:
                                 vetted_by_raw),
                 _replace_images(block.blocks, vetted_by_raw),
                 block.is_open,
-                getattr(block, "break_inside", ""))
+                getattr(block, "break_inside", ""),
+                getattr(block, "columns", ""))
             if made is not None:
                 kept.append(made)
         elif isinstance(block, EpubFigure):
@@ -4256,7 +4515,8 @@ def _replace_images(blocks: list, vetted_by_raw: dict) -> list:
                     block.blocks[block.caption_at:],
                     vetted_by_raw),
                 len(before),
-                getattr(block, "break_inside", ""))
+                getattr(block, "break_inside", ""),
+                getattr(block, "columns", ""))
             if made is not None:
                 kept.append(made)
         else:
@@ -4346,7 +4606,8 @@ def _normalize_scene_breaks(blocks: list,
             # (only edge breaks) is empty and drops out.
             block = _make_details(
                 block.summary_blocks, block.blocks, block.is_open,
-                getattr(block, "break_inside", ""))
+                getattr(block, "break_inside", ""),
+                getattr(block, "columns", ""))
             if block is None:
                 continue
         elif isinstance(block, EpubFigure):
@@ -4355,7 +4616,8 @@ def _normalize_scene_breaks(blocks: list,
             block = _make_figure(
                 block.caption_blocks, block.blocks,
                 block.caption_at,
-                getattr(block, "break_inside", ""))
+                getattr(block, "break_inside", ""),
+                getattr(block, "columns", ""))
             if block is None:
                 continue
         if _is_scene_break(block) and (
@@ -5113,7 +5375,7 @@ def _row_blocks(raw_cells: list, images: list,
     sit inside the rendered table cell without breaking the row,
     so it follows the row in the flow, where the reader shows it
     as a figure). ``raw_cells`` is ``(header, runs, colspan,
-    rowspan, direction, break_inside)`` tuples, and
+    rowspan, direction, break_inside, columns)`` tuples, and
     ``break_inside`` is the keep-together stated for the
     row itself (its own, or its table's, section's, or a
     container's carried to it). Empty cells keep their place; a row of only
@@ -5128,19 +5390,20 @@ def _row_blocks(raw_cells: list, images: list,
         head = raw_cells[:MAX_CELLS_PER_ROW - 1]
         excess = raw_cells[MAX_CELLS_PER_ROW - 1:]
         merged_runs: list = []
-        for position, (_, runs, _, _, _, _) in enumerate(excess):
+        for position, (_, runs, _, _, _, _, _) in enumerate(excess):
             if position:
                 merged_runs.append((" | ", None, frozenset()))
             merged_runs.extend(runs)
         raw_cells = head + [(
             excess[0][0], merged_runs,
             min(MAX_COLSPAN, sum(cell[2] for cell in excess)),
-            excess[0][3], excess[0][4], excess[0][5])]
+            excess[0][3], excess[0][4], excess[0][5],
+            excess[0][6])]
     cells = []
     used = 0
     for position, (header, runs, colspan, rowspan,
-                   direction,
-                   cell_break_inside) in enumerate(raw_cells):
+                   direction, cell_break_inside,
+                   cell_columns) in enumerate(raw_cells):
         # Reserve one column for every cell still to come, so
         # the grid never exceeds the cap and no cell vanishes.
         room = MAX_CELLS_PER_ROW - used - (
@@ -5163,6 +5426,7 @@ def _row_blocks(raw_cells: list, images: list,
             text_combine=(paragraph.text_combine
                           if paragraph else ""),
             break_inside=cell_break_inside,
+            columns=cell_columns,
         ))
     if not any(cell.text for cell in cells):
         return list(images)
@@ -5539,8 +5803,9 @@ def _row_cells_xml(tr, images: list,
                    rules: list | None = None,
                    visible: bool = True) -> list:
     """A ``tr`` element's ``(header, runs, colspan, rowspan,
-    direction, break_inside)`` cells, the last the
-    keep-together stated for the cell itself. Words sitting
+    direction, break_inside, columns)`` cells, the last
+    two the keep-together and multi-column layout stated
+    for the cell itself. Words sitting
     in the row outside any cell become a plain cell of their own
     where they sit, so nothing is lost and the columns after
     them stay put."""
@@ -5569,7 +5834,7 @@ def _row_cells_xml(tr, images: list,
     def flush_stray() -> None:
         if _clean_text("".join(raw for raw, _, _ in stray)):
             cells.append((False, list(stray), 1, 1,
-                          _stated_direction(emphasis), ""))
+                          _stated_direction(emphasis), "", ""))
         stray.clear()
 
     if tr.text and visible:
@@ -5597,13 +5862,18 @@ def _row_cells_xml(tr, images: list,
                           _break_inside(
                               child.get("style"), rules, tag,
                               child.get("class"),
+                              child.get("id")),
+                          _columns(
+                              child.get("style"), rules, tag,
+                              child.get("class"),
                               child.get("id"))))
         elif tag == "table":
             flush_stray()
             cells.append((False,
                           _nested_table_runs(child, images, None,
                                              emphasis, rules, visible),
-                          1, 1, _stated_direction(emphasis), ""))
+                          1, 1, _stated_direction(emphasis), "",
+                          ""))
         elif tag in _SKIP_TAGS:
             pass
         elif tag in ("img", "image"):
@@ -5724,7 +5994,11 @@ def _table_parts_xml(table,
                                   carried, _break_inside(
                                       child.get("style"), rules,
                                       tag, child.get("class"),
-                                      child.get("id")))))
+                                      child.get("id"))),
+                              _columns(
+                                  child.get("style"), rules,
+                                  tag, child.get("class"),
+                                  child.get("id"))))
             elif tag in ("thead", "tbody", "tfoot", "table"):
                 walk(child, current, visible, carried)
             elif tag == "tr":
@@ -5758,6 +6032,11 @@ def _table_parts_xml(table,
                                                     child.get("class"),
                                                     child.get("id")))),
                                         _break_inside(
+                                            child.get("style"),
+                                            rules, tag,
+                                            child.get("class"),
+                                            child.get("id")),
+                                        _columns(
                                             child.get("style"),
                                             rules, tag,
                                             child.get("class"),
@@ -5809,10 +6088,10 @@ def _nested_table_runs(table, images: list, href,
         else:
             if not any(_clean_text(
                     "".join(raw for raw, _, _ in cell_runs))
-                       for _, cell_runs, _, _, _, _ in payload):
+                       for _, cell_runs, _, _, _, _, _ in payload):
                 continue  # an all-empty inner row says nothing
             part_runs = []
-            for position, (_, cell_runs, _, _, _, _) in enumerate(payload):
+            for position, (_, cell_runs, _, _, _, _, _) in enumerate(payload):
                 if position:
                     part_runs.append((" | ", href, emphasis))
                 part_runs.extend(cell_runs)
@@ -5869,6 +6148,12 @@ def _table_blocks_xml(table,
                 payload, direction=rest[0] if rest else "",
                 break_inside=rest[1] if len(rest) > 1 else "")
             if paragraph is not None:
+                # The caption's own stated columns ride
+                # its paragraph; a container around the
+                # table stamps it only if it stated none.
+                _stamp_columns(
+                    [paragraph],
+                    rest[2] if len(rest) > 2 else "")
                 blocks.append(paragraph)
             blocks.extend(images)
         else:
@@ -5921,6 +6206,31 @@ def _blocks_from_xml(root: ElementTree.Element,
             shaded, bordered, visible, details_depth,
             figure_depth, clear_holder, page_break_holder,
             break_inside)
+        # A stated multi-column layout applies to this
+        # container (see _COLUMN_KINDS): its kind is
+        # stamped on the blocks it holds that no inner
+        # container has stamped. A figure's or section's
+        # own kind is stamped on the blocks inside the
+        # group, whose content flows in its columns; a
+        # container around the group stamps the group
+        # itself the same way when it returns there.
+        if tag in _COLUMN_TAGS and not _element_hidden(
+                element, rules):
+            kind = _columns(element.get("style"), rules, tag,
+                            element.get("class"),
+                            element.get("id"))
+            if kind:
+                if (tag == "figure" and len(blocks) == 1
+                        and isinstance(blocks[0], EpubFigure)):
+                    _stamp_columns(blocks[0].ordered_blocks,
+                                   kind)
+                elif (tag == "details" and len(blocks) == 1
+                        and isinstance(blocks[0], EpubDetails)):
+                    _stamp_columns(
+                        [*blocks[0].summary_blocks,
+                         *blocks[0].blocks], kind)
+                else:
+                    _stamp_columns(blocks, kind)
         if after:
             page_break_holder[0] = True
         return blocks
@@ -6356,6 +6666,18 @@ def _blocks_from_xml(root: ElementTree.Element,
                         if child_tag in _BREAK_INSIDE_TAGS
                         and not _element_hidden(child, rules)
                         else "")
+                    # A multi-column layout this container
+                    # states is noted the same way: its own
+                    # words flush as their own block stamped
+                    # with its kind, so the words around it
+                    # do not.
+                    child_columns = (
+                        _columns(child.get("style"), rules,
+                                 child_tag, child.get("class"),
+                                 child.get("id"))
+                        if child_tag in _COLUMN_TAGS
+                        and not _element_hidden(child, rules)
+                        else "")
                     # A page break this container states is
                     # noted the same way: ``break-before``
                     # pending for its own words (or the next
@@ -6379,7 +6701,7 @@ def _blocks_from_xml(root: ElementTree.Element,
                             child.get("class"), child.get("id"),
                             "after") == "page")
                     if (stated in _CLEAR_VALUES or break_before
-                            or child_break_inside):
+                            or child_break_inside or child_columns):
                         _flush_flow(
                             buffer, blocks, content_context,
                             align, None,
@@ -6397,9 +6719,10 @@ def _blocks_from_xml(root: ElementTree.Element,
                                 clear_holder[0], stated)
                         if break_before:
                             page_break_holder[0] = True
+                    columns_at = len(blocks)
                     _inline_flow(child, buffer, emphasis=emphasis,
                                  rules=rules, visible=visible)
-                    if break_after or child_break_inside:
+                    if break_after or child_break_inside or child_columns:
                         _flush_flow(
                             buffer, blocks, content_context,
                             align, None,
@@ -6413,6 +6736,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                             text_combine=_stated_text_combine(emphasis),
                             break_inside=_union_break_inside(
                                 break_inside, child_break_inside))
+                        _stamp_columns(blocks[columns_at:],
+                                       child_columns)
                         if break_after:
                             page_break_holder[0] = True
                 if visible:
@@ -6591,6 +6916,18 @@ def _blocks_from_xml(root: ElementTree.Element,
                     if child_tag in _BREAK_INSIDE_TAGS
                     and not _element_hidden(child, rules)
                     else "")
+                # A multi-column layout this container
+                # states is noted the same way: its own
+                # words flush as their own block stamped
+                # with its kind, so the words around it
+                # do not.
+                child_columns = (
+                    _columns(child.get("style"), rules,
+                             child_tag, child.get("class"),
+                             child.get("id"))
+                    if child_tag in _COLUMN_TAGS
+                    and not _element_hidden(child, rules)
+                    else "")
                 # A page break this container states is
                 # noted the same way (see the group loop
                 # above).
@@ -6611,7 +6948,7 @@ def _blocks_from_xml(root: ElementTree.Element,
                         child.get("class"), child.get("id"),
                         "after") == "page")
                 if (stated in _CLEAR_VALUES or break_before
-                        or child_break_inside):
+                        or child_break_inside or child_columns):
                     _flush_flow(
                         buffer, blocks, context, align,
                         pending if context == "li" else None,
@@ -6629,9 +6966,10 @@ def _blocks_from_xml(root: ElementTree.Element,
                             clear_holder[0], stated)
                     if break_before:
                         page_break_holder[0] = True
+                columns_at = len(blocks)
                 _inline_flow(child, buffer, emphasis=emphasis,
                              rules=rules, visible=visible)
-                if break_after or child_break_inside:
+                if break_after or child_break_inside or child_columns:
                     _flush_flow(
                         buffer, blocks, context, align,
                         pending if context == "li" else None,
@@ -6645,6 +6983,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         text_combine=_stated_text_combine(emphasis),
                         break_inside=_union_break_inside(
                             break_inside, child_break_inside))
+                    _stamp_columns(blocks[columns_at:],
+                                   child_columns)
                     if break_after:
                         page_break_holder[0] = True
             if visible:
@@ -6872,12 +7212,12 @@ class _TextHTMLParser(HTMLParser):
         # (tag, align, pending, direction, indent, white_space,
         # line_height, inset, shaded, bordered, language,
         # writing_mode, text_orientation, text_combine,
-        # break_inside), outermost first
+        # break_inside, columns), outermost first
         self._block_stack: list = []
         # [kind, next value, step, new, style, direction, inset,
         # shaded, bordered, language, writing_mode,
-        # text_orientation, text_combine, break_inside]
-        # per list
+        # text_orientation, text_combine, break_inside,
+        # columns, block depth when opened] per list
         self._list_stack: list = []
         # The html/body elements' attributes, for a direction
         # stated there (``<html dir="rtl">``): read lazily, so
@@ -6891,6 +7231,7 @@ class _TextHTMLParser(HTMLParser):
         self._caption_text_orientation = ""
         self._caption_text_combine = ""
         self._caption_break_inside = ""
+        self._caption_columns = ""
         # Open tables, outermost first. Each context holds the row
         # and cell being read (``cell`` is [header, runs, colspan,
         # rowspan]), images
@@ -6957,7 +7298,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -6974,7 +7315,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -7000,7 +7341,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -7203,7 +7544,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -7233,7 +7574,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -7260,7 +7601,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -7362,6 +7703,53 @@ class _TextHTMLParser(HTMLParser):
             if len(entry) > 14:
                 value = _union_break_inside(value, entry[14])
         return value
+
+    def _stated_columns(self, tag: str, values: dict) -> str:
+        # One element's own stated multi-column layout,
+        # or "" for an element whose stated value is not
+        # read (inline, a row or row group, the chapter's
+        # html/body).
+        if tag not in _COLUMN_TAGS:
+            return ""
+        return _columns(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _effective_columns(self, boundary: int = -1) -> str:
+        # The innermost stated multi-column container
+        # open here, as in the XML path: column
+        # properties do not inherit, so the blocks inside
+        # sit in that container's columns and a nested
+        # single-column statement does not undo it.
+        # ``boundary`` is the block-stack index of a
+        # figure/section element whose inner blocks are
+        # being stamped: containers outside it stamp the
+        # group itself, not its blocks, so only it and
+        # what opened inside it count here. A list or
+        # table opened after ``depth`` block entries sits
+        # between entry depth-1 and depth.
+        best_kind = ""
+        best_position = None
+        candidates = [
+            (index, entry[15])
+            for index, entry in enumerate(self._block_stack)
+            if len(entry) > 15]
+        candidates.extend(
+            (ctx[15] - 0.5, ctx[14])
+            for ctx in self._list_stack if len(ctx) > 15)
+        candidates.extend(
+            (context.get("columns_depth", 0) - 0.5,
+             context.get("columns", ""))
+            for context in self._tables
+            if not context.get("flatten"))
+        for position, kind in candidates:
+            if (kind in _COLUMN_KINDS
+                    and position >= boundary
+                    and (best_position is None
+                         or position > best_position)):
+                best_kind = kind
+                best_position = position
+        return best_kind
 
     def _current_emphasis(self) -> frozenset:
         """The emphasis/position open elements state, in order:
@@ -7672,6 +8060,8 @@ class _TextHTMLParser(HTMLParser):
         made = _make_details(frame["summary_blocks"],
                              frame["blocks"], frame["is_open"],
                              frame.get("break_inside", ""))
+        if made is not None and not made.columns:
+            made.columns = frame.get("columns", "")
         if made is not None:
             self._append_block(made, from_close=True)
 
@@ -7688,6 +8078,8 @@ class _TextHTMLParser(HTMLParser):
         made = _make_figure(frame["caption_blocks"],
                             frame["blocks"], frame["caption_at"],
                             frame.get("break_inside", ""))
+        if made is not None and not made.columns:
+            made.columns = frame.get("columns", "")
         if made is not None:
             self._append_block(made, from_close=True)
 
@@ -7744,6 +8136,22 @@ class _TextHTMLParser(HTMLParser):
         if not from_close:
             self._close_orphaned_groups()
         frame = self._group_target()
+        if not from_close and not getattr(block, "columns", ""):
+            # Stamp the innermost stated multi-column
+            # container's kind on the block, as the XML
+            # path stamps a container's blocks; inside a
+            # figure/section only that group and what
+            # opened inside it count, a container around
+            # the group stamping the group itself when it
+            # closes. A block already stamped (a caption
+            # stating its own) keeps its kind.
+            kind = self._effective_columns(
+                frame["block_depth"] - 1
+                if frame is not None else -1)
+            if kind and isinstance(
+                    block, (EpubParagraph, EpubDetails,
+                            EpubFigure, EpubImage)):
+                block.columns = kind
         if frame is not None:
             if frame["group"] == "details" and frame["in_summary"]:
                 frame["summary_blocks"].append(block)
@@ -7968,7 +8376,8 @@ class _TextHTMLParser(HTMLParser):
             self._entry_writing_mode(tag, values),
             self._entry_text_orientation(tag, values),
             self._entry_text_combine(tag, values),
-            self._stated_break_inside(tag, values)))
+            self._stated_break_inside(tag, values),
+            self._stated_columns(tag, values)))
 
     def _flush(self, kind: str | None = None,
                direction: str | None = None,
@@ -7976,13 +8385,14 @@ class _TextHTMLParser(HTMLParser):
                writing_mode: str | None = None,
                text_orientation: str | None = None,
                text_combine: str | None = None,
-               break_inside: str | None = None) -> None:
+               break_inside: str | None = None,
+               columns: str = "") -> None:
         effective = kind or self._effective_kind()
         list_info: tuple = ()
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -8035,6 +8445,10 @@ class _TextHTMLParser(HTMLParser):
             # pending now, for the next text block.
             self._deferred_page_break_after = False
             self._pending_page_break = True
+        if paragraph is not None and columns in _COLUMN_KINDS:
+            # A caption stating its own columns keeps
+            # them over its table's or a container's.
+            paragraph.columns = columns
         if paragraph is not None and pending is not None:
             pending[2] = True
         self._buffer = []
@@ -8053,12 +8467,12 @@ class _TextHTMLParser(HTMLParser):
     def _close_cell(self, context) -> None:
         if context["cell"] is not None:
             (header, runs, colspan, rowspan, direction,
-             cell_break_inside) = context["cell"]
+             cell_break_inside, cell_columns) = context["cell"]
             if context["row"] is None:
                 context["row"] = []
             context["row"].append(
                 (header, runs, colspan, rowspan, direction,
-                 cell_break_inside))
+                 cell_break_inside, cell_columns))
             context["cell"] = None
 
     def _flatten_target(self, context):
@@ -8080,10 +8494,10 @@ class _TextHTMLParser(HTMLParser):
             if target is not None:
                 if any(_clean_text(
                         "".join(raw for raw, _, _ in runs))
-                       for _, runs, _, _, _, _ in cells):
+                       for _, runs, _, _, _, _, _ in cells):
                     if context["flattened"]:
                         target.append(("; ", None, frozenset()))
-                    for position, (_, runs, _, _, _, _) in enumerate(
+                    for position, (_, runs, _, _, _, _, _) in enumerate(
                             cells):
                         if position:
                             target.append((" | ", None, frozenset()))
@@ -8145,7 +8559,8 @@ class _TextHTMLParser(HTMLParser):
                    writing_mode: str = "",
                    text_orientation: str = "",
                    text_combine: str = "",
-                   break_inside: str = ""):
+                   break_inside: str = "",
+                   columns: str = ""):
         outer = self._tables[-1] if self._tables else None
         flatten = bool(outer and (outer["cell"] is not None
                                   or outer["caption_runs"] is not None))
@@ -8209,6 +8624,8 @@ class _TextHTMLParser(HTMLParser):
             "section_break_inside": "",
             "row_break_inside": "",
             "caption_break_inside": "",
+            "columns": columns,
+            "columns_depth": len(self._block_stack),
         }
         self._tables.append(context)
         return context
@@ -8280,6 +8697,7 @@ class _TextHTMLParser(HTMLParser):
             values.get("class"), values.get("id"))
         stated_break_inside = self._stated_break_inside(
             tag, values)
+        stated_columns = self._stated_columns(tag, values)
         if tag == "table":
             if (self._tables and self._tables[-1]["implicit"]
                     and self._tables[-1]["row"] is None
@@ -8291,7 +8709,8 @@ class _TextHTMLParser(HTMLParser):
                 writing_mode=stated_writing_mode,
                 text_orientation=stated_text_orientation,
                 text_combine=stated_text_combine,
-                break_inside=stated_break_inside)
+                break_inside=stated_break_inside,
+                columns=stated_columns)
             return
         if tag in ("col", "colgroup"):
             return
@@ -8349,6 +8768,7 @@ class _TextHTMLParser(HTMLParser):
                         if self._tables
                         else self._effective_break_inside(),
                         stated_break_inside))
+                self._caption_columns = stated_columns
             return
         if self._caption_depth or (
                 self._tables
@@ -8425,7 +8845,7 @@ class _TextHTMLParser(HTMLParser):
                 _span(values.get("rowspan"), MAX_ROWSPAN),
                 stated or context["row_direction"]
                 or context["direction"],
-                stated_break_inside]
+                stated_break_inside, stated_columns]
             context["cell_language"] = (
                 stated_language or context["row_language"]
                 or context["language"])
@@ -8469,13 +8889,15 @@ class _TextHTMLParser(HTMLParser):
                             self._caption_writing_mode,
                             self._caption_text_orientation,
                             self._caption_text_combine,
-                            self._caption_break_inside)
+                            self._caption_break_inside,
+                            self._caption_columns)
                 self._caption_direction = ""
                 self._caption_language = ""
                 self._caption_writing_mode = ""
                 self._caption_text_orientation = ""
                 self._caption_text_combine = ""
                 self._caption_break_inside = ""
+                self._caption_columns = ""
         elif tag in ("thead", "tbody", "tfoot", "tr"):
             if self._tables:
                 self._emit_row(self._tables[-1])
@@ -8856,6 +9278,7 @@ class _TextHTMLParser(HTMLParser):
                     self._block_stack.pop()
                 ancestor = (self._block_stack[-1]
                             if self._block_stack else None)
+                outer_columns = self._effective_columns()
                 self._push_block_entry(tag, values)
                 self._push_emphasis(tag, values)
                 if tag == "details":
@@ -8864,6 +9287,7 @@ class _TextHTMLParser(HTMLParser):
                         if not frame["flatten"])
                     self._details_stack.append({
                         "group": "details",
+                        "columns": outer_columns,
                         "break_inside":
                             self._effective_break_inside(),
                         "seq": self._next_group_seq(),
@@ -8922,6 +9346,7 @@ class _TextHTMLParser(HTMLParser):
                     self._block_stack.pop()
                 ancestor = (self._block_stack[-1]
                             if self._block_stack else None)
+                outer_columns = self._effective_columns()
                 self._push_block_entry(tag, values)
                 self._push_emphasis(tag, values)
                 if tag == "figure":
@@ -8930,6 +9355,7 @@ class _TextHTMLParser(HTMLParser):
                         if not frame["flatten"])
                     self._figure_stack.append({
                         "group": "figure",
+                        "columns": outer_columns,
                         "break_inside":
                             self._effective_break_inside(),
                         "seq": self._next_group_seq(),
@@ -9005,7 +9431,8 @@ class _TextHTMLParser(HTMLParser):
                 self._entry_writing_mode(tag, values),
                 self._entry_text_orientation(tag, values),
                 self._entry_text_combine(tag, values),
-                self._stated_break_inside(tag, values)))
+                self._stated_break_inside(tag, values),
+                self._stated_columns(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
                 and not self._tables:
@@ -9065,7 +9492,10 @@ class _TextHTMLParser(HTMLParser):
                                              values.get("id"))
                                          or self._effective_text_combine(),
                                          self._stated_break_inside(
-                                             tag, values)])
+                                             tag, values),
+                                         self._stated_columns(
+                                             tag, values),
+                                         len(self._block_stack)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
                                          _list_style(
@@ -9108,7 +9538,10 @@ class _TextHTMLParser(HTMLParser):
                                              values.get("id"))
                                          or self._effective_text_combine(),
                                          self._stated_break_inside(
-                                             tag, values)])
+                                             tag, values),
+                                         self._stated_columns(
+                                             tag, values),
+                                         len(self._block_stack)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
             self._emphasis_stack = []
@@ -9143,7 +9576,8 @@ class _TextHTMLParser(HTMLParser):
                 self._entry_writing_mode(tag, values),
                 self._entry_text_orientation(tag, values),
                 self._entry_text_combine(tag, values),
-                self._stated_break_inside(tag, values)))
+                self._stated_break_inside(tag, values),
+                self._stated_columns(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
                      "dl"):
@@ -9778,7 +10212,8 @@ def extract_epub_text(data: bytes) -> EpubText:
                 if image.inline_svg is not None:
                     vetted_image = EpubImage(
                         image_count, "", image.alt, "image/svg+xml",
-                        image.inline_svg)
+                        image.inline_svg,
+                        getattr(image, "columns", ""))
                     vetted.append(vetted_image)
                     vetted_by_raw[id(image)] = vetted_image
                     image_count += 1
@@ -9794,7 +10229,8 @@ def extract_epub_text(data: bytes) -> EpubText:
                 if declared and declared != media_type:
                     continue
                 vetted_image = EpubImage(
-                    image_count, target, image.alt, media_type)
+                    image_count, target, image.alt, media_type,
+                    columns=getattr(image, "columns", ""))
                 vetted.append(vetted_image)
                 vetted_by_raw[id(image)] = vetted_image
                 image_count += 1

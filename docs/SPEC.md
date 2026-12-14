@@ -661,6 +661,34 @@ reader has no container box, so a container's value is
 carried to each block inside it and each block is kept
 whole, though a break between two blocks of a
 multi-block container can still fall there), a stated
+CSS multi-column layout (``column-count`` of 2, 3, or 4
+— a stated 5-12 clamped to 4 — ``column-width``
+converted approximately to em and bucketed to a few
+fixed steps, and the ``columns`` shorthand stating
+both, inline or stylesheet class under the same
+cascade, each longhand cascading on its own and the
+shorthand resetting the longhand it omits; reduced to
+one allowlisted kind on each block, image, group, or
+cell, no CSS text from the book kept; consecutive
+blocks of one kind shown inside one fixed multi-column
+box with one fixed gap and the stated width step — or
+a fixed least width for a count alone — as the least
+width a column may take, so a narrow screen gives way
+to fewer, wider columns; column properties do not
+inherit, they apply to the block container, so a
+container's kind is stamped on each block it holds,
+the innermost stated container winning and a nested
+``1``/``auto`` not undoing an enclosing container's
+columns, a figure's or section's own kind stamped on
+its blocks and a container around it stamping the
+group, a cell's own kind shown on the cell; a stated
+``1``/``auto`` stated, not absent, resetting a
+stylesheet value on the same element; huge, negative,
+fractional, percentage, expression, url, and
+vendor-prefixed values, a value on an inline element,
+a row or row group, a block inside a cell, or the
+chapter's html/body, and ``column-gap``/
+``column-rule``/``column-span`` are not read), a stated
 CSS ``font-stretch`` (inline or stylesheet class under the
 same cascade; a condensed keyword or a percentage below
 normal width carried as ``condensed``, an expanded
