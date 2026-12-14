@@ -1,4 +1,4 @@
-"""Reader display settings: size, typeface, spacing, theme, width.
+"""Reader display settings: size, typeface, spacing, theme, width, alignment.
 
 Reading comfort is personal and local only, like reading progress:
 the choice lives in ``display.json`` beside the node's other state
@@ -17,8 +17,8 @@ a value that is not an allowlisted word — falls back to the
 defaults whole; a half-valid file is not half-applied. The
 exceptions are files written before a setting existed, holding
 exactly the older fields — two fields from before line spacing,
-three from before the theme, four from before the reading width:
-they load with the defaults for the
+three from before the theme, four from before the reading width,
+five from before text alignment: they load with the defaults for the
 settings they predate, because refusing them would silently
 discard a choice the reader already made. Those legacy shapes
 are exact field sets too, not a general licence to omit fields —
@@ -37,10 +37,13 @@ somewhere else; if saving fails, the in-memory settings roll back
 to match what is still on disk.
 
 Honest limits: the setting styles the reader's own chrome and the
-text it extracts; sizes, colors, and line spacing a book states
-for itself remain the book's (a stated leading is an inline style
-on that block, which wins over the spacing inherited from the
-page). The chosen spacing also applies when printing, like the
+text it extracts; sizes, colors, line spacing, and alignment a
+book states for itself remain the book's (a stated leading or
+alignment is an inline style on that block, which wins over the
+value inherited from the page). Alignment applies to the reading
+text only, not the chrome around it, and preformatted text (a
+plain-text work) stays left-aligned either way. The chosen
+spacing and alignment also apply when printing, like the
 text size; the theme and the reading width do not — print stays
 black on white at the paper's own width whatever is chosen, so a
 dark page never reaches paper and a narrow column never wastes it.
@@ -63,24 +66,33 @@ TYPEFACES = ("serif", "sans")
 LINE_SPACINGS = ("compact", "default", "relaxed")
 THEMES = ("system", "light", "dark")
 READING_WIDTHS = ("narrow", "default", "wide")
+ALIGNMENTS = ("left", "justified")
 DEFAULT_TEXT_SIZE = "default"
 DEFAULT_TYPEFACE = "serif"
 DEFAULT_LINE_SPACING = "default"
 DEFAULT_THEME = "system"
 DEFAULT_READING_WIDTH = "default"
+# Left is the appearance the reader always had; justified is the
+# opt-in, book-like alternative.
+DEFAULT_ALIGNMENT = "left"
 # Two short words and their field names are a few dozen bytes;
 # anything larger was not written by this module and is refused
 # unread.
 MAX_FILE_BYTES = 64 * 1024
 FILENAME = "display.json"
 _FIELDS = frozenset(
-    {"text_size", "typeface", "line_spacing", "theme", "width"})
-# The exact shapes written before line spacing, before the theme,
-# and before the reading width existed; see above.
+    {"text_size", "typeface", "line_spacing", "theme", "width",
+     "alignment"})
+# The exact shapes written before text alignment, before the
+# reading width, before the theme, and before line spacing
+# existed; see above.
 _LEGACY_FIELDS = frozenset(
+    {"text_size", "typeface", "line_spacing", "theme", "width"})
+_OLDER_FIELDS = frozenset(
     {"text_size", "typeface", "line_spacing", "theme"})
-_OLDER_FIELDS = frozenset({"text_size", "typeface", "line_spacing"})
-_OLDER_LEGACY_FIELDS = frozenset({"text_size", "typeface"})
+_OLDER_LEGACY_FIELDS = frozenset(
+    {"text_size", "typeface", "line_spacing"})
+_OLDEST_FIELDS = frozenset({"text_size", "typeface"})
 
 
 class DisplaySettings:
@@ -93,6 +105,7 @@ class DisplaySettings:
         self.line_spacing = DEFAULT_LINE_SPACING
         self.theme = DEFAULT_THEME
         self.width = DEFAULT_READING_WIDTH
+        self.alignment = DEFAULT_ALIGNMENT
         if self.path:
             self._load()
 
@@ -112,7 +125,7 @@ class DisplaySettings:
             return
         if not isinstance(data, dict) or set(data) not in (
                 _FIELDS, _LEGACY_FIELDS, _OLDER_FIELDS,
-                _OLDER_LEGACY_FIELDS):
+                _OLDER_LEGACY_FIELDS, _OLDEST_FIELDS):
             return
         text_size = data["text_size"]
         typeface = data["typeface"]
@@ -120,19 +133,22 @@ class DisplaySettings:
         line_spacing = data.get("line_spacing", DEFAULT_LINE_SPACING)
         theme = data.get("theme", DEFAULT_THEME)
         width = data.get("width", DEFAULT_READING_WIDTH)
+        alignment = data.get("alignment", DEFAULT_ALIGNMENT)
         # Exact allowlist words only. Membership in a tuple of
         # strings also refuses non-strings, so no file value can
         # reach a class name or a stylesheet.
         if (text_size not in TEXT_SIZES or typeface not in TYPEFACES
                 or line_spacing not in LINE_SPACINGS
                 or theme not in THEMES
-                or width not in READING_WIDTHS):
+                or width not in READING_WIDTHS
+                or alignment not in ALIGNMENTS):
             return
         self.text_size = text_size
         self.typeface = typeface
         self.line_spacing = line_spacing
         self.theme = theme
         self.width = width
+        self.alignment = alignment
 
     def _save(self) -> None:
         if not self.path:
@@ -141,7 +157,7 @@ class DisplaySettings:
         payload = json.dumps(
             {"text_size": self.text_size, "typeface": self.typeface,
              "line_spacing": self.line_spacing, "theme": self.theme,
-             "width": self.width},
+             "width": self.width, "alignment": self.alignment},
             ensure_ascii=False, indent=1,
         )
         # Write-then-replace so a crash mid-save cannot truncate
@@ -173,13 +189,14 @@ class DisplaySettings:
         """
         return (f"text-{self.text_size} font-{self.typeface} "
                 f"spacing-{self.line_spacing} theme-{self.theme} "
-                f"width-{self.width}")
+                f"width-{self.width} align-{self.alignment}")
 
     def set(self, text_size: str, typeface: str,
-            line_spacing: str, theme: str, width: str) -> None:
+            line_spacing: str, theme: str, width: str,
+            alignment: str) -> None:
         """Record new settings. Raises ValueError off the allowlists.
 
-        All five are required, so no caller can silently reset a
+        All six are required, so no caller can silently reset a
         choice it did not mean to touch.
         """
         if text_size not in TEXT_SIZES:
@@ -193,18 +210,24 @@ class DisplaySettings:
             raise ValueError(f"theme must be one of {THEMES}")
         if width not in READING_WIDTHS:
             raise ValueError(f"width must be one of {READING_WIDTHS}")
+        if alignment not in ALIGNMENTS:
+            raise ValueError(
+                f"alignment must be one of {ALIGNMENTS}")
         previous = (self.text_size, self.typeface,
-                    self.line_spacing, self.theme, self.width)
+                    self.line_spacing, self.theme, self.width,
+                    self.alignment)
         self.text_size = text_size
         self.typeface = typeface
         self.line_spacing = line_spacing
         self.theme = theme
         self.width = width
+        self.alignment = alignment
         try:
             self._save()
         except BaseException:
             # Disk still holds the old settings; memory must not
             # claim a choice a restart would silently lose.
             (self.text_size, self.typeface,
-             self.line_spacing, self.theme, self.width) = previous
+             self.line_spacing, self.theme, self.width,
+             self.alignment) = previous
             raise

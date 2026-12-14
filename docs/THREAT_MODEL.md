@@ -276,13 +276,16 @@ says plainly which is which.
   the shelf directory can still replace `reading.json` outright —
   they can also replace the shelf — so the file is trusted exactly
   as far as the directory is. Display settings (`display.json`:
-  text size, typeface, line spacing, theme, and reading width) get the same
+  text size, typeface, line spacing, theme, reading width, and
+  text alignment) get the same
   treatment: personal, local, never synced or bundled, loaded as
   hostile input — size-capped, exactly the written fields holding
   allowlisted words or the defaults whole (a file from before line
-  spacing, holding exactly the two older fields, or from before
-  the theme, holding exactly three, loads with the defaults it
-  predates; any other omission or extra field falls back whole),
+  spacing, holding exactly the two older fields, from before the
+  theme, holding exactly three, from before the reading width,
+  holding exactly four, or from before text alignment, holding
+  exactly five, loads with the defaults it predates; any other
+  omission or extra field falls back whole),
   so a planted value shaped like CSS is refused as a word
   and never reaches the stylesheet — saved owner-only
   through an exclusively created temporary file, and changing them

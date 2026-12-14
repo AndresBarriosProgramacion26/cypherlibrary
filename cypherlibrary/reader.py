@@ -53,6 +53,7 @@ from urllib.parse import parse_qs, quote, urlparse
 
 from .catalog import CatalogRecord, Collection
 from .display import (
+    ALIGNMENTS,
     LINE_SPACINGS,
     READING_WIDTHS,
     TEXT_SIZES,
@@ -131,6 +132,10 @@ body.spacing-compact{line-height:1.35}
 body.spacing-relaxed{line-height:1.85}
 body.width-narrow{max-width:36rem}
 body.width-wide{max-width:60rem}
+body.align-left article,body.align-left .sample{text-align:left}
+body.align-justified article,body.align-justified .sample{
+text-align:justify}
+body.align-justified article pre{text-align:left}
 .work{border-bottom:1px solid var(--rule);padding:.6rem 0}
 .badge{font-size:.8rem;border:1px solid var(--badge);border-radius:.6rem;padding:.05rem .5rem}
 .meta{color:var(--muted);font-size:.92rem} pre{white-space:pre-wrap;word-wrap:break-word;
@@ -1401,6 +1406,11 @@ _WIDTH_LABELS = {
     "wide": "Wide",
 }
 
+_ALIGNMENT_LABELS = {
+    "left": "Left",
+    "justified": "Justified",
+}
+
 
 class Reader:
     """Renders pages from one node. Split from the HTTP handler so the
@@ -1409,7 +1419,8 @@ class Reader:
 
     Reading progress/bookmarks live in a :class:`ReadingState` beside
     the node (``reading.json``) and display settings (text size,
-    typeface, line spacing, theme, reading width) in a :class:`DisplaySettings`
+    typeface, line spacing, theme, reading width, text alignment)
+    in a :class:`DisplaySettings`
     beside it
     (``display.json``) — personal, local, never synced. The
     state-changing routes (``POST /progress/<work>`` and
@@ -1556,12 +1567,14 @@ class Reader:
             "<p>Status, percent, and bookmark notes are kept only on "
             "this machine and are never synced or shared.</p>"
             "<h2>Display</h2>"
-            "<p>Text size, typeface, line spacing, theme, and reading width are "
+            "<p>Text size, typeface, line spacing, theme, reading "
+            "width, and text alignment are "
             "set on the <a href=\"/display\">display page</a> and "
             "kept only on this machine. The theme follows your "
             "system unless you choose light or dark there. They "
             "style these pages and the text extracted from books; "
-            "sizes, colors, and line spacing a book states for "
+            "sizes, colors, line spacing, and alignment a book "
+            "states for "
             "itself remain the book's, and your browser's zoom "
             "still works on top.</p>"
             "<h2>If something looks wrong</h2>"
@@ -1583,8 +1596,9 @@ class Reader:
 
         body = (
             "<h1>Display</h1>"
-            "<p>Choose the text size, typeface, line spacing, theme, and "
-            "reading width for this shelf's reader. The choice is kept "
+            "<p>Choose the text size, typeface, line spacing, theme, "
+            "reading width, and text alignment for this shelf's "
+            "reader. The choice is kept "
             "only on this machine and is never synced or shared; "
             "it belongs to the shelf, not to a person, because "
             "there "
@@ -1610,19 +1624,28 @@ class Reader:
             + options(READING_WIDTHS, _WIDTH_LABELS,
                       self.display.width)
             + "</select></label> "
+            "<label>Text alignment <select name=\"alignment\">"
+            + options(ALIGNMENTS, _ALIGNMENT_LABELS,
+                      self.display.alignment)
+            + "</select></label> "
             "<button type=\"submit\">Save display settings</button>"
             "</form>"
-            "<p>The quick brown fox jumps over the lazy dog — a "
-            "sample sentence at the current size, typeface, line "
-            "spacing, theme, and width, so saving and reloading shows "
+            "<p class=\"sample\">The quick brown fox jumps over the "
+            "lazy dog and keeps running across the wide open field "
+            "while the morning light spreads slowly over the quiet "
+            "hills — a sample at the current size, typeface, line "
+            "spacing, theme, width, and alignment, so saving and "
+            "reloading shows "
             "the change here first.</p>"
             "<p class=\"meta\">These settings style the reader's "
             "pages and the text extracted from books. Sizes, "
-            "colors, and line spacing a book states for itself "
-            "remain the book's, and your browser's zoom still "
-            "works on top. A large or extra-large size also "
-            "prints larger, and the line spacing you choose "
-            "applies when printing too; the theme and reading "
+            "colors, line spacing, and alignment a book states for "
+            "itself remain the book's, and your browser's zoom still "
+            "works on top. Alignment applies to the reading text, "
+            "not the pages around it, and plain-text works stay "
+            "left-aligned. A large or extra-large size also "
+            "prints larger, and the line spacing and alignment you "
+            "choose apply when printing too; the theme and reading "
             "width do not — printing stays black on white at "
             "the paper's own width. On a phone every width is "
             "the screen.</p>"
@@ -2825,6 +2848,7 @@ def make_reader_server(
                         fields.get("line_spacing", [""])[0],
                         fields.get("theme", [""])[0],
                         fields.get("width", [""])[0],
+                        fields.get("alignment", [""])[0],
                     )
                 except ValueError:
                     self._send(b"invalid display settings",

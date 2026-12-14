@@ -976,19 +976,23 @@ that a work they care about has enough copies. Those are the product.
   spacing (compact/default/relaxed, applying when printing too),
   theme (system/light/dark — light paper on a dark system or
   a dark page on a light one, printing always black on white),
-  and reading width (narrow/default/wide column on a wide screen,
+  reading width (narrow/default/wide column on a wide screen,
   the screen itself on a phone, the paper's own width in print),
+  and text alignment (left, the usual ragged right, or justified
+  like a printed book — reading text only, printing too,
+  plain-text works staying left),
   persisted locally in `display.json` — personal, owner-only,
   never synced or bundled, loaded as hostile input (exactly the
   written fields holding allowlisted words or defaults whole —
   a file from before line spacing, holding exactly the two older
-  fields, from before the theme, holding exactly three, or from
-  before the reading width, holding exactly four, loads
+  fields, from before the theme, holding exactly three, from
+  before the reading width, holding exactly four, or from before
+  text alignment, holding exactly five, loads
   with the defaults it predates — so no file value can reach the
   stylesheet), saving guarded by the same per-process form token
   as progress. It styles the reader and the text extracted from
-  books; a book's own stated sizes, colors, and line spacing
-  remain the book's, the setting is per shelf rather than per
+  books; a book's own stated sizes, colors, line spacing, and
+  alignment remain the book's, the setting is per shelf rather than per
   person (no accounts), and browser zoom still works.
 - [x] Resumable, chunk-level fetching from multiple peers
   (2026-12-12): a work no peer completes stays *pending* — verified

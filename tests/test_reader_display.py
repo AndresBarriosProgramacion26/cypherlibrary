@@ -1,4 +1,5 @@
-"""Reader display settings: size, typeface, spacing, theme, width.
+"""Reader display settings: size, typeface, spacing, theme, width,
+alignment.
 
 Reading comfort is personal state like progress: persisted beside
 the node, never synced or bundled, loaded as hostile input (it can
@@ -20,6 +21,7 @@ from cypherlibrary import Identity, Node, serve_reader_in_thread
 from cypherlibrary.backup import create_backup, restore_backup
 from cypherlibrary.bundle import export_bundle
 from cypherlibrary.display import (
+    ALIGNMENTS,
     LINE_SPACINGS,
     READING_WIDTHS,
     MAX_FILE_BYTES,
@@ -38,9 +40,10 @@ def test_defaults_in_memory_and_on_empty_shelf(tmp_path):
         assert settings.line_spacing == "default"
         assert settings.theme == "system"
         assert settings.width == "default"
+        assert settings.alignment == "left"
         assert settings.body_class() == \
             "text-default font-serif spacing-default theme-system " \
-            "width-default"
+            "width-default align-left"
     # Reading defaults writes nothing.
     assert not (tmp_path / "display.json").exists()
 
@@ -51,22 +54,25 @@ def test_every_allowlisted_combination_round_trips(tmp_path):
             for line_spacing in LINE_SPACINGS:
                 for theme in THEMES:
                     for width in READING_WIDTHS:
-                        DisplaySettings(tmp_path).set(
-                            text_size, typeface, line_spacing,
-                            theme, width)
-                        loaded = DisplaySettings(tmp_path)
-                        assert (loaded.text_size, loaded.typeface,
-                                loaded.line_spacing, loaded.theme,
-                                loaded.width) == \
-                            (text_size, typeface, line_spacing,
-                             theme, width)
-                        assert loaded.body_class() == \
-                            f"text-{text_size} font-{typeface} " \
-                            f"spacing-{line_spacing} theme-{theme} " \
-                            f"width-{width}"
+                        for alignment in ALIGNMENTS:
+                            DisplaySettings(tmp_path).set(
+                                text_size, typeface, line_spacing,
+                                theme, width, alignment)
+                            loaded = DisplaySettings(tmp_path)
+                            assert (loaded.text_size, loaded.typeface,
+                                    loaded.line_spacing, loaded.theme,
+                                    loaded.width,
+                                    loaded.alignment) == \
+                                (text_size, typeface, line_spacing,
+                                 theme, width, alignment)
+                            assert loaded.body_class() == \
+                                f"text-{text_size} font-{typeface} " \
+                                f"spacing-{line_spacing} " \
+                                f"theme-{theme} width-{width} " \
+                                f"align-{alignment}"
     saved = json.loads((tmp_path / "display.json").read_text())
     assert set(saved) == {"text_size", "typeface", "line_spacing",
-                          "theme", "width"}
+                          "theme", "width", "alignment"}
     if os.name == "posix":
         # Personal state, owner-only like reading.json.
         assert (tmp_path / "display.json").stat().st_mode & 0o777 == 0o600
@@ -75,38 +81,43 @@ def test_every_allowlisted_combination_round_trips(tmp_path):
 def test_set_validates_and_rolls_back_on_save_failure(tmp_path,
                                                       monkeypatch):
     settings = DisplaySettings(tmp_path)
-    settings.set("large", "sans", "relaxed", "dark", "wide")
-    for bad in (("huge", "serif", "default", "system", "default"),
-                ("large", "mono", "default", "system", "default"),
-                ("large", "sans", "double", "system", "default"),
-                ("large", "sans", "relaxed", "sepia", "default"),
-                ("large", "sans", "relaxed", "dark", "full"),
-                ("large", "sans", "relaxed", "dark", None),
-                (None, "serif", "default", "system", "default"),
-                ("large", 3, "default", "system", "default"),
-                ("large", "sans", None, "system", "default"),
-                ("large", "sans", "relaxed", None, "default"),
-                ("", "", "", "", "")):
+    settings.set("large", "sans", "relaxed", "dark", "wide",
+                 "justified")
+    for bad in (("huge", "serif", "default", "system", "default", "left"),
+                ("large", "mono", "default", "system", "default", "left"),
+                ("large", "sans", "double", "system", "default", "left"),
+                ("large", "sans", "relaxed", "sepia", "default", "left"),
+                ("large", "sans", "relaxed", "dark", "full", "left"),
+                ("large", "sans", "relaxed", "dark", None, "left"),
+                (None, "serif", "default", "system", "default", "left"),
+                ("large", 3, "default", "system", "default", "left"),
+                ("large", "sans", None, "system", "default", "left"),
+                ("large", "sans", "relaxed", None, "default", "left"),
+                ("large", "sans", "relaxed", "dark", "wide", "center"),
+                ("large", "sans", "relaxed", "dark", "wide", None),
+                ("", "", "", "", "", "")):
         with pytest.raises(ValueError):
             settings.set(*bad)
     assert (settings.text_size, settings.typeface,
             settings.line_spacing, settings.theme,
-            settings.width) == \
-        ("large", "sans", "relaxed", "dark", "wide")
+            settings.width, settings.alignment) == \
+        ("large", "sans", "relaxed", "dark", "wide", "justified")
 
     def fail():
         raise OSError("disk full")
 
     monkeypatch.setattr(settings, "_save", fail)
     with pytest.raises(OSError):
-        settings.set("small", "serif", "compact", "light", "narrow")
+        settings.set("small", "serif", "compact", "light", "narrow",
+                     "left")
     # Memory matches what a restart would load from disk.
     assert (settings.text_size, settings.typeface,
             settings.line_spacing, settings.theme,
-            settings.width) == \
-        ("large", "sans", "relaxed", "dark", "wide")
+            settings.width, settings.alignment) == \
+        ("large", "sans", "relaxed", "dark", "wide", "justified")
     assert DisplaySettings(tmp_path).theme == "dark"
     assert DisplaySettings(tmp_path).width == "wide"
+    assert DisplaySettings(tmp_path).alignment == "justified"
 
 
 HOSTILE = [
@@ -176,8 +187,32 @@ HOSTILE = [
                 "line_spacing": "relaxed", "theme": "dark",
                 "width": None}),
     json.dumps({"text_size": "large", "typeface": "sans",
-                "theme": "dark", "width": "wide"}),
-    json.dumps({"width": "wide"}),
+                "theme": "dark", "width": "wide",
+             "alignment": "justified"}),
+    json.dumps({"width": "wide",
+             "alignment": "justified"}),
+    # Alignment values off the allowlist, in the full current
+    # shape, and the five-field legacy shape plus anything else.
+    json.dumps({"text_size": "large", "typeface": "sans",
+                "line_spacing": "relaxed", "theme": "dark",
+                "width": "wide", "alignment": "center"}),
+    json.dumps({"text_size": "large", "typeface": "sans",
+                "line_spacing": "relaxed", "theme": "dark",
+                "width": "wide",
+                "alignment": "justified}body{text-align:right"}),
+    json.dumps({"text_size": "large", "typeface": "sans",
+                "line_spacing": "relaxed", "theme": "dark",
+                "width": "wide", "alignment": None}),
+    json.dumps({"text_size": "large", "typeface": "sans",
+                "line_spacing": "relaxed", "theme": "dark",
+                "width": "wide", "alignment": "JUSTIFIED"}),
+    json.dumps({"text_size": "large", "typeface": "sans",
+                "line_spacing": "relaxed", "theme": "dark",
+                "width": "wide", "extra": "field"}),
+    json.dumps({"text_size": "large", "typeface": "sans",
+                "line_spacing": "relaxed", "width": "wide",
+                "alignment": "justified"}),
+    json.dumps({"alignment": "justified"}),
     "[" * 500 + "]" * 500,  # nested past the depth cap
 ]
 
@@ -188,8 +223,9 @@ def test_hostile_file_falls_back_to_defaults(tmp_path, payload):
     settings = DisplaySettings(tmp_path)
     assert (settings.text_size, settings.typeface,
             settings.line_spacing, settings.theme,
-            settings.width) == \
-        ("default", "serif", "default", "system", "default")
+            settings.width, settings.alignment) == \
+        ("default", "serif", "default", "system", "default",
+         "left")
 
 
 def test_legacy_file_without_line_spacing_loads_with_default(tmp_path):
@@ -204,11 +240,12 @@ def test_legacy_file_without_line_spacing_loads_with_default(tmp_path):
     assert (settings.text_size, settings.typeface,
             settings.line_spacing, settings.theme) == \
         ("extra-large", "sans", "default", "system")
-    settings.set("extra-large", "sans", "compact", "light", "narrow")
+    settings.set("extra-large", "sans", "compact", "light",
+                 "narrow", "justified")
     saved = json.loads((tmp_path / "display.json").read_text())
     assert saved == {"text_size": "extra-large", "typeface": "sans",
                      "line_spacing": "compact", "theme": "light",
-                     "width": "narrow"}
+                     "width": "narrow", "alignment": "justified"}
 
 
 def test_legacy_file_without_theme_loads_with_system(tmp_path):
@@ -223,11 +260,12 @@ def test_legacy_file_without_theme_loads_with_system(tmp_path):
     assert (settings.text_size, settings.typeface,
             settings.line_spacing, settings.theme) == \
         ("large", "sans", "relaxed", "system")
-    settings.set("large", "sans", "relaxed", "dark", "wide")
+    settings.set("large", "sans", "relaxed", "dark", "wide",
+                 "justified")
     saved = json.loads((tmp_path / "display.json").read_text())
     assert saved == {"text_size": "large", "typeface": "sans",
                      "line_spacing": "relaxed", "theme": "dark",
-                     "width": "wide"}
+                     "width": "wide", "alignment": "justified"}
 
 
 def test_legacy_file_without_width_loads_with_default(tmp_path):
@@ -243,17 +281,41 @@ def test_legacy_file_without_width_loads_with_default(tmp_path):
             settings.line_spacing, settings.theme,
             settings.width) == \
         ("large", "sans", "relaxed", "dark", "default")
-    settings.set("large", "sans", "relaxed", "dark", "narrow")
+    settings.set("large", "sans", "relaxed", "dark", "narrow",
+                 "justified")
     saved = json.loads((tmp_path / "display.json").read_text())
     assert saved == {"text_size": "large", "typeface": "sans",
                      "line_spacing": "relaxed", "theme": "dark",
-                     "width": "narrow"}
+                     "width": "narrow", "alignment": "justified"}
+
+
+def test_legacy_file_without_alignment_loads_with_left(tmp_path):
+    # Written before text alignment existed: exactly the five
+    # older fields. Earlier choices survive, alignment is the
+    # left-aligned appearance the reader always had, and the next
+    # save writes all six fields.
+    (tmp_path / "display.json").write_text(json.dumps(
+        {"text_size": "large", "typeface": "sans",
+         "line_spacing": "relaxed", "theme": "dark",
+         "width": "wide"}), encoding="utf-8")
+    settings = DisplaySettings(tmp_path)
+    assert (settings.text_size, settings.typeface,
+            settings.line_spacing, settings.theme,
+            settings.width, settings.alignment) == \
+        ("large", "sans", "relaxed", "dark", "wide", "left")
+    settings.set("large", "sans", "relaxed", "dark", "wide",
+                 "justified")
+    saved = json.loads((tmp_path / "display.json").read_text())
+    assert saved == {"text_size": "large", "typeface": "sans",
+                     "line_spacing": "relaxed", "theme": "dark",
+                     "width": "wide", "alignment": "justified"}
 
 
 def test_oversized_file_is_refused_unread(tmp_path):
     payload = json.dumps({"text_size": "large", "typeface": "sans",
                           "line_spacing": "relaxed", "theme": "dark",
-                     "width": "wide"})
+                     "width": "wide",
+                     "alignment": "justified"})
     payload += " " * (MAX_FILE_BYTES + 1)
     (tmp_path / "display.json").write_text(payload, encoding="utf-8")
     assert DisplaySettings(tmp_path).text_size == "default"
@@ -269,7 +331,8 @@ def test_symlink_is_not_followed_and_save_replaces_it(tmp_path):
     shelf.mkdir()
     (shelf / "display.json").symlink_to(outside)
     assert DisplaySettings(shelf).text_size == "default"
-    DisplaySettings(shelf).set("small", "sans", "compact", "light", "narrow")
+    DisplaySettings(shelf).set("small", "sans", "compact", "light",
+                               "narrow", "left")
     # The link itself was replaced; its target was never written.
     assert not (shelf / "display.json").is_symlink()
     assert json.loads(outside.read_text())["text_size"] == "large"
@@ -284,14 +347,16 @@ def test_hostile_value_never_reaches_the_page(tmp_path):
         "line_spacing": "z;line-height:99",
         "theme": "w}body{background:red",
         "width": "x}body{max-width:none",
+        "alignment": "x}body{text-align:right",
     }), encoding="utf-8")
     page = Reader(node).home().decode()
     assert 'class="text-default font-serif spacing-default ' \
-        'theme-system width-default"' in page
+        'theme-system width-default align-left"' in page
     assert "display:none}/*" not in page
     assert "background:red" not in page
     assert "line-height:99" not in page
     assert "x}body" not in page
+    assert "text-align:right" not in page
 
 
 def test_reader_pages_carry_the_chosen_class(tmp_path):
@@ -299,14 +364,16 @@ def test_reader_pages_carry_the_chosen_class(tmp_path):
     record = node.add_work(b"Chapter one.\n", Identity.generate(),
                            title="A Book", format="txt")
     DisplaySettings(tmp_path).set(
-        "extra-large", "sans", "relaxed", "dark", "wide")
+        "extra-large", "sans", "relaxed", "dark", "wide",
+        "justified")
     reader = Reader(node)
     for page in (reader.home(), reader.help_page(),
                  reader.display_page(), reader.collections_page(),
                  reader.work_page(record.work_id),
                  reader.read_page(record.work_id)):
         assert 'class="text-extra-large font-sans ' \
-            'spacing-relaxed theme-dark width-wide"' in page.decode()
+            'spacing-relaxed theme-dark width-wide ' \
+            'align-justified"' in page.decode()
     # The stylesheet defines the fixed classes and print sizes.
     home = reader.home().decode()
     assert "body.text-small{font-size:.9rem}" in home
@@ -321,6 +388,18 @@ def test_reader_pages_carry_the_chosen_class(tmp_path):
     assert "body.spacing-relaxed{line-height:1.85}" in home
     assert "body.width-narrow{max-width:36rem}" in home
     assert "body.width-wide{max-width:60rem}" in home
+    # Alignment is a fixed body class scoped to the reading text
+    # (and the display page's sample), never the chrome: no rule
+    # justifies the body itself, preformatted text stays left,
+    # and a book's own stated alignment (an inline style on its
+    # block) still wins over the value inherited from the article.
+    assert "body.align-left article,body.align-left .sample" \
+        "{text-align:left}" in home
+    assert "body.align-justified article,body.align-justified " \
+        ".sample{\ntext-align:justify}" in home
+    assert "body.align-justified article pre{text-align:left}" \
+        in home
+    assert "body.align-justified{text-align" not in home
     assert "p{line-height" not in home
     # Theme is a fixed body class swapping the chrome palette:
     # dark chosen outright, light kept outright, and system
@@ -345,8 +424,10 @@ def test_reader_pages_carry_the_chosen_class(tmp_path):
         "{color-scheme:light}" in print_block
     assert "body.text-large{font-size:13pt}" in print_block
     assert "body.text-extra-large{font-size:15pt}" in print_block
-    # No print override: the chosen spacing prints too.
+    # No print override: the chosen spacing and alignment print
+    # too, like the text size.
     assert "line-height" not in print_block
+    assert "text-align" not in print_block
     assert "body,body.width-narrow,body.width-wide" \
         "{max-width:none}" in print_block
     assert '<a href="/display">Display</a>' in home
@@ -354,7 +435,8 @@ def test_reader_pages_carry_the_chosen_class(tmp_path):
 
 def test_display_page_form_shows_current_values(tmp_path):
     node = Node(name="display-shelf", path=tmp_path)
-    DisplaySettings(tmp_path).set("large", "sans", "compact", "dark", "wide")
+    DisplaySettings(tmp_path).set("large", "sans", "compact", "dark",
+                                  "wide", "justified")
     page = Reader(node).display_page().decode()
     assert '<form action="/display" method="post">' in page
     assert '<label>Text size <select name="text_size">' in page
@@ -372,6 +454,10 @@ def test_display_page_form_shows_current_values(tmp_path):
     assert '<label>Reading width <select name="width">' in page
     assert '<option value="narrow">Narrow</option>' in page
     assert '<option value="wide" selected>Wide</option>' in page
+    assert '<label>Text alignment <select name="alignment">' in page
+    assert '<option value="left">Left</option>' in page
+    assert '<option value="justified" selected>Justified</option>' \
+        in page
     assert "kept only on this machine" in page
     assert "quick brown fox" in page
     help_page = Reader(node).help_page().decode()
@@ -403,7 +489,8 @@ def test_display_post_flow_and_guards(tmp_path):
         form = urllib.parse.urlencode(
             {"token": "wrong", "text_size": "large", "typeface": "sans",
              "line_spacing": "relaxed", "theme": "dark",
-             "width": "wide"})
+             "width": "wide",
+             "alignment": "justified"})
         status, _, _ = _request(base, "POST", "/display", form)
         assert status == 403
         assert DisplaySettings(tmp_path).text_size == "default"
@@ -422,15 +509,18 @@ def test_display_post_flow_and_guards(tmp_path):
         for fields in ({"token": token, "text_size": "large",
                         "typeface": "sans",
                         "line_spacing": "relaxed}body{display:none",
-                        "theme": "dark", "width": "wide"},
+                        "theme": "dark", "width": "wide",
+                        "alignment": "justified"},
                        {"token": token, "text_size": "large",
                         "typeface": "sans", "theme": "dark",
-                        "width": "wide"},
+                        "width": "wide",
+                        "alignment": "justified"},
                        {"token": token, "text_size": "large",
                         "typeface": "sans",
                         "line_spacing": "relaxed",
                         "theme": "dark}body{display:none",
-                        "width": "wide"},
+                        "width": "wide",
+                        "alignment": "justified"},
                        {"token": token, "text_size": "large",
                         "typeface": "sans",
                         "line_spacing": "relaxed",
@@ -440,6 +530,15 @@ def test_display_post_flow_and_guards(tmp_path):
                         "typeface": "sans",
                         "line_spacing": "relaxed",
                         "theme": "dark"},
+                       {"token": token, "text_size": "large",
+                        "typeface": "sans",
+                        "line_spacing": "relaxed",
+                        "theme": "dark", "width": "wide",
+                        "alignment": "justified}body{display:none"},
+                       {"token": token, "text_size": "large",
+                        "typeface": "sans",
+                        "line_spacing": "relaxed",
+                        "theme": "dark", "width": "wide"},
                        {"token": token, "text_size": "large",
                         "typeface": "sans",
                         "line_spacing": "relaxed"}):
@@ -456,23 +555,27 @@ def test_display_post_flow_and_guards(tmp_path):
         form = urllib.parse.urlencode(
             {"token": token, "text_size": "large", "typeface": "sans",
              "line_spacing": "relaxed", "theme": "dark",
-             "width": "wide"})
+             "width": "wide",
+             "alignment": "justified"})
         status, headers, _ = _request(base, "POST", "/display", form)
         assert status == 303 and headers["Location"] == "/display"
         assert DisplaySettings(tmp_path).text_size == "large"
         assert DisplaySettings(tmp_path).line_spacing == "relaxed"
         assert DisplaySettings(tmp_path).theme == "dark"
         assert DisplaySettings(tmp_path).width == "wide"
+        assert DisplaySettings(tmp_path).alignment == "justified"
 
         status, _, body = _request(base, "GET", "/")
         assert status == 200
         assert 'class="text-large font-sans spacing-relaxed ' \
-            'theme-dark width-wide"' in body.decode()
+            'theme-dark width-wide align-justified"' \
+            in body.decode()
         # The 404 page carries the reader's settings too.
         status, _, body = _request(base, "GET", "/no-such-page")
         assert status == 404
         assert 'class="text-large font-sans spacing-relaxed ' \
-            'theme-dark width-wide"' in body.decode()
+            'theme-dark width-wide align-justified"' \
+            in body.decode()
     finally:
         server.shutdown()
 
@@ -482,7 +585,8 @@ def test_settings_never_enter_a_catalog_bundle(tmp_path):
     node.add_work(b"Chapter one.\n", Identity.generate(),
                   title="A Book", format="txt")
     DisplaySettings(tmp_path).set(
-        "extra-large", "sans", "relaxed", "dark", "wide")
+        "extra-large", "sans", "relaxed", "dark", "wide",
+        "justified")
     bundle = export_bundle(node)
     assert b"display.json" not in bundle
     assert b"text_size" not in bundle
@@ -490,6 +594,8 @@ def test_settings_never_enter_a_catalog_bundle(tmp_path):
     assert b"line_spacing" not in bundle
     assert b'"theme"' not in bundle
     assert b'"width"' not in bundle
+    assert b'"alignment"' not in bundle
+    assert b"justified" not in bundle
 
 
 def test_backup_carries_display_json_as_private_state(tmp_path):
@@ -497,7 +603,8 @@ def test_backup_carries_display_json_as_private_state(tmp_path):
     node = Node(name="display-shelf", path=shelf)
     node.add_work(b"Chapter one.\n", Identity.generate(),
                   title="A Book", format="txt")
-    DisplaySettings(shelf).set("large", "sans", "relaxed", "dark", "wide")
+    DisplaySettings(shelf).set("large", "sans", "relaxed", "dark",
+                               "wide", "justified")
     archive = tmp_path / "shelf.zip"
     create_backup(shelf, archive)
     with zipfile.ZipFile(archive) as bundle:
@@ -509,5 +616,6 @@ def test_backup_carries_display_json_as_private_state(tmp_path):
     assert DisplaySettings(restored).line_spacing == "relaxed"
     assert DisplaySettings(restored).theme == "dark"
     assert DisplaySettings(restored).width == "wide"
+    assert DisplaySettings(restored).alignment == "justified"
     if os.name == "posix":
         assert (restored / "display.json").stat().st_mode & 0o777 == 0o600

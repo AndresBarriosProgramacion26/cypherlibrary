@@ -1291,18 +1291,24 @@ disk.
 Display settings — text size (`small`/`default`/`large`/
 `extra-large`), typeface (`serif`/`sans`), line spacing
 (`compact`/`default`/`relaxed`), theme (`system`/`light`/
-`dark`), and reading width (`narrow`/`default`/`wide` — the
+`dark`), reading width (`narrow`/`default`/`wide` — the
 column cap on a wide screen; on a phone every width is the
-screen), chosen on the `/display` page — are the same kind of
+screen), and text alignment (`left` — the usual ragged right,
+and the appearance the reader always had — or `justified`, like
+a printed book), chosen on the `/display` page — are the same kind of
 personal state, in `display.json` beside the node: local only,
 never signed, synced, gossiped, or bundled, per shelf rather than
 per person (there are no accounts). They style the reader's own
-chrome and the text it extracts; sizes, colors, and line spacing
-a book states for itself remain the book's (a stated leading is
-an inline style on that block, which wins over the page),
-browser zoom still works on top, a large or extra-large size
-prints larger (13pt/15pt against the default 11pt), and the
-chosen line spacing applies when printing too. The theme is an
+chrome and the text it extracts; sizes, colors, line spacing,
+and alignment a book states for itself remain the book's (a
+stated leading or alignment is an inline style on that block,
+which wins over the value inherited from the page), browser zoom
+still works on top, a large or extra-large size prints larger
+(13pt/15pt against the default 11pt), and the chosen line
+spacing and alignment apply when printing too. Alignment scopes
+to the reading text (the article, plus the display page's
+sample), never the chrome around it, and preformatted text — a
+plain-text work — stays left-aligned either way. The theme is an
 explicit choice over the system preference: `system` follows
 `prefers-color-scheme`, `light` keeps the light chrome on a dark
 system, and `dark` keeps the dark chrome on a light one, with
@@ -1313,15 +1319,16 @@ paper's own width whatever reading width is chosen. Saving
 (`POST /display`) requires the same per-process form token as
 progress. Loading treats the file as hostile input like
 `reading.json`: a 64 KiB cap before parsing, deeply nested JSON
-refused, and the content must be exactly the five written fields
+refused, and the content must be exactly the six written fields
 holding allowlisted words — anything else (extra fields, wrong
 types, a value shaped like CSS) falls back to the defaults
 whole, because only the fixed words ever map to fixed stylesheet
 classes and no file value is interpolated as style. The
 exceptions are files written before a setting existed, holding
 exactly the two older fields from before line spacing, the
-three from before the theme, or the four from before the
-reading width: they load with the defaults they
+three from before the theme, the four from before the reading
+width, or the five from before text alignment: they load with
+the defaults they
 predate rather than discarding the reader's earlier choice;
 those legacy shapes are exact field sets too, so a file missing
 any other field, or carrying an unknown one alongside, still
