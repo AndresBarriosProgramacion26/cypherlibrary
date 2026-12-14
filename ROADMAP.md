@@ -1219,7 +1219,38 @@ that a work they care about has enough copies. Those are the product.
   which this reader's rebuilt wrapping
   layout generally does not produce, so it
   may not visibly truncate anything; no
-  truncation is invented. A
+  truncation is invented. A stated CSS
+  ``font-size-adjust`` (the x-height ratio
+  the book asks a fallback font to be
+  scaled to, so the text stays legible
+  when the first-choice font is missing;
+  only that one canonical bounded number
+  from 0 to 2, or ``from-font``, read;
+  inline or stylesheet class, same
+  cascade; ``none`` is the initial value
+  and rides unstated, stating it — or
+  ``initial`` — only resetting an
+  inherited value, while
+  ``inherit``/``unset`` state nothing and
+  keep the enclosing value, as the
+  property inherits; a negative or
+  over-bound number, a percentage, a unit,
+  an exponent form, a metric-named form, a
+  value beside another, a value twice,
+  ``revert``, and functional values not
+  read, and the ``font`` shorthand's
+  resetting of the value not modelled) is
+  shown the same way, as one
+  ``font-size-adjust:<value>`` entry on
+  the run and the one fixed
+  ``font-size-adjust`` declaration it
+  names — the value only scales a fallback
+  font the browser substitutes, so where
+  the browser lacks support for it
+  (``from-font`` is the newer value) or
+  the stated ratio already matches the
+  font in use, it changes nothing shown;
+  no font is invented or kept. A
   stated CSS ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off

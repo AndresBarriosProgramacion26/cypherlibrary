@@ -1461,6 +1461,47 @@ non-wrapping box, which this reader's
 rebuilt wrapping layout generally does not
 produce, so it may not visibly truncate
 anything; no truncation is invented),
+and a stated CSS ``font-size-adjust``
+(inline or stylesheet class under the
+same cascade; the x-height ratio the
+book asks a fallback font to be scaled
+to, so the text stays legible when the
+first-choice font is missing — only that
+one canonical bounded number from 0 to
+2, or ``from-font``, read — carried as
+``font-size-adjust:<value>`` on the run,
+links, table cells, and list items
+included, shown as the one fixed
+``font-size-adjust`` declaration it
+names, no CSS text from the book kept;
+inherited from a container around the
+prose until a nested element states its
+own and restored after it, a stated
+``none`` — the initial value, a stated
+``initial`` stating the same — riding
+unstated as the reset back to no scaling
+and a stated number or ``from-font``
+riding as stated, while ``inherit``/
+``unset`` state nothing and keep the
+enclosing value, as the property
+inherits; a negative or over-bound
+number, a percentage, a unit, an
+exponent form, a metric-named form, a
+value beside another, a value twice,
+``revert``, quoted and functional
+values, and vendor-prefixed spellings
+are not read — an unread value states
+nothing while the words beside it still
+show with the value already carried, and
+the ``font`` shorthand's resetting of
+the value is not modelled; the value
+only scales a fallback font the browser
+substitutes, so where the browser lacks
+support for it (``from-font`` is the
+newer value) or the stated ratio already
+matches the font in use, it changes
+nothing shown; no font is invented or
+kept),
 and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over

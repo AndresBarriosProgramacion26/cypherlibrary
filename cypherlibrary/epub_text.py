@@ -625,7 +625,19 @@ class EpubEmphasis:
     ``clip`` is the initial value and rides
     unstated, stating it only resetting a
     carried value; the two-value and
-    string forms are not read),
+    string forms are not read), one
+    ``font-size-adjust:<value>`` entry for a
+    stated CSS ``font-size-adjust`` (the
+    x-height ratio the book asks a fallback
+    font to be scaled to, so the text stays
+    legible when the first-choice font is
+    missing — kept only as that one canonical
+    bounded number from 0 to 2, or
+    ``from-font`` for the first-choice font's
+    own ratio; ``none`` is the initial value
+    and rides unstated, stating it only
+    resetting an inherited value; the
+    metric-named forms are not read),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -683,9 +695,10 @@ class EpubEmphasis:
     one allowlisted table-layout setting, the
     one canonical bounded border-spacing
     setting, the one allowlisted
-    list-style-position setting, and the
-    one allowlisted text-overflow setting
-    can ride
+    list-style-position setting, the one
+    allowlisted text-overflow setting, and
+    the one canonical bounded
+    font-size-adjust setting can ride
     here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -1277,6 +1290,47 @@ def _segment_text(segment) -> str:
 # generally does not produce, so the
 # carried value may not visibly truncate
 # anything; no truncation is invented;
+# and a stated CSS ``font-size-adjust``
+# (the x-height ratio the book asks a
+# fallback font to be scaled to, so the
+# text stays legible when the first-choice
+# font is missing) as one
+# ``font-size-adjust:<value>`` entry
+# carrying only the canonical bounded
+# number — a plain non-negative number
+# from 0 to 2, a leading ``+``/zeros and
+# trailing fraction zeros stripped (see
+# ``normalize_font_size_adjust``) — or
+# ``from-font``, the first-choice font's
+# own ratio. ``none`` is the initial value,
+# so it rides as no entry at all and is
+# read only as the reset that takes an
+# enclosing value away, a stated
+# ``initial`` stating that same ``none``
+# again, as ``font-size-adjust`` inherits;
+# ``inherit``/``unset`` state nothing and
+# keep the enclosing value, and a negative
+# or over-bound number, a percentage, a
+# unit, an exponent form, a metric-named
+# form (``ex-height``/``cap-height``/
+# ``ch-width``/``ic-width``/``ic-height``
+# before the number or ``from-font``), a
+# value beside another, a value twice,
+# ``revert``, quoted or functional values
+# (``var()``, ``calc()``, ``url()``), and
+# vendor-prefixed spellings are not read:
+# an unread value states nothing, so the
+# words beside it still show with the
+# value already carried. The ``font``
+# shorthand is not read, so its resetting
+# of this value is not modelled. The value
+# only scales a fallback font the browser
+# substitutes — no font is invented or
+# kept — so where the browser lacks
+# support for it (``from-font`` is the
+# newer value) or the stated ratio already
+# matches the font in use, it changes
+# nothing shown;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -2946,6 +3000,20 @@ def _clean_emphasis(emphasis) -> frozenset:
         cleaned = cleaned | {
             f"{_TEXT_OVERFLOW_PREFIX}"
             f"{text_overflow}"}
+    # At most one stated font-size-adjust
+    # setting rides a run, as its canonical
+    # ``font-size-adjust:<value>`` entry; a
+    # hand-built set carrying several or an
+    # unusable setting keeps only the first
+    # usable one, so nothing else can ride
+    # along. The initial ``none`` rides as
+    # no entry at all.
+    font_size_adjust = _stated_font_size_adjust(
+        frozenset(emphasis))
+    if font_size_adjust:
+        cleaned = cleaned | {
+            f"{_FONT_SIZE_ADJUST_PREFIX}"
+            f"{font_size_adjust}"}
     return cleaned
 
 
@@ -2998,6 +3066,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   border_spacing: str = "",
                   list_style_position: str = "",
                   text_overflow: str = "",
+                  font_size_adjust: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -3186,7 +3255,16 @@ def _emphasis_for(tag: str, current: frozenset,
     cuts it plain again; the property does
     not inherit, so the value rides only
     inside the element stating it, as
-    ``float`` does), and a
+    ``float`` does), and a stated CSS
+    ``font-size-adjust`` the same way (a
+    canonical bounded number from 0 to 2, or
+    ``from-font``, asks a fallback font to
+    be scaled to that x-height ratio as
+    stated, replacing any enclosing value;
+    ``none`` — the initial value,
+    ``initial`` stating the same — asks for
+    no scaling again, as
+    ``font-size-adjust`` inherits), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -3345,6 +3423,10 @@ def _emphasis_for(tag: str, current: frozenset,
     ``text_overflow`` is "", "clip", or
     "ellipsis" (``clip`` the stated reset,
     riding as no entry),
+    ``font_size_adjust`` is "", "none",
+    "from-font", or a canonical bounded
+    number from 0 to 2 (``none`` the stated
+    reset, riding as no entry),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -3488,6 +3570,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if text_overflow:
         result = _with_text_overflow(
             result, text_overflow)
+    if font_size_adjust:
+        result = _with_font_size_adjust(
+            result, font_size_adjust)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -5026,6 +5111,55 @@ _LIST_STYLE_POSITION_PREFIX = "list-style-position:"
 # (documented limit).
 _TEXT_OVERFLOW_VALUES = {"clip", "ellipsis"}
 _TEXT_OVERFLOW_PREFIX = "text-overflow:"
+# The only font-size-adjust value a run may
+# carry: the x-height ratio the book asks a
+# fallback font to be scaled to, inline or
+# by class, on a container, a cell, or an
+# inline span, a nested passage stating its
+# own the same way, as ``font-size-adjust``
+# inherits. Only a bounded safe subset is
+# read, reduced to one canonical value: a
+# plain non-negative number from 0 to 2 —
+# stated-value bounds, so a wider stated
+# ratio states nothing rather than scaling
+# a fallback font past recognition — or
+# ``from-font``, the first-choice font's
+# own ratio. The canonical form strips a
+# leading ``+``/zeros and trailing
+# fraction zeros, so nothing of the book's
+# CSS text itself reaches the page.
+# ``none`` is the initial value, so it
+# rides as no entry at all — it is read
+# only as the reset that takes an
+# enclosing value away, a stated
+# ``initial`` stating that same ``none``
+# again. ``inherit``/``unset`` state
+# nothing (the enclosing value is kept, as
+# the property inherits), and a negative
+# or over-bound number, a percentage, a
+# unit, an exponent form, a metric-named
+# form (``ex-height`` and its kin before
+# the number or ``from-font``), a value
+# beside another, a value twice,
+# ``revert``, quoted or functional values
+# (``var()``, ``calc()``, ``url()``), and
+# vendor-prefixed spellings are not read:
+# an unread value states nothing, so the
+# words beside it still show with the
+# value already carried. The ``font``
+# shorthand is not read, so its resetting
+# of this value is not modelled. The value
+# only scales a fallback font the browser
+# substitutes — no font is invented or
+# kept — so where the browser lacks
+# support for it (``from-font`` is the
+# newer value) or the stated ratio already
+# matches the font in use, it changes
+# nothing shown (documented limit).
+_FONT_SIZE_ADJUST_PREFIX = "font-size-adjust:"
+_FONT_SIZE_ADJUST_VALUE = re.compile(
+    r"^(\+?(?:\d+(?:\.\d+)?|\.\d+))$")
+_FONT_SIZE_ADJUST_MAX = 2.0
 
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
@@ -5737,6 +5871,49 @@ def normalize_text_overflow(value: object) -> str:
                 in _TEXT_OVERFLOW_VALUES
                 else "")
     return ""
+
+
+def normalize_font_size_adjust(value: object) -> str:
+    """One stated font-size-adjust value
+    reduced to its canonical form — a
+    bounded plain number from 0 to 2
+    (``0.5``, ``1``, ``0``), a leading
+    ``+``/zeros and trailing fraction zeros
+    stripped however the book cased or
+    padded it, ``from-font`` (the
+    first-choice font's own ratio), or
+    ``none`` (the initial value, which a
+    stated ``initial`` also states) — or ""
+    when it states nothing this reader
+    honours (a negative or over-bound
+    number, a percentage, a unit, an
+    exponent form, a metric-named form, and
+    ``inherit``/``unset`` included). The
+    reader shares this re-check before
+    emitting a value, so a hand-built run
+    can only ever produce a canonical
+    bounded one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["initial"]:
+        return "none"
+    if len(words) != 1:
+        return ""
+    if words[0] in ("none", "from-font"):
+        return words[0]
+    match = _FONT_SIZE_ADJUST_VALUE.fullmatch(words[0])
+    if match is None:
+        return ""
+    amount = float(match.group(1))
+    if not amount <= _FONT_SIZE_ADJUST_MAX:
+        return ""
+    whole, _, fraction = (
+        match.group(1).lstrip("+").partition("."))
+    whole = whole.lstrip("0") or "0"
+    fraction = fraction.rstrip("0")
+    return (f"{whole}.{fraction}"
+            if fraction else whole)
 
 
 def _list_style_shorthand_pair(value: str) -> tuple:
@@ -7203,6 +7380,58 @@ def _with_text_overflow(
             f"{_TEXT_OVERFLOW_PREFIX}{reduced}"}
     return result
 
+
+def _stated_font_size_adjust(
+        emphasis: frozenset) -> str:
+    """The font-size-adjust value an
+    emphasis set carries, or "". Extraction
+    states at most one; a hand-built set
+    carrying several or an unusable value
+    keeps only the first usable one in
+    sorted order, re-checked here so only a
+    canonical bounded value can ride. The
+    initial ``none`` is no value at all
+    here: it rides unstated."""
+    values = sorted(
+        value for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(
+            _FONT_SIZE_ADJUST_PREFIX)
+        for value in [
+            normalize_font_size_adjust(
+                entry[len(_FONT_SIZE_ADJUST_PREFIX):])]
+        if value and value != "none")
+    return values[0] if values else ""
+
+
+def _with_font_size_adjust(
+        emphasis: frozenset, value: str) -> frozenset:
+    """``emphasis`` with its
+    font-size-adjust value replaced by a
+    stated one ("" keeps the enclosing
+    value, until a nested element states
+    its own — ``none``, the initial value a
+    stated ``initial`` also states, the
+    stated reset back to no scaling, riding
+    as no entry, and a canonical bounded
+    number or ``from-font`` riding as
+    stated, so a passage stated back to
+    ``none`` inside a container stated
+    ``0.5`` keeps its own unscaled
+    showing)."""
+    reduced = normalize_font_size_adjust(value)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _FONT_SIZE_ADJUST_PREFIX)))
+    if reduced != "none":
+        result = result | {
+            f"{_FONT_SIZE_ADJUST_PREFIX}{reduced}"}
+    return result
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -7947,7 +8176,8 @@ class _CssAlignRule:
     ``tab-size``, ``caption-side``,
     ``empty-cells``, ``border-collapse``,
     ``table-layout``, ``border-spacing``,
-    ``text-overflow``, ``letter-spacing``,
+    ``text-overflow``, ``font-size-adjust``,
+    ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
     ``hyphens``, ``overflow-wrap`` (the legacy
@@ -8130,8 +8360,8 @@ def _parse_css_rules(text: str, order: int) -> list:
         # ruby-position, ruby-align, tab-size,
         # caption-side, empty-cells,
         # border-collapse, table-layout,
-        # border-spacing, and text-overflow
-        # longhands likewise:
+        # border-spacing, text-overflow, and
+        # font-size-adjust longhands likewise:
         # their values are not single
         # allowlisted words (``initial`` states
         # the initial position, alignment, size,
@@ -8180,7 +8410,9 @@ def _parse_css_rules(text: str, order: int) -> list:
                 ("border-spacing",
                  normalize_border_spacing),
                 ("text-overflow",
-                 normalize_text_overflow)):
+                 normalize_text_overflow),
+                ("font-size-adjust",
+                 normalize_font_size_adjust)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
@@ -10061,6 +10293,31 @@ def _text_overflow(
     return _cascaded_decoration(
         style, "text-overflow",
         normalize_text_overflow, rules, tag,
+        class_attr, element_id)
+
+
+def _font_size_adjust(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``font-size-adjust``, reduced to a
+    canonical bounded number from 0 to 2,
+    "from-font", "none", or "" when it
+    states none this reader honours, under
+    the same cascade as alignment. ``none``
+    (and ``initial``, the same value) is
+    stated, not absent: it is the reset,
+    replacing a value an enclosing element
+    stated, as ``font-size-adjust``
+    inherits; ``inherit``/``unset`` state
+    nothing, so the enclosing value is
+    kept. The metric-named forms state
+    nothing either."""
+    return _cascaded_decoration(
+        style, "font-size-adjust",
+        normalize_font_size_adjust, rules, tag,
         class_attr, element_id)
 
 def _stated_spacing(prop: str, style: str | None,
@@ -13174,6 +13431,9 @@ def _inline_flow(
         text_overflow=_text_overflow(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        font_size_adjust=_font_size_adjust(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -13385,6 +13645,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             text_overflow=_text_overflow(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            font_size_adjust=_font_size_adjust(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -13489,8 +13752,9 @@ def _row_cells_xml(tr, images: list,
     # border-collapse setting, a stated
     # table-layout setting, a stated
     # border-spacing setting, a stated
-    # list-style-position setting, and a
-    # stated text-overflow setting likewise.
+    # list-style-position setting, a stated
+    # text-overflow setting, and a stated
+    # font-size-adjust setting likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -13569,6 +13833,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_overflow(
         emphasis, _text_overflow(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_font_size_adjust(
+        emphasis, _font_size_adjust(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -13730,8 +13998,9 @@ def _table_parts_xml(table,
         # setting, ruby-align setting, tab-size
         # setting, caption-side setting,
         # empty-cells setting, border-collapse
-        # setting, border-spacing setting, or
-        # list-style-position setting)
+        # setting, border-spacing setting,
+        # list-style-position setting, or
+        # font-size-adjust setting)
         # on the
         # table, a section, or a wrapper is inherited
         # by the rows and cells inside it, as in a
@@ -13822,6 +14091,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_text_overflow(
             current, _text_overflow(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_font_size_adjust(
+            current, _font_size_adjust(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -14401,6 +14674,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             text_overflow=_text_overflow(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            font_size_adjust=_font_size_adjust(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -16174,7 +16450,10 @@ class _TextHTMLParser(HTMLParser):
         liststylepos-outside the reset), a
         stated text-overflow likewise
         (textoverflow-<value>,
-        textoverflow-clip the reset), and a
+        textoverflow-clip the reset), a stated
+        font-size-adjust likewise
+        (fontsizeadjust-<value>,
+        fontsizeadjust-none the reset), and a
         stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -16294,6 +16573,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("textoverflow-"):
                 result = _with_text_overflow(
                     result, kind[13:])
+            elif kind.startswith("fontsizeadjust-"):
+                result = _with_font_size_adjust(
+                    result, kind[15:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -16579,6 +16861,14 @@ class _TextHTMLParser(HTMLParser):
             self._emphasis_stack.append(
                 (tag,
                  f"textoverflow-{text_overflow}"))
+        font_size_adjust = _font_size_adjust(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if font_size_adjust:
+            self._emphasis_stack.append(
+                (tag,
+                 "fontsizeadjust-"
+                 f"{font_size_adjust}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

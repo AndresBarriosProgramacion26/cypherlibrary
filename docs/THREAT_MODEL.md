@@ -508,7 +508,7 @@ says plainly which is which.
   ``empty-cells``/``border-collapse``/
   ``table-layout``/``border-spacing``/
   ``list-style-position``/``text-overflow``/
-  ``letter-spacing``/
+  ``font-size-adjust``/``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
   ``font-family``/
@@ -579,6 +579,7 @@ says plainly which is which.
   ``border-spacing:<value>``,
   ``list-style-position:<value>``,
   ``text-overflow:<value>``,
+  ``font-size-adjust:<value>``,
   ``lang:<tag>``}
   parsed
   out of
@@ -1179,6 +1180,39 @@ says plainly which is which.
   not produce, so it may not visibly
   truncate anything; no truncation is
   invented),
+  and ``font-size-adjust`` declarations
+  reduced to the one canonical bounded
+  number from 0 to 2, or ``from-font`` —
+  the x-height ratio a fallback font is
+  scaled to — however the book cased or
+  padded it (``none`` — the initial value,
+  a stated ``initial`` stating the same —
+  riding unstated as the reset and a
+  stated number or ``from-font`` riding
+  as stated over inheritance,
+  ``inherit``/``unset`` stating nothing
+  and keeping the enclosing value; a
+  negative or over-bound number, a
+  percentage, a unit, an exponent form, a
+  metric-named form, a value beside
+  another, a value twice, ``revert``,
+  quoted and functional values, and
+  vendor-prefixed spellings not read, an
+  unread value stating nothing while the
+  words beside it still show, and the
+  ``font`` shorthand's resetting of the
+  value not modelled; the reader
+  re-validates the value and emits only
+  the one fixed ``font-size-adjust``
+  declaration it names, so a forged
+  marker value never reaches the page;
+  the value only scales a fallback font
+  the browser substitutes, so where the
+  browser lacks support for it
+  (``from-font`` is the newer value) or
+  the stated ratio already matches the
+  font in use, it changes nothing shown;
+  no font is invented or kept),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and

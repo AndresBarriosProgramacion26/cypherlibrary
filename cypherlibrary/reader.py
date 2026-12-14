@@ -98,6 +98,7 @@ from .epub_text import (
     normalize_list_style_position,
     normalize_table_layout,
     normalize_text_overflow,
+    normalize_font_size_adjust,
     normalize_tab_size,
     normalize_text_color,
     normalize_text_justify,
@@ -352,7 +353,11 @@ def _emphasized_html(escaped: str, emphasis: object,
     whose value re-validates as allowlisted,
     and at most one
     ``text-overflow:<value>`` entry whose
-    value re-validates as allowlisted;
+    value re-validates as allowlisted, and
+    at most one
+    ``font-size-adjust:<value>`` entry whose
+    value re-validates as canonical and
+    bounded;
     this checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -1590,6 +1595,50 @@ def _emphasized_html(escaped: str, emphasis: object,
     if text_overflow_settings:
         escaped = (
             '<span style="text-overflow:ellipsis">'
+            f'{escaped}</span>')
+    # A stated font-size-adjust value is
+    # shown the same way, as the one fixed
+    # ``font-size-adjust`` declaration it
+    # names, composing with every other
+    # stated setting as the book stated
+    # them. Extraction states at most one;
+    # a hand-built run carrying several gets
+    # the first usable one in sorted order,
+    # re-validated here to the canonical
+    # bounded number (0 to 2) or
+    # ``from-font`` however it was cased or
+    # padded — a multiple, metric-named, or
+    # hostile kind is never emitted, while
+    # each bounded value is emitted as
+    # stated; ``none`` is the initial value
+    # and needs no declaration, so a forged
+    # ``none``/``initial`` marker emits
+    # nothing either, and no CSS text from
+    # the book reaches the page. It only
+    # scales a fallback font the browser
+    # substitutes, so where the browser
+    # lacks support for it (``from-font`` is
+    # the newer value) or the stated ratio
+    # already matches the font in use, it
+    # changes nothing shown; no font is
+    # invented or kept.
+    font_size_adjust_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("font-size-adjust:")
+        for setting in [
+            normalize_font_size_adjust(
+                entry[len("font-size-adjust:"):])]
+        if setting and setting != "none")
+    if font_size_adjust_settings:
+        escaped = (
+            '<span style="font-size-adjust: '
+            f'{font_size_adjust_settings[0]}">'
             f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
