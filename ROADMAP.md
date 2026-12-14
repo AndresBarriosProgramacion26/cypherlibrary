@@ -770,12 +770,27 @@ that a work they care about has enough copies. Those are the product.
   ``upper``/``lower``/``capitalize``. A stated CSS
   ``font-variant``/``font-variant-caps`` of ``small-caps``/
   ``all-small-caps`` (the chapter-opening line set in small
-  caps by class; longhand winning over the shorthand, inline
-  or stylesheet class, same cascade; ``normal`` switches it
-  off over inheritance; the other caps values, the shorthand's
-  other sub-properties, and combined shorthand values not
-  read) is shown, not rewritten, the same way, as
-  ``small-caps``/``all-small-caps``. A stated CSS
+  caps by class; inline or stylesheet class, same cascade;
+  ``normal`` switches it off over inheritance; the other
+  caps values not read) is shown, not rewritten, the same
+  way, as ``small-caps``/``all-small-caps``. A stated CSS
+  ``font-variant-numeric`` (the table set in tabular
+  figures by class, the running text in oldstyle ones;
+  lining/oldstyle figures, proportional/tabular digits,
+  diagonal/stacked fractions, ``ordinal``, ``slashed-zero``
+  — at most one from each pair, kept in canonical order
+  however the book ordered them; inline or stylesheet
+  class, same cascade; ``normal`` switches it off over
+  inheritance; a conflicting, duplicated, or functional
+  value not read) is shown the same way, as one
+  ``numeric:<setting>`` entry. The ``font-variant``
+  shorthand states the caps and the numeric setting
+  together and resets the one it omits, declaration order
+  and ``!important`` deciding per longhand; a shorthand
+  naming another sub-property (ligatures, position,
+  east-asian variants, the other caps values) states
+  nothing at all, and its resetting of those
+  sub-properties is not modelled. A stated CSS
   ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off

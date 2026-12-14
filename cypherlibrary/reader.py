@@ -77,6 +77,7 @@ from .epub_text import (
     normalize_emphasis_color,
     normalize_emphasis_position,
     normalize_emphasis_style,
+    normalize_font_variant_numeric,
     normalize_language_tag,
     normalize_text_color,
     normalize_underline_offset,
@@ -273,7 +274,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     ``emphasis-position:<position>`` entry whose
     position re-validates as allowlisted, and at most
     one ``text-color:<colour>`` entry whose colour
-    re-validates as canonical; this
+    re-validates as canonical, and at most one
+    ``numeric:<setting>`` entry whose setting
+    re-validates as allowlisted; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -637,6 +640,34 @@ def _emphasized_html(escaped: str, emphasis: object,
             escaped = (f'<span style="font-variant-caps: {word}">'
                        f"{escaped}</span>")
             break
+    # A stated numeric setting is shown the same way, as
+    # the one fixed ``font-variant-numeric`` declaration
+    # it names — the longhand, so showing it resets
+    # nothing else, and the small caps above and the
+    # figures here compose as the book stated them.
+    # Extraction states at most one; a hand-built run
+    # carrying several gets the first usable one in
+    # sorted order, re-validated here to the allowlisted
+    # keywords in canonical form — a conflicting,
+    # duplicated, or hostile setting, and the ``normal``
+    # reset, are never emitted, so no CSS text from the
+    # book reaches the page.
+    numeric_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("numeric:")
+        for setting in [normalize_font_variant_numeric(
+            entry[len("numeric:"):])]
+        if setting and setting != "normal")
+    if numeric_settings:
+        escaped = (
+            '<span style="font-variant-numeric: '
+            f'{numeric_settings[0]}">{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.

@@ -9,8 +9,10 @@ the chapter's stylesheets under the same cascade as
 the extracted plain text keeps the author's own casing for
 search, ``normal`` switches small caps off over inheritance,
 the other caps values and the shorthand's other
-sub-properties state nothing, and no CSS text reaches the
-page."""
+sub-properties state nothing, the shorthand resetting
+the caps and the numeric setting together (a combined
+caps-and-figures value states both), and no CSS text
+reaches the page."""
 
 from cypherlibrary import extract_epub_text
 from cypherlibrary.reader import _emphasized_html, _segments_html
@@ -90,7 +92,7 @@ def test_normal_and_nested_replace_inheritance():
     assert "2" in plain and "5" in plain
 
 
-def test_cascade_longhand_wins_and_unread_values():
+def test_cascade_shorthand_resets_and_unread_values():
     book = linked(
         '<p>a <span class="x" style="font-variant: normal">1'
         '</span> b <span class="y" '
@@ -114,15 +116,25 @@ def test_cascade_longhand_wins_and_unread_values():
     block = book.chapters[0].blocks[0]
     # Inline beats the normal rule (1 plain); sheet !important
     # beats a normal inline (2); inline !important beats
-    # everything (3 plain); the longhand, when stated, wins
-    # over the shorthand (4 plain, 5 all-small-caps);
-    # petite-caps, the position sub-property, and a combined
-    # shorthand value are not read (6, 7, 8 plain); the valid
-    # declaration beside a hostile one counts (9).
+    # everything (3 plain). The shorthand expands to the
+    # caps and numeric longhands it resets together, so
+    # declaration order and the cascade decide per
+    # longhand: the inline caps longhand beats the sheet
+    # shorthand (4 plain), and the inline shorthand beats
+    # the sheet caps longhand (5 small-caps, not the
+    # sheet's all-small-caps). Petite-caps and the
+    # position sub-property are not read, and a shorthand
+    # naming one states nothing at all (6, 7 plain); a
+    # combined caps-and-figures shorthand states both
+    # (8); the valid declaration beside a hostile one
+    # counts (9).
     assert [shape for shape in shapes(block)
             if shape[0] == "EpubEmphasis"] == [
         ("EpubEmphasis", "2", frozenset({"small-caps"})),
-        ("EpubEmphasis", "5", frozenset({"all-small-caps"})),
+        ("EpubEmphasis", "5", frozenset({"small-caps"})),
+        ("EpubEmphasis", "8",
+         frozenset({"small-caps",
+                    "numeric:tabular-nums"})),
         ("EpubEmphasis", "9", frozenset({"small-caps"})),
     ]
     html = _segments_html(block.segments)

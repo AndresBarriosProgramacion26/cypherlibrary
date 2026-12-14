@@ -398,7 +398,16 @@ class EpubEmphasis:
     ``upper``/``lower``/
     ``capitalize`` for a stated CSS ``text-transform``, and
     ``small-caps``/``all-small-caps`` for a stated CSS
-    ``font-variant``/``font-variant-caps``, ``spaced`` for a
+    ``font-variant``/``font-variant-caps``, one
+    ``numeric:<setting>`` entry for a stated CSS
+    ``font-variant-numeric`` (how the book sets its
+    numbers — lining or oldstyle figures, proportional
+    or tabular digits, diagonal or stacked fractions,
+    ordinal letters, a slashed zero — kept only as
+    allowlisted keywords in canonical form, at most
+    one from each pair; a stated ``normal`` is the
+    usual figures again and rides as no word),
+    ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
     a stated relative CSS ``font-size`` above the surrounding
@@ -430,7 +439,8 @@ class EpubEmphasis:
     one normalized language tag, the one canonical
     decoration colour, the one canonical text colour,
     the one canonical underline
-    offset, and the one allowlisted underline position
+    offset, the one allowlisted underline position,
+    and the one allowlisted numeric setting
     can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -542,6 +552,13 @@ def _segment_text(segment) -> str:
 # line set in small caps by class) as ``small-caps``/
 # ``all-small-caps`` — shown, not rewritten: the extracted
 # plain text keeps the author's own casing for search; and a
+# stated CSS ``font-variant-numeric`` (the table set in
+# tabular figures by class, the running text in oldstyle
+# ones) as one ``numeric:<setting>`` entry carrying only
+# the allowlisted keywords it names in canonical form
+# (see ``normalize_font_variant_numeric``), the shorthand
+# resetting the caps and the numeric setting together;
+# and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
 # ``word-spacing`` (the wide-set title) as ``word-spaced`` —
@@ -1931,6 +1948,16 @@ def _clean_emphasis(emphasis) -> frozenset:
     if text_color:
         cleaned = cleaned | {
             f"{_TEXT_COLOR_PREFIX}{text_color}"}
+    # At most one stated numeric setting rides a run,
+    # as its canonical ``numeric:<setting>`` entry; a
+    # hand-built set carrying several or an unusable
+    # setting keeps only the first usable one, so
+    # nothing else can ride along.
+    numeric = _stated_font_variant_numeric(
+        frozenset(emphasis))
+    if numeric:
+        cleaned = cleaned | {
+            f"{_NUMERIC_PREFIX}{numeric}"}
     return cleaned
 
 
@@ -1959,6 +1986,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   emphasis_color: str = "",
                   emphasis_position: str = "",
                   text_color: str = "",
+                  numeric: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -1978,7 +2006,13 @@ def _emphasis_for(tag: str, current: frozenset,
     one (``none`` returns the words to their own casing), and a
     stated CSS ``font-variant`` small caps replaces any
     inherited one the same way (``normal`` switches it off),
-    and a stated CSS ``letter-spacing`` does the same
+    and a stated CSS ``font-variant-numeric`` the same way
+    (an allowlisted figure/spacing/fraction setting, beside
+    ``ordinal``/``slashed-zero``, sets the run's numbers as
+    stated, replacing any enclosing setting; ``normal``
+    returns them to the usual figures — the shorthand
+    stating both, resetting the one it omits), and a
+    stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
     between words, and a stated direction (``dir`` attribute
@@ -2076,13 +2110,15 @@ def _emphasis_for(tag: str, current: frozenset,
     is (em, strong, s, u, overline) states of "", "on", or "off",
     ``transform`` is "", "upper", "lower", "capitalize", or
     "none", ``caps`` is "", "small-caps", "all-small-caps",
-    or "normal", ``spacing``/``word_spacing`` are "",
+    or "normal", ``numeric`` is "", "normal", or a canonical
+    allowlisted numeric setting, ``spacing``/``word_spacing``
+    are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
     "ltr", ``font_size`` is "", "large", "small", or
     "medium", and ``font_family`` is "", "mono", or "other"
     — already reduced from the book's markup/CSS
     by ``_vertical_align``/``_font_emphasis``/
-    ``_text_transform``/``_font_variant_caps``/
+    ``_text_transform``/``_font_variant``/
     ``_stated_spacing``/``_direction``/``_font_size``/
     ``_font_family``."""
     kind = _EMPHASIS_TAGS.get(tag)
@@ -2101,10 +2137,8 @@ def _emphasis_for(tag: str, current: frozenset,
         result = result - {"upper", "lower", "capitalize"}
         if transform != "none":
             result = result | {transform}
-    if caps:
-        result = result - {"small-caps", "all-small-caps"}
-        if caps != "normal":
-            result = result | {caps}
+    if caps or numeric:
+        result = _with_font_variant(result, caps, numeric)
     if spacing:
         result = result - {"spaced"}
         if spacing == "spaced":
@@ -2772,17 +2806,244 @@ _COLUMN_TAGS = (_BREAK_INSIDE_TAGS | {"caption"}) - {
 # chapter-opening line set in small caps by class) and
 # ``normal`` switches an inherited small caps off. The other
 # caps values (``petite-caps``, ``all-petite-caps``,
-# ``unicase``, ``titling-caps``) and the shorthand's other
-# sub-properties (ligatures, position ``sub``/``super``,
-# numeric and east-asian variants) state showings this reader
-# does not render and are not read; a combined shorthand value
-# (``small-caps tabular-nums``) is not read either, and the
-# shorthand's resetting of those other sub-properties is not
-# modelled. Shown, not rewritten, like ``text-transform``: the
-# extracted plain text keeps the author's own casing.
+# ``unicase``, ``titling-caps``) state showings this reader
+# does not render and are not read. Shown, not rewritten,
+# like ``text-transform``: the extracted plain text keeps
+# the author's own casing.
+#
+# The only font-variant numeric setting a run may carry:
+# the figure, spacing, and fraction choices a book states
+# for its numbers — ``lining-nums``/``oldstyle-nums`` (the
+# figures in a table or a running text), ``proportional-
+# nums``/``tabular-nums`` (whether the digits line up in
+# columns), ``diagonal-fractions``/``stacked-fractions``
+# (how a fraction is set) — beside ``ordinal`` (the raised
+# letters of 1st/2nd) and ``slashed-zero`` (the zero a
+# reference number must not be mistaken for an O), inline
+# or by class, on a container, a paragraph, or an inline
+# span, a nested passage stating its own the same way.
+# Only the allowlisted keywords survive, at most one from
+# each of the figure/spacing/fraction pairs, ``ordinal``
+# and ``slashed-zero`` combining with any of them, in the
+# canonical order the pairs are listed here however the
+# book ordered them, so nothing of the book's CSS text
+# itself reaches the page. ``normal`` alone is no numeric
+# setting, the one every run starts in, so it rides as no
+# word at all — it is read only as the reset that takes
+# an enclosing setting away, as ``normal`` resets the
+# caps beside it. A keyword named twice, both halves of
+# a pair, ``normal`` beside another keyword,
+# ``inherit``/``unset``/``initial``, functional values
+# (``var()``, ``calc()``, ``url()``), and vendor-prefixed
+# spellings are not read: an unread value states nothing,
+# so the numbers beside it still show with the setting
+# already carried.
+#
+# The ``font-variant`` shorthand names the caps and the
+# numeric setting together (``small-caps tabular-nums``);
+# both are read, and the shorthand resets the two
+# longhands together, as CSS states it: a shorthand
+# naming only caps states ``normal`` for the numeric
+# setting, and one naming only a numeric setting states
+# ``normal`` for the caps, so a later shorthand overrides
+# an earlier longhand and a later longhand overrides the
+# shorthand's component beside it (see
+# ``_font_variant_declarations``). A shorthand naming a
+# showing this reader does not render — the other caps
+# values, ligatures, position ``sub``/``super``, east-
+# asian variants, ``none`` — or a keyword twice, or
+# ``normal`` beside another keyword states nothing at
+# all, as a ``text-emphasis`` shorthand naming an unread
+# form does, and the shorthand's resetting of those other
+# sub-properties is not modelled.
 _FONT_VARIANT_CAPS = {"small-caps": "small-caps",
                       "all-small-caps": "all-small-caps",
                       "normal": "normal"}
+_FONT_VARIANT_NUMERIC_GROUPS = (
+    ("lining-nums", "oldstyle-nums"),
+    ("proportional-nums", "tabular-nums"),
+    ("diagonal-fractions", "stacked-fractions"),
+    ("ordinal",),
+    ("slashed-zero",))
+_FONT_VARIANT_NUMERIC_TOKENS = frozenset(
+    token for group in _FONT_VARIANT_NUMERIC_GROUPS
+    for token in group)
+_NUMERIC_PREFIX = "numeric:"
+
+
+def normalize_font_variant_numeric(value: object) -> str:
+    """One stated numeric setting reduced to its
+    canonical form — ``normal`` (the reset) or the
+    allowlisted keywords, at most one from each
+    figure/spacing/fraction pair beside ``ordinal``
+    and ``slashed-zero``, in canonical order,
+    single-spaced and lowercase however the book
+    ordered them — or "" when it states nothing this
+    reader honours. The reader shares this re-check
+    before emitting a setting, so a hand-built run
+    can only ever produce an allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["normal"]:
+        return "normal"
+    if (not words or len(words) > 5
+            or len(set(words)) != len(words)):
+        return ""
+    chosen = []
+    for group in _FONT_VARIANT_NUMERIC_GROUPS:
+        hits = [word for word in words if word in group]
+        if len(hits) > 1:
+            return ""
+        chosen.extend(hits)
+    if len(chosen) != len(words):
+        return ""
+    return " ".join(chosen)
+
+
+def _font_variant_shorthand_pair(value: str) -> tuple:
+    """One ``font-variant`` shorthand value reduced to
+    the (caps, numeric) pair it states, or ("", "")
+    when it states nothing this reader honours. The
+    shorthand resets the two longhands together, so
+    an omitted caps states ``normal`` and an omitted
+    numeric setting states ``normal``; a shorthand
+    naming an unread showing, a keyword twice, both
+    halves of a numeric pair, or ``normal`` beside
+    another keyword states nothing at all.
+    ``inherit``/``unset``/``initial`` as the whole
+    shorthand are not read either, as with the
+    longhands."""
+    words = value.split()
+    if words == ["normal"]:
+        return ("normal", "normal")
+    caps = ""
+    numeric_words = []
+    for word in words:
+        if word in ("small-caps", "all-small-caps"):
+            if caps:
+                return ("", "")
+            caps = word
+        elif word in _FONT_VARIANT_NUMERIC_TOKENS:
+            numeric_words.append(word)
+        else:
+            return ("", "")
+    if not caps and not numeric_words:
+        return ("", "")
+    numeric = (normalize_font_variant_numeric(
+        " ".join(numeric_words)) if numeric_words
+        else "normal")
+    if not numeric:
+        return ("", "")
+    return (caps or "normal", numeric)
+
+
+def _font_variant_declarations(declarations: str) -> list:
+    """The font-variant declarations one declaration
+    block states, as [(longhand, value, important)]
+    with at most one entry per longhand — the
+    ``font-variant`` shorthand expanded to the caps
+    and numeric longhands it resets together, read
+    in declaration order, so a later shorthand
+    overrides an earlier longhand and a later
+    longhand overrides the shorthand's component
+    beside it, an ``!important`` declaration winning
+    wherever it sits and an unread value stating
+    nothing. The same reading serves an inline style
+    and a stylesheet rule's block, so the cascade
+    between shorthand and longhands is the browser's
+    in both."""
+    winners: dict = {}
+    for position, declaration in enumerate(
+            declarations[:8192].split(";")):
+        name, sep, value = declaration.partition(":")
+        if not sep:
+            continue
+        name = name.strip().lower()
+        if name not in ("font-variant",
+                        "font-variant-caps",
+                        "font-variant-numeric"):
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        if name == "font-variant":
+            caps, numeric = _font_variant_shorthand_pair(
+                value)
+            stated = (("font-variant-caps", caps),
+                      ("font-variant-numeric", numeric)) \
+                if caps else ()
+        elif name == "font-variant-caps":
+            stated = ((name, _FONT_VARIANT_CAPS.get(
+                value, "")),)
+        else:
+            stated = ((name, normalize_font_variant_numeric(
+                value)),)
+        for prop, reduced in stated:
+            if not reduced:
+                continue
+            held = winners.get(prop)
+            if held is None or (important, position) > \
+                    (held[1], held[2]):
+                winners[prop] = (reduced, important,
+                                 position)
+    return [(prop, value, important)
+            for prop, (value, important, _position) in
+            sorted(winners.items(),
+                   key=lambda item: item[1][2])]
+
+
+def _stated_font_variant_numeric(emphasis: frozenset) -> str:
+    """The numeric setting an emphasis set carries, or
+    "". Extraction states at most one; a hand-built
+    set carrying several or an unusable setting keeps
+    only the first usable one in sorted order,
+    re-checked here so only an allowlisted setting
+    can ride."""
+    settings = sorted(
+        setting for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(_NUMERIC_PREFIX)
+        for setting in [normalize_font_variant_numeric(
+            entry[len(_NUMERIC_PREFIX):])]
+        if setting and setting != "normal")
+    return settings[0] if settings else ""
+
+
+def _with_font_variant_numeric(emphasis: frozenset,
+                               numeric: str) -> frozenset:
+    """``emphasis`` with its numeric setting replaced
+    by a stated one ("" keeps the carried setting,
+    until a nested element states its own —
+    ``normal`` the stated reset back to the usual
+    figures, riding as no word)."""
+    reduced = normalize_font_variant_numeric(numeric)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(_NUMERIC_PREFIX)))
+    if reduced != "normal":
+        result = result | {f"{_NUMERIC_PREFIX}{reduced}"}
+    return result
+
+
+def _with_font_variant(emphasis: frozenset, caps: str,
+                       numeric: str) -> frozenset:
+    """``emphasis`` with its small caps and numeric
+    setting replaced by stated ones ("" keeps the
+    carried one of either, until a nested element
+    states its own — ``normal`` the stated reset
+    back to the usual casing/figures, riding as no
+    word)."""
+    result = emphasis
+    if caps in _FONT_VARIANT_CAPS:
+        result = result - {"small-caps", "all-small-caps"}
+        if caps != "normal":
+            result = result | {caps}
+    return _with_font_variant_numeric(result, numeric)
 
 # The only letter/word spacing a run may carry: a stated
 # positive length (the chapter heading tracked out by class,
@@ -3478,7 +3739,10 @@ class _CssAlignRule:
     longhands it resets together; it names no
     position), ``color``,
     ``text-transform``,
-    ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
+    ``font-variant-caps``/``font-variant-numeric``
+    (the ``font-variant`` shorthand expanded to the
+    two longhands it resets together),
+    ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
     ``hyphens``, ``overflow-wrap`` (the legacy
@@ -3581,10 +3845,6 @@ def _parse_css_rules(text: str, order: int) -> list:
                                _DECORATION_SKIP_INK_VALUES),
                               ("text-transform",
                                _TEXT_TRANSFORMS),
-                              ("font-variant",
-                               _FONT_VARIANT_CAPS),
-                              ("font-variant-caps",
-                               _FONT_VARIANT_CAPS),
                               ("direction", _DIRECTIONS),
                               ("writing-mode", _WRITING_MODES),
                               ("text-orientation",
@@ -3680,6 +3940,17 @@ def _parse_css_rules(text: str, order: int) -> list:
             if value:
                 stated.append((prop, value, important))
         stated.extend(_emphasis_declarations(declarations))
+        # The font-variant longhands and shorthand are
+        # read in declaration order the same way, the
+        # shorthand expanded to the caps and numeric
+        # longhands it resets together, so a later
+        # shorthand overrides an earlier longhand in
+        # the same block and a later longhand overrides
+        # the shorthand beside it; the rule keeps only
+        # the reduced caps word or canonical numeric
+        # keywords.
+        stated.extend(
+            _font_variant_declarations(declarations))
         # letter-spacing/word-spacing values are lengths, not
         # allowlisted words, so they are read beside the loop
         # above; the rule keeps only the reduced
@@ -4927,24 +5198,64 @@ def _stamp_columns(blocks: list, kind: str) -> None:
             block.columns = kind
 
 
+def _font_variant(style: str | None,
+                  rules: list | None = None, tag: str = "",
+                  class_attr: str | None = None,
+                  element_id: str | None = None) -> tuple:
+    """An element's stated CSS font variant as the
+    (``font-variant-caps``, ``font-variant-numeric``)
+    pair it states — each "" when it states none this
+    reader honours, ``normal`` the stated reset —
+    under the same cascade as alignment. The
+    ``font-variant`` shorthand states the two
+    longhands together and resets the one it omits,
+    so declaration order decides between a shorthand
+    and a longhand beside it, inline and in a
+    stylesheet block alike (see
+    ``_font_variant_declarations``). Across the
+    inline style and the sheets, inline
+    ``!important`` beats sheet ``!important`` beats
+    inline beats sheet, per longhand. ``normal`` is
+    stated, not absent: it switches off small caps
+    or a numeric setting an enclosing element
+    stated."""
+    inline = {prop: (value, important)
+              for prop, value, important in
+              _font_variant_declarations(style or "")}
+    stated = []
+    for prop in ("font-variant-caps",
+                 "font-variant-numeric"):
+        inline_value, inline_important = inline.get(
+            prop, ("", False))
+        sheet, sheet_important = _sheet_value(
+            rules or [], prop, tag, class_attr,
+            element_id)
+        if inline_value and inline_important:
+            stated.append(inline_value)
+        elif sheet and sheet_important:
+            stated.append(sheet)
+        else:
+            stated.append(inline_value or sheet)
+    return tuple(stated)
+
+
 def _font_variant_caps(style: str | None,
                        rules: list | None = None, tag: str = "",
                        class_attr: str | None = None,
                        element_id: str | None = None) -> str:
-    """An element's stated CSS small caps, reduced to
-    "small-caps", "all-small-caps", "normal", or "" when it
-    states none this reader honours, under the same cascade as
-    alignment. The ``font-variant-caps`` longhand, when stated,
-    wins over the ``font-variant`` shorthand, as
-    ``text-decoration-line`` wins over ``text-decoration``.
-    ``normal`` is stated, not absent: it switches off small
-    caps an enclosing element stated."""
-    value = _cascaded(style, "font-variant-caps",
-                      _FONT_VARIANT_CAPS, rules, tag,
-                      class_attr, element_id) or _cascaded(
-        style, "font-variant", _FONT_VARIANT_CAPS, rules, tag,
-        class_attr, element_id)
-    return _FONT_VARIANT_CAPS.get(value, "")
+    """The caps half of ``_font_variant``."""
+    return _font_variant(
+        style, rules, tag, class_attr, element_id)[0]
+
+
+def _font_variant_numeric(style: str | None,
+                          rules: list | None = None,
+                          tag: str = "",
+                          class_attr: str | None = None,
+                          element_id: str | None = None) -> str:
+    """The numeric half of ``_font_variant``."""
+    return _font_variant(
+        style, rules, tag, class_attr, element_id)[1]
 
 
 def _stated_spacing(prop: str, style: str | None,
@@ -7919,6 +8230,9 @@ def _inline_flow(
         if visible:
             buffer.append(_SCENE_BREAK)
         return
+    caps, numeric = _font_variant(
+        element.get("style"), rules, tag,
+        element.get("class"), element.get("id"))
     emphasis = _emphasis_for(
         tag, emphasis,
         _vertical_align(element.get("style"), rules, tag,
@@ -7927,9 +8241,7 @@ def _inline_flow(
                        element.get("class"), element.get("id")),
         _text_transform(element.get("style"), rules, tag,
                         element.get("class"), element.get("id")),
-        _font_variant_caps(element.get("style"), rules, tag,
-                           element.get("class"),
-                           element.get("id")),
+        caps,
         _stated_spacing("letter-spacing",
                         element.get("style"), rules, tag,
                         element.get("class"),
@@ -7986,6 +8298,7 @@ def _inline_flow(
         text_color=_text_color(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        numeric=numeric,
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -8066,6 +8379,9 @@ def _cell_runs(element, images: list, href: str | None = None,
         if _local_name(node.tag) == "a":
             href = _link_href(node) or href
         node_tag = _local_name(node.tag)
+        caps, numeric = _font_variant(
+            node.get("style"), rules, node_tag,
+            node.get("class"), node.get("id"))
         emphasis = _emphasis_for(
             node_tag, emphasis,
             _vertical_align(node.get("style"), rules, node_tag,
@@ -8074,9 +8390,7 @@ def _cell_runs(element, images: list, href: str | None = None,
                            node.get("class"), node.get("id")),
             _text_transform(node.get("style"), rules, node_tag,
                             node.get("class"), node.get("id")),
-            _font_variant_caps(node.get("style"), rules,
-                               node_tag, node.get("class"),
-                               node.get("id")),
+            caps,
             _stated_spacing("letter-spacing",
                             node.get("style"), rules,
                             node_tag, node.get("class"),
@@ -8133,6 +8447,7 @@ def _cell_runs(element, images: list, href: str | None = None,
             text_color=_text_color(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            numeric=numeric,
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -8218,10 +8533,15 @@ def _row_cells_xml(tr, images: list,
     # The row's own stated direction is inherited by its
     # cells, as in a browser; a cell stating its own wins.
     # A stated text colour on the row is inherited the
-    # same way.
+    # same way, and a stated font variant (small caps
+    # and numeric setting together) likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
+    emphasis = _with_font_variant(
+        emphasis, *_font_variant(
+            tr.get("style"), rules, "tr", tr.get("class"),
+            tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
         _with_writing_mode(
             _with_language(
@@ -8370,14 +8690,18 @@ def _table_parts_xml(table,
         visible = _effective_visible(
             _element_visibility(element, rules), visible)
         # A stated direction (or writing mode, text
-        # orientation, text combine, or text colour) on
-        # the table, a section, or a wrapper is inherited
-        # by the rows and cells inside it, as in a
-        # browser.
+        # orientation, text combine, text colour, or
+        # font variant) on the table, a section, or a
+        # wrapper is inherited by the rows and cells
+        # inside it, as in a browser.
         tag = _local_name(element.tag)
         current = _with_text_color(current, _text_color(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")))
+        current = _with_font_variant(
+            current, *_font_variant(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
             _with_writing_mode(
                 _with_language(
@@ -8809,6 +9133,9 @@ def _blocks_from_xml(root: ElementTree.Element,
         # walked; only its own words and pictures are withheld.
         visible = _effective_visible(
             _element_visibility(element, rules), visible)
+        caps, numeric = _font_variant(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id"))
         emphasis = _emphasis_for(
             tag, emphasis,
             _vertical_align(element.get("style"), rules, tag,
@@ -8820,9 +9147,7 @@ def _blocks_from_xml(root: ElementTree.Element,
             _text_transform(element.get("style"), rules, tag,
                             element.get("class"),
                             element.get("id")),
-            _font_variant_caps(element.get("style"), rules, tag,
-                               element.get("class"),
-                               element.get("id")),
+            caps,
             _stated_spacing("letter-spacing",
                             element.get("style"), rules, tag,
                             element.get("class"),
@@ -8893,6 +9218,7 @@ def _blocks_from_xml(root: ElementTree.Element,
             text_color=_text_color(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
+            numeric=numeric,
             writing_mode=_writing_mode(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
@@ -9914,7 +10240,8 @@ class _TextHTMLParser(HTMLParser):
         # font-style/font-weight/text-decoration, or
         # tt-upper/tt-lower/tt-capitalize/tt-none from a stated
         # text-transform, or fv-small-caps/fv-all-small-caps/
-        # fv-normal from a stated font-variant small caps.
+        # fv-normal from a stated font-variant small caps, or
+        # fvn-<setting> from a stated numeric setting.
         self._emphasis_stack: list = []
         self._skip_depth = 0
         # Tags of the hidden subtree being skipped (display:
@@ -10594,6 +10921,8 @@ class _TextHTMLParser(HTMLParser):
         replaces any inherited one (tt-none returns the words to
         their own casing) and a stated font-variant small caps
         does the same (fv-normal switches it off) and a stated
+        numeric setting likewise (fvn-<setting>, fvn-normal
+        the reset) and a stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
         and a stated direction replaces any inherited one
@@ -10639,6 +10968,9 @@ class _TextHTMLParser(HTMLParser):
                 result = result - {"upper", "lower", "capitalize"}
                 if kind != "tt-none":
                     result = result | {kind[3:]}
+            elif kind.startswith("fvn-"):
+                result = _with_font_variant_numeric(
+                    result, kind[4:])
             elif kind.startswith("fv-"):
                 result = result - {"small-caps",
                                    "all-small-caps"}
@@ -10765,11 +11097,14 @@ class _TextHTMLParser(HTMLParser):
             values.get("class"), values.get("id"))
         if transform:
             self._emphasis_stack.append((tag, f"tt-{transform}"))
-        caps = _font_variant_caps(
+        caps, numeric = _font_variant(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))
         if caps:
             self._emphasis_stack.append((tag, f"fv-{caps}"))
+        if numeric:
+            self._emphasis_stack.append(
+                (tag, f"fvn-{numeric}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

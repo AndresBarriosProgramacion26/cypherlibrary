@@ -494,7 +494,7 @@ says plainly which is which.
   ``text-emphasis-color``/``text-emphasis-position``/
   ``text-emphasis``/``color``/
   ``text-transform``/``font-variant``/``font-variant-caps``/
-  ``letter-spacing``/``word-spacing``/``direction``/
+  ``font-variant-numeric``/``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
   ``font-stretch``/``hyphens``/``overflow-wrap``/``word-wrap``/``word-break``/``writing-mode``/
   ``text-orientation``/``text-combine-upright``/
@@ -541,7 +541,8 @@ says plainly which is which.
   ``decoration-color:<colour>``,
   ``decoration-skip-ink-none``,
   ``decoration-underline-offset:<offset>``,
-  ``text-color:<colour>``, ``lang:<tag>``}
+  ``text-color:<colour>``, ``numeric:<setting>``,
+  ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -677,9 +678,25 @@ says plainly which is which.
   the book reaches the page),
   ``font-style``/``font-weight`` declarations reduced to
   on/off states, ``text-transform`` declarations reduced
-  to one of three fixed showings, and ``font-variant``/
+  to one of three fixed showings, ``font-variant``/
   ``font-variant-caps`` declarations reduced to one of two
-  fixed small-caps showings, and ``letter-spacing``/
+  fixed small-caps showings, and
+  ``font-variant-numeric`` declarations reduced to the
+  allowlisted figure/spacing/fraction keywords beside
+  ``ordinal``/``slashed-zero`` in canonical form, at most
+  one from each pair (``normal`` switching an inherited
+  setting back to the usual figures; a conflicting or
+  duplicated keyword, ``normal`` beside another keyword,
+  ``inherit``/``unset``, and functional values not read,
+  an unread value stating nothing while the numbers
+  beside it still show; the ``font-variant`` shorthand
+  expanded to the caps and numeric longhands it resets
+  together, declaration order and ``!important`` deciding
+  per longhand, a shorthand naming another sub-property
+  stating nothing at all; the reader re-validates the
+  setting against the allowlist and emits only the one
+  fixed declaration it names, so no CSS text from the
+  book reaches the page), and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and
   relative ``font-size`` declarations reduced to one fixed

@@ -771,12 +771,32 @@ and a stated CSS ``text-transform`` of ``uppercase``/
 own casing over inheritance; ``full-width`` is not read; shown,
 not rewritten, so plain text keeps the author's casing), and
 a stated CSS ``font-variant``/``font-variant-caps`` of
-``small-caps``/``all-small-caps`` (the longhand winning over
-the shorthand; ``normal`` switches it off over inheritance;
-the other caps values, the shorthand's other sub-properties,
-and combined shorthand values are not read, and the
-shorthand's resetting of those sub-properties is not
-modelled; shown, not rewritten, the same way), and
+``small-caps``/``all-small-caps`` (``normal`` switches it
+off over inheritance; the other caps values are not read;
+shown, not rewritten, the same way), and a stated CSS
+``font-variant-numeric`` (inline or stylesheet class under
+the same cascade; lining/oldstyle figures,
+proportional/tabular digits, diagonal/stacked fractions,
+``ordinal``, and ``slashed-zero`` — at most one from each
+pair, carried as ``numeric:<setting>`` on the run, links
+and table cells included, in canonical order however the
+book ordered them, shown as the one fixed declaration it
+names, no CSS text from the book kept; carried from a
+container around the prose until a nested element states
+its own and restored after it, a stated ``normal``
+returning the numbers to the usual figures;
+``inherit``/``unset``, a conflicting or duplicated
+keyword, ``normal`` beside another keyword, and
+functional values are not read — an unread value states
+nothing while the numbers beside it still show with the
+setting already carried), the ``font-variant`` shorthand
+stating the caps and numeric longhands together and
+resetting the one it omits, declaration order and
+``!important`` deciding per longhand inline and in a
+stylesheet block alike, a shorthand naming another
+sub-property (ligatures, position, east-asian variants,
+the other caps values) stating nothing at all and its
+resetting of those sub-properties not modelled, and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
 inheritance; a unitless nonzero value is not read; shown at
