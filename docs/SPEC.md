@@ -562,7 +562,16 @@ absent, switching monospace off over inheritance and over a
 own monospace, only the generic word read and no named font
 kept; a named family alone, a quoted ``"monospace"``, and
 the ``font`` shorthand are not read), and a stated CSS
-``line-height`` (inline or
+``float`` of ``left``/``right`` (inline or stylesheet class
+under the same cascade; the drop cap, the pull quote or
+sidebar set beside the prose; carried as
+``float-left``/``float-right``, ``none`` stated, not absent,
+returning words an enclosing element floated to the flow
+and a stated side replacing an enclosing one; shown at one
+fixed width, only the side kept and the stated width/margins
+never kept; the logical ``inline-start``/``inline-end``
+values and a float inside a table are not read), and a
+stated CSS ``line-height`` (inline or
 stylesheet class under the same cascade; inherited from the
 html/body or a container, a stated ``normal`` or an ordinary
 leading switching a tight/loose leading off; carried as

@@ -232,7 +232,9 @@ class EpubEmphasis:
     text (a stated smaller size is ``small``, as ``<small>``
     states), ``mono`` for a stated CSS ``font-family`` whose
     first generic family is ``monospace`` (a typewriter letter
-    or terminal transcript set by class), and
+    or terminal transcript set by class),
+    ``float-left``/``float-right`` for a stated CSS ``float``
+    (the drop cap, the pull quote set beside the prose), and
     ``rtl``/``ltr`` for a stated text direction (the ``dir``
     attribute or CSS ``direction``), combined
     when nested. Only the allowlisted words can ride here — the book's
@@ -363,7 +365,14 @@ def _segment_text(segment) -> str:
 # a stated family whose first generic is another kind (or
 # ``initial``) switches monospace off over inheritance and
 # over a ``<code>``/``<kbd>``/``<samp>`` tag, as in a browser;
-# and a stated text direction — ``dir="rtl"`` on
+# and a stated CSS ``float`` (the drop cap opening a chapter,
+# the pull quote or sidebar set beside the prose with the
+# following text wrapping around it) as
+# ``float-left``/``float-right`` — only the side is read,
+# never the stated width or margins, shown at one fixed
+# width, and ``none`` returns words an enclosing element
+# floated to the flow (see _FLOATS); and a stated text
+# direction — ``dir="rtl"`` on
 # an Arabic/Hebrew/Persian/Urdu chapter or quotation, or CSS
 # ``direction: rtl`` by class, and ``ltr`` where a nested
 # passage switches back — as ``rtl``/``ltr``, so the reader
@@ -384,7 +393,8 @@ _EMPHASIS_KINDS = frozenset(
      "mark", "q", "abbr", "dfn", "cite", "kbd", "var",
      "ins", "samp", "u", "overline", "upper", "lower",
      "capitalize", "small-caps", "all-small-caps", "spaced",
-     "word-spaced", "large", "mono", "rtl", "ltr", "ruby", "rt"})
+     "word-spaced", "large", "mono", "rtl", "ltr", "ruby", "rt",
+     "float-left", "float-right"})
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
     "sub": "sub", "sup": "sup", "code": "code", "small": "small",
@@ -410,7 +420,8 @@ def _emphasis_for(tag: str, current: frozenset,
                   word_spacing: str = "",
                   direction: str = "",
                   font_size: str = "",
-                  font_family: str = "") -> frozenset:
+                  font_family: str = "",
+                  float_side: str = "") -> frozenset:
     """The emphasis/position inside one element: its tag's kind,
     with a stated CSS ``vertical-align`` winning over both the
     tag's default position and any inherited one, as in a
@@ -441,7 +452,10 @@ def _emphasis_for(tag: str, current: frozenset,
     (``mono`` sets the words monospaced; ``other`` — a stated
     family whose first generic is not monospace, or
     ``initial`` — takes monospace away over inheritance and
-    over a ``<code>``/``<kbd>``/``<samp>`` tag).
+    over a ``<code>``/``<kbd>``/``<samp>`` tag), and a stated
+    CSS ``float`` the same way (the side replaces any
+    enclosing float; ``none`` returns the words to the
+    flow).
     ``vertical`` is "", "sup", "sub", or "baseline", ``font``
     is (em, strong, s, u, overline) states of "", "on", or "off",
     ``transform`` is "", "upper", "lower", "capitalize", or
@@ -493,6 +507,16 @@ def _emphasis_for(tag: str, current: frozenset,
         result = result | {"mono"}
     elif font_family == "other":
         result = result - {"mono", "code", "kbd", "samp"}
+    if float_side:
+        # A stated float replaces any enclosing one (a floated
+        # drop cap inside a floated aside floats its own way);
+        # ``none`` puts the words back in the flow. Float does
+        # not inherit in a browser, but the words inside a
+        # floated element are the floated box's words, so the
+        # side rides the runs until the element closes.
+        result = result - {"float-left", "float-right"}
+        if float_side in ("float-left", "float-right"):
+            result = result | {float_side}
     return result
 
 
@@ -632,6 +656,22 @@ _TEXT_DECORATIONS = {"none"} | {
 # keeps the author's casing; only the showing changes.
 _TEXT_TRANSFORMS = {"uppercase": "upper", "lowercase": "lower",
                     "capitalize": "capitalize", "none": "none"}
+
+# The only floats a run may carry: ``left``/``right`` set the
+# words apart at that side with the following text wrapping
+# around them — the drop cap opening a chapter, the pull quote
+# or sidebar set beside the prose — and ``none`` returns words
+# an enclosing element floated to the flow. Only the side is
+# kept, never the stated width or margins: the reader shows a
+# float at one fixed width. The logical ``inline-start``/
+# ``inline-end`` values are not read (they resolve against a
+# direction this reduction does not carry), and a float inside
+# a table is not read either: a cell is one place in the grid,
+# and floating its words would break the columns the table
+# states (see _cell_runs).
+_FLOATS = {"left": "float-left", "right": "float-right",
+           "none": "none"}
+_FLOAT_KINDS = frozenset({"float-left", "float-right"})
 
 # The only font-variant caps a run may carry: ``small-caps``/
 # ``all-small-caps`` state how the words are shown (the
@@ -1335,7 +1375,7 @@ class _CssAlignRule:
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``,
-    ``line-height``, ``background-color``, ``border``, or a
+    ``line-height``, ``background-color``, ``border``, ``float``, or a
     margin/padding longhand) and its
     allowlisted
     value, and its place in the cascade. Nothing else of the
@@ -1418,6 +1458,7 @@ def _parse_css_rules(text: str, order: int) -> list:
                                _FONT_VARIANT_CAPS),
                               ("direction", _DIRECTIONS),
                               ("white-space", _WHITE_SPACES),
+                              ("float", _FLOATS),
                               ("display", _DISPLAYS),
                               ("visibility", _VISIBILITIES)):
             value, important = _css_declaration(
@@ -1768,6 +1809,20 @@ def _text_transform(style: str | None,
     value = _cascaded(style, "text-transform", _TEXT_TRANSFORMS,
                       rules, tag, class_attr, element_id)
     return _TEXT_TRANSFORMS.get(value, "")
+
+
+def _float(style: str | None,
+           rules: list | None = None, tag: str = "",
+           class_attr: str | None = None,
+           element_id: str | None = None) -> str:
+    """An element's stated CSS ``float``, reduced to
+    "float-left", "float-right", "none", or "" when it states
+    none this reader honours, under the same cascade as
+    alignment. "none" is stated, not absent: it returns words
+    an enclosing element floated to the flow."""
+    value = _cascaded(style, "float", _FLOATS,
+                      rules, tag, class_attr, element_id)
+    return _FLOATS.get(value, "")
 
 
 def _font_variant_caps(style: str | None,
@@ -3762,7 +3817,9 @@ def _inline_flow(
                    element.get("class"), element.get("id")),
         _font_family(element.get("style"), rules, tag,
                      element.get("class"),
-                     element.get("id")))
+                     element.get("id")),
+        _float(element.get("style"), rules, tag,
+               element.get("class"), element.get("id")))
     if visible:
         _append_text(buffer, element.text or "", href, emphasis)
     for child in element:
@@ -3859,7 +3916,12 @@ def _cell_runs(element, images: list, href: str | None = None,
                        node.get("class"), node.get("id")),
             _font_family(node.get("style"), rules, node_tag,
                          node.get("class"),
-                         node.get("id")))
+                         node.get("id")),
+            _float(node.get("style"), rules, node_tag,
+                   node.get("class"), node.get("id")))
+        # A float inside a table is not read: a cell is one
+        # place in the grid (see _FLOATS).
+        emphasis = emphasis - _FLOAT_KINDS
         if node.text and visible:
             runs.append((node.text, href, emphasis))
         for child in node:
@@ -3924,7 +3986,7 @@ def _row_cells_xml(tr, images: list,
     # cells, as in a browser; a cell stating its own wins.
     emphasis = _with_direction(emphasis, _direction(
         tr.get("style"), tr.get("dir"), rules, "tr",
-        tr.get("class"), tr.get("id")))
+        tr.get("class"), tr.get("id"))) - _FLOAT_KINDS
     visible = _effective_visible(
         _element_visibility(tr, rules), visible)
     cells: list = []
@@ -4018,7 +4080,7 @@ def _table_parts_xml(table,
         tag = _local_name(element.tag)
         current = _with_direction(current, _direction(
             element.get("style"), element.get("dir"), rules, tag,
-            element.get("class"), element.get("id")))
+            element.get("class"), element.get("id"))) - _FLOAT_KINDS
         if element.text and element.text.strip() and visible:
             stray_part([(element.text, None, current)], [],
                        _stated_direction(current))
@@ -4129,7 +4191,8 @@ def _nested_table_runs(table, images: list, href,
         # the outer cell's; the union would carry both words.
         runs.extend(
             (raw, run_href if run_href is not None else href,
-             run_emphasis | (emphasis
+             (run_emphasis - _FLOAT_KINDS)
+             | (emphasis - _FLOAT_KINDS
                              - (_DIRECTIONS
                                 if run_emphasis & _DIRECTIONS
                                 else frozenset())
@@ -4218,7 +4281,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                        element.get("class"), element.get("id")),
             _font_family(element.get("style"), rules, tag,
                          element.get("class"),
-                         element.get("id")))
+                         element.get("id")),
+            _float(element.get("style"), rules, tag,
+                   element.get("class"), element.get("id")))
         # Alignment inherits: a centred container centres the
         # blocks inside it unless a block states its own.
         align = _alignment(element.get("style"),
@@ -5010,7 +5075,9 @@ class _TextHTMLParser(HTMLParser):
         off) and a stated word-spacing likewise (ws-normal),
         and a stated direction replaces any inherited one
         (dir-rtl/dir-ltr), and a stated relative font-size
-        likewise (fs-large/fs-small/fs-medium), while nested
+        likewise (fs-large/fs-small/fs-medium), and a stated
+        float likewise (fl-float-left/fl-float-right/fl-none),
+        while nested
         ``<sub>``/``<sup>`` tags keep both, as in the XML path."""
         result: frozenset = frozenset()
         for _tag, kind in self._emphasis_stack:
@@ -5040,6 +5107,10 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("fs-"):
                 result = result - {"large", "small"}
                 if kind != "fs-medium":
+                    result = result | {kind[3:]}
+            elif kind.startswith("fl-"):
+                result = result - _FLOAT_KINDS
+                if kind != "fl-none":
                     result = result | {kind[3:]}
             elif kind == "ff-mono":
                 result = result | {"mono"}
@@ -5120,6 +5191,12 @@ class _TextHTMLParser(HTMLParser):
         if font_family:
             self._emphasis_stack.append(
                 (tag, f"ff-{font_family}"))
+        float_side = _float(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if float_side:
+            self._emphasis_stack.append(
+                (tag, f"fl-{float_side}"))
 
     def _pop_emphasis(self, tag) -> None:
         # Remove only the innermost open element of this tag:
@@ -6464,7 +6541,11 @@ class _TextHTMLParser(HTMLParser):
         stray in a table outside any cell states no line and is
         dropped, as stray block boundaries there are."""
         href = self._link_stack[-1] if self._link_stack else None
-        run = (_LINE_BREAK, href, self._current_emphasis())
+        emphasis = self._current_emphasis()
+        if self._tables and not self._caption_depth:
+            # A float inside a table is not read (see _FLOATS).
+            emphasis = emphasis - _FLOAT_KINDS
+        run = (_LINE_BREAK, href, emphasis)
         if self._caption_depth:
             self._buffer.append(run)
         elif self._tables:
@@ -6503,6 +6584,10 @@ class _TextHTMLParser(HTMLParser):
         elif not self._skip_depth:
             href = self._link_stack[-1] if self._link_stack else None
             emphasis = self._current_emphasis()
+            if self._tables and not self._caption_depth:
+                # A float inside a table is not read (see
+                # _FLOATS).
+                emphasis = emphasis - _FLOAT_KINDS
             if (self._tables and self._tables[-1]["implicit"]
                     and self._tables[-1]["row"] is None
                     and self._tables[-1]["cell"] is None):

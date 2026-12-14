@@ -472,7 +472,17 @@ that a work they care about has enough copies. Those are the product.
   alone, a quoted ``"monospace"``, and the ``font`` shorthand
   are not read) is shown at the reader's own monospace as
   ``mono`` — only the generic word is read, no named font is
-  ever kept. A stated CSS ``line-height`` (verse set close by class, a
+  ever kept. A stated CSS ``float`` of ``left``/``right`` (the
+  drop cap opening a chapter, the pull quote or sidebar set
+  beside the prose with the following text wrapping around
+  it; inline or stylesheet class, same cascade; ``none``
+  returns words an enclosing element floated to the flow, a
+  stated side replacing an enclosing one; the logical
+  ``inline-start``/``inline-end`` values and a float inside a
+  table are not read) is shown at one fixed width as
+  ``float-left``/``float-right`` — only the side is kept,
+  never the stated width or margins. A stated CSS
+  ``line-height`` (verse set close by class, a
   large-print chapter set open; inline or stylesheet class,
   same cascade; inherited from the html/body or a container,
   a stated ``normal`` or ordinary leading switching it off;

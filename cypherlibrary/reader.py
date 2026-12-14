@@ -129,7 +129,8 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     "mark", "q", "abbr", "dfn", "cite", "kbd", "var",
     "ins", "samp", "u", "overline", "upper", "lower", "capitalize",
     "small-caps", "all-small-caps", "spaced",
-    "word-spaced", "large", "mono", "rtl", "ltr"}; this
+    "word-spaced", "large", "mono", "rtl", "ltr",
+    "float-left", "float-right"}; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -143,7 +144,8 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
                               "upper", "lower", "capitalize",
                               "small-caps", "all-small-caps",
                               "spaced", "word-spaced",
-                              "large", "mono", "rtl", "ltr"}
+                              "large", "mono", "rtl", "ltr",
+                              "float-left", "float-right"}
              if isinstance(emphasis, (set, frozenset, list, tuple))
              else set())
     if "em" in kinds:
@@ -231,6 +233,20 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     for word in ("rtl", "ltr"):
         if word in kinds:
             escaped = f'<span dir="{word}">{escaped}</span>'
+            break
+    # A stated float sets the words apart at that side with
+    # the following text wrapping around them — the drop cap,
+    # the pull quote — at one fixed width and margin; the
+    # book's stated width/margins never reach the page.
+    # Extraction states at most one side; a hand-built run
+    # carrying both gets the first in this fixed order.
+    for word, shown in (
+            ("float-left",
+             "float:left;max-width:45%;margin:0 1em .5em 0"),
+            ("float-right",
+             "float:right;max-width:45%;margin:0 0 .5em 1em")):
+        if word in kinds:
+            escaped = f'<span style="{shown}">{escaped}</span>'
             break
     return escaped
 
