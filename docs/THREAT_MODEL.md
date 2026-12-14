@@ -500,7 +500,8 @@ says plainly which is which.
   ``text-justify``/``line-break``/
   ``hanging-punctuation``/``font-synthesis``/
   ``text-wrap``/``text-wrap-mode``/
-  ``text-wrap-style``/``letter-spacing``/
+  ``text-wrap-style``/``font-optical-sizing``/
+  ``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
   ``font-family``/
@@ -557,7 +558,9 @@ says plainly which is which.
   ``line-break:<setting>``,
   ``hanging-punctuation:<tokens>``,
   ``font-synthesis:<tokens>``,
-  ``text-wrap:<setting>``, ``lang:<tag>``}
+  ``text-wrap:<setting>``,
+  ``font-optical-sizing:<setting>``,
+  ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -860,7 +863,21 @@ says plainly which is which.
   setting and emits only the fixed
   declaration(s) it names, so a forged marker
   value never reaches the page),
-  and
+  and ``font-optical-sizing`` declarations
+  reduced to the one allowlisted ``auto`` or
+  ``none`` keyword (``auto`` — the initial
+  setting, which ``initial`` also states — and
+  ``none`` each riding as stated over
+  inheritance, ``inherit``/``unset`` stating
+  nothing and keeping the enclosing setting; a
+  multiple keyword, a keyword twice, ``revert``,
+  quoted and functional values, and
+  vendor-prefixed spellings not read, an unread
+  value stating nothing while the words beside
+  it still show; the reader re-validates the
+  setting and emits only the one fixed
+  declaration it names, so a forged marker
+  value never reaches the page), and
   ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and

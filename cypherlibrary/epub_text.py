@@ -497,7 +497,15 @@ class EpubEmphasis:
     — kept only as that one allowlisted setting;
     a stated ``wrap`` mode with an ``auto`` style,
     the initial pair, is the usual wrapping again
-    and rides as no word),
+    and rides as no word), one
+    ``font-optical-sizing:<setting>`` entry for a
+    stated CSS ``font-optical-sizing`` (whether
+    the browser may adjust the glyph shapes for
+    the size they are set at — ``auto`` stated on
+    or ``none`` stated off, for display type the
+    adjustment would distort — kept only as that
+    one allowlisted keyword; a stated ``initial``
+    is ``auto``, the initial setting, again),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -541,8 +549,9 @@ class EpubEmphasis:
     one allowlisted line-break setting, the
     one allowlisted hanging-punctuation setting,
     the one allowlisted font-synthesis setting,
-    and the one allowlisted text-wrap setting
-    can ride here — the book's
+    the one allowlisted text-wrap setting, and
+    the one allowlisted font-optical-sizing
+    setting can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
 
@@ -769,7 +778,21 @@ def _segment_text(segment) -> str:
 # inherit; a combined two-keyword shorthand
 # statement is not read, and the
 # ``white-space`` shorthand's resetting of the
-# wrap mode is not modelled;
+# wrap mode is not modelled, and a stated CSS
+# ``font-optical-sizing`` (the display line set
+# with the font's size-adjusted glyph shapes
+# stated off, the passage with them stated on)
+# as one ``font-optical-sizing:<setting>`` entry
+# carrying only ``auto`` or ``none`` (see
+# ``normalize_font_optical_sizing``) — ``auto``
+# is the initial setting, so a stated ``initial``
+# states that same ``auto`` again, while
+# ``inherit``/``unset`` state nothing and keep
+# the enclosing setting, as
+# ``font-optical-sizing`` inherits; the ``font``
+# shorthand is not read, so its resetting of
+# optical sizing is not modelled, and a stated
+# variation axis is not read either;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -2275,6 +2298,17 @@ def _clean_emphasis(emphasis) -> frozenset:
     if wrapping:
         cleaned = cleaned | {
             f"{_TEXT_WRAP_PREFIX}{wrapping}"}
+    # At most one stated font-optical-sizing
+    # setting rides a run, as its canonical
+    # ``font-optical-sizing:<setting>`` entry; a
+    # hand-built set carrying several or an
+    # unusable setting keeps only the first usable
+    # one, so nothing else can ride along.
+    optical = _stated_font_optical_sizing(
+        frozenset(emphasis))
+    if optical:
+        cleaned = cleaned | {
+            f"{_FONT_OPTICAL_SIZING_PREFIX}{optical}"}
     return cleaned
 
 
@@ -2314,6 +2348,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   hanging_punctuation: str = "",
                   font_synthesis: str = "",
                   text_wrap: tuple = ("", ""),
+                  font_optical_sizing: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -2410,6 +2445,12 @@ def _emphasis_for(tag: str, current: frozenset,
     inherit; ``wrap`` with ``auto`` — the initial
     pair, ``initial`` stating the same — returns
     the words to the usual wrapping), and a
+    stated CSS ``font-optical-sizing`` the same
+    way (``auto``/``none`` set the run with the
+    font's size-adjusted glyph shapes stated on
+    or off, replacing any enclosing setting;
+    ``initial`` states ``auto``, the initial
+    setting, again), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -2531,6 +2572,8 @@ def _emphasis_for(tag: str, current: frozenset,
     "" (unstated) or an allowlisted longhand
     value (``wrap``/``nowrap``;
     ``auto``/``balance``/``pretty``/``stable``),
+    ``font_optical_sizing`` is "", "auto",
+    "initial", or "none",
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -2635,6 +2678,9 @@ def _emphasis_for(tag: str, current: frozenset,
             result, font_synthesis)
     if any(text_wrap):
         result = _with_text_wrap(result, *text_wrap)
+    if font_optical_sizing:
+        result = _with_font_optical_sizing(
+            result, font_optical_sizing)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -3689,6 +3735,38 @@ _TEXT_WRAP_SETTINGS = {"wrap", "nowrap", "balance",
                        "nowrap-pretty",
                        "nowrap-stable", "initial"}
 _TEXT_WRAP_PREFIX = "text-wrap:"
+# The only font-optical-sizing setting a run may
+# carry: ``auto`` (the browser may adjust the
+# glyph shapes for the size they are set at) or
+# ``none`` (it may not — display type the
+# adjustment would distort) — inline or by class,
+# on a container, a paragraph, or an inline span,
+# a nested passage stating its own the same way,
+# as ``font-optical-sizing`` inherits. Only the
+# one allowlisted keyword survives, so nothing of
+# the book's CSS text itself reaches the page.
+# ``auto`` is the initial setting, and a stated
+# ``initial`` states that same ``auto`` again;
+# both ride as stated, so a passage stated back
+# to ``auto`` inside one stated ``none`` keeps
+# its own showing. ``inherit``/``unset`` state
+# nothing (the enclosing setting is kept, as the
+# property inherits), and a keyword beside
+# another, a keyword twice, ``revert``, quoted or
+# functional values (``var()``, ``calc()``,
+# ``url()``), and vendor-prefixed spellings are
+# not read: an unread value states nothing, so
+# the words beside it still show with the
+# setting already carried. The ``font`` shorthand
+# is not read, so its resetting of optical sizing
+# is not modelled, and a stated variation axis
+# is not read either. The setting only governs
+# glyph shapes a font can adjust for size, so
+# where the reader's font has no such adjustment
+# it changes nothing shown (documented limit).
+_FONT_OPTICAL_SIZING_VALUES = {"auto", "none",
+                               "initial"}
+_FONT_OPTICAL_SIZING_PREFIX = "font-optical-sizing:"
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
 # leading hyphen, then a letter or underscore, then
@@ -4034,6 +4112,29 @@ def normalize_text_wrap(value: object) -> str:
     if words[0] == "initial":
         return "wrap"
     return (words[0] if words[0] in _TEXT_WRAP_SETTINGS
+            else "")
+
+
+def normalize_font_optical_sizing(value: object) -> str:
+    """One stated font-optical-sizing setting
+    reduced to its canonical form — ``auto``
+    (which a stated ``initial`` also states,
+    ``auto`` being the initial setting) or
+    ``none``, lowercase however the book stated
+    it — or "" when it states nothing this
+    reader honours. The reader shares this
+    re-check before emitting a setting, so a
+    hand-built run can only ever produce an
+    allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if len(words) != 1:
+        return ""
+    if words[0] == "initial":
+        return "auto"
+    return (words[0]
+            if words[0] in _FONT_OPTICAL_SIZING_VALUES
             else "")
 
 
@@ -4771,6 +4872,52 @@ def _with_text_wrap(
     return result
 
 
+def _stated_font_optical_sizing(
+        emphasis: frozenset) -> str:
+    """The font-optical-sizing setting an
+    emphasis set carries, or "". Extraction
+    states at most one; a hand-built set carrying
+    several or an unusable setting keeps only the
+    first usable one in sorted order, re-checked
+    here so only an allowlisted setting can
+    ride."""
+    settings = sorted(
+        setting for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(
+            _FONT_OPTICAL_SIZING_PREFIX)
+        for setting in [
+            normalize_font_optical_sizing(
+                entry[len(
+                    _FONT_OPTICAL_SIZING_PREFIX):])]
+        if setting)
+    return settings[0] if settings else ""
+
+
+def _with_font_optical_sizing(
+        emphasis: frozenset,
+        optical_sizing: str) -> frozenset:
+    """``emphasis`` with its font-optical-sizing
+    setting replaced by a stated one ("" keeps
+    the carried setting, until a nested element
+    states its own — ``auto`` (or ``initial``,
+    the same setting) and ``none`` each riding
+    as stated, so a passage stated back to
+    ``auto`` inside one stated ``none`` keeps
+    its own showing)."""
+    reduced = normalize_font_optical_sizing(
+        optical_sizing)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _FONT_OPTICAL_SIZING_PREFIX)))
+    return result | {
+        f"{_FONT_OPTICAL_SIZING_PREFIX}{reduced}"}
+
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -5506,6 +5653,7 @@ class _CssAlignRule:
     ``text-wrap-mode``/``text-wrap-style``
     (the ``text-wrap`` shorthand expanded to the
     two longhands it resets together),
+    ``font-optical-sizing``,
     ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -5622,6 +5770,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                                _TEXT_JUSTIFY_VALUES),
                               ("line-break",
                                _LINE_BREAK_VALUES),
+                              ("font-optical-sizing",
+                               _FONT_OPTICAL_SIZING_VALUES),
                               ("float", _FLOATS),
                               ("clear", _CLEARS),
                               ("display", _DISPLAYS),
@@ -7260,6 +7410,28 @@ def _text_wrap(style: str | None,
         else:
             stated.append(inline_value or sheet)
     return tuple(stated)
+
+
+def _font_optical_sizing(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``font-optical-sizing``, one of
+    ``_FONT_OPTICAL_SIZING_VALUES`` or "" when
+    it states none this reader honours, under
+    the same cascade as alignment. ``auto``
+    (and ``initial``, the same setting) is
+    stated, not absent: it replaces a
+    ``none`` an enclosing element stated, as
+    ``font-optical-sizing`` inherits;
+    ``inherit``/``unset`` state nothing, so the
+    enclosing setting is kept."""
+    return _cascaded(
+        style, "font-optical-sizing",
+        _FONT_OPTICAL_SIZING_VALUES, rules, tag,
+        class_attr, element_id)
 
 
 def _stated_spacing(prop: str, style: str | None,
@@ -10326,6 +10498,9 @@ def _inline_flow(
         text_wrap=_text_wrap(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        font_optical_sizing=_font_optical_sizing(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -10498,6 +10673,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             text_wrap=_text_wrap(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            font_optical_sizing=_font_optical_sizing(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -10590,8 +10768,9 @@ def _row_cells_xml(tr, images: list,
     # stated text-justify setting, a stated
     # line-break setting, a stated
     # hanging-punctuation setting, a stated
-    # font-synthesis setting, and a stated
-    # text-wrap setting likewise.
+    # font-synthesis setting, a stated
+    # text-wrap setting, and a stated
+    # font-optical-sizing setting likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -10618,6 +10797,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_wrap(
         emphasis, *_text_wrap(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_font_optical_sizing(
+        emphasis, _font_optical_sizing(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -10772,7 +10955,8 @@ def _table_parts_xml(table,
         # font variant, kerning setting,
         # text-justify setting, line-break setting,
         # hanging-punctuation setting,
-        # font-synthesis setting, or text-wrap
+        # font-synthesis setting, text-wrap
+        # setting, or font-optical-sizing
         # setting) on the
         # table, a section, or a wrapper is inherited
         # by the rows and cells inside it, as in a
@@ -10807,6 +10991,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_text_wrap(
             current, *_text_wrap(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_font_optical_sizing(
+            current, _font_optical_sizing(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -11347,6 +11535,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             text_wrap=_text_wrap(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            font_optical_sizing=_font_optical_sizing(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -13081,7 +13272,10 @@ class _TextHTMLParser(HTMLParser):
         (twm-wrap/twm-nowrap and
         tws-auto/tws-balance/tws-pretty/
         tws-stable, each component stated or
-        reset on its own), and a
+        reset on its own), a stated
+        font-optical-sizing setting likewise
+        (fos-auto/fos-none, fos-initial stating
+        fos-auto again), and a
         stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -13149,6 +13343,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("tws-"):
                 result = _with_text_wrap(
                     result, style=kind[4:])
+            elif kind.startswith("fos-"):
+                result = _with_font_optical_sizing(
+                    result, kind[4:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -13350,6 +13547,12 @@ class _TextHTMLParser(HTMLParser):
         if wrap_style:
             self._emphasis_stack.append(
                 (tag, f"tws-{wrap_style}"))
+        optical = _font_optical_sizing(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if optical:
+            self._emphasis_stack.append(
+                (tag, f"fos-{optical}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

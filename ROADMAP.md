@@ -937,7 +937,24 @@ that a work they care about has enough copies. Those are the product.
   setting only chooses where lines break, so
   ``balance``/``pretty``/``stable`` change nothing
   shown in a browser without support for them. A
-  stated CSS
+  stated CSS ``font-optical-sizing`` (the display
+  line set with the font's size-adjusted glyph
+  shapes stated off, the passage with them stated
+  on; ``auto``/``none`` only; inline or
+  stylesheet class, same cascade; ``auto`` is
+  the initial setting, which ``initial`` also
+  states, and each of ``auto``/``none`` rides as
+  stated over inheritance, while
+  ``inherit``/``unset`` state nothing and keep
+  the enclosing setting; a multiple, quoted, or
+  functional value not read; the ``font``
+  shorthand and a stated variation axis not
+  read) is shown the same way, as one
+  ``font-optical-sizing:<setting>`` entry — the
+  setting only governs glyph shapes a font can
+  adjust for size, so where the reader's font
+  has no such adjustment it changes nothing
+  shown. A stated CSS
   ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off

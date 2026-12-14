@@ -83,6 +83,7 @@ from .epub_text import (
     normalize_font_variant_east_asian,
     normalize_font_variant_position,
     normalize_font_kerning,
+    normalize_font_optical_sizing,
     normalize_font_synthesis,
     normalize_hanging_punctuation,
     normalize_language_tag,
@@ -306,7 +307,10 @@ def _emphasized_html(escaped: str, emphasis: object,
     one ``font-synthesis:<tokens>`` entry whose
     setting re-validates as allowlisted, and at
     most one ``text-wrap:<setting>`` entry whose
-    setting re-validates as allowlisted; this
+    setting re-validates as allowlisted, and at
+    most one ``font-optical-sizing:<setting>``
+    entry whose setting re-validates as
+    allowlisted; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -1031,6 +1035,43 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             f'<span style="{declaration}">'
             f"{escaped}</span>")
+    # A stated font-optical-sizing setting is
+    # shown the same way, as the one fixed
+    # ``font-optical-sizing`` declaration it
+    # names, and the small caps, the figures, the
+    # letter joining, the position, the East
+    # Asian forms, the alternate forms, the
+    # letter-pair spacing, the justified-line
+    # spreading, the CJK line breaking, the
+    # hanging punctuation, the faked-face
+    # permission, the line wrapping, and the
+    # size-adjusted glyph shapes compose as the
+    # book stated them. Extraction states at most
+    # one; a hand-built run carrying several gets
+    # the first usable one in sorted order,
+    # re-validated here to the allowlisted
+    # keyword — a multiple or hostile kind is
+    # never emitted, while ``auto`` and ``none``
+    # are each emitted as stated (``initial``
+    # stating ``auto`` again), so no CSS text
+    # from the book reaches the page.
+    optical_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("font-optical-sizing:")
+        for setting in [
+            normalize_font_optical_sizing(
+                entry[len("font-optical-sizing:"):])]
+        if setting)
+    if optical_settings:
+        escaped = (
+            '<span style="font-optical-sizing: '
+            f'{optical_settings[0]}">{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.
