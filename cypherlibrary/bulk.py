@@ -257,7 +257,7 @@ def apply_bulk_import(node, identity: Identity, plan: BulkPlan) -> BulkReport:
                 year=item.year, language=item.language, isbn=item.isbn,
                 doi=item.doi, license=item.license,
                 provenance=item.provenance, tags=item.tags,
-                format=item.format,
+                format=item.format, save=False,
             )
         except ValueError as error:
             # e.g. a filename carrying terminal controls became the
@@ -265,4 +265,6 @@ def apply_bulk_import(node, identity: Identity, plan: BulkPlan) -> BulkReport:
             report.skipped.append((item.path, str(error)))
             continue
         report.added.append(record.work_id)
+    if report.added:
+        node._save()
     return report

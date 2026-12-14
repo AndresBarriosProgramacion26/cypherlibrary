@@ -702,3 +702,21 @@ audit — that remains a v1.0 roadmap item.
   still 16M pixels decoded and re-encoded in Python, so serving
   one legitimately costs seconds — bounded and proportional to
   the stated size now, not free.
+
+- **Batch ingest saved the whole shelf once per record.**
+  Reproduced: syncing 300 small works onto a fresh shelf took
+  28.8 s and 301 full saves — every accepted record rewrote every
+  state file and rescanned every chunk, so a large catalog sync
+  (the first sync a new volunteer runs) cost quadratic disk work
+  and a hostile peer could make a shelf rewrite itself 100,000
+  times with one catalog. Fix: `add_record`/`add_collection`/
+  `add_work` take `save=False` like the peer/holder/key-statement
+  paths already did, and every batch caller (sync ingest, peer and
+  holder gossip in-process and over HTTP, peer-directory import,
+  bulk folder import, fetch lists) saves once at the end; single
+  adds still save immediately. The same 300-work sync now takes
+  0.21 s with one save (`tests/test_batch_save.py`). Remaining:
+  a crash mid-batch persists none of that batch — the sync is
+  simply retried, which is the safer side to land on — and one
+  save still rewrites every state file, so very large shelves
+  pay that once per batch, not once per record.

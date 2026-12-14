@@ -1015,6 +1015,7 @@ class Node:
         *,
         title: str,
         chunk_size: int = DEFAULT_CHUNK_SIZE,
+        save: bool = True,
         **metadata,
     ) -> CatalogRecord:
         """Add a work's bytes plus a signed catalog record, and pin it.
@@ -1046,10 +1047,11 @@ class Node:
         self.chunks.update(chunks)
         self.pinned.add(manifest.work_id)
         self.records[record.record_id] = record
-        self._save()
+        if save:
+            self._save()
         return record
 
-    def add_record(self, record: CatalogRecord) -> bool:
+    def add_record(self, record: CatalogRecord, save: bool = True) -> bool:
         """Accept a catalog record if its signature verifies, its
         curator is not on this shelf's blocklist, and no key statement
         (revocation, or rotation dated before the record) refuses it."""
@@ -1061,11 +1063,11 @@ class Node:
             return False
         is_new = record.record_id not in self.records
         self.records[record.record_id] = record
-        if is_new:
+        if is_new and save:
             self._save()
         return is_new
 
-    def add_collection(self, collection: Collection) -> bool:
+    def add_collection(self, collection: Collection, save: bool = True) -> bool:
         if self.trust_list.is_blocked(collection.curator):
             return False
         if not collection.verify():
@@ -1074,7 +1076,7 @@ class Node:
             return False
         is_new = collection.collection_id not in self.collections
         self.collections[collection.collection_id] = collection
-        if is_new:
+        if is_new and save:
             self._save()
         return is_new
 
@@ -1707,10 +1709,13 @@ class Node:
     ) -> int:
         """Learn peers from a directory the operator chose to read.
         Returns how many announcements were stored."""
-        return sum(
+        learned = sum(
             1 for entry in directory.entries(now)
-            if self.add_peer_announcement(entry, now=now)
+            if self.add_peer_announcement(entry, now=now, save=False)
         )
+        if learned:
+            self._save()
+        return learned
 
     def known_peers(self, now: int | None = None) -> list[PeerAnnouncement]:
         """Fresh announcements this node has learned, oldest first.
@@ -2222,7 +2227,7 @@ class Node:
             if self.add_key_statement(statement, save=False)["accepted"]:
                 report["key_statements"] += 1
         for collection in list(collections)[:MAX_COLLECTIONS_PER_SYNC]:
-            if self.add_collection(collection):
+            if self.add_collection(collection, save=False):
                 report["collections"] += 1
             elif not collection.verify() or self.trust_list.is_blocked(
                 collection.curator
@@ -2251,7 +2256,7 @@ class Node:
                 # date: refused, and never wanted for fetching.
                 report["rejected"] += 1
                 continue
-            if self.add_record(record):
+            if self.add_record(record, save=False):
                 report["records"] += 1
             if self._accepts(record, selected_works, pledged_works):
                 wanted.setdefault(record.work_id, []).append(record)
@@ -2553,7 +2558,7 @@ class Node:
         ][:MAX_PEERS_PER_SYNC]
         report["peers"] = sum(
             1 for announcement in announcements
-            if self.add_peer_announcement(announcement)
+            if self.add_peer_announcement(announcement, save=False)
         )
         # Holder-statement gossip, same terms as announcements:
         # each shelf you sync with can relay claims from shelves
@@ -2566,8 +2571,10 @@ class Node:
         ][:MAX_HOLDERS_PER_SYNC]
         report["holders"] = sum(
             1 for statement in statements
-            if self.add_holder_statement(statement)
+            if self.add_holder_statement(statement, save=False)
         )
+        if report["peers"] or report["holders"]:
+            self._save()
         return report
 
     def sync_with(self, other: "Node") -> tuple[dict, dict]:
@@ -2973,7 +2980,7 @@ class Node:
                 if isinstance(entries, list):
                     for data in entries[:MAX_PEERS_PER_SYNC]:
                         if isinstance(data, dict) and self.add_peer_announcement(
-                            PeerAnnouncement.from_dict(data)
+                            PeerAnnouncement.from_dict(data), save=False
                         ):
                             report["peers"] += 1
             except Exception:
@@ -2990,11 +2997,13 @@ class Node:
                 if isinstance(entries, list):
                     for data in entries[:MAX_HOLDERS_PER_SYNC]:
                         if isinstance(data, dict) and self.add_holder_statement(
-                            HolderStatement.from_dict(data)
+                            HolderStatement.from_dict(data), save=False
                         ):
                             report["holders"] += 1
             except Exception:
                 pass
+        if report["peers"] or report["holders"]:
+            self._save()
         return report
 
 

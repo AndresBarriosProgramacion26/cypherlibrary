@@ -6,7 +6,7 @@ shelf and a reader needs to read, built and tested. A *living
 network* — many independent volunteers, an independent security
 review, a starter commons preserved by enough shelves — is the
 post-1.0 goal below; software alone cannot produce it, so it no
-longer sets the percentage. Current estimate: **~74%** (seed,
+longer sets the percentage. Current estimate: **~75%** (seed,
 adversarial ingest hardening, discovery with peer directory files,
 reader with local progress/bookmarks, resumable multi-peer fetching,
 catalog bundles, operator policy, EPUB/PDF metadata prefill, bulk

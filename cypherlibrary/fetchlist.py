@@ -523,7 +523,7 @@ def apply_fetch_list(node, identity: Identity, plan: FetchPlan, *,
                 tags=_merge_tags(
                     [*entry.tags, *(found.tags if found else [])],
                     list(tags or [])),
-                format=entry.format,
+                format=entry.format, save=False,
             )
         except ValueError as error:
             # e.g. the entry's title carries terminal controls:
@@ -532,4 +532,6 @@ def apply_fetch_list(node, identity: Identity, plan: FetchPlan, *,
             continue
         seen.add(work_id)
         report.added.append((record.title, record.work_id))
+    if report.added:
+        node._save()
     return report

@@ -560,11 +560,13 @@ def import_directory(node, data: bytes, now: int | None = None) -> DirectoryImpo
                 continue
         newest[announcement.node_key] = announcement
     for announcement in newest.values():
-        if node.add_peer_announcement(announcement, now=now):
+        if node.add_peer_announcement(announcement, now=now, save=False):
             report.learned += 1
         else:
             # Valid and fresh, but the node already holds a newer
             # announcement for that key (replay cannot roll a peer
             # back) or its known-peer cap is full.
             report.already_known += 1
+    if report.learned:
+        node._save()
     return report
