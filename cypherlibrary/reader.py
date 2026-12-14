@@ -114,6 +114,25 @@ figure{margin:1rem 0}
 figcaption{color:#444;font-size:.95rem;margin:.4rem 0}
 code{font-family:ui-monospace,monospace;font-size:.92em;background:#f0ead8;
 padding:.05rem .3rem;border-radius:.25rem}
+img{max-width:100%;height:auto}
+input,button,select,textarea{font:inherit;color:inherit}
+@media (max-width:40rem){body{margin:1rem auto}
+input[type=search]{width:100%;box-sizing:border-box;margin-bottom:.4rem}}
+@media (prefers-color-scheme:dark){
+:root{color-scheme:dark}
+body{color:#e8e4d8;background:#171713}
+a{color:#c9a7eb}
+.work{border-bottom-color:#3a3a33}
+.badge{border-color:#8a877c}
+.meta{color:#b3afa2}
+blockquote{border-left-color:#55534a;color:#d8d4c8}
+th,td{border-color:#55534a}
+th{background:#2c2a21}
+mark{background:#6b5a1e;color:#f5efdc}
+figcaption{color:#c4c0b2}
+code{background:#2c2a21}
+input,button,select,textarea{background:#23231e;border:1px solid #55534a}
+}
 """.strip()
 
 
@@ -1133,6 +1152,8 @@ def _block_html(block: object, inner: str) -> str:
 def _page(title: str, body: str) -> bytes:
     return (
         "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        "<meta name=\"color-scheme\" content=\"light dark\">"
         f"<title>{_esc(title)} — CypherLibrary</title><style>{_STYLE}</style></head>"
         "<body><nav><a href=\"/\">Shelf</a><a href=\"/collections\">Collections</a><a href=\"/help\">Help</a></nav>"
         f"{body}</body></html>"

@@ -451,6 +451,11 @@ shelf — a first-run guide naming the three ways works arrive
 (add a file/folder, sync from another shelf, import a bundle or
 starter-commons package) with exact commands, since the reader
 itself never adds, syncs, or dials anything,
+every page declaring a phone viewport and a light/dark color
+scheme, the stylesheet following the system's dark mode for the
+reader's own chrome (a book's stated colors are still the book's),
+narrow screens getting a full-width search box and images never
+overflowing the column, all without script,
 work/collection/curator pages, TXT/MD opened in place, EPUB opened
 in place as plain text extracted in spine order (`epub_text`:
 chapter markup is parsed only to recover its words, image

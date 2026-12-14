@@ -34,7 +34,7 @@ scans the whole catalog, and pledge status linear in the works
 it lists, and collection-target resolution that no longer
 re-hashes every held collection, and collection listings that
 carry IDs from the node's keys instead of re-hashing every
-collection shown, an indexed curator lookup so the reader
+collection shown, an a reader that fits a phone screen and follows the system's dark mode, and indexed curator lookup so the reader
 curator page no longer scans the whole catalog, and sync ingest
 that counts chunk references once instead of rescanning every
 chunk on the shelf per work, and EPUB
