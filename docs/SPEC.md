@@ -455,7 +455,12 @@ every page declaring a phone viewport and a light/dark color
 scheme, the stylesheet following the system's dark mode for the
 reader's own chrome (a book's stated colors are still the book's),
 narrow screens getting a full-width search box and images never
-overflowing the column, all without script,
+overflowing the column, every page carrying a skip link to its one
+``main`` landmark, a labelled navigation landmark, a search box
+labelled in words and not only by its placeholder, clearly visible
+keyboard focus in both themes, touch-sized navigation targets, and
+a forced-colours variant that yields to the system theme, all
+without script,
 work/collection/curator pages, TXT/MD opened in place, EPUB opened
 in place as plain text extracted in spine order (`epub_text`:
 chapter markup is parsed only to recover its words, image

@@ -116,6 +116,21 @@ code{font-family:ui-monospace,monospace;font-size:.92em;background:#f0ead8;
 padding:.05rem .3rem;border-radius:.25rem}
 img{max-width:100%;height:auto}
 input,button,select,textarea{font:inherit;color:inherit}
+a:focus-visible,button:focus-visible,input:focus-visible,
+select:focus-visible,textarea:focus-visible,summary:focus-visible{
+outline:3px solid #5b3a8e;outline-offset:2px}
+.skip{position:absolute;left:-9999px;top:0;background:#fdfcf8;
+color:#5b3a8e;padding:.6rem 1rem;z-index:1}
+.skip:focus{left:0}
+nav a{display:inline-block;padding:.55rem .35rem}
+button,input[type=search]{min-height:2.75rem}
+@media (forced-colors:active){
+a{color:LinkText} mark{background:Highlight;color:HighlightText}
+.badge,th,td,blockquote{border-color:CanvasText}
+.skip{background:Canvas;color:LinkText}
+a:focus-visible,button:focus-visible,input:focus-visible,
+select:focus-visible,textarea:focus-visible,summary:focus-visible{
+outline-color:Highlight}}
 @media (max-width:40rem){body{margin:1rem auto}
 input[type=search]{width:100%;box-sizing:border-box;margin-bottom:.4rem}}
 @media (prefers-color-scheme:dark){
@@ -132,6 +147,10 @@ mark{background:#6b5a1e;color:#f5efdc}
 figcaption{color:#c4c0b2}
 code{background:#2c2a21}
 input,button,select,textarea{background:#23231e;border:1px solid #55534a}
+.skip{background:#171713;color:#c9a7eb}
+a:focus-visible,button:focus-visible,input:focus-visible,
+select:focus-visible,textarea:focus-visible,summary:focus-visible{
+outline-color:#c9a7eb}
 }
 """.strip()
 
@@ -1155,8 +1174,11 @@ def _page(title: str, body: str) -> bytes:
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
         "<meta name=\"color-scheme\" content=\"light dark\">"
         f"<title>{_esc(title)} — CypherLibrary</title><style>{_STYLE}</style></head>"
-        "<body><nav><a href=\"/\">Shelf</a><a href=\"/collections\">Collections</a><a href=\"/help\">Help</a></nav>"
-        f"{body}</body></html>"
+        "<body><a class=\"skip\" href=\"#main\">Skip to content</a>"
+        "<nav aria-label=\"Library\"><a href=\"/\">Shelf</a>"
+        "<a href=\"/collections\">Collections</a>"
+        "<a href=\"/help\">Help</a></nav>"
+        f"<main id=\"main\" tabindex=\"-1\">{body}</main></body></html>"
     ).encode("utf-8")
 
 
@@ -1209,7 +1231,8 @@ def _search_form(
     return (
         "<form action=\"/search\" method=\"get\">"
         f"<input type=\"search\" name=\"q\" maxlength=\"{MAX_QUERY_LENGTH}\" "
-        f"value=\"{_esc(query)}\" placeholder=\"Search title, author, tags…\">"
+        f"value=\"{_esc(query)}\" aria-label=\"Search title, author, tags\" "
+        "placeholder=\"Search title, author, tags…\">"
         "<button type=\"submit\">Search</button>"
         f"<label><input type=\"checkbox\" name=\"full\" value=\"1\"{checked}> "
         "inside held works</label>"
