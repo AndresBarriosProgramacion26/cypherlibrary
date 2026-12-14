@@ -504,7 +504,7 @@ says plainly which is which.
   ``font-variant-emoji``/``text-rendering``/
   ``ruby-position``/``ruby-align``/
   ``tab-size``/``caption-side``/
-  ``letter-spacing``/
+  ``empty-cells``/``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
   ``font-family``/
@@ -568,7 +568,8 @@ says plainly which is which.
   ``ruby-position:<position>``,
   ``ruby-align:<alignment>``,
   ``tab-size:<size>``,
-  ``caption-side:<side>``, ``lang:<tag>``}
+  ``caption-side:<side>``,
+  ``empty-cells:<value>``, ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -1006,6 +1007,29 @@ says plainly which is which.
   paragraph outside the table grid, so the
   carried side does not move it in the current
   layout),
+  and ``empty-cells`` declarations reduced to
+  the one allowlisted value — ``show`` or
+  ``hide``, the values the CSS table model
+  states — however the book cased it
+  (``show`` — the initial value, a stated
+  ``initial`` stating the same — riding
+  unstated as the reset and ``hide`` riding
+  as stated over inheritance, ``inherit``/
+  ``unset`` stating nothing and keeping the
+  enclosing value; a keyword beside another,
+  a keyword twice, ``revert``, quoted and
+  functional values, and vendor-prefixed
+  spellings not read, an unread value stating
+  nothing while the words beside it still
+  show; the reader re-validates the value and
+  emits only the one fixed declaration it
+  names, so a forged marker value never
+  reaches the page, and the value only
+  governs empty table cells the book states,
+  an empty cell carrying no run of words for
+  it to ride on, so the carried value does
+  not hide any cell's borders or background
+  in the current layout),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and

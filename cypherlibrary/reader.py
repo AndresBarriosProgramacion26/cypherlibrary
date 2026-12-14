@@ -92,6 +92,7 @@ from .epub_text import (
     normalize_ruby_align,
     normalize_ruby_position,
     normalize_caption_side,
+    normalize_empty_cells,
     normalize_tab_size,
     normalize_text_color,
     normalize_text_justify,
@@ -329,9 +330,11 @@ def _emphasized_html(escaped: str, emphasis: object,
     whose alignment re-validates as allowlisted,
     and at most one ``tab-size:<size>`` entry
     whose size re-validates as canonical and
-    bounded, and at most one
+    bounded, at most one
     ``caption-side:<side>`` entry whose side
-    re-validates as allowlisted;
+    re-validates as allowlisted, and at most
+    one ``empty-cells:<value>`` entry whose
+    value re-validates as allowlisted;
     this checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -1331,6 +1334,43 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="caption-side: '
             f'{caption_side_settings[0]}">'
+            f'{escaped}</span>')
+    # A stated empty-cells value is shown the
+    # same way, as the one fixed ``empty-cells``
+    # declaration it names, composing with every
+    # other stated setting as the book stated
+    # them. Extraction states at most one; a
+    # hand-built run carrying several gets the
+    # first usable one in sorted order,
+    # re-validated here to the allowlisted value
+    # however it was cased — a multiple or
+    # hostile kind is never emitted; ``show`` is
+    # the initial value and needs no declaration,
+    # so a forged ``show``/``initial`` marker
+    # emits nothing either, and no CSS text from
+    # the book reaches the page. It only governs
+    # empty table cells the book states; an
+    # empty cell carries no run of words for it
+    # to ride on, so the declaration does not
+    # hide any cell's borders or background in
+    # the current layout.
+    empty_cells_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("empty-cells:")
+        for setting in [
+            normalize_empty_cells(
+                entry[len("empty-cells:"):])]
+        if setting and setting != "show")
+    if empty_cells_settings:
+        escaped = (
+            '<span style="empty-cells: '
+            f'{empty_cells_settings[0]}">'
             f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that

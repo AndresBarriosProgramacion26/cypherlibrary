@@ -566,7 +566,15 @@ class EpubEmphasis:
     ``top`` is the initial side and rides
     unstated, stating it only resetting an
     inherited side; the older ``left``/``right``
-    sides are not read),
+    sides are not read), one
+    ``empty-cells:<value>`` entry for a stated
+    CSS ``empty-cells`` (whether the borders
+    and backgrounds of the book's empty table
+    cells are shown — ``hide`` not shown,
+    ``show`` shown — kept only as that one
+    allowlisted keyword; ``show`` is the
+    initial value and rides unstated, stating
+    it only resetting an inherited value),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -617,8 +625,9 @@ class EpubEmphasis:
     text-rendering setting, the one
     allowlisted ruby-position setting, the one
     allowlisted ruby-align setting, the one
-    canonical bounded tab-size setting, and the
-    one allowlisted caption-side setting can ride
+    canonical bounded tab-size setting, the one
+    allowlisted caption-side setting, and the
+    one allowlisted empty-cells setting can ride
     here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -1019,6 +1028,30 @@ def _segment_text(segment) -> str:
 # outside the table grid, so the carried side
 # does not move it in the current layout;
 # elsewhere it changes nothing shown;
+# and a stated CSS ``empty-cells`` (whether
+# the borders and backgrounds of the book's
+# empty table cells are shown) as one
+# ``empty-cells:<value>`` entry carrying only
+# the allowlisted keyword ``hide`` — ``show``
+# is the initial value, so it rides as no
+# entry at all and is read only as the reset
+# that takes an enclosing value away, a
+# stated ``initial`` stating that same
+# ``show`` again, as ``empty-cells`` inherits;
+# ``inherit``/``unset`` state nothing and keep
+# the enclosing value, and a keyword beside
+# another, a keyword twice, ``revert``, quoted
+# or functional values (``var()``, ``calc()``,
+# ``url()``), and vendor-prefixed spellings are
+# not read: an unread value states nothing, so
+# the words beside it still show with the
+# value already carried. The value only
+# governs empty table cells the book itself
+# states — no cell is invented — and an empty
+# cell carries no run of words for it to ride
+# on, so the carried value does not hide any
+# cell's borders or background in the current
+# layout; elsewhere it changes nothing shown;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -2605,6 +2638,18 @@ def _clean_emphasis(emphasis) -> frozenset:
     if caption_side:
         cleaned = cleaned | {
             f"{_CAPTION_SIDE_PREFIX}{caption_side}"}
+    # At most one stated empty-cells setting
+    # rides a run, as its canonical
+    # ``empty-cells:<value>`` entry; a hand-built
+    # set carrying several or an unusable setting
+    # keeps only the first usable one, so nothing
+    # else can ride along. The initial ``show``
+    # rides as no entry at all.
+    empty_cells = _stated_empty_cells(
+        frozenset(emphasis))
+    if empty_cells:
+        cleaned = cleaned | {
+            f"{_EMPTY_CELLS_PREFIX}{empty_cells}"}
     return cleaned
 
 
@@ -2651,6 +2696,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   ruby_align: str = "",
                   tab_size: str = "",
                   caption_side: str = "",
+                  empty_cells: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -2792,7 +2838,13 @@ def _emphasis_for(tag: str, current: frozenset,
     stated, replacing any enclosing side;
     ``top`` — the initial side, ``initial``
     stating the same — returns the caption to
-    above its table), and a
+    above its table), and a stated CSS
+    ``empty-cells`` the same way (``hide``
+    leaves an empty table cell's borders and
+    background unshown as stated, replacing
+    any enclosing value; ``show`` — the initial
+    value, ``initial`` stating the same —
+    returns them to shown), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -2934,7 +2986,9 @@ def _emphasis_for(tag: str, current: frozenset,
     number/length (``8`` the stated reset,
     riding as no entry), ``caption_side`` is
     "", "top", or "bottom" (``top`` the stated
-    reset, riding as no entry),
+    reset, riding as no entry), ``empty_cells``
+    is "", "show", or "hide" (``show`` the
+    stated reset, riding as no entry),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -3060,6 +3114,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if caption_side:
         result = _with_caption_side(
             result, caption_side)
+    if empty_cells:
+        result = _with_empty_cells(
+            result, empty_cells)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -4373,6 +4430,36 @@ _TAB_SIZE_BOUNDS = {
 # in the current layout (documented limit).
 _CAPTION_SIDE_VALUES = {"top", "bottom"}
 _CAPTION_SIDE_PREFIX = "caption-side:"
+# The only empty-cells value a run may carry:
+# whether the borders and backgrounds of the
+# book's empty table cells are shown, inline
+# or by class, on the table, a cell, a
+# container, or an inline span, a nested
+# passage stating its own the same way, as
+# ``empty-cells`` inherits. Only ``show`` and
+# ``hide`` are read — the values the CSS table
+# model states. ``show`` is the initial value,
+# so it rides as no entry at all — it is read
+# only as the reset that takes an enclosing
+# value away, a stated ``initial`` stating
+# that same ``show`` again. ``inherit``/
+# ``unset`` state nothing (the enclosing value
+# is kept, as the property inherits), and a
+# keyword beside another, a keyword twice,
+# ``revert``, quoted or functional values
+# (``var()``, ``calc()``, ``url()``), and
+# vendor-prefixed spellings are not read: an
+# unread value states nothing, so the words
+# beside it still show with the value already
+# carried. The value only governs empty table
+# cells the book itself states — no cell is
+# invented — and an empty cell carries no run
+# of words for it to ride on, so the carried
+# value does not hide any cell's borders or
+# background in the current layout (documented
+# limit).
+_EMPTY_CELLS_VALUES = {"show", "hide"}
+_EMPTY_CELLS_PREFIX = "empty-cells:"
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
 # leading hyphen, then a letter or underscore, then
@@ -4905,6 +4992,29 @@ def normalize_caption_side(value: object) -> str:
     if len(words) == 1:
         return (words[0]
                 if words[0] in _CAPTION_SIDE_VALUES
+                else "")
+    return ""
+
+
+def normalize_empty_cells(value: object) -> str:
+    """One stated empty-cells value reduced to
+    its canonical form — ``show`` (the initial
+    value, which a stated ``initial`` also
+    states) or ``hide``, lowercase however the
+    book cased it — or "" when it states
+    nothing this reader honours (``inherit``/
+    ``unset`` included). The reader shares this
+    re-check before emitting a value, so a
+    hand-built run can only ever produce an
+    allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["initial"]:
+        return "show"
+    if len(words) == 1:
+        return (words[0]
+                if words[0] in _EMPTY_CELLS_VALUES
                 else "")
     return ""
 
@@ -5961,6 +6071,51 @@ def _with_caption_side(
             f"{_CAPTION_SIDE_PREFIX}{reduced}"}
     return result
 
+
+def _stated_empty_cells(
+        emphasis: frozenset) -> str:
+    """The empty-cells value an emphasis set
+    carries, or "". Extraction states at most
+    one; a hand-built set carrying several or
+    an unusable value keeps only the first
+    usable one in sorted order, re-checked
+    here so only an allowlisted value can
+    ride. The initial ``show`` is no value at
+    all here: it rides unstated."""
+    values = sorted(
+        value for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(_EMPTY_CELLS_PREFIX)
+        for value in [normalize_empty_cells(
+            entry[len(_EMPTY_CELLS_PREFIX):])]
+        if value and value != "show")
+    return values[0] if values else ""
+
+
+def _with_empty_cells(
+        emphasis: frozenset, value: str) -> frozenset:
+    """``emphasis`` with its empty-cells value
+    replaced by a stated one ("" keeps the
+    carried value, until a nested element
+    states its own — ``show``, the initial
+    value a stated ``initial`` also states, the
+    stated reset back to shown, riding as no
+    entry, and ``hide`` riding as stated, so a
+    cell stated back to ``show`` inside a table
+    stated ``hide`` keeps its own showing)."""
+    reduced = normalize_empty_cells(value)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _EMPTY_CELLS_PREFIX)))
+    if reduced != "show":
+        result = result | {
+            f"{_EMPTY_CELLS_PREFIX}{reduced}"}
+    return result
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -6700,7 +6855,7 @@ class _CssAlignRule:
     ``font-variant-emoji``, ``text-rendering``,
     ``ruby-position``, ``ruby-align``,
     ``tab-size``, ``caption-side``,
-    ``letter-spacing``,
+    ``empty-cells``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
     ``hyphens``, ``overflow-wrap`` (the legacy
@@ -6881,18 +7036,20 @@ def _parse_css_rules(text: str, order: int) -> list:
                 stated.append((prop, value, important))
         # The text-decoration shorthand and the thickness,
         # colour, underline-offset, underline-position,
-        # ruby-position, ruby-align, tab-size, and
-        # caption-side longhands likewise: their
-        # values are not single allowlisted words
-        # (``initial`` states the initial position,
-        # alignment, size, or side
+        # ruby-position, ruby-align, tab-size,
+        # caption-side, and empty-cells longhands
+        # likewise: their values are not single
+        # allowlisted words (``initial`` states
+        # the initial position, alignment, size,
+        # side, or value
         # again), so they are read beside the loop
         # above; the rule keeps only the reduced
         # lines/style/thickness/colour markers, the
         # bucketed thickness step, the canonical colour,
         # the canonical offset, the canonical position,
         # the canonical alignment, the canonical
-        # bounded tab size, or the canonical side.
+        # bounded tab size, the canonical side, or
+        # the canonical value.
         # The emphasis-mark longhands and shorthand are
         # read in declaration order below, the shorthand
         # expanded to the style and colour longhands it
@@ -6918,7 +7075,9 @@ def _parse_css_rules(text: str, order: int) -> list:
                 ("tab-size",
                  normalize_tab_size),
                 ("caption-side",
-                 normalize_caption_side)):
+                 normalize_caption_side),
+                ("empty-cells",
+                 normalize_empty_cells)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
@@ -8632,6 +8791,27 @@ def _caption_side(
     return _cascaded_decoration(
         style, "caption-side",
         normalize_caption_side, rules, tag,
+        class_attr, element_id)
+
+
+def _empty_cells(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS ``empty-cells``,
+    reduced to "show", "hide", or "" when it
+    states none this reader honours, under the
+    same cascade as alignment. ``show`` (and
+    ``initial``, the same value) is stated, not
+    absent: it is the reset, replacing a
+    ``hide`` an enclosing element stated, as
+    ``empty-cells`` inherits; ``inherit``/
+    ``unset`` state nothing, so the enclosing
+    value is kept."""
+    return _cascaded_decoration(
+        style, "empty-cells",
+        normalize_empty_cells, rules, tag,
         class_attr, element_id)
 
 def _stated_spacing(prop: str, style: str | None,
@@ -11719,6 +11899,9 @@ def _inline_flow(
         caption_side=_caption_side(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        empty_cells=_empty_cells(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -11912,6 +12095,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             caption_side=_caption_side(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            empty_cells=_empty_cells(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -12011,8 +12197,8 @@ def _row_cells_xml(tr, images: list,
     # text-rendering setting, a stated
     # ruby-position setting, a stated
     # ruby-align setting, a stated tab-size
-    # setting, and a stated caption-side setting
-    # likewise.
+    # setting, a stated caption-side setting, and
+    # a stated empty-cells setting likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -12067,6 +12253,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_caption_side(
         emphasis, _caption_side(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_empty_cells(
+        emphasis, _empty_cells(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -12226,7 +12416,8 @@ def _table_parts_xml(table,
         # font-variant-emoji setting,
         # text-rendering setting, ruby-position
         # setting, ruby-align setting, tab-size
-        # setting, or caption-side setting) on the
+        # setting, caption-side setting, or
+        # empty-cells setting) on the
         # table, a section, or a wrapper is inherited
         # by the rows and cells inside it, as in a
         # browser.
@@ -12288,6 +12479,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_caption_side(
             current, _caption_side(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_empty_cells(
+            current, _empty_cells(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -12849,6 +13044,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             caption_side=_caption_side(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            empty_cells=_empty_cells(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -14605,7 +14803,9 @@ class _TextHTMLParser(HTMLParser):
         tab-size likewise (tabsize-<size>,
         tabsize-8 the reset), a stated
         caption-side likewise (captside-<side>,
-        captside-top the reset), and a
+        captside-top the reset), a stated
+        empty-cells likewise (emptycells-<value>,
+        emptycells-show the reset), and a
         stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -14694,6 +14894,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("captside-"):
                 result = _with_caption_side(
                     result, kind[9:])
+            elif kind.startswith("emptycells-"):
+                result = _with_empty_cells(
+                    result, kind[11:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -14937,6 +15140,12 @@ class _TextHTMLParser(HTMLParser):
         if caption_side:
             self._emphasis_stack.append(
                 (tag, f"captside-{caption_side}"))
+        empty_cells = _empty_cells(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if empty_cells:
+            self._emphasis_stack.append(
+                (tag, f"emptycells-{empty_cells}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

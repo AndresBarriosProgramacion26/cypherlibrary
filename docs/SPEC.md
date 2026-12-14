@@ -1252,7 +1252,35 @@ the book itself states, no caption is
 invented, and this reader rebuilds a caption
 as a paragraph of its own outside the table
 grid, so the carried side does not move it
-in the current layout), and
+in the current layout), and a stated CSS
+``empty-cells`` (inline or stylesheet class
+under the same cascade; whether the borders
+and backgrounds of the book's empty table
+cells are shown — only ``show``/``hide``
+read, the values the CSS table model states
+— carried as ``empty-cells:<value>`` on the
+run, links and table cells included, shown
+as the one fixed declaration it names, no
+CSS text from the book kept; carried from a
+container around the prose until a nested
+element states its own and restored after
+it, a stated ``show`` — the initial value, a
+stated ``initial`` stating the same — riding
+unstated as the reset back to shown and
+``hide`` riding as stated over inheritance,
+while ``inherit``/``unset`` state nothing
+and keep the enclosing value; a keyword
+beside another, a keyword twice, ``revert``,
+quoted and functional values, and
+vendor-prefixed spellings are not read — an
+unread value states nothing while the words
+beside it still show with the value already
+carried; the value only governs empty table
+cells the book itself states, no cell is
+invented, and an empty cell carries no run
+of words for it to ride on, so the carried
+value does not hide any cell's borders or
+background in the current layout), and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
 inheritance; a unitless nonzero value is not read; shown at

@@ -1071,6 +1071,25 @@ that a work they care about has enough copies. Those are the product.
   as a paragraph of its own outside the table
   grid, so the carried side does not move it
   in the current layout. A
+  stated CSS ``empty-cells`` (whether the
+  borders and backgrounds of the book's empty
+  table cells are shown; only ``show``/``hide``
+  read — the values the CSS table model
+  states; inline or stylesheet class, same
+  cascade; ``show`` is the initial value and
+  rides unstated, stating it — or ``initial``
+  — only resetting an inherited value, while
+  ``inherit``/``unset`` state nothing and keep
+  the enclosing value; a multiple, quoted, or
+  functional value not read) is shown the same
+  way, as one ``empty-cells:<value>`` entry on
+  the run and the one fixed declaration it
+  names — the value only governs empty table
+  cells the book itself states, no cell is
+  invented, and an empty cell carries no run
+  of words for it to ride on, so the carried
+  value does not hide any cell's borders or
+  background in the current layout. A
   stated CSS ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off
