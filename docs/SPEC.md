@@ -1577,6 +1577,45 @@ neighbouring Latin letters, digits,
 or punctuation, so elsewhere — and in
 a browser without support for the
 property — it changes nothing shown),
+and a stated CSS ``unicode-bidi``
+(inline or stylesheet class under the
+same cascade; how the passage takes
+part in the bidirectional ordering of
+mixed-direction text — only ``embed``,
+``isolate``, ``bidi-override``,
+``isolate-override``, or
+``plaintext``, lowercase however the
+book cased it, read — carried as
+``unicode-bidi:<value>`` on the run,
+links, table cells, and list items
+included, shown as the one fixed
+``unicode-bidi`` declaration it
+names, no CSS text from the book
+kept; carried inside the element
+stating it until a nested element
+states its own and restored after it,
+though the property does not
+inherit, a stated ``normal`` — the
+initial value, a stated
+``initial``/``unset`` stating the
+same — riding unstated as the
+explicit reset, while ``inherit``
+states nothing and keeps the carried
+enclosing value; a keyword beside
+another, a keyword twice, ``revert``,
+quoted and functional values, and
+vendor-prefixed spellings are not
+read — an unread value states nothing
+while the words beside it still show
+with the value already carried, and
+no shorthand is read as resetting it;
+the value only governs the
+bidirectional ordering of
+mixed-direction text, so in
+single-direction text it changes
+nothing shown, and the
+``<bdi>``/``<bdo>`` elements are
+still not read),
 and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
@@ -1979,8 +2018,8 @@ after it; carried as ``rtl``/``ltr`` on the block and the
 table cell as well as the inline run, the reader emitting
 one fixed ``dir`` attribute per allowlisted word;
 ``dir="auto"`` — a guess from the first strong character —
-and invalid values state nothing, and ``unicode-bidi`` and
-``<bdi>``/``<bdo>`` are not read), and a stated CSS
+and invalid values state nothing, and ``<bdi>``/``<bdo>``
+are not read), and a stated CSS
 ``text-indent`` (inline or stylesheet class under the same
 cascade; inherited from the html/body or a container, a stated
 zero switching an inherited indent off; carried as ``indent``

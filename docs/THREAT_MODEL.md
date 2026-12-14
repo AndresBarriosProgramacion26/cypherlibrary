@@ -451,7 +451,7 @@ says plainly which is which.
   out of a ``dir`` attribute or a CSS ``direction``
   declaration under the same cascade (CSS beating the hint;
   ``dir="auto"`` and invalid values state nothing, and
-  ``unicode-bidi``/``<bdi>``/``<bdo>`` are never read), the
+  ``<bdi>``/``<bdo>`` are never read), the
   reader emitting one fixed ``dir`` attribute on the block,
   cell, or run, and a stated first-line indent only as
   ``indent``/``hanging``, parsed out of a CSS ``text-indent``
@@ -509,7 +509,8 @@ says plainly which is which.
   ``table-layout``/``border-spacing``/
   ``list-style-position``/``text-overflow``/
   ``font-size-adjust``/``text-spacing-trim``/
-  ``text-autospace``/``letter-spacing``/
+  ``text-autospace``/``unicode-bidi``/
+  ``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
   ``font-family``/
@@ -583,6 +584,7 @@ says plainly which is which.
   ``font-size-adjust:<value>``,
   ``text-spacing-trim:<value>``,
   ``text-autospace:<value>``,
+  ``unicode-bidi:<value>``,
   ``lang:<tag>``}
   parsed
   out of
@@ -1283,6 +1285,40 @@ says plainly which is which.
   elsewhere — and in a browser without
   support for the property — it
   changes nothing shown),
+  and ``unicode-bidi`` declarations
+  reduced to ``embed``, ``isolate``,
+  ``bidi-override``,
+  ``isolate-override``, or
+  ``plaintext`` — how the passage
+  takes part in the bidirectional
+  ordering of mixed-direction text,
+  however the book cased it
+  (``normal`` — the initial value, a
+  stated ``initial``/``unset``
+  stating the same, as the property
+  does not inherit — riding unstated
+  as the explicit reset over the
+  carried value, ``inherit`` stating
+  nothing and keeping the carried
+  enclosing value; a keyword beside
+  another, a keyword twice,
+  ``revert``, quoted and functional
+  values, and vendor-prefixed
+  spellings not read, an unread value
+  stating nothing while the words
+  beside it still show, and no
+  shorthand read as resetting it; the
+  reader re-validates the value and
+  emits only the one fixed
+  ``unicode-bidi`` declaration it
+  names, so a forged marker value
+  never reaches the page; the value
+  only governs the bidirectional
+  ordering of mixed-direction text,
+  so in single-direction text it
+  changes nothing shown, and the
+  ``<bdi>``/``<bdo>`` elements are
+  still not read),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and

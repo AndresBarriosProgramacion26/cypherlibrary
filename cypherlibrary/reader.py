@@ -101,6 +101,7 @@ from .epub_text import (
     normalize_font_size_adjust,
     normalize_text_spacing_trim,
     normalize_text_autospace,
+    normalize_unicode_bidi,
     normalize_tab_size,
     normalize_text_color,
     normalize_text_justify,
@@ -364,6 +365,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     whose value re-validates as
     allowlisted, and at most one
     ``text-autospace:<value>`` entry
+    whose value re-validates as
+    allowlisted, and at most one
+    ``unicode-bidi:<value>`` entry
     whose value re-validates as
     allowlisted;
     this checks again so the tags
@@ -1734,6 +1738,49 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="text-autospace: '
             f'{text_autospace_settings[0]}">'
+            f'{escaped}</span>')
+    # A stated unicode-bidi value is
+    # shown the same way, as the one fixed
+    # ``unicode-bidi`` declaration it
+    # names, composing with every other
+    # stated setting as the book stated
+    # them. Extraction states at most one;
+    # a hand-built run carrying several gets
+    # the first usable one in sorted order,
+    # re-validated here to one allowlisted
+    # keyword, lowercase however it was
+    # cased or padded — a keyword beside
+    # another, a keyword twice, and a
+    # hostile kind are never emitted,
+    # while each allowlisted value is
+    # emitted as stated; ``normal`` is
+    # the initial value and needs no
+    # declaration, so a forged
+    # ``normal``/``initial``/``unset``
+    # marker emits nothing either, and no
+    # CSS text from the book reaches the
+    # page. It only governs the
+    # bidirectional ordering of
+    # mixed-direction text, so in
+    # single-direction text it changes
+    # nothing shown.
+    unicode_bidi_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("unicode-bidi:")
+        for setting in [
+            normalize_unicode_bidi(
+                entry[len("unicode-bidi:"):])]
+        if setting and setting != "normal")
+    if unicode_bidi_settings:
+        escaped = (
+            '<span style="unicode-bidi: '
+            f'{unicode_bidi_settings[0]}">'
             f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that

@@ -1310,7 +1310,40 @@ that a work they care about has enough copies. Those are the product.
   neighbouring Latin letters, digits,
   or punctuation, so elsewhere — and
   in a browser without support for the
-  property — it changes nothing shown. A
+  property — it changes nothing shown. A stated CSS
+  ``unicode-bidi`` (how the passage
+  takes part in the bidirectional
+  ordering of mixed-direction text;
+  only ``embed``, ``isolate``,
+  ``bidi-override``,
+  ``isolate-override``, or
+  ``plaintext``, lowercase however the
+  book cased it — read; inline or
+  stylesheet class, same cascade;
+  ``normal`` is the initial value and
+  rides unstated, stating it — or
+  ``initial``/``unset`` — resetting a
+  carried value, as the property does
+  not inherit and rides only inside
+  the element stating it, while
+  ``inherit`` states nothing and keeps
+  the carried enclosing value; a
+  keyword beside another, a keyword
+  twice, ``revert``, quoted and
+  functional values, and
+  vendor-prefixed spellings not read,
+  and no shorthand read as resetting
+  it) is shown the same way, as one
+  ``unicode-bidi:<value>`` entry on
+  the run and the one fixed
+  ``unicode-bidi`` declaration it
+  names — the value only governs the
+  bidirectional ordering of
+  mixed-direction text, so in
+  single-direction text it changes
+  nothing shown, and the
+  ``<bdi>``/``<bdo>`` elements are
+  still not read. A
   stated CSS ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off
@@ -1583,7 +1616,7 @@ that a work they care about has enough copies. Those are the product.
   as ``rtl``/``ltr`` on the block, the table cell, and the
   inline run, so a right-to-left chapter reads
   right-to-left; ``dir="auto"``/invalid values and
-  ``unicode-bidi``/``<bdi>``/``<bdo>`` are not read. A stated
+  ``<bdi>``/``<bdo>`` are not read. A stated
   CSS ``text-indent`` (the classic book paragraph's first-line
   indent by class, or a bibliography's negative hanging indent;
   inline or stylesheet class, same cascade; inherited from the

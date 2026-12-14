@@ -9,8 +9,9 @@ the block, the table cell, and the inline run — inherited
 from containers until a nested element states the other
 direction, and back again after it. ``dir="auto"`` (a guess
 from the first strong character) and invalid values state
-nothing; ``unicode-bidi`` and ``<bdi>``/``<bdo>`` are not
-read. Plain text for search is unchanged, and no book-supplied
+nothing; a stated CSS ``unicode-bidi`` is read (see
+``test_epub_unicode_bidi``), but ``<bdi>``/``<bdo>`` are
+not read. Plain text for search is unchanged, and no book-supplied
 string reaches the page."""
 
 from cypherlibrary import extract_epub_text
@@ -137,12 +138,18 @@ def test_auto_invalid_and_hostile_values_state_nothing():
         for block in blocks)
     assert "evil" not in html and "onclick" not in html
     assert "example.invalid" not in html and "url(" not in html
-    # bdi/bdo/unicode-bidi are not read (documented limit):
-    # their words read plain, in no stated direction. The
-    # bdo's dir attribute is not honoured either — honouring
-    # it without the override would state a direction the
-    # element does not mean as ordinary directionality.
-    assert shapes(blocks[4]) == [("str", "e f g", frozenset())]
+    # bdi/bdo are not read (documented limit): their words
+    # read plain, in no stated direction. The bdo's dir
+    # attribute is not honoured either — honouring it
+    # without the override would state a direction the
+    # element does not mean as ordinary directionality. A
+    # stated CSS unicode-bidi is read, though: g carries
+    # its allowlisted bidi-override entry.
+    assert shapes(blocks[4]) == [
+        ("str", "e f", frozenset()),
+        ("str", " ", frozenset()),
+        ("EpubEmphasis", "g",
+         frozenset({"unicode-bidi:bidi-override"}))]
 
 
 def test_html_fallback_inheritance_and_override():

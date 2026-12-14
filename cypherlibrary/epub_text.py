@@ -666,7 +666,19 @@ class EpubEmphasis:
     book ordered or cased them; ``normal``
     is the initial value and rides
     unstated, stating it — or ``initial``
-    — only resetting an inherited value),
+    — only resetting an inherited value), one
+    ``unicode-bidi:<value>`` entry for a
+    stated CSS ``unicode-bidi`` (how the
+    passage takes part in the bidirectional
+    ordering of mixed-direction text —
+    kept only as that one allowlisted
+    keyword, ``embed``, ``isolate``,
+    ``bidi-override``, ``isolate-override``,
+    or ``plaintext``; ``normal`` is the
+    initial value and rides unstated,
+    stating it — or ``initial``/``unset``
+    — only resetting a carried value, as
+    the property does not inherit),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -729,8 +741,9 @@ class EpubEmphasis:
     one canonical bounded
     font-size-adjust setting, the one
     allowlisted text-spacing-trim setting,
-    and the one allowlisted
-    text-autospace setting
+    the one allowlisted
+    text-autospace setting, and the one
+    allowlisted unicode-bidi setting
     can ride
     here — the book's
     markup itself never reaches the reader, which rebuilds them
@@ -1436,6 +1449,49 @@ def _segment_text(segment) -> str:
 # elsewhere — and in a browser without
 # support for the property — it changes
 # nothing shown;
+# and a stated CSS ``unicode-bidi``
+# (how the passage takes part in the
+# bidirectional ordering of
+# mixed-direction text) as one
+# ``unicode-bidi:<value>`` entry
+# carrying only that one allowlisted
+# keyword, ``embed``, ``isolate``,
+# ``bidi-override``,
+# ``isolate-override``, or
+# ``plaintext``, lowercase however the
+# book cased it (see
+# ``normalize_unicode_bidi``).
+# ``normal`` is the initial value and
+# rides unstated, a stated ``initial``
+# stating that same ``normal`` again;
+# ``unicode-bidi`` does not inherit,
+# so the value rides the runs inside
+# the element stating it until that
+# element closes, as with ``float``,
+# and ``unset`` — which for a
+# property that does not inherit
+# states the initial value — resets
+# it the same way, while ``inherit``
+# states nothing and keeps the
+# carried (enclosing) value, and a
+# keyword beside another, a keyword
+# twice, ``revert``, quoted or
+# functional values (``var()``,
+# ``calc()``, ``url()``), and
+# vendor-prefixed spellings are not
+# read: an unread value states
+# nothing, so the words beside it
+# still show with the value already
+# carried. No shorthand is read as
+# resetting it. The value only
+# governs the bidirectional ordering
+# of mixed-direction text, so in
+# single-direction text — and where
+# no direction is stated for the
+# values that act on one — it
+# changes nothing shown; the
+# ``<bdi>``/``<bdo>`` elements are
+# still not read (documented limit);
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -3149,6 +3205,21 @@ def _clean_emphasis(emphasis) -> frozenset:
         cleaned = cleaned | {
             f"{_TEXT_AUTOSPACE_PREFIX}"
             f"{text_autospace}"}
+    # At most one stated unicode-bidi
+    # setting rides a run, as its canonical
+    # ``unicode-bidi:<value>`` entry; a
+    # hand-built set carrying several or an
+    # unusable setting keeps only the first
+    # usable one, so nothing else can ride
+    # along. The initial ``normal`` rides
+    # as no entry at all.
+    unicode_bidi = (
+        _stated_unicode_bidi(
+            frozenset(emphasis)))
+    if unicode_bidi:
+        cleaned = cleaned | {
+            f"{_UNICODE_BIDI_PREFIX}"
+            f"{unicode_bidi}"}
     return cleaned
 
 
@@ -3204,6 +3275,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   font_size_adjust: str = "",
                   text_spacing_trim: str = "",
                   text_autospace: str = "",
+                  unicode_bidi: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -3425,6 +3497,19 @@ def _emphasis_for(tag: str, current: frozenset,
     browser's own spacing again, riding
     as no entry, as ``text-autospace``
     inherits), and a
+    stated CSS ``unicode-bidi`` the
+    same way (an allowlisted keyword
+    asks for that part in the
+    bidirectional ordering of
+    mixed-direction text as stated,
+    replacing any carried value;
+    ``normal`` — the initial value,
+    ``initial``/``unset`` stating the
+    same — asks for the ordinary
+    ordering again, riding as no
+    entry, as ``unicode-bidi`` does
+    not inherit and rides only inside
+    the element stating it), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -3595,6 +3680,10 @@ def _emphasis_for(tag: str, current: frozenset,
     allowlisted tokens in canonical
     order (``normal`` the stated reset,
     riding as no entry),
+    ``unicode_bidi`` is "", ``normal``,
+    or one allowlisted keyword
+    (``normal`` the stated reset,
+    riding as no entry),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -3747,6 +3836,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if text_autospace:
         result = _with_text_autospace(
             result, text_autospace)
+    if unicode_bidi:
+        result = _with_unicode_bidi(
+            result, unicode_bidi)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -5418,6 +5510,62 @@ _TEXT_AUTOSPACE_TOKENS = (
     "ideograph-alpha", "ideograph-numeric",
     "punctuation")
 _TEXT_AUTOSPACE_PREFIX = "text-autospace:"
+# The only unicode-bidi value a run may
+# carry: how the passage takes part in
+# the bidirectional ordering of
+# mixed-direction text, inline or by
+# class, on a container, a cell, or an
+# inline span, a nested passage stating
+# its own the same way. Only ``embed``,
+# ``isolate``, ``bidi-override``,
+# ``isolate-override``, and
+# ``plaintext`` are read — the values
+# the CSS writing-modes model states
+# beside the initial ``normal`` —
+# lowercase however the book cased
+# them, so nothing of the book's CSS
+# text itself reaches the page.
+# ``normal`` is the initial value and
+# rides unstated, a stated ``initial``
+# stating that same ``normal`` again,
+# so a passage stated back to
+# ``normal`` inside one stated
+# ``isolate`` keeps its own ordering
+# by stating nothing.
+# ``unicode-bidi`` does not inherit,
+# so — as with ``float`` — the value
+# rides the runs inside the element
+# stating it until that element
+# closes; ``unset`` states the
+# initial ``normal`` again, as it
+# does for any property that does
+# not inherit, ``inherit`` states
+# nothing (the carried enclosing
+# value is kept), and a keyword
+# beside another, a keyword twice,
+# ``revert``, quoted or functional
+# values (``var()``, ``calc()``,
+# ``url()``), and vendor-prefixed
+# spellings are not read: an unread
+# value states nothing, so the words
+# beside it still show with the value
+# already carried. No shorthand is
+# read as resetting it. The value
+# only governs the bidirectional
+# ordering of mixed-direction text,
+# so in single-direction text — and
+# where no direction is stated for
+# the values that act on one — it
+# changes nothing shown, and the
+# ``<bdi>``/``<bdo>`` elements, whose
+# isolation/override a browser would
+# state for them, are still not read
+# (documented limit).
+_UNICODE_BIDI_VALUES = {
+    "normal", "embed", "isolate",
+    "bidi-override", "isolate-override",
+    "plaintext"}
+_UNICODE_BIDI_PREFIX = "unicode-bidi:"
 
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
@@ -6242,6 +6390,39 @@ def normalize_text_autospace(
     return " ".join(
         token for token in _TEXT_AUTOSPACE_TOKENS
         if token in words)
+
+
+def normalize_unicode_bidi(
+        value: object) -> str:
+    """One stated unicode-bidi value
+    reduced to its canonical form —
+    ``normal`` (the initial value, which
+    a stated ``initial`` also states,
+    and a stated ``unset`` too, as the
+    property does not inherit),
+    ``embed``, ``isolate``,
+    ``bidi-override``,
+    ``isolate-override``, or
+    ``plaintext``, lowercase however
+    the book cased it — or "" when it
+    states nothing this reader honours
+    (a keyword beside another, a
+    keyword twice, and ``inherit``
+    included). The reader shares this
+    re-check before emitting a value,
+    so a hand-built run can only ever
+    produce an allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words in (["initial"], ["unset"]):
+        return "normal"
+    if len(words) == 1:
+        return (words[0]
+                if words[0]
+                in _UNICODE_BIDI_VALUES
+                else "")
+    return ""
 
 
 def _list_style_shorthand_pair(value: str) -> tuple:
@@ -7860,6 +8041,57 @@ def _with_text_autospace(
     return result
 
 
+def _stated_unicode_bidi(
+        emphasis: frozenset) -> str:
+    """The unicode-bidi value an
+    emphasis set carries, or "".
+    Extraction states at most one; a
+    hand-built set carrying several or an
+    unusable value keeps only the first
+    usable one in sorted order, re-checked
+    here so only an allowlisted value can
+    ride. The initial ``normal`` rides as
+    no entry at all."""
+    values = sorted(
+        value for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(
+            _UNICODE_BIDI_PREFIX)
+        for value in [
+            normalize_unicode_bidi(
+                entry[len(
+                    _UNICODE_BIDI_PREFIX):])]
+        if value and value != "normal")
+    return values[0] if values else ""
+
+
+def _with_unicode_bidi(
+        emphasis: frozenset, value: str) -> frozenset:
+    """``emphasis`` with its
+    unicode-bidi value replaced by a
+    stated one ("" keeps the carried
+    value, until a nested element states
+    its own — ``normal``, the initial
+    value a stated ``initial``/``unset``
+    also states, riding as no entry, so a
+    passage stated back to ``normal``
+    inside a container stated
+    ``isolate`` keeps its own ordering
+    by stating nothing)."""
+    reduced = normalize_unicode_bidi(value)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _UNICODE_BIDI_PREFIX)))
+    if reduced != "normal":
+        result = result | {
+            f"{_UNICODE_BIDI_PREFIX}{reduced}"}
+    return result
+
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -8606,7 +8838,8 @@ class _CssAlignRule:
     ``table-layout``, ``border-spacing``,
     ``text-overflow``, ``font-size-adjust``,
     ``text-spacing-trim``,
-    ``text-autospace``, ``letter-spacing``,
+    ``text-autospace``, ``unicode-bidi``,
+    ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
     ``hyphens``, ``overflow-wrap`` (the legacy
@@ -8791,8 +9024,9 @@ def _parse_css_rules(text: str, order: int) -> list:
         # border-collapse, table-layout,
         # border-spacing, text-overflow,
         # font-size-adjust,
-        # text-spacing-trim, and
-        # text-autospace longhands likewise:
+        # text-spacing-trim,
+        # text-autospace, and
+        # unicode-bidi longhands likewise:
         # their values are not single
         # allowlisted words (``initial`` states
         # the initial position, alignment, size,
@@ -8847,7 +9081,9 @@ def _parse_css_rules(text: str, order: int) -> list:
                 ("text-spacing-trim",
                  normalize_text_spacing_trim),
                 ("text-autospace",
-                 normalize_text_autospace)):
+                 normalize_text_autospace),
+                ("unicode-bidi",
+                 normalize_unicode_bidi)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
@@ -10803,6 +11039,34 @@ def _text_autospace(
         class_attr, element_id)
 
 
+def _unicode_bidi(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``unicode-bidi``, reduced to one
+    allowlisted keyword, or "" when it
+    states none this reader honours,
+    under the same cascade as
+    alignment. ``normal`` (and
+    ``initial``/``unset``, the same
+    value, as the property does not
+    inherit) is stated, not absent: it
+    is the explicit reset, replacing a
+    value an enclosing element stated,
+    though ``unicode-bidi`` does not
+    inherit — the carried value rides
+    only inside the element stating
+    it, as ``float`` does; ``inherit``
+    states nothing, so the carried
+    enclosing value is kept."""
+    return _cascaded_decoration(
+        style, "unicode-bidi",
+        normalize_unicode_bidi, rules, tag,
+        class_attr, element_id)
+
+
 def _stated_spacing(prop: str, style: str | None,
                     rules: list | None = None, tag: str = "",
                     class_attr: str | None = None,
@@ -11914,9 +12178,11 @@ def _effective_visible(stated: str,
 # ``dir="auto"`` is not read: it asks the browser to guess the
 # direction from the first strong character, a guess this
 # reader does not make — unstated direction stays unstated.
-# ``unicode-bidi`` and the ``<bdi>``/``<bdo>`` elements, which
-# isolate or override the bidirectional algorithm inside a
-# run, are not read either (documented limit).
+# A stated CSS ``unicode-bidi`` is read (see
+# ``normalize_unicode_bidi``), but the ``<bdi>``/``<bdo>``
+# elements, which isolate or override the bidirectional
+# algorithm inside a run, are still not read (documented
+# limit).
 _DIRECTIONS = {"rtl", "ltr"}
 
 
@@ -13923,6 +14189,9 @@ def _inline_flow(
         text_autospace=_text_autospace(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        unicode_bidi=_unicode_bidi(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -14143,6 +14412,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             text_autospace=_text_autospace(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            unicode_bidi=_unicode_bidi(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -14250,8 +14522,9 @@ def _row_cells_xml(tr, images: list,
     # list-style-position setting, a stated
     # text-overflow setting, a stated
     # font-size-adjust setting, a stated
-    # text-spacing-trim setting, and a stated
-    # text-autospace setting likewise.
+    # text-spacing-trim setting, a stated
+    # text-autospace setting, and a stated
+    # unicode-bidi setting likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -14342,6 +14615,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_autospace(
         emphasis, _text_autospace(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_unicode_bidi(
+        emphasis, _unicode_bidi(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -14506,8 +14783,9 @@ def _table_parts_xml(table,
         # setting, border-spacing setting,
         # list-style-position setting,
         # font-size-adjust setting,
-        # text-spacing-trim setting, or
-        # text-autospace setting)
+        # text-spacing-trim setting,
+        # text-autospace setting, or
+        # unicode-bidi setting)
         # on the
         # table, a section, or a wrapper is inherited
         # by the rows and cells inside it, as in a
@@ -14610,6 +14888,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_text_autospace(
             current, _text_autospace(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_unicode_bidi(
+            current, _unicode_bidi(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -15198,6 +15480,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             text_autospace=_text_autospace(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            unicode_bidi=_unicode_bidi(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -16980,7 +17265,10 @@ class _TextHTMLParser(HTMLParser):
         textspacingtrim-normal the reset), a
         stated text-autospace likewise
         (textautospace-<value>,
-        textautospace-normal the reset),
+        textautospace-normal the reset), a
+        stated unicode-bidi likewise
+        (unicodebidi-<value>,
+        unicodebidi-normal the reset),
         and a stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -17109,6 +17397,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("textautospace-"):
                 result = _with_text_autospace(
                     result, kind[14:])
+            elif kind.startswith("unicodebidi-"):
+                result = _with_unicode_bidi(
+                    result, kind[12:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -17418,6 +17709,14 @@ class _TextHTMLParser(HTMLParser):
                 (tag,
                  "textautospace-"
                  f"{text_autospace}"))
+        unicode_bidi = _unicode_bidi(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if unicode_bidi:
+            self._emphasis_stack.append(
+                (tag,
+                 "unicodebidi-"
+                 f"{unicode_bidi}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),
