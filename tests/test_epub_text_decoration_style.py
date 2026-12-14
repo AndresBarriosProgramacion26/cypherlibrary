@@ -9,7 +9,7 @@ themselves, reduced to the allowlisted ``decoration-double``/
 ``decoration-wavy`` words and shown as the one fixed
 declaration each names, on the element carrying the line;
 ``solid`` switches an inherited style back to the plain
-line, an unknown value or a colour/thickness in the
+line, an unknown value or a functional colour in the
 shorthand states nothing, and no CSS text reaches the
 page."""
 
@@ -145,7 +145,7 @@ def test_cascade_and_unread_values():
         "<u>3</u></span> "
         'd <span style="text-decoration: underline; '
         'text-decoration-style: squiggly">4</span> '
-        'e <span style="text-decoration: underline wavy red">'
+        'e <span style="text-decoration: underline wavy rgb(255,0,0)">'
         "5</span> "
         'f <span style="text-decoration-line: underline wavy">'
         "6</span> "
@@ -163,8 +163,9 @@ def test_cascade_and_unread_values():
     # Inline beats the normal rule (1 plain); sheet
     # !important beats a normal inline (2); inline
     # !important beats everything (3 plain); an unknown
-    # style states nothing (4 plain underline); a colour
-    # in the shorthand states nothing at all (5 plain
+    # style states nothing (4 plain underline); a
+    # functional colour in the shorthand states nothing
+    # at all (5 plain
     # text); a style word in the line longhand likewise
     # (6); the valid declaration beside a hostile one
     # counts (7); the last valid declaration wins (8).
@@ -182,7 +183,7 @@ def test_cascade_and_unread_values():
     ]
     html = _segments_html(block.segments)
     assert "example.invalid" not in html and "url(" not in html
-    assert "red" not in html and "squiggly" not in html
+    assert "rgb(" not in html and "squiggly" not in html
 
 
 def test_html_fallback_and_reader_recheck():

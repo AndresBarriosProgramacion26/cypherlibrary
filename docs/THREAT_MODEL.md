@@ -487,7 +487,8 @@ says plainly which is which.
   ``vertical-align``/``list-style-type``/
   ``font-style``/``font-weight``/``text-decoration``/
   ``text-decoration-line``/``text-decoration-style``/
-  ``text-decoration-thickness``/``text-transform``/``font-variant``/``font-variant-caps``/
+  ``text-decoration-thickness``/
+  ``text-decoration-color``/``text-transform``/``font-variant``/``font-variant-caps``/
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
   ``font-stretch``/``hyphens``/``overflow-wrap``/``word-wrap``/``word-break``/``writing-mode``/
@@ -531,7 +532,8 @@ says plainly which is which.
   ``orientation-mixed``, ``orientation-sideways``,
   ``combine-all``, ``combine-none``,
   ``combine-digits-2``, ``combine-digits-3``,
-  ``combine-digits-4``, ``lang:<tag>``}
+  ``combine-digits-4``,
+  ``decoration-color:<colour>``, ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -541,8 +543,7 @@ says plainly which is which.
   ``datetime`` attributes are never read),
   ``vertical-align: super``/``sub``/``baseline``,
   ``text-decoration`` lines (``line-through``/``underline``/
-  ``overline``/``none``; colour never kept, a
-  shorthand naming it stating nothing),
+  ``overline``/``none``),
   ``text-decoration-style`` declarations — the style word
   in the shorthand included — reduced to double, dotted,
   dashed, or wavy (``solid`` switching an enclosing style
@@ -560,6 +561,19 @@ says plainly which is which.
   re-checks the allowlist and emits only the one fixed
   declaration each step names, on the element carrying
   the line),
+  ``text-decoration-color`` declarations — the colour
+  token in the shorthand included — reduced to one
+  canonical colour (an allowlisted named colour,
+  ``transparent``, or a lowercase ``#rrggbb`` hex value;
+  ``currentcolor`` switching an enclosing colour back to
+  the usual one; functional colours, alpha hex forms,
+  system colours, and ``inherit``/``unset`` not read, an
+  unread longhand colour stating nothing while the line
+  beside it still shows and a shorthand naming one
+  stating nothing; the reader re-validates the colour
+  and emits only the one fixed declaration it names, on
+  the element carrying the line, so no CSS text from
+  the book reaches the page),
   ``font-style``/``font-weight`` declarations reduced to
   on/off states, ``text-transform`` declarations reduced
   to one of three fixed showings, and ``font-variant``/

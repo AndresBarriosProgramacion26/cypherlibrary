@@ -526,9 +526,9 @@ work's title), ``<kbd>`` (a key to press exactly), ``<var>``
 stated CSS ``text-decoration``/``text-decoration-line`` naming
 ``line-through``/``underline``/``overline`` alone or combined
 in any order, and ``<u>`` (``none`` switches all three lines
-off; a stated line adds to an inherited one; blink and
-decoration colour are not read, so a shorthand
-naming them states nothing), a stated CSS
+off; a stated line adds to an inherited one; blink is
+not read, so a shorthand naming it states nothing), a
+stated CSS
 ``text-decoration-style`` of ``double``/``dotted``/
 ``dashed``/``wavy`` (inline or stylesheet class under the
 same cascade, or the style word in the ``text-decoration``
@@ -563,6 +563,29 @@ stated, not absent, returning words an enclosing element
 drew heavy to the usual weight; zero, negative, unitless,
 non-finite, and vendor-prefixed values are not read, the
 thickness shows only where a line is drawn, and the
+shorthand's resetting of the longhands it omits is not
+modelled), a stated CSS ``text-decoration-color``
+(inline or stylesheet class under the same cascade, or
+the colour token in the ``text-decoration`` shorthand,
+the longhand winning over the shorthand; reduced to one
+canonical colour — an allowlisted named colour,
+``transparent``, or a lowercase ``#rrggbb`` hex value,
+a stated ``#rgb`` expanding to it — carried as
+``decoration-color:<colour>`` on the run, links and
+table cells included, shown as the one fixed declaration
+it names on the element carrying the line, composing
+with a stated style and thickness, no CSS text from the
+book kept; carried from a container around the prose
+until a nested element states its own and restored
+after it, ``currentcolor`` (and ``initial``) stated, not
+absent, returning words an enclosing element drew in a
+stated colour to the usual colour; functional colours
+(``rgb()``/``hsl()``/``var()``/``url()`` and the rest),
+alpha hex forms, system colours, and
+``inherit``/``unset`` are not read — an unread longhand
+colour states nothing while the line beside it still
+shows, and a shorthand naming one states nothing; the
+colour shows only where a line is drawn, and the
 shorthand's resetting of the longhands it omits is not
 modelled), and a stated CSS
 ``vertical-align`` of ``super``/``sub``/``baseline`` (inline or

@@ -6,7 +6,8 @@ book drew. They now ride the emphasis allowlist as ``u`` /
 rebuilt around escaped text in the reader; a stated line adds
 to an inherited one, ``none`` switches all three off, the
 ``text-decoration-line`` longhand wins over the shorthand, and
-blink / decoration style, colour, and thickness state nothing.
+blink and a functional colour in the shorthand state
+nothing.
 Plain text for search is unchanged."""
 
 from cypherlibrary import extract_epub_text
@@ -85,7 +86,7 @@ def test_stated_line_adds_and_none_switches_all_off():
 def test_unread_values_state_nothing():
     book = extract_epub_text(make_book([("c1", "cap1.xhtml", chapter(
         "Capítulo",
-        '<p><span style="text-decoration: underline dotted red">'
+        '<p><span style="text-decoration: underline dotted rgb(255,0,0)">'
         "pontilhado</span> e "
         '<span style="text-decoration: blink">pisca</span> e '
         '<span style="text-decoration: underline underline">'
@@ -95,7 +96,7 @@ def test_unread_values_state_nothing():
     assert shapes(block) == [(
         "str", "pontilhado e pisca e dobrado fim.", frozenset())]
     html = _segments_html(block.segments)
-    assert "dotted" not in html and "red" not in html
+    assert "dotted" not in html and "rgb(" not in html
 
 
 def test_html_fallback_and_hostile_attributes():

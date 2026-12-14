@@ -10,8 +10,9 @@ and bucketed to the allowlisted
 ``decoration-thickness-from-font`` words, shown as the one
 fixed declaration each names, on the element carrying the
 line; ``auto`` switches an inherited thickness back to the
-usual weight, an invalid value or a colour in the shorthand
-states nothing, and no CSS text reaches the page."""
+usual weight, an invalid value or a functional colour
+in the shorthand states nothing, and no CSS text
+reaches the page."""
 
 from cypherlibrary import extract_epub_text
 from cypherlibrary.reader import _emphasized_html, _segments_html
@@ -200,7 +201,7 @@ def test_cascade_and_unread_values():
         '-webkit-text-decoration-thickness: 3px">8</span> '
         'i <span style="text-decoration: underline; '
         f'text-decoration-thickness: {huge}px">9</span> '
-        'j <span style="text-decoration: underline 2px red">'
+        'j <span style="text-decoration: underline 2px rgb(255,0,0)">'
         "10</span> "
         'k <span style="text-decoration: underline 2px 3px">'
         "11</span> "
@@ -222,7 +223,8 @@ def test_cascade_and_unread_values():
     # !important beats everything (3 usual). Zero,
     # negative, unitless, viewport-unit, vendor-prefixed,
     # and non-finite thicknesses state nothing (4-9 plain
-    # underlines); a colour or a second thickness in the
+    # underlines); a functional colour or a second
+    # thickness in the
     # shorthand states nothing at all (10, 11 plain text);
     # a thickness in the line longhand likewise (12); the
     # valid declaration beside a hostile one counts (13);
@@ -247,7 +249,7 @@ def test_cascade_and_unread_values():
     ]
     html = _segments_html(block.segments)
     assert "example.invalid" not in html and "url(" not in html
-    assert "red" not in html and huge not in html
+    assert "rgb(" not in html and huge not in html
 
 
 def test_html_fallback_and_reader_recheck():

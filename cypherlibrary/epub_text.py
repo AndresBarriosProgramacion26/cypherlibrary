@@ -343,7 +343,12 @@ class EpubEmphasis:
     ``text-decoration-thickness`` (how heavy the book draws
     its lines, bucketed to one of a few fixed steps; a
     stated ``auto`` is the usual weight again and rides as
-    no word), ``upper``/``lower``/
+    no word), one ``decoration-color:<colour>`` entry for a
+    stated CSS ``text-decoration-color`` (the colour the
+    book draws its lines in, kept only as a canonical
+    allowlisted named colour, ``transparent``, or a
+    ``#rrggbb`` hex value; a stated ``currentcolor`` is the
+    usual colour again and rides as no word), ``upper``/``lower``/
     ``capitalize`` for a stated CSS ``text-transform``, and
     ``small-caps``/``all-small-caps`` for a stated CSS
     ``font-variant``/``font-variant-caps``, ``spaced`` for a
@@ -374,8 +379,9 @@ class EpubEmphasis:
     tate-chu-yoko), and one
     ``lang:<tag>``
     entry for a stated language (``lang``/``xml:lang``),
-    combined when nested. Only the allowlisted words and
-    the one normalized language tag can ride here — the book's
+    combined when nested. Only the allowlisted words, the
+    one normalized language tag, and the one canonical
+    decoration colour can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
 
@@ -577,7 +583,7 @@ def _segment_text(segment) -> str:
 # of their own; everything
 # else
 # about the book's inline markup (named font families,
-# colours) stays unread.
+# text colours) stays unread.
 _EMPHASIS_KINDS = frozenset(
     {"em", "strong", "sub", "sup", "code", "small", "s",
      "mark", "q", "abbr", "dfn", "cite", "kbd", "var",
@@ -914,6 +920,98 @@ def _with_decoration_thickness(emphasis: frozenset,
     return emphasis
 
 
+# The only decoration colour a run may carry. A book states
+# ``text-decoration-color: red`` (the red underline marking
+# a correction, the blue rule under a heading) or names the
+# colour in the ``text-decoration`` shorthand
+# (``underline dotted red``), inline or by class, on a
+# container, a paragraph, or an inline span, and a nested
+# passage states its own the same way. Only a bounded safe
+# subset is read, reduced to one canonical form: a named
+# colour from the fixed allowlist the shading reader
+# already uses (``_NAMED_COLORS``), ``transparent`` (a line
+# the book states but does not show), or a ``#rgb`` /
+# ``#rrggbb`` hex value re-emitted as lowercase
+# ``#rrggbb`` — so no CSS text from the book itself reaches
+# the page, only the canonical colour it names.
+# ``currentcolor`` is the colour every decoration starts
+# in (and ``initial`` states the same), so it rides as no
+# word at all — it is read only as the reset that takes an
+# enclosing colour away, as ``solid`` resets the style and
+# ``auto`` the thickness. Functional colours (``rgb()``,
+# ``hsl()``, ``var()``, ``url()``, and the rest), alpha hex
+# forms, system colours, and ``inherit``/``unset`` are not
+# read: an unread longhand value states nothing, so the
+# line beside it still shows in the colour already
+# carried. The colour only shows where a line is drawn,
+# but it is carried wherever stated, as the style and
+# thickness are.
+_DECORATION_COLOR_PREFIX = "decoration-color:"
+_DECORATION_HEX_COLOR = re.compile(
+    r"#([0-9a-f]{3}|[0-9a-f]{6})")
+
+
+def normalize_decoration_color(value: object) -> str:
+    """One stated decoration colour reduced to its canonical
+    form — an allowlisted named colour, ``transparent``,
+    ``currentcolor`` (the reset, also stated as
+    ``initial``), or lowercase ``#rrggbb`` — or "" when it
+    states nothing this reader honours. The reader shares
+    this re-check before emitting a colour, so a hand-built
+    run can only ever produce a canonical colour."""
+    if not isinstance(value, str):
+        return ""
+    value = value.strip().lower()
+    if value in ("currentcolor", "initial"):
+        return "currentcolor"
+    if value == "transparent" or value in _NAMED_COLORS:
+        return value
+    match = _DECORATION_HEX_COLOR.fullmatch(value)
+    if match is not None:
+        digits = match.group(1)
+        if len(digits) == 3:
+            digits = "".join(c * 2 for c in digits)
+        return f"#{digits}"
+    return ""
+
+
+def _stated_decoration_color(emphasis: frozenset) -> str:
+    """The decoration colour an emphasis set carries, or "".
+    Extraction states at most one; a hand-built set
+    carrying several or an unusable colour keeps only the
+    first usable one in sorted order, re-checked here so
+    only a canonical colour can ride."""
+    colors = sorted(
+        color for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(_DECORATION_COLOR_PREFIX)
+        for color in [normalize_decoration_color(
+            entry[len(_DECORATION_COLOR_PREFIX):])]
+        if color and color != "currentcolor")
+    return colors[0] if colors else ""
+
+
+def _with_decoration_color(emphasis: frozenset,
+                           color: str) -> frozenset:
+    """``emphasis`` with its decoration colour replaced by
+    a stated one ("" keeps the carried colour, until a
+    nested element states its own — ``currentcolor`` the
+    stated reset back to the usual colour, riding as no
+    word)."""
+    reduced = normalize_decoration_color(color)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _DECORATION_COLOR_PREFIX)))
+    if reduced != "currentcolor":
+        result = result | {
+            f"{_DECORATION_COLOR_PREFIX}{reduced}"}
+    return result
+
+
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
     "sub": "sub", "sup": "sup", "code": "code", "small": "small",
@@ -976,6 +1074,15 @@ def _clean_emphasis(emphasis) -> frozenset:
     thickness = _stated_decoration_thickness(cleaned)
     if thickness:
         cleaned = _with_decoration_thickness(cleaned, thickness)
+    # At most one stated decoration colour rides a run, as
+    # its canonical ``decoration-color:<colour>`` entry; a
+    # hand-built set carrying several or an unusable colour
+    # keeps only the first usable one, so nothing else can
+    # ride along.
+    color = _stated_decoration_color(frozenset(emphasis))
+    if color:
+        cleaned = cleaned | {
+            f"{_DECORATION_COLOR_PREFIX}{color}"}
     return cleaned
 
 
@@ -996,6 +1103,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   word_break: str = "",
                   decoration_style: str = "",
                   decoration_thickness: str = "",
+                  decoration_color: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -1051,6 +1159,10 @@ def _emphasis_for(tag: str, current: frozenset,
     (a bucketed step or ``from-font`` draws the run's lines
     at that weight, replacing any enclosing thickness;
     ``auto`` returns them to the usual weight), and a
+    stated CSS ``text-decoration-color`` the same way
+    (a canonical named/hex colour draws the run's lines
+    in that colour, replacing any enclosing colour;
+    ``currentcolor`` returns them to the usual colour), and a
     stated CSS ``writing-mode`` the same way
     (``vertical-rl``/``vertical-lr`` set the words in
     vertical columns; ``horizontal-tb`` returns words an
@@ -1141,6 +1253,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if decoration_thickness:
         result = _with_decoration_thickness(
             result, decoration_thickness)
+    if decoration_color:
+        result = _with_decoration_color(
+            result, decoration_color)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -1304,12 +1419,16 @@ _FONT_WEIGHTS = {"bold", "bolder", "normal",
 # is, and the thickness they are drawn at (``underline
 # 0.13em``, ``wavy from-font``), read as
 # ``text-decoration-thickness`` is and kept only as the
-# bucketed step it reduces to; blink and decoration colour
-# are not read, so a value naming them (``underline dotted
-# red``) states nothing, as does one naming a line, style,
-# or thickness twice. The ``text-decoration-line`` longhand
-# names lines only, so a style or thickness word there
-# states nothing either.
+# bucketed step it reduces to, and the colour they are
+# drawn in (``underline dotted red``, ``#c00 overline``),
+# read as ``text-decoration-color`` is and kept only as
+# the canonical colour it reduces to; blink is not read,
+# so a value naming it (or a functional colour such as
+# ``rgb(255, 0, 0)``) states nothing, as does one naming
+# a line, style, thickness, or colour twice. The
+# ``text-decoration-line`` longhand names lines only, so
+# a style, thickness, or colour word there states nothing
+# either.
 _TEXT_DECORATION_LINES = ("underline", "overline", "line-through")
 _TEXT_DECORATION_LINE_VALUES = {"none"} | {
     " ".join(combo)
@@ -1319,14 +1438,17 @@ _TEXT_DECORATION_LINE_VALUES = {"none"} | {
 
 def _text_decoration_value(value: str) -> str:
     """One ``text-decoration`` shorthand value reduced to
-    its stated lines, style word, and ``thickness-<code>``
-    marker in that fixed order, or "" when it states
-    nothing this reader honours. The stated thickness
-    itself is never kept, only the bucketed step (or
-    ``auto``/``from-font``) it reduces to."""
+    its stated lines, style word, ``thickness-<code>``
+    marker, and ``color-<colour>`` marker in that fixed
+    order, or "" when it states nothing this reader
+    honours. The stated thickness itself is never kept,
+    only the bucketed step (or ``auto``/``from-font``) it
+    reduces to, and the stated colour only as the
+    canonical colour it reduces to."""
     lines: list = []
     style = ""
     thickness = ""
+    color = ""
     for word in value.split():
         if word in _TEXT_DECORATION_LINES or word == "none":
             if word in lines or (
@@ -1340,16 +1462,25 @@ def _text_decoration_value(value: str) -> str:
             style = word
         else:
             reduced = _decoration_thickness_value(word)
-            if not reduced or thickness:
+            if reduced:
+                if thickness:
+                    return ""
+                thickness = reduced
+                continue
+            reduced = normalize_decoration_color(word)
+            if not reduced or color:
                 return ""
-            thickness = reduced
-    if not lines and not style and not thickness:
+            color = reduced
+    if not lines and not style and not thickness \
+            and not color:
         return ""
     parts = list(lines)
     if style:
         parts.append(style)
     if thickness:
         parts.append(f"thickness-{thickness}")
+    if color:
+        parts.append(f"color-{color}")
     return " ".join(parts)
 
 
@@ -2429,7 +2560,8 @@ class _CssAlignRule:
     ``vertical-align``, ``list-style-type``,
     ``font-style``, ``font-weight``, ``text-decoration``,
     ``text-decoration-line``, ``text-decoration-style``,
-    ``text-decoration-thickness``, ``text-transform``,
+    ``text-decoration-thickness``,
+    ``text-decoration-color``, ``text-transform``,
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -2600,14 +2732,17 @@ def _parse_css_rules(text: str, order: int) -> list:
                     reducer(declarations).items()):
                 stated.append((prop, value, important))
         # The text-decoration shorthand and the thickness
-        # longhand likewise: their values are not allowlisted
-        # words, so they are read beside the loop above; the
-        # rule keeps only the reduced lines/style/thickness
-        # marker, or the bucketed thickness step.
+        # and colour longhands likewise: their values are
+        # not allowlisted words, so they are read beside
+        # the loop above; the rule keeps only the reduced
+        # lines/style/thickness/colour markers, the
+        # bucketed thickness step, or the canonical colour.
         for prop, reducer in (
                 ("text-decoration", _text_decoration_value),
                 ("text-decoration-thickness",
-                 _decoration_thickness_value)):
+                 _decoration_thickness_value),
+                ("text-decoration-color",
+                 normalize_decoration_color)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
@@ -4219,6 +4354,39 @@ def _decoration_thickness(style: str | None,
     for word in shorthand.split():
         if word.startswith("thickness-"):
             return word[len("thickness-"):]
+    return ""
+
+
+def _decoration_color(style: str | None,
+                      rules: list | None = None, tag: str = "",
+                      class_attr: str | None = None,
+                      element_id: str | None = None) -> str:
+    """An element's stated CSS ``text-decoration-color``,
+    reduced to a canonical named colour, ``transparent``,
+    ``currentcolor``, or a lowercase ``#rrggbb`` hex value,
+    or "" when it states none this reader honours, under
+    the same cascade as alignment. The colour token in a
+    stated ``text-decoration`` shorthand (``underline
+    dotted red``) states it too; the longhand, when
+    stated, wins over the shorthand, as
+    ``text-decoration-style`` does. ``currentcolor`` is
+    stated, not absent: it returns lines an enclosing
+    element drew in a stated colour to the usual colour.
+    A shorthand naming no colour states nothing about it
+    — the shorthand's reset of the longhands it omits is
+    not modelled, as with the style."""
+    stated = _cascaded_decoration(
+        style, "text-decoration-color",
+        normalize_decoration_color, rules, tag,
+        class_attr, element_id)
+    if stated:
+        return stated
+    shorthand = _cascaded_decoration(
+        style, "text-decoration", _text_decoration_value,
+        rules, tag, class_attr, element_id)
+    for word in shorthand.split():
+        if word.startswith("color-"):
+            return word[len("color-"):]
     return ""
 
 
@@ -6699,6 +6867,9 @@ def _inline_flow(
         decoration_thickness=_decoration_thickness(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        decoration_color=_decoration_color(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -6820,6 +6991,9 @@ def _cell_runs(element, images: list, href: str | None = None,
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
             decoration_thickness=_decoration_thickness(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
+            decoration_color=_decoration_color(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
@@ -7547,6 +7721,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             decoration_thickness=_decoration_thickness(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            decoration_color=_decoration_color(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -9264,7 +9441,9 @@ class _TextHTMLParser(HTMLParser):
         (deco-solid/deco-double/deco-dotted/deco-dashed/
         deco-wavy, solid the reset), and a stated decoration
         thickness likewise (dect-auto/dect-from-font/
-        dect-<step>, auto the reset), and a stated relative font-size
+        dect-<step>, auto the reset), and a stated decoration
+        colour likewise (decc-<colour>, currentcolor the
+        reset), and a stated relative font-size
         likewise (fs-large/fs-small/fs-medium), and a stated
         float likewise (fl-float-left/fl-float-right/fl-none),
         while nested
@@ -9336,6 +9515,9 @@ class _TextHTMLParser(HTMLParser):
                     result, kind[5:])
             elif kind.startswith("dect-"):
                 result = _with_decoration_thickness(
+                    result, kind[5:])
+            elif kind.startswith("decc-"):
+                result = _with_decoration_color(
                     result, kind[5:])
             elif kind == "ff-mono":
                 result = result | {"mono"}
@@ -9455,6 +9637,12 @@ class _TextHTMLParser(HTMLParser):
         if decoration_thickness:
             self._emphasis_stack.append(
                 (tag, f"dect-{decoration_thickness}"))
+        decoration_color = _decoration_color(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if decoration_color:
+            self._emphasis_stack.append(
+                (tag, f"decc-{decoration_color}"))
         writing_mode = _writing_mode(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))

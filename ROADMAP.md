@@ -41,7 +41,8 @@ chunk on the shelf per work, and EPUB
 float/clear/page-break/break-inside/orphans/widows/
 text-align-last/columns/font-stretch/hyphens/
 overflow-wrap/word-break/
-text-decoration-style/text-decoration-thickness/language/
+text-decoration-style/text-decoration-thickness/
+text-decoration-color/language/
 writing-mode/text-orientation/text-combine-upright
 reading
 that keeps pull quotes beside the prose, the heading
@@ -82,7 +83,13 @@ a nested ``solid`` returns them to the plain line, a stated
 the shorthand) keeping them at the book's stated weight —
 converted approximately to em, clamped, and bucketed to
 one of a few fixed steps — while a nested ``auto`` returns
-them to the usual weight, the
+them to the usual weight, a stated
+``text-decoration-color`` (or the colour token in the
+shorthand) keeping them in the book's stated colour —
+reduced to one canonical allowlisted named colour,
+``transparent``, or ``#rrggbb`` hex value — while a
+nested ``currentcolor`` returns them to the usual
+colour and functional colours are not read, the
 read page
 stating the work's catalog language — when the records
 agree on a usable tag — and a passage stating its own
@@ -499,7 +506,7 @@ that a work they care about has enough copies. Those are the product.
   each names on the element carrying the line; a nested
   stated style replaces an enclosing one and ``solid``
   returns the words to the plain line, while a shorthand
-  naming a colour still states nothing and
+  naming a functional colour states nothing and
   the shorthand's resetting of the longhands it omits is
   not modelled. Decoration thickness done (2026-12-14):
   a stated CSS ``text-decoration-thickness`` — or the
@@ -520,10 +527,26 @@ that a work they care about has enough copies. Those are the product.
   stated thickness replaces an enclosing one and
   ``auto`` returns the words to the usual weight, while
   zero/negative/unitless/non-finite/vendor values and a
-  shorthand naming a colour or a second thickness state
-  nothing. The stated thickness itself is approximated,
-  never kept exactly, and decoration colour is still
-  not read. ``<mark>``
+  shorthand naming a functional colour or a second
+  thickness state nothing. The stated thickness itself
+  is approximated, never kept exactly. Decoration
+  color done (2026-12-14): a stated
+  ``text-decoration-color`` (inline or stylesheet class
+  under the same cascade, or the colour token in the
+  ``text-decoration`` shorthand, the longhand winning
+  over the shorthand) is reduced to one canonical
+  colour — an allowlisted named colour, ``transparent``,
+  or a ``#rrggbb`` hex value — carried as
+  ``decoration-color:<colour>`` and shown as the one
+  fixed declaration it names on the element carrying
+  the line, composing with a stated style and
+  thickness; a nested stated colour replaces an
+  enclosing one and ``currentcolor`` returns the words
+  to the usual colour, while functional colours
+  (``rgb()``/``hsl()``/``var()``/``url()``), alpha hex
+  forms, and ``inherit``/``unset`` are not read — an
+  unread longhand colour states nothing while the line
+  beside it still shows. ``<mark>``
   (highlighted text) and ``<q>`` (an inline quotation) keep
   their meaning the same way, as the allowlisted words
   ``mark``/``q``; a ``cite`` attribute is never read, and the
@@ -938,7 +961,8 @@ that a work they care about has enough copies. Those are the product.
   flattens into it, content and caption separated by spaces. The
   figure's own layout and styling are not read. Font
   families,
-  colours, and sizes from the book are still not read.
+  text colours, and sizes from the book are still not
+  read.
   Still
   missing: EPUB/PDF layout (CSS layout/positioning, visual
   positioning), PDF JPEG 2000/JBIG2
