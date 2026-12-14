@@ -16,6 +16,7 @@ machines (``serve`` + ``sync_from_url``).
 from __future__ import annotations
 
 import base64
+from collections import ChainMap, Counter
 import contextlib
 import json
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -606,6 +607,111 @@ class _RecordsByWork(dict):
         for _position, records in sorted(events, key=lambda e: e[0]):
             linked.extend(records)
         return linked
+
+
+class _ChunkReferences:
+    """Chunk reference counts for one sync's ingest, built once.
+
+    Ingest asks, per work it completes or leaves pending, how many
+    bytes are held only for pending works (the pending cap) and
+    which chunks a discarded manifest leaves unreferenced (pruning
+    poisoning). Answering either from scratch rebuilds the set of
+    every chunk ID every held and pending manifest references --
+    reproduced: on a shelf of 5,000 works / 100,000 chunks each
+    answer cost ~8 ms, so a peer offering a thousand incomplete
+    works made the sync pay seconds of rescanning for works that
+    each changed a handful of chunks, worse on a bigger shelf.
+    This index counts references once at the start of the fetch
+    loop and then follows each manifest/chunk change ingest makes,
+    so each work costs its own chunks. ``pending_bytes`` is exactly
+    ``Node._pending_bytes()`` for the state the index has followed:
+    bytes of stored chunks referenced by a pending manifest and by
+    no held one. A chunk ID repeated inside one manifest counts
+    once, as the set-based scan counted it.
+    """
+
+    def __init__(self, manifests, pending, chunks) -> None:
+        self._held: Counter = Counter()
+        self._pending: Counter = Counter()
+        for manifest in manifests.values():
+            self._held.update(set(manifest.chunk_ids))
+        for manifest in pending.values():
+            self._pending.update(set(manifest.chunk_ids))
+        self.pending_bytes = sum(
+            len(chunks[cid]) for cid, count in self._pending.items()
+            if count and not self._held.get(cid) and cid in chunks)
+
+    def _pending_only(self, cid) -> bool:
+        return bool(self._pending.get(cid)) and not self._held.get(cid)
+
+    def add_held(self, manifest, chunks) -> None:
+        for cid in set(manifest.chunk_ids):
+            if self._pending_only(cid) and cid in chunks:
+                self.pending_bytes -= len(chunks[cid])
+            self._held[cid] += 1
+
+    def remove_held(self, manifest, chunks) -> None:
+        for cid in set(manifest.chunk_ids):
+            self._held[cid] -= 1
+            if self._pending_only(cid) and cid in chunks:
+                self.pending_bytes += len(chunks[cid])
+
+    def add_pending(self, manifest, chunks) -> None:
+        for cid in set(manifest.chunk_ids):
+            was = self._pending_only(cid)
+            self._pending[cid] += 1
+            if not was and self._pending_only(cid) and cid in chunks:
+                self.pending_bytes += len(chunks[cid])
+
+    def remove_pending(self, manifest, chunks) -> None:
+        for cid in set(manifest.chunk_ids):
+            was = self._pending_only(cid)
+            self._pending[cid] -= 1
+            if was and not self._pending_only(cid) and cid in chunks:
+                self.pending_bytes -= len(chunks[cid])
+
+    def note_chunks(self, staged, chunks) -> None:
+        """Follow ``chunks.update(staged)`` before it happens: a
+        newly stored (or length-corrected) pending-only chunk
+        starts counting toward the pending bytes."""
+        for cid, data in staged.items():
+            if self._pending_only(cid):
+                self.pending_bytes += len(data) - (
+                    len(chunks[cid]) if cid in chunks else 0)
+
+    def prospective_pending_bytes(self, manifest, staged, chunks) -> int:
+        """``Node._pending_bytes(manifest, staged)`` from the index:
+        pending bytes if this manifest and its staged chunks were
+        stored, counting the pending state already here (a replaced
+        pending manifest's chunks still count, as the scan's union
+        counted them)."""
+        total = self.pending_bytes
+        extra = set(manifest.chunk_ids)
+        for cid in extra:
+            if self._held.get(cid):
+                continue
+            counted = len(chunks[cid]) if (
+                self._pending.get(cid) and cid in chunks) else 0
+            stored = chunks.get(cid, staged.get(cid))
+            total += (len(stored) if stored is not None else 0) - counted
+        # The scan also counts a staged chunk belonging to an
+        # already-pending work; ingest only stages this manifest's
+        # chunks, but the equivalence is kept exact regardless.
+        for cid, data in staged.items():
+            if (cid not in extra and self._pending_only(cid)
+                    and cid not in chunks):
+                total += len(data)
+        return total
+
+    def prune_unreferenced(self, cids, chunks) -> int:
+        """``Node._prune_unreferenced`` from the index: drop stored
+        chunks no held or pending manifest references."""
+        freed = 0
+        for cid in dict.fromkeys(cids):
+            if (not self._held.get(cid) and not self._pending.get(cid)
+                    and cid in chunks):
+                freed += len(chunks.pop(cid))
+        return freed
 
 
 class Node:
@@ -2545,6 +2651,12 @@ class Node:
             if self._accepts(record, selected_works, pledged_works):
                 wanted.setdefault(record.work_id, []).append(record)
         stored_bytes = sum(len(c) for c in self.chunks.values())
+        # Reference counts for the pending cap and pruning, built
+        # once here and followed through every change below: asking
+        # either question from scratch per work rescanned every
+        # chunk ID on the shelf (see _ChunkReferences).
+        references = _ChunkReferences(
+            self.manifests, self.pending, self.chunks)
         # Chunk first-choice spreading continues across works in one
         # sync, so many small works do not each restart on the best
         # peer, and speed measured on one work informs the next
@@ -2554,7 +2666,9 @@ class Node:
         for work_id in self._fetch_order(wanted, pledged_works):
             candidates = wanted[work_id]
             if self._holds_verified(work_id):
-                self.pending.pop(work_id, None)
+                stale_pending = self.pending.pop(work_id, None)
+                if stale_pending is not None:
+                    references.remove_pending(stale_pending, self.chunks)
                 if work_id not in self.pinned:
                     self.pinned.add(work_id)
                     report["works"] += 1
@@ -2713,12 +2827,18 @@ class Node:
                                 if len(pending_futures) >= MAX_PARALLEL_CHUNK_FETCHES:
                                     break
                 if missing:
-                    held = len(set(manifest.chunk_ids) & (set(self.chunks) | set(staged)))
+                    # Counted per manifest chunk, never by copying
+                    # every chunk ID on the shelf into a set.
+                    held = sum(
+                        1 for cid in set(manifest.chunk_ids)
+                        if cid in self.chunks or cid in staged)
                     if best_partial is None or held > best_partial[0]:
                         best_partial = (held, manifest, staged)
                     continue
                 try:
-                    assemble_work(manifest, {**self.chunks, **staged})
+                    # Staged over stored, as the merged dict had it,
+                    # without copying every stored chunk per work.
+                    assemble_work(manifest, ChainMap(staged, self.chunks))
                 except IntegrityError:
                     # Every chunk hashes, yet they do not assemble into
                     # this work: this manifest is poisoning. Discard
@@ -2728,7 +2848,9 @@ class Node:
                         fetched.pop(cid, None)
                     if self.pending.get(work_id) == manifest:
                         old = self.pending.pop(work_id)
-                        stored_bytes -= self._prune_unreferenced(old.chunk_ids)
+                        references.remove_pending(old, self.chunks)
+                        stored_bytes -= references.prune_unreferenced(
+                            old.chunk_ids, self.chunks)
                     poisoned_works.add(work_id)
                     continue
                 completed = (manifest, staged)
@@ -2741,12 +2863,21 @@ class Node:
                     report["skipped"] += 1
                     continue
                 old_pending = self.pending.pop(work_id, None)
+                if old_pending is not None:
+                    references.remove_pending(old_pending, self.chunks)
+                old_manifest = self.manifests.get(work_id)
+                if old_manifest is not None and old_manifest is not manifest:
+                    references.remove_held(old_manifest, self.chunks)
+                references.note_chunks(staged, self.chunks)
                 self.chunks.update(staged)
                 stored_bytes += new_bytes
                 report["chunks"] += len(staged)
                 self.manifests[work_id] = manifest
+                if old_manifest is not manifest:
+                    references.add_held(manifest, self.chunks)
                 if old_pending is not None:
-                    stored_bytes -= self._prune_unreferenced(old_pending.chunk_ids)
+                    stored_bytes -= references.prune_unreferenced(
+                        old_pending.chunk_ids, self.chunks)
                 if work_id not in self.pinned:
                     report["works"] += 1
                 self.pinned.add(work_id)
@@ -2762,16 +2893,23 @@ class Node:
             if work_id not in self.pending and len(self.pending) >= MAX_PENDING_WORKS:
                 report["skipped"] += 1
                 continue
-            if self._pending_bytes(manifest, staged) > self.max_pending_bytes:
+            if references.prospective_pending_bytes(
+                    manifest, staged, self.chunks) > self.max_pending_bytes:
                 # Keeping this partial would exceed the pending cap:
                 # discard the newly fetched chunks, keep any older
                 # pending state for the work untouched.
                 report["skipped"] += 1
                 continue
+            old_pending = self.pending.get(work_id)
+            if old_pending is not None and old_pending is not manifest:
+                references.remove_pending(old_pending, self.chunks)
+            references.note_chunks(staged, self.chunks)
             self.chunks.update(staged)
             stored_bytes += new_bytes
             report["chunks"] += len(staged)
             self.pending[work_id] = manifest
+            if old_pending is not manifest:
+                references.add_pending(manifest, self.chunks)
             report["pending"] += 1
         for work_id in poisoned_works:
             # A later candidate may still have completed the work;

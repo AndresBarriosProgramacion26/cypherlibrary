@@ -18,6 +18,7 @@ bytes plus catalog metadata in v0.1; nothing here parses file internals.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 DEFAULT_CHUNK_SIZE = 256 * 1024  # 256 KiB
@@ -189,7 +190,7 @@ def split_work(data: bytes, chunk_size: int = DEFAULT_CHUNK_SIZE) -> tuple[Manif
     return manifest, chunks
 
 
-def assemble_work(manifest: Manifest, chunks: dict[str, bytes]) -> bytes:
+def assemble_work(manifest: Manifest, chunks: Mapping[str, bytes]) -> bytes:
     """Reassemble a work from chunks, verifying every hash on the way.
 
     Raises IntegrityError if a chunk is missing, if any chunk's bytes do

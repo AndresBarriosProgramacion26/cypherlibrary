@@ -911,3 +911,25 @@ audit — that remains a v1.0 roadmap item.
   does that -- records are replaced, not edited), and
   whole-catalog operations (search, health) remain linear in
   catalog size by design.
+
+- **Sync ingest rescanned every chunk on the shelf per work
+  (ingest chunk-index hardening, 2026-12-14).** Each incomplete
+  work a peer offered rebuilt the set of every chunk ID every held
+  and pending manifest references (the pending-cap check), copied
+  every stored chunk ID into a set (the held-chunk count), and
+  each completed work copied the whole chunk dict to assemble;
+  pruning a poisoned pending manifest rebuilt the referenced set
+  again. Reproduced on a shelf of 5,000 works / 100,000 chunks:
+  ~8 ms per pending-cap check and ~4 ms per held-chunk count, so
+  a peer offering a thousand incomplete works made one sync pay
+  seconds of rescanning for works that each changed a handful of
+  chunks, worse on a bigger shelf. Fix: ingest builds chunk
+  reference counts once (`_ChunkReferences`) and follows each
+  manifest/chunk change it makes, so the pending cap, pruning,
+  and the held count each cost the work's own chunks; assembly
+  reads staged-over-stored through a chained map instead of a
+  copied dict. Differential tests pin the index to the naive
+  scans under randomized changes, with a timing regression
+  (`tests/test_ingest_chunk_index_hardening.py`). Remaining: the
+  index is built per sync (linear in shelf size once), and
+  single-operation callers (`unpin`, purge) still scan.

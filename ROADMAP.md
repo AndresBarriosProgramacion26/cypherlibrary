@@ -34,8 +34,10 @@ scans the whole catalog, and pledge status linear in the works
 it lists, and collection-target resolution that no longer
 re-hashes every held collection, and collection listings that
 carry IDs from the node's keys instead of re-hashing every
-collection shown, and an indexed curator lookup so the reader
-curator page no longer scans the whole catalog).
+collection shown, an indexed curator lookup so the reader
+curator page no longer scans the whole catalog, and sync ingest
+that counts chunk references once instead of rescanning every
+chunk on the shelf per work).
 
 ## v0.1 — The seed (done; ~20% of the way to software v1.0)
 
