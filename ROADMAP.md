@@ -991,7 +991,28 @@ that a work they care about has enough copies. Those are the product.
   setting only hints how the browser sets the
   words, so where it has no such trade-off to
   make, and in a browser without support for
-  the property, it changes nothing shown. A stated CSS
+  the property, it changes nothing shown.
+  A stated CSS ``ruby-position`` (the annotation
+  set below its base, between its characters, or
+  over/under with a stated side; ``under``/
+  ``inter-character``/``over left``/``over
+  right``/``under left``/``under right`` only, in
+  canonical order however the book ordered or
+  cased them; inline or stylesheet class, same
+  cascade; ``over`` alone is the initial position
+  and rides unstated, stating it — or ``initial``
+  — only resetting an inherited position, while
+  ``inherit``/``unset`` state nothing and keep
+  the enclosing position; a multiple, quoted, or
+  functional value not read) is shown the same
+  way, as one ``ruby-position:<position>`` entry
+  on the run and the one fixed declaration on
+  the rebuilt ruby group — the position only
+  places a ruby annotation the book itself
+  states, no annotation is invented, so
+  elsewhere, and in a browser without ruby
+  layout support for it, it changes nothing
+  shown. A stated CSS
   ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off

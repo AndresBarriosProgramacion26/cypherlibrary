@@ -1131,7 +1131,39 @@ carried; the setting only hints how the
 browser sets the words, so where it has no
 such trade-off to make, and in a browser
 without support for the property, it changes
-nothing shown), and
+nothing shown), and a stated CSS
+``ruby-position`` (inline or stylesheet class
+under the same cascade; ``under``/
+``inter-character``/``over left``/``over
+right``/``under left``/``under right`` only, in
+canonical order however the book ordered or
+cased them, where the book sets a ruby
+annotation against its base — below it, between
+its characters, or over/under with a stated
+side — carried as ``ruby-position:<position>``
+on the run, links and table cells included,
+shown as the one fixed declaration it names on
+the run and on the rebuilt ruby group, no CSS
+text from the book kept; carried from a
+container around the prose until a nested
+element states its own and restored after it, a
+stated ``over`` alone — the initial position, a
+stated ``initial`` stating the same — riding
+unstated as the reset back over the base and
+each other position riding as stated over
+inheritance, while ``inherit``/``unset`` state
+nothing and keep the enclosing position; a
+multiple keyword, a keyword twice, a lone
+``left``/``right``, ``inter-character`` beside
+a side, ``revert``, quoted and functional
+values, and vendor-prefixed spellings are not
+read — an unread value states nothing while the
+words beside it still show with the position
+already carried; the position only places a
+ruby annotation the book itself states, no
+annotation is invented, so elsewhere, and in a
+browser without ruby layout support for it, it
+changes nothing shown), and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
 inheritance; a unitless nonzero value is not read; shown at

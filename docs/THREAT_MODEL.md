@@ -502,7 +502,7 @@ says plainly which is which.
   ``text-wrap``/``text-wrap-mode``/
   ``text-wrap-style``/``font-optical-sizing``/
   ``font-variant-emoji``/``text-rendering``/
-  ``letter-spacing``/
+  ``ruby-position``/``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
   ``font-family``/
@@ -562,7 +562,8 @@ says plainly which is which.
   ``text-wrap:<setting>``,
   ``font-optical-sizing:<setting>``,
   ``font-variant-emoji:<setting>``,
-  ``text-rendering:<setting>``, ``lang:<tag>``}
+  ``text-rendering:<setting>``,
+  ``ruby-position:<position>``, ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -914,6 +915,27 @@ says plainly which is which.
   setting and emits only the one fixed
   declaration it names, so a forged marker
   value never reaches the page),
+  and ``ruby-position`` declarations reduced
+  to the one allowlisted ``under``,
+  ``inter-character``, or ``over``/``under``
+  plus ``left``/``right`` pair, in canonical
+  order however the book ordered or cased them
+  (``over`` alone — the initial position, a
+  stated ``initial`` stating the same — riding
+  unstated as the reset and each other position
+  riding as stated over inheritance,
+  ``inherit``/``unset`` stating nothing and
+  keeping the enclosing position; a multiple
+  keyword, a keyword twice, a lone
+  ``left``/``right``, ``inter-character``
+  beside a side, ``revert``, quoted and
+  functional values, and vendor-prefixed
+  spellings not read, an unread value stating
+  nothing while the words beside it still show;
+  the reader re-validates the position and emits
+  only the one fixed declaration it names, on
+  the run and on the rebuilt ruby group, so a
+  forged marker value never reaches the page),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and

@@ -89,6 +89,7 @@ from .epub_text import (
     normalize_hanging_punctuation,
     normalize_language_tag,
     normalize_line_break,
+    normalize_ruby_position,
     normalize_text_color,
     normalize_text_justify,
     normalize_text_rendering,
@@ -248,7 +249,8 @@ def _emphasized_html(escaped: str, emphasis: object,
                      suppress_language: str = "",
                      suppress_writing_mode: str = "",
                      suppress_text_orientation: str = "",
-                     suppress_text_combine: str = "") -> str:
+                     suppress_text_combine: str = "",
+                     suppress_ruby_position: bool = False) -> str:
     """Escaped words wrapped in the emphasis/position the book
     stated. Extraction already reduces it to a subset of
     {"em", "strong", "sub", "sup", "code", "small", "s",
@@ -316,7 +318,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     ``font-variant-emoji:<setting>`` entry whose
     setting re-validates as allowlisted, and at
     most one ``text-rendering:<setting>`` entry
-    whose setting re-validates as allowlisted;
+    whose setting re-validates as allowlisted, and
+    at most one ``ruby-position:<position>`` entry
+    whose position re-validates as allowlisted;
     this checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -1157,6 +1161,56 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="text-rendering: '
             f'{rendering_settings[0]}">{escaped}</span>')
+    # A stated ruby position is shown the same
+    # way, as the one fixed ``ruby-position``
+    # declaration it names, and the small caps,
+    # the figures, the letter joining, the
+    # position, the East Asian forms, the
+    # alternate forms, the letter-pair spacing,
+    # the justified-line spreading, the CJK line
+    # breaking, the hanging punctuation, the
+    # faked-face permission, the line wrapping,
+    # the size-adjusted glyph shapes, the
+    # text-or-emoji presentation, the
+    # speed-or-legibility hint, and the ruby
+    # annotation's place compose as the book
+    # stated them. Extraction states at most one;
+    # a hand-built run carrying several gets the
+    # first usable one in sorted order,
+    # re-validated here to the allowlisted
+    # keyword or keyword pair in canonical order
+    # however it was ordered or cased — a
+    # multiple or hostile kind is never emitted,
+    # while ``under``, ``inter-character``, and
+    # each ``over``/``under`` plus
+    # ``left``/``right`` pair are emitted as
+    # stated; ``over`` alone is the initial
+    # position and needs no declaration, so a
+    # forged ``over``/``initial`` marker emits
+    # nothing either, and no CSS text from the
+    # book reaches the page. Inside a rebuilt
+    # ruby group the declaration rides the
+    # ``<ruby>`` element itself instead (see
+    # ``_segments_html``), where it places the
+    # annotation, so the parts suppress theirs.
+    if not suppress_ruby_position:
+        ruby_settings = sorted(
+            setting for entry in (emphasis
+                                  if isinstance(
+                                      emphasis,
+                                      (set, frozenset, list,
+                                       tuple))
+                                  else ())
+            if isinstance(entry, str)
+            and entry.startswith("ruby-position:")
+            for setting in [
+                normalize_ruby_position(
+                    entry[len("ruby-position:"):])]
+            if setting and setting != "over")
+        if ruby_settings:
+            escaped = (
+                '<span style="ruby-position: '
+                f'{ruby_settings[0]}">{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.
@@ -1353,13 +1407,18 @@ def _segments_html(segments: list, _depth: int = 0,
                    suppress_language: str = "",
                    suppress_writing_mode: str = "",
                    suppress_text_orientation: str = "",
-                   suppress_text_combine: str = "") -> str:
+                   suppress_text_combine: str = "",
+                   suppress_ruby_position: bool = False) -> str:
     """Segments as HTML: every word escaped, emphasis rebuilt
-    from its allowlist, a ruby group rebuilt as a bare
+    from its allowlist, a ruby group rebuilt as a
     ``<ruby>`` with its annotation parts in bare ``<rt>``
-    elements (no attribute or style from the book; the
-    browser sets the annotation over the base at its own
-    default position and size, and the plain text's
+    elements (no attribute or style from the book beyond
+    the one fixed ``ruby-position`` declaration a stated
+    position names, re-validated from the base parts'
+    carried setting — or the annotation's, for a group
+    with no base — so the browser sets the annotation
+    where the book stated it instead of at its own
+    default position, and the plain text's
     parentheses are not shown), and a link run clickable only
     when extraction vetted its target as a chapter of this
     book — the anchor is built from that chapter index, never
@@ -1394,7 +1453,8 @@ def _segments_html(segments: list, _depth: int = 0,
                     [run], _depth + 1, suppress_language,
                     suppress_writing_mode,
                     suppress_text_orientation,
-                    suppress_text_combine)
+                    suppress_text_combine,
+                    suppress_ruby_position=True)
                 if role == "annotation":
                     # Consecutive annotation parts (an emphasized
                     # syllable inside one reading) are one
@@ -1411,7 +1471,46 @@ def _segments_html(segments: list, _depth: int = 0,
                     inner.append(rendered)
             if annotating:
                 inner.append("</rt>")
-            parts.append(f"<ruby>{''.join(inner)}</ruby>")
+            # The group's stated ruby position rides
+            # the ``<ruby>`` element itself, the
+            # element the property places the
+            # annotation for: the base parts carry
+            # the container's inherited position, so
+            # theirs is read first, and a group with
+            # no base (a stray annotation) falls back
+            # to the annotation's. Re-validated here
+            # to the allowlisted keyword or keyword
+            # pair in canonical order, so a forged
+            # marker value never reaches the page,
+            # and the initial ``over`` needs no
+            # declaration.
+            ruby_settings = []
+            for wanted in ("base", "annotation"):
+                ruby_settings = sorted(
+                    setting for part in segment.parts
+                    if isinstance(part, (list, tuple))
+                    and len(part) == 2
+                    and part[0] == wanted
+                    for entry in (
+                        getattr(part[1], "emphasis", ())
+                        if isinstance(
+                            getattr(part[1], "emphasis", ()),
+                            (set, frozenset, list, tuple))
+                        else ())
+                    if isinstance(entry, str)
+                    and entry.startswith("ruby-position:")
+                    for setting in [
+                        normalize_ruby_position(
+                            entry[len("ruby-position:"):])]
+                    if setting and setting != "over")
+                if ruby_settings:
+                    break
+            ruby_style = (
+                ' style="ruby-position: '
+                f'{ruby_settings[0]}"'
+                if ruby_settings else "")
+            parts.append(
+                f"<ruby{ruby_style}>{''.join(inner)}</ruby>")
         elif isinstance(segment, EpubLink) and segment.chapter is not None:
             parts.append(
                 f'<a href="#chapter-{segment.chapter}">'
@@ -1419,14 +1518,16 @@ def _segments_html(segments: list, _depth: int = 0,
                     _esc(segment.text), segment.emphasis,
                     suppress_language, suppress_writing_mode,
                     suppress_text_orientation,
-                    suppress_text_combine)
+                    suppress_text_combine,
+                    suppress_ruby_position)
                 + "</a>")
         elif isinstance(segment, (EpubLink, EpubEmphasis)):
             parts.append(_emphasized_html(
                 _esc(segment.text), segment.emphasis,
                 suppress_language, suppress_writing_mode,
                 suppress_text_orientation,
-                suppress_text_combine))
+                suppress_text_combine,
+                suppress_ruby_position))
         else:
             parts.append(_esc(segment))
     return "".join(parts)

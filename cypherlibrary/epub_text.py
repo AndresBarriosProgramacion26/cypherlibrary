@@ -526,7 +526,17 @@ class EpubEmphasis:
     stated back to the browser's own choice —
     kept only as that one allowlisted keyword in
     its canonical camelCase form, however the
-    book cased it),
+    book cased it), one
+    ``ruby-position:<position>`` entry for a
+    stated CSS ``ruby-position`` (where the book
+    sets a ruby annotation against its base —
+    ``under`` below it, ``inter-character``
+    between its characters, or ``over``/``under``
+    with a ``left``/``right`` side — kept only as
+    that one allowlisted keyword or keyword pair
+    in canonical order; ``over`` alone is the
+    initial position and rides unstated, stating
+    it only resetting an inherited position),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -573,8 +583,10 @@ class EpubEmphasis:
     the one allowlisted text-wrap setting, the
     one allowlisted font-optical-sizing setting,
     the one allowlisted font-variant-emoji
-    setting, and the one allowlisted
-    text-rendering setting can ride here — the book's
+    setting, the one allowlisted
+    text-rendering setting, and the one
+    allowlisted ruby-position setting can ride
+    here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
 
@@ -862,6 +874,37 @@ def _segment_text(segment) -> str:
 # browser sets the words, so where it has no
 # such trade-off to make — and in a browser
 # without support for the property — it
+# changes nothing shown; and a stated CSS
+# ``ruby-position`` (the annotation set below
+# its base, as some books state furigana or a
+# gloss, or between the base's characters, or
+# over/under with a stated side in vertical
+# text) as one ``ruby-position:<position>``
+# entry carrying only ``under``,
+# ``inter-character``, ``over left``,
+# ``over right``, ``under left``, or
+# ``under right`` in canonical order however
+# the book ordered or cased them (see
+# ``normalize_ruby_position``) — ``over``
+# alone is the initial position, so it rides
+# as no entry at all and is read only as the
+# reset that takes an enclosing position away,
+# a stated ``initial`` stating that same
+# ``over`` again, as ``ruby-position``
+# inherits; ``inherit``/``unset`` state
+# nothing and keep the enclosing position, and
+# a keyword beside an unallowed one, a keyword
+# twice, a lone ``left``/``right``,
+# ``inter-character`` beside a side, ``revert``,
+# quoted or functional values (``var()``,
+# ``calc()``, ``url()``), and vendor-prefixed
+# spellings are not read: an unread value
+# states nothing, so the words beside it still
+# show with the position already carried. The
+# position only places a ruby annotation the
+# book itself states — no annotation is
+# invented — so elsewhere, and in a browser
+# without ruby layout support for it, it
 # changes nothing shown;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
@@ -2401,6 +2444,18 @@ def _clean_emphasis(emphasis) -> frozenset:
     if rendering:
         cleaned = cleaned | {
             f"{_TEXT_RENDERING_PREFIX}{rendering}"}
+    # At most one stated ruby-position setting
+    # rides a run, as its canonical
+    # ``ruby-position:<position>`` entry; a
+    # hand-built set carrying several or an
+    # unusable setting keeps only the first usable
+    # one, so nothing else can ride along. The
+    # initial ``over`` rides as no entry at all.
+    ruby_position = _stated_ruby_position(
+        frozenset(emphasis))
+    if ruby_position:
+        cleaned = cleaned | {
+            f"{_RUBY_POSITION_PREFIX}{ruby_position}"}
     return cleaned
 
 
@@ -2443,6 +2498,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   font_optical_sizing: str = "",
                   font_variant_emoji: str = "",
                   text_rendering: str = "",
+                  ruby_position: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -2557,7 +2613,15 @@ def _emphasis_for(tag: str, current: frozenset,
     ``geometricPrecision`` set the run's words
     as stated, replacing any enclosing setting;
     ``auto`` is the explicit reset back to the
-    browser's own choice), and a
+    browser's own choice), and a stated CSS
+    ``ruby-position`` the same way (``under``/
+    ``inter-character``, or ``over``/``under``
+    with a ``left``/``right`` side, set a ruby
+    annotation as stated, replacing any
+    enclosing position; ``over`` alone — the
+    initial position, ``initial`` stating the
+    same — returns the annotation to over its
+    base), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -2687,7 +2751,11 @@ def _emphasis_for(tag: str, current: frozenset,
     "optimizelegibility", or
     "geometricprecision" (the stated keyword
     lowercased by the cascade, canonicalised
-    when it rides),
+    when it rides), ``ruby_position`` is "",
+    "over", "under", "inter-character", or a
+    canonical ``over``/``under`` plus
+    ``left``/``right`` pair (``over`` the stated
+    reset, riding as no entry),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -2801,6 +2869,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if text_rendering:
         result = _with_text_rendering(
             result, text_rendering)
+    if ruby_position:
+        result = _with_ruby_position(
+            result, ruby_position)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -3969,6 +4040,44 @@ _TEXT_RENDERING_CANONICAL = {
     "optimizelegibility": "optimizeLegibility",
     "geometricprecision": "geometricPrecision"}
 _TEXT_RENDERING_PREFIX = "text-rendering:"
+# The only ruby position a run may carry:
+# ``under`` (the annotation below its base),
+# ``inter-character`` (between the base's
+# characters), or ``over``/``under`` with a
+# ``left``/``right`` side, in canonical order
+# however the book ordered or cased them —
+# inline or by class, on a container, a
+# paragraph, the ruby element itself, or an
+# inline span, a nested passage stating its own
+# the same way, as ``ruby-position`` inherits.
+# Only the allowlisted keyword or keyword pair
+# survives, so nothing of the book's CSS text
+# itself reaches the page. ``over`` alone is
+# the initial position, so it rides as no entry
+# at all — it is read only as the reset that
+# takes an enclosing position away, a stated
+# ``initial`` stating that same ``over`` again.
+# ``inherit``/``unset`` state nothing (the
+# enclosing position is kept, as the property
+# inherits), and a keyword beside an unallowed
+# one, a keyword twice, a lone
+# ``left``/``right``, ``inter-character``
+# beside a side, ``revert``, quoted or
+# functional values (``var()``, ``calc()``,
+# ``url()``), and vendor-prefixed spellings are
+# not read: an unread value states nothing, so
+# the words beside it still show with the
+# position already carried. The position only
+# places a ruby annotation the book itself
+# states — no annotation is invented — so
+# elsewhere, and in a browser without ruby
+# layout support for it, it changes nothing
+# shown (documented limit).
+_RUBY_POSITION_VALUES = {
+    "over", "under", "inter-character",
+    "over left", "over right",
+    "under left", "under right"}
+_RUBY_POSITION_PREFIX = "ruby-position:"
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
 # leading hyphen, then a letter or underscore, then
@@ -4381,6 +4490,41 @@ def normalize_text_rendering(value: object) -> str:
     if len(words) != 1:
         return ""
     return _TEXT_RENDERING_CANONICAL.get(words[0], "")
+
+
+def normalize_ruby_position(value: object) -> str:
+    """One stated ruby position reduced to its
+    canonical form — ``over`` (the initial
+    position, which a stated ``initial`` also
+    states), ``under``, ``inter-character``, or
+    an ``over``/``under`` plus ``left``/``right``
+    pair in that order, single-spaced and
+    lowercase however the book ordered or cased
+    it — or "" when it states nothing this
+    reader honours (``inherit``/``unset``
+    included). The reader shares this re-check
+    before emitting a position, so a hand-built
+    run can only ever produce an allowlisted
+    one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["initial"]:
+        return "over"
+    if len(words) == 1:
+        return (words[0]
+                if words[0] in _RUBY_POSITION_VALUES
+                else "")
+    if len(words) == 2:
+        sides = [word for word in words
+                 if word in ("over", "under")]
+        edges = [word for word in words
+                 if word in ("left", "right")]
+        if len(sides) == 1 and len(edges) == 1:
+            pair = f"{sides[0]} {edges[0]}"
+            if pair in _RUBY_POSITION_VALUES:
+                return pair
+    return ""
 
 
 def _text_wrap_shorthand_pair(value: str) -> tuple:
@@ -5251,6 +5395,53 @@ def _with_text_rendering(
         f"{_TEXT_RENDERING_PREFIX}{reduced}"}
 
 
+def _stated_ruby_position(
+        emphasis: frozenset) -> str:
+    """The ruby position an emphasis set carries,
+    or "". Extraction states at most one; a
+    hand-built set carrying several or an
+    unusable position keeps only the first usable
+    one in sorted order, re-checked here so only
+    an allowlisted position can ride. The initial
+    ``over`` is no position at all here: it rides
+    unstated."""
+    positions = sorted(
+        position for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(_RUBY_POSITION_PREFIX)
+        for position in [normalize_ruby_position(
+            entry[len(_RUBY_POSITION_PREFIX):])]
+        if position and position != "over")
+    return positions[0] if positions else ""
+
+
+def _with_ruby_position(
+        emphasis: frozenset, position: str) -> frozenset:
+    """``emphasis`` with its ruby position
+    replaced by a stated one ("" keeps the
+    carried position, until a nested element
+    states its own — ``over`` alone, the initial
+    position a stated ``initial`` also states,
+    the stated reset back over the base, riding
+    as no entry, and each other position riding
+    as stated in canonical order, so an
+    annotation stated back over its base inside
+    one stated ``under`` keeps its own
+    showing)."""
+    reduced = normalize_ruby_position(position)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _RUBY_POSITION_PREFIX)))
+    if reduced != "over":
+        result = result | {
+            f"{_RUBY_POSITION_PREFIX}{reduced}"}
+    return result
+
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -5988,7 +6179,7 @@ class _CssAlignRule:
     two longhands it resets together),
     ``font-optical-sizing``,
     ``font-variant-emoji``, ``text-rendering``,
-    ``letter-spacing``,
+    ``ruby-position``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
     ``hyphens``, ``overflow-wrap`` (the legacy
@@ -6168,11 +6359,11 @@ def _parse_css_rules(text: str, order: int) -> list:
                     reducer(declarations).items()):
                 stated.append((prop, value, important))
         # The text-decoration shorthand and the thickness,
-        # colour, underline-offset, and underline-position
-        # longhands likewise: their values are not single
-        # allowlisted words, so they are read beside the
-        # loop above; the rule keeps only the reduced
-        # lines/style/thickness/colour markers, the
+        # colour, underline-offset, underline-position, and
+        # ruby-position longhands likewise: their values are
+        # not single allowlisted words, so they are read
+        # beside the loop above; the rule keeps only the
+        # reduced lines/style/thickness/colour markers, the
         # bucketed thickness step, the canonical colour,
         # the canonical offset, or the canonical position.
         # The emphasis-mark longhands and shorthand are
@@ -6192,7 +6383,9 @@ def _parse_css_rules(text: str, order: int) -> list:
                 ("text-underline-offset",
                  normalize_underline_offset),
                 ("text-underline-position",
-                 normalize_underline_position)):
+                 normalize_underline_position),
+                ("ruby-position",
+                 normalize_ruby_position)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
@@ -7816,6 +8009,30 @@ def _text_rendering(
     return _cascaded(
         style, "text-rendering",
         _TEXT_RENDERING_VALUES, rules, tag,
+        class_attr, element_id)
+
+
+def _ruby_position(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS ``ruby-position``,
+    reduced to "over", "under",
+    "inter-character", a canonical
+    ``over``/``under`` plus ``left``/``right``
+    pair, or "" when it states none this reader
+    honours, under the same cascade as alignment.
+    ``over`` (and ``initial``, the same position)
+    is stated, not absent: it is the reset,
+    replacing an ``under``/``inter-character`` an
+    enclosing element stated, as
+    ``ruby-position`` inherits;
+    ``inherit``/``unset`` state nothing, so the
+    enclosing position is kept."""
+    return _cascaded_decoration(
+        style, "ruby-position",
+        normalize_ruby_position, rules, tag,
         class_attr, element_id)
 
 
@@ -10892,6 +11109,9 @@ def _inline_flow(
         text_rendering=_text_rendering(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        ruby_position=_ruby_position(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -11073,6 +11293,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             text_rendering=_text_rendering(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            ruby_position=_ruby_position(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -11168,8 +11391,9 @@ def _row_cells_xml(tr, images: list,
     # font-synthesis setting, a stated
     # text-wrap setting, a stated
     # font-optical-sizing setting, a stated
-    # font-variant-emoji setting, and a stated
-    # text-rendering setting likewise.
+    # font-variant-emoji setting, a stated
+    # text-rendering setting, and a stated
+    # ruby-position setting likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -11208,6 +11432,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_rendering(
         emphasis, _text_rendering(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_ruby_position(
+        emphasis, _ruby_position(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -11364,8 +11592,9 @@ def _table_parts_xml(table,
         # hanging-punctuation setting,
         # font-synthesis setting, text-wrap
         # setting, font-optical-sizing setting,
-        # font-variant-emoji setting, or
-        # text-rendering setting) on the
+        # font-variant-emoji setting,
+        # text-rendering setting, or ruby-position
+        # setting) on the
         # table, a section, or a wrapper is inherited
         # by the rows and cells inside it, as in a
         # browser.
@@ -11411,6 +11640,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_text_rendering(
             current, _text_rendering(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_ruby_position(
+            current, _ruby_position(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -11960,6 +12193,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             text_rendering=_text_rendering(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            ruby_position=_ruby_position(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -13707,7 +13943,9 @@ class _TextHTMLParser(HTMLParser):
         trnd-optimizelegibility/
         trnd-geometricprecision, the lowercased
         stated keyword, trnd-auto the explicit
-        reset), and a
+        reset), a stated ruby-position likewise
+        (rubypos-<position> in canonical order,
+        rubypos-over the reset), and a
         stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -13784,6 +14022,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("trnd-"):
                 result = _with_text_rendering(
                     result, kind[5:])
+            elif kind.startswith("rubypos-"):
+                result = _with_ruby_position(
+                    result, kind[8:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -14003,6 +14244,12 @@ class _TextHTMLParser(HTMLParser):
         if rendering:
             self._emphasis_stack.append(
                 (tag, f"trnd-{rendering}"))
+        ruby_position = _ruby_position(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if ruby_position:
+            self._emphasis_stack.append(
+                (tag, f"rubypos-{ruby_position}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),
