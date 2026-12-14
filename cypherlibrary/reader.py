@@ -91,6 +91,7 @@ from .epub_text import (
     normalize_line_break,
     normalize_text_color,
     normalize_text_justify,
+    normalize_text_rendering,
     normalize_text_wrap,
     normalize_underline_offset,
     normalize_underline_position,
@@ -313,8 +314,10 @@ def _emphasized_html(escaped: str, emphasis: object,
     entry whose setting re-validates as
     allowlisted, and at most one
     ``font-variant-emoji:<setting>`` entry whose
-    setting re-validates as allowlisted; this
-    checks again so the tags
+    setting re-validates as allowlisted, and at
+    most one ``text-rendering:<setting>`` entry
+    whose setting re-validates as allowlisted;
+    this checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
     of the pair, so a raised emphasized marker reads as one), and
@@ -1113,6 +1116,47 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="font-variant-emoji: '
             f'{emoji_settings[0]}">{escaped}</span>')
+    # A stated text-rendering setting is shown
+    # the same way, as the one fixed
+    # ``text-rendering`` declaration it names, and
+    # the small caps, the figures, the letter
+    # joining, the position, the East Asian
+    # forms, the alternate forms, the letter-pair
+    # spacing, the justified-line spreading, the
+    # CJK line breaking, the hanging punctuation,
+    # the faked-face permission, the line
+    # wrapping, the size-adjusted glyph shapes,
+    # the text-or-emoji presentation, and the
+    # speed-or-legibility hint compose as the
+    # book stated them. Extraction states at most
+    # one; a hand-built run carrying several gets
+    # the first usable one in sorted order,
+    # re-validated here to the allowlisted
+    # keyword in canonical camelCase however it
+    # was cased — a multiple or hostile kind is
+    # never emitted, while ``auto`` (the explicit
+    # reset), ``optimizeSpeed``,
+    # ``optimizeLegibility``, and
+    # ``geometricPrecision`` are each emitted as
+    # stated, so no CSS text from the book
+    # reaches the page.
+    rendering_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("text-rendering:")
+        for setting in [
+            normalize_text_rendering(
+                entry[len("text-rendering:"):])]
+        if setting)
+    if rendering_settings:
+        escaped = (
+            '<span style="text-rendering: '
+            f'{rendering_settings[0]}">{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.

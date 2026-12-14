@@ -1098,7 +1098,40 @@ shorthand's resetting of it; the setting only
 governs characters with both a text and an
 emoji presentation, so elsewhere, and in a
 browser without support for the property, it
-changes nothing shown), and
+changes nothing shown), and a stated CSS
+``text-rendering`` (inline or stylesheet class
+under the same cascade; ``auto``/
+``optimizeSpeed``/``optimizeLegibility``/
+``geometricPrecision`` only, in canonical
+camelCase however the book cased it, how the
+book asks the browser to trade speed against
+legibility or geometric precision when it sets
+the words — the display heading set for
+geometric precision, the dense passage set for
+legibility, the label set for speed — carried
+as ``text-rendering:<setting>`` on the run,
+links and table cells included, shown as the
+one fixed declaration it names, no CSS text
+from the book kept; carried from a container
+around the prose until a nested element states
+its own and restored after it, a stated
+``auto`` — the explicit reset back to the
+browser's own choice — and a stated
+``optimizeSpeed``/``optimizeLegibility``/
+``geometricPrecision`` each riding as stated
+over inheritance, while
+``inherit``/``initial``/``unset`` state
+nothing and keep the enclosing setting; a
+multiple keyword, a keyword twice, ``revert``,
+quoted and functional values, and
+vendor-prefixed spellings are not read — an
+unread value states nothing while the words
+beside it still show with the setting already
+carried; the setting only hints how the
+browser sets the words, so where it has no
+such trade-off to make, and in a browser
+without support for the property, it changes
+nothing shown), and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
 inheritance; a unitless nonzero value is not read; shown at

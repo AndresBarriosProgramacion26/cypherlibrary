@@ -501,7 +501,8 @@ says plainly which is which.
   ``hanging-punctuation``/``font-synthesis``/
   ``text-wrap``/``text-wrap-mode``/
   ``text-wrap-style``/``font-optical-sizing``/
-  ``font-variant-emoji``/``letter-spacing``/
+  ``font-variant-emoji``/``text-rendering``/
+  ``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
   ``font-family``/
@@ -560,7 +561,8 @@ says plainly which is which.
   ``font-synthesis:<tokens>``,
   ``text-wrap:<setting>``,
   ``font-optical-sizing:<setting>``,
-  ``font-variant-emoji:<setting>``, ``lang:<tag>``}
+  ``font-variant-emoji:<setting>``,
+  ``text-rendering:<setting>``, ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -895,6 +897,23 @@ says plainly which is which.
   reader re-validates the setting and emits
   only the one fixed declaration it names, so a
   forged marker value never reaches the page),
+  and ``text-rendering`` declarations reduced
+  to the one allowlisted ``auto``,
+  ``optimizeSpeed``, ``optimizeLegibility``, or
+  ``geometricPrecision`` keyword, in canonical
+  camelCase however the book cased it (``auto``
+  — the explicit reset — and each other setting
+  riding as stated over inheritance,
+  ``inherit``/``initial``/``unset`` stating
+  nothing and keeping the enclosing setting; a
+  multiple keyword, a keyword twice, ``revert``,
+  quoted and functional values, and
+  vendor-prefixed spellings not read, an unread
+  value stating nothing while the words beside
+  it still show; the reader re-validates the
+  setting and emits only the one fixed
+  declaration it names, so a forged marker
+  value never reaches the page),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and

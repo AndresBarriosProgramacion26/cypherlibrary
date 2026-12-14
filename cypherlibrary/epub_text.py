@@ -515,7 +515,18 @@ class EpubEmphasis:
     character's own Unicode data prefers — kept
     only as that one allowlisted keyword; a stated
     ``initial`` is ``normal``, the initial setting,
-    again),
+    again), one
+    ``text-rendering:<setting>`` entry for a
+    stated CSS ``text-rendering`` (how the book
+    asks the browser to trade speed against
+    legibility or geometric precision when it
+    sets the words — ``optimizeSpeed``,
+    ``optimizeLegibility``, or
+    ``geometricPrecision`` stated, ``auto``
+    stated back to the browser's own choice —
+    kept only as that one allowlisted keyword in
+    its canonical camelCase form, however the
+    book cased it),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -561,8 +572,9 @@ class EpubEmphasis:
     the one allowlisted font-synthesis setting,
     the one allowlisted text-wrap setting, the
     one allowlisted font-optical-sizing setting,
-    and the one allowlisted font-variant-emoji
-    setting can ride here — the book's
+    the one allowlisted font-variant-emoji
+    setting, and the one allowlisted
+    text-rendering setting can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
 
@@ -823,6 +835,33 @@ def _segment_text(segment) -> str:
 # governs characters with both a text and an
 # emoji presentation, so elsewhere — and in a
 # browser without support for the property — it
+# changes nothing shown, and a
+# stated CSS ``text-rendering`` (the display
+# heading set for geometric precision, the
+# dense passage set for legibility, the label
+# set for speed) as one
+# ``text-rendering:<setting>`` entry carrying
+# only ``auto``, ``optimizeSpeed``,
+# ``optimizeLegibility``, or
+# ``geometricPrecision`` in canonical camelCase
+# however the book cased it (see
+# ``normalize_text_rendering``) — ``auto`` is
+# the explicit reset, riding as stated so a
+# passage stated back to ``auto`` inside one
+# stated ``optimizeLegibility`` keeps its own
+# showing, while ``inherit``/``initial``/
+# ``unset`` state nothing and keep the
+# enclosing setting, as ``text-rendering``
+# inherits; a keyword beside another, a keyword
+# twice, ``revert``, quoted or functional values
+# (``var()``, ``calc()``, ``url()``), and
+# vendor-prefixed spellings are not read: an
+# unread value states nothing, so the words
+# beside it still show with the setting already
+# carried. The setting only hints how the
+# browser sets the words, so where it has no
+# such trade-off to make — and in a browser
+# without support for the property — it
 # changes nothing shown;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
@@ -2351,6 +2390,17 @@ def _clean_emphasis(emphasis) -> frozenset:
     if emoji:
         cleaned = cleaned | {
             f"{_FONT_VARIANT_EMOJI_PREFIX}{emoji}"}
+    # At most one stated text-rendering setting
+    # rides a run, as its canonical
+    # ``text-rendering:<setting>`` entry; a
+    # hand-built set carrying several or an
+    # unusable setting keeps only the first usable
+    # one, so nothing else can ride along.
+    rendering = _stated_text_rendering(
+        frozenset(emphasis))
+    if rendering:
+        cleaned = cleaned | {
+            f"{_TEXT_RENDERING_PREFIX}{rendering}"}
     return cleaned
 
 
@@ -2392,6 +2442,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   text_wrap: tuple = ("", ""),
                   font_optical_sizing: str = "",
                   font_variant_emoji: str = "",
+                  text_rendering: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -2500,7 +2551,13 @@ def _emphasis_for(tag: str, current: frozenset,
     and an emoji presentation as stated,
     replacing any enclosing setting; ``initial``
     states ``normal``, the initial setting,
-    again), and a
+    again), and a stated CSS ``text-rendering``
+    the same way (``optimizeSpeed``/
+    ``optimizeLegibility``/
+    ``geometricPrecision`` set the run's words
+    as stated, replacing any enclosing setting;
+    ``auto`` is the explicit reset back to the
+    browser's own choice), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -2625,7 +2682,12 @@ def _emphasis_for(tag: str, current: frozenset,
     ``font_optical_sizing`` is "", "auto",
     "initial", or "none", ``font_variant_emoji``
     is "", "normal", "initial", "text", "emoji",
-    or "unicode",
+    or "unicode", ``text_rendering`` is "",
+    "auto", "optimizespeed",
+    "optimizelegibility", or
+    "geometricprecision" (the stated keyword
+    lowercased by the cascade, canonicalised
+    when it rides),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -2736,6 +2798,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if font_variant_emoji:
         result = _with_font_variant_emoji(
             result, font_variant_emoji)
+    if text_rendering:
+        result = _with_text_rendering(
+            result, text_rendering)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -3861,6 +3926,49 @@ _FONT_VARIANT_EMOJI_VALUES = {"normal", "text",
                               "emoji", "unicode",
                               "initial"}
 _FONT_VARIANT_EMOJI_PREFIX = "font-variant-emoji:"
+# The only text-rendering setting a run may
+# carry: ``auto`` (the browser's own choice, the
+# explicit reset), ``optimizeSpeed`` (set for
+# speed), ``optimizeLegibility`` (set for
+# legibility — kerning and ligatures where the
+# browser offers them), or
+# ``geometricPrecision`` (set for geometric
+# precision) — inline or by class, on a
+# container, a paragraph, or an inline span, a
+# nested passage stating its own the same way,
+# as ``text-rendering`` inherits. The cascade
+# lowercases a stated value before checking it,
+# so the values below are the lowercased forms
+# it matches; only the one allowlisted keyword
+# survives, carried and shown in its canonical
+# camelCase form however the book cased it, so
+# nothing of the book's CSS text itself reaches
+# the page. ``auto`` rides as stated, so a
+# passage stated back to ``auto`` inside one
+# stated ``optimizeLegibility`` keeps its own
+# showing. ``inherit``/``initial``/``unset``
+# state nothing (the enclosing setting is kept,
+# as the property inherits), and a keyword
+# beside another, a keyword twice, ``revert``,
+# quoted or functional values (``var()``,
+# ``calc()``, ``url()``), and vendor-prefixed
+# spellings are not read: an unread value states
+# nothing, so the words beside it still show
+# with the setting already carried. The setting
+# only hints how the browser sets the words, so
+# where it has no such trade-off to make — and
+# in a browser without support for the
+# property — it changes nothing shown
+# (documented limit).
+_TEXT_RENDERING_VALUES = {"auto", "optimizespeed",
+                          "optimizelegibility",
+                          "geometricprecision"}
+_TEXT_RENDERING_CANONICAL = {
+    "auto": "auto",
+    "optimizespeed": "optimizeSpeed",
+    "optimizelegibility": "optimizeLegibility",
+    "geometricprecision": "geometricPrecision"}
+_TEXT_RENDERING_PREFIX = "text-rendering:"
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
 # leading hyphen, then a letter or underscore, then
@@ -4253,6 +4361,26 @@ def normalize_font_variant_emoji(value: object) -> str:
     return (words[0]
             if words[0] in _FONT_VARIANT_EMOJI_VALUES
             else "")
+
+
+def normalize_text_rendering(value: object) -> str:
+    """One stated text-rendering setting reduced
+    to its canonical form — ``auto`` (the
+    explicit reset), ``optimizeSpeed``,
+    ``optimizeLegibility``, or
+    ``geometricPrecision``, in canonical
+    camelCase however the book cased it — or ""
+    when it states nothing this reader honours
+    (``inherit``/``initial``/``unset`` included).
+    The reader shares this re-check before
+    emitting a setting, so a hand-built run can
+    only ever produce an allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if len(words) != 1:
+        return ""
+    return _TEXT_RENDERING_CANONICAL.get(words[0], "")
 
 
 def _text_wrap_shorthand_pair(value: str) -> tuple:
@@ -5078,6 +5206,51 @@ def _with_font_variant_emoji(
         f"{_FONT_VARIANT_EMOJI_PREFIX}{reduced}"}
 
 
+def _stated_text_rendering(
+        emphasis: frozenset) -> str:
+    """The text-rendering setting an emphasis
+    set carries, or "". Extraction states at most
+    one; a hand-built set carrying several or an
+    unusable setting keeps only the first usable
+    one in sorted order, re-checked here so only
+    an allowlisted setting, in canonical
+    camelCase, can ride."""
+    settings = sorted(
+        setting for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(
+            _TEXT_RENDERING_PREFIX)
+        for setting in [
+            normalize_text_rendering(
+                entry[len(
+                    _TEXT_RENDERING_PREFIX):])]
+        if setting)
+    return settings[0] if settings else ""
+
+
+def _with_text_rendering(
+        emphasis: frozenset, rendering: str) -> frozenset:
+    """``emphasis`` with its text-rendering
+    setting replaced by a stated one ("" keeps
+    the carried setting, until a nested element
+    states its own — ``auto``, the explicit
+    reset, and each other setting riding as
+    stated in canonical camelCase, so a passage
+    stated back to ``auto`` inside one stated
+    ``optimizeLegibility`` keeps its own
+    showing)."""
+    reduced = normalize_text_rendering(rendering)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _TEXT_RENDERING_PREFIX)))
+    return result | {
+        f"{_TEXT_RENDERING_PREFIX}{reduced}"}
+
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -5814,7 +5987,7 @@ class _CssAlignRule:
     (the ``text-wrap`` shorthand expanded to the
     two longhands it resets together),
     ``font-optical-sizing``,
-    ``font-variant-emoji``,
+    ``font-variant-emoji``, ``text-rendering``,
     ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -5935,6 +6108,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                                _FONT_OPTICAL_SIZING_VALUES),
                               ("font-variant-emoji",
                                _FONT_VARIANT_EMOJI_VALUES),
+                              ("text-rendering",
+                               _TEXT_RENDERING_VALUES),
                               ("float", _FLOATS),
                               ("clear", _CLEARS),
                               ("display", _DISPLAYS),
@@ -7616,6 +7791,31 @@ def _font_variant_emoji(
     return _cascaded(
         style, "font-variant-emoji",
         _FONT_VARIANT_EMOJI_VALUES, rules, tag,
+        class_attr, element_id)
+
+
+def _text_rendering(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``text-rendering``, one of
+    ``_TEXT_RENDERING_VALUES`` (the lowercased
+    form the cascade matches, canonicalised when
+    it rides) or "" when it states none this
+    reader honours, under the same cascade as
+    alignment. ``auto`` is stated, not absent:
+    it is the explicit reset, replacing an
+    ``optimizeSpeed``/``optimizeLegibility``/
+    ``geometricPrecision`` an enclosing element
+    stated, as ``text-rendering`` inherits;
+    ``inherit``/``initial``/``unset`` state
+    nothing, so the enclosing setting is
+    kept."""
+    return _cascaded(
+        style, "text-rendering",
+        _TEXT_RENDERING_VALUES, rules, tag,
         class_attr, element_id)
 
 
@@ -10689,6 +10889,9 @@ def _inline_flow(
         font_variant_emoji=_font_variant_emoji(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        text_rendering=_text_rendering(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -10867,6 +11070,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             font_variant_emoji=_font_variant_emoji(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            text_rendering=_text_rendering(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -10961,8 +11167,9 @@ def _row_cells_xml(tr, images: list,
     # hanging-punctuation setting, a stated
     # font-synthesis setting, a stated
     # text-wrap setting, a stated
-    # font-optical-sizing setting, and a stated
-    # font-variant-emoji setting likewise.
+    # font-optical-sizing setting, a stated
+    # font-variant-emoji setting, and a stated
+    # text-rendering setting likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -10997,6 +11204,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_font_variant_emoji(
         emphasis, _font_variant_emoji(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_text_rendering(
+        emphasis, _text_rendering(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -11153,7 +11364,8 @@ def _table_parts_xml(table,
         # hanging-punctuation setting,
         # font-synthesis setting, text-wrap
         # setting, font-optical-sizing setting,
-        # or font-variant-emoji setting) on the
+        # font-variant-emoji setting, or
+        # text-rendering setting) on the
         # table, a section, or a wrapper is inherited
         # by the rows and cells inside it, as in a
         # browser.
@@ -11195,6 +11407,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_font_variant_emoji(
             current, _font_variant_emoji(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_text_rendering(
+            current, _text_rendering(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -11741,6 +11957,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             font_variant_emoji=_font_variant_emoji(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            text_rendering=_text_rendering(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -13482,7 +13701,13 @@ class _TextHTMLParser(HTMLParser):
         font-variant-emoji setting likewise
         (fvem-normal/fvem-text/fvem-emoji/
         fvem-unicode, fvem-initial stating
-        fvem-normal again), and a
+        fvem-normal again), a stated
+        text-rendering setting likewise
+        (trnd-auto/trnd-optimizespeed/
+        trnd-optimizelegibility/
+        trnd-geometricprecision, the lowercased
+        stated keyword, trnd-auto the explicit
+        reset), and a
         stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -13555,6 +13780,9 @@ class _TextHTMLParser(HTMLParser):
                     result, kind[4:])
             elif kind.startswith("fvem-"):
                 result = _with_font_variant_emoji(
+                    result, kind[5:])
+            elif kind.startswith("trnd-"):
+                result = _with_text_rendering(
                     result, kind[5:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
@@ -13769,6 +13997,12 @@ class _TextHTMLParser(HTMLParser):
         if emoji:
             self._emphasis_stack.append(
                 (tag, f"fvem-{emoji}"))
+        rendering = _text_rendering(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if rendering:
+            self._emphasis_stack.append(
+                (tag, f"trnd-{rendering}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

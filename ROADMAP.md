@@ -973,6 +973,24 @@ that a work they care about has enough copies. Those are the product.
   entry — the setting only governs characters with
   both a text and an emoji presentation, so
   elsewhere, and in a browser without support for
+  the property, it changes nothing shown.
+  A stated CSS ``text-rendering`` (the display
+  heading set for geometric precision, the dense
+  passage set for legibility, the label set for
+  speed; ``auto``/``optimizeSpeed``/
+  ``optimizeLegibility``/``geometricPrecision``
+  only, in canonical camelCase however the book
+  cased it; inline or stylesheet class, same
+  cascade; ``auto`` is the explicit reset, and
+  each setting rides as stated over inheritance,
+  while ``inherit``/``initial``/``unset`` state
+  nothing and keep the enclosing setting; a
+  multiple, quoted, or functional value not
+  read) is shown the same way, as one
+  ``text-rendering:<setting>`` entry — the
+  setting only hints how the browser sets the
+  words, so where it has no such trade-off to
+  make, and in a browser without support for
   the property, it changes nothing shown. A stated CSS
   ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
