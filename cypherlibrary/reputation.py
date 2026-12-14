@@ -32,14 +32,30 @@ keeps in agreement are restored rather than trusted, addresses
 that cannot be printed as written are not recorded, and every
 score term saturates so a planted or ancient counter cannot pin
 a peer's place in the dialing order forever.
+
+The address key is canonical, not as written: the same endpoint
+spelled with different host case, a trailing dot, the scheme's
+default port, an alternate IP-literal spelling, or dot segments
+in the path is one peer with one history. Keyed as written, a
+dead or corrupt-serving peer shed its backoff and score by
+re-announcing a respelling, and a thousand respellings of one
+address filled the file and evicted every real entry. An address
+carrying a query string is not recorded at all: a shelf base URL
+has no query (sync appends ``/catalog`` after it, so the fetch
+cannot reach the shelf), and folding it onto the bare address
+would let anyone poison a healthy shelf's history by announcing
+its address with a query attached.
 """
 
 from __future__ import annotations
 
+import ipaddress
+import re
 import threading
 from dataclasses import dataclass
+from urllib.parse import unquote, urlsplit
 
-from .peers import is_valid_peer_address
+from .peers import is_valid_peer_address, literal_ip_for_host
 
 MAX_REPUTATION_ENTRIES = 1_000
 MAX_COUNT = 1_000_000
@@ -70,13 +86,80 @@ BACKOFF_MAX_SECONDS = 3600
 # backoff (or at the front of the queue) indefinitely.
 MAX_CLOCK_SKEW_SECONDS = 3600
 
+_UNRESERVED = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+_PERCENT_ESCAPE = re.compile(r"%([0-9A-Fa-f]{2})")
+_HOSTNAME_CHARS = re.compile(r"^[a-z0-9._-]+$")
+
+
+def _canonical_path(path: str) -> str:
+    """The path prefix as the endpoint itself sees it: percent
+    escapes of unreserved characters decoded (``%7e`` is ``~``,
+    ``%2e`` is ``.``), other escapes kept with uppercase hex (an
+    encoded slash stays encoded — it is data, not a separator),
+    dot segments resolved, and empty segments collapsed. A
+    genuinely different prefix stays a different peer: shelves
+    behind one reverse proxy are told apart by exactly this."""
+    def decode_escape(match: re.Match) -> str:
+        char = chr(int(match.group(1), 16))
+        return char if char in _UNRESERVED else "%" + match.group(1).upper()
+
+    segments: list[str] = []
+    for raw in path.split("/"):
+        segment = _PERCENT_ESCAPE.sub(decode_escape, raw)
+        if segment in ("", "."):
+            continue
+        if segment == "..":
+            if segments:
+                segments.pop()
+            continue
+        segments.append(segment)
+    return "".join("/" + segment for segment in segments)
+
+
+def _canonical_host(hostname: str) -> str | None:
+    """One spelling per host: percent escapes decoded (the HTTP
+    stack decodes them before dialing), case folded, trailing dot
+    dropped, and every IP-literal spelling the resolver accepts
+    (``127.1``, ``2130706433``, ``0x7f000001``, an expanded or
+    IPv4-mapped IPv6 form) written as the address it names. None
+    when decoding produces something that is not a hostname —
+    such an address is not recorded rather than keyed on a guess."""
+    host = hostname
+    if "%" in host and ":" not in host:
+        # A percent escape in a DNS name or IPv4 spelling; an IPv6
+        # zone (``fe80::1%25eth0``) contains colons and is handled
+        # by the literal-IP path below, zone and all.
+        host = unquote(host)
+        if not host.isascii() or any(
+                not char.isprintable() for char in host):
+            return None
+    zone = ""
+    if ":" in host and "%" in host:
+        # An IPv6 zone travels percent-encoded in a URL
+        # (%25eth0) or bare (%eth0); it is one zone.
+        host, _, zone = host.replace("%25", "%", 1).partition("%")
+        zone = "%" + zone
+    host = host.lower().rstrip(".") + zone
+    if not host:
+        return None
+    ip = literal_ip_for_host(host)
+    if ip is not None:
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        return f"[{ip}]" if isinstance(ip, ipaddress.IPv6Address) else str(ip)
+    if not _HOSTNAME_CHARS.match(host):
+        return None
+    return host
+
 
 def normalize_address(address: object) -> str | None:
     """The reputation key for a peer base URL, or None when the
     address is not a valid peer address at all (such addresses are
     never recorded: a hostile announcement must not fill the file
-    with keys sync would never dial). Trailing slashes do not make
-    a different peer."""
+    with keys sync would never dial). The key is canonical — see
+    the module docstring — so respelling one endpoint does not
+    mint a fresh peer with a clean history."""
     if not is_valid_peer_address(address):
         return None
     # Peer-address validation refuses ASCII controls and spaces,
@@ -87,7 +170,28 @@ def normalize_address(address: object) -> str | None:
     # for it is lost, the operator's terminal is not repainted.
     if any(not char.isprintable() for char in str(address)):
         return None
-    return str(address).rstrip("/")
+    # urlsplit, not urlparse: urlparse strips ;-parameters from
+    # the last path segment, folding /shelf;foo onto /shelf —
+    # a different route whose failures must not be recorded
+    # against the shelf at /shelf.
+    parsed = urlsplit(str(address))
+    if parsed.query:
+        # A shelf base URL has no query: sync appends "/catalog"
+        # after it, so this address cannot reach a shelf, and its
+        # failures say nothing about the bare address. Recording
+        # it under the bare address would let a hostile
+        # announcement poison a healthy shelf's backoff; recording
+        # it as written would let query respellings fill the file.
+        return None
+    host = _canonical_host(parsed.hostname or "")
+    if host is None:
+        return None
+    scheme = parsed.scheme.lower()
+    port = parsed.port
+    if port == (443 if scheme == "https" else 80):
+        port = None
+    authority = host if port is None else f"{host}:{port}"
+    return f"{scheme}://{authority}{_canonical_path(parsed.path)}"
 
 
 @dataclass

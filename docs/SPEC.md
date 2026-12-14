@@ -1453,7 +1453,22 @@ timestamps are validated as timestamps — never capped like
 counters, which once turned every loaded stamp into January 1970
 and silently erased backoff at every restart. Every score term
 saturates, so a counter at its cap cannot pin a peer's place in
-the dialing order through contrary observations.
+the dialing order through contrary observations. The address key
+is canonical, not as written: host case, a trailing dot, the
+scheme's default port, percent escapes in the host, every
+IP-literal spelling the resolver accepts (`127.1`, `2130706433`,
+`0x7f000001`, expanded or IPv4-mapped IPv6), and path dot
+segments or unreserved percent escapes all name the same
+endpoint and share one history, so re-announcing a respelling
+does not shed backoff or score and respellings cannot fill the
+capped file. A genuinely different path prefix stays a different
+peer (shelves behind one reverse proxy are told apart by it; an
+encoded slash and `;`-parameters are not folded). An address
+carrying a query string is not recorded at all: a shelf base URL
+has no query — sync appends `/catalog` after it, so the fetch
+cannot reach the shelf — and folding it onto the bare address
+would let a hostile announcement poison a healthy shelf's
+history with failures that were never the shelf's.
 
 The score orders dialing and nothing else: `sync-known` dials each
 peer's best-known eligible address, better peers first (unknown

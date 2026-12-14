@@ -1167,7 +1167,14 @@ whether the world uses it is the next goal, not this one.
   oversized files refused unread, loose modes tightened on
   load, and a new key published atomically at 0600 by hard link
   so racing first runs mint one key and nothing existing is
-  ever replaced. Derived-state hardening (2026-12-13,
+  ever replaced. Reputation-address canonicalisation
+  (2026-12-13, `tests/test_reputation_canonical_address.py`):
+  reputation was keyed by the address as written, so a peer shed
+  its backoff by re-announcing the same endpoint respelled and a
+  thousand query respellings evicted every real entry; the key is
+  now the canonical endpoint and query-carrying addresses are not
+  recorded (folding them onto the bare address would let a
+  hostile announcement poison a healthy shelf). Derived-state hardening (2026-12-13,
   `tests/test_reputation_holdings_hardening.py`): `reputation.json`
   and `holdings.json` load as hostile input — reputation
   timestamps are no longer capped like counters (which had turned

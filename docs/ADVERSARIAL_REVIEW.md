@@ -256,7 +256,28 @@ audit — that remains a v1.0 roadmap item.
   shelf directory can replace either file outright, and plausible
   fresh entries within the caps are indistinguishable from real
   observations; the damage is bounded to dialing order, backoff,
-  and health counts, never to verification.
+  and health counts, never to verification. Follow-up pass
+  2026-12-13 (`tests/test_reputation_canonical_address.py`),
+  reproduced first: the reputation key was the address as
+  written, so a peer in backoff shed it by re-announcing the
+  same endpoint respelled (host case, trailing dot, default
+  port, `127.1` for `127.0.0.1`, dot segments), and a thousand
+  query-string respellings of one address filled the capped file
+  and evicted every real entry. The key is now canonical (one
+  spelling per endpoint, IP literals written as the address they
+  name, path prefixes canonicalised but genuinely different
+  prefixes kept apart), and a query-carrying address is not
+  recorded: folding it onto the bare address would have let a
+  hostile announcement poison a healthy shelf's backoff, since
+  sync appends `/catalog` after the query and the fetch cannot
+  reach the shelf. Holder statements were re-reviewed in the
+  same pass (forged/inflated claims, Sybil counts, expiry, caps,
+  hostile shapes): claims still never raise known copies and no
+  new flaw was found; the known limit stands that the
+  256-statement cap is first-come, so Sybil claims can crowd out
+  honest ones until they expire — any eviction rule based on
+  what a statement claims is one a Sybil can mimic, since work
+  IDs are public.
 - **Sync and serving abuse.** `/catalog` and `/chunk/` are public by
   design (a shelf anyone may copy). Serving rate limits added
   2026-12-12: per-client and global token buckets (catalog small,

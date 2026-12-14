@@ -95,6 +95,13 @@ says plainly which is which.
   plausible fresh entries within the caps is indistinguishable
   from real observations — the damage stays bounded to dialing
   order, backoff, and health counts, never to verification.
+  The reputation key is the canonical endpoint, so respelling an
+  address (host case, trailing dot, default port, alternate
+  IP-literal forms, path dot segments) does not shed a peer's
+  backoff or score, and query-string respellings are not recorded
+  at all — neither as fresh entries that evict real ones nor
+  folded onto the bare address, where a hostile announcement
+  could poison a healthy shelf's history.
   Reputation is never shared, because a
   gossiped score would be a Sybil and defamation machine, and it
   never substitutes for verification. But a peer can still offer
