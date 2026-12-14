@@ -43,7 +43,8 @@ text-align-last/columns/font-stretch/hyphens/
 overflow-wrap/word-break/
 text-decoration-style/text-decoration-thickness/
 text-decoration-color/text-decoration-skip-ink/
-text-underline-offset/text-underline-position/language/
+text-underline-offset/text-underline-position/
+text-emphasis-style/language/
 writing-mode/text-orientation/text-combine-upright
 reading
 that keeps pull quotes beside the prose, the heading
@@ -111,7 +112,16 @@ left``/``under right``, kept only in canonical
 single-spaced lowercase form — while a nested
 ``auto`` returns it to the usual side and
 ``from-font``, ``inherit``/``unset``, and functional
-values are not read, the
+values are not read, a stated
+``text-emphasis-style`` (or the style tokens of the
+``text-emphasis`` shorthand) keeping the emphasis
+marks beside the book's words — an allowlisted fill
+and/or shape keyword in canonical form, a bare half
+kept as stated — while a nested ``none`` returns
+the words to no marks and the string form,
+``inherit``/``unset``, and functional values are
+not read, the marks' position and colour never
+kept, the
 read page
 stating the work's catalog language — when the records
 agree on a usable tag — and a passage stating its own
@@ -638,6 +648,34 @@ that a work they care about has enough copies. Those are the product.
   no position, so it states nothing about it. The
   font's own preferred position (``from-font``) is
   never kept.
+  Emphasis-mark style done (2026-12-14): a stated
+  CSS ``text-emphasis-style`` (inline or stylesheet
+  class under the same cascade) keeps the emphasis
+  marks beside the book's words — a dot, circle,
+  triangle, or sesame mark, filled or open — kept
+  only as an allowlisted fill and/or shape keyword
+  (``filled``/``open`` and/or ``dot``/``circle``/
+  ``double-circle``/``triangle``/``sesame``, in
+  canonical single-spaced lowercase form, the fill
+  before the shape however the book ordered them; a
+  bare fill or bare shape kept as stated, the
+  omitted half left to the browser), carried as
+  ``emphasis-style:<style>`` and shown as the one
+  fixed declaration it names; a nested stated style
+  replaces an enclosing one and ``none`` returns
+  the words to no marks. The style tokens of the
+  ``text-emphasis`` shorthand state it too, its
+  colour token checked against the same bounded
+  subset and never kept, while a shorthand naming
+  only a colour states nothing about the style.
+  The string form, ``inherit``/``unset``/``initial``,
+  functional values (``var()``/``calc()``/``url()``),
+  a fill or shape named twice, ``none`` beside
+  another keyword, and vendor-prefixed spellings
+  are not read — an unread value states nothing
+  while the words beside it still show. Where the
+  marks sit (``text-emphasis-position``) and their
+  colour (``text-emphasis-color``) are not read.
   ``<mark>``
   (highlighted text) and ``<q>`` (an inline quotation) keep
   their meaning the same way, as the allowlisted words

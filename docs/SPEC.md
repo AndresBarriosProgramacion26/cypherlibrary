@@ -660,7 +660,39 @@ nothing while the line beside it still shows; the
 position shows only where an underline is drawn,
 the font's own preferred position is never kept,
 and the ``text-decoration`` shorthand names no
-position, so it states nothing about it), and a
+position, so it states nothing about it), a stated
+CSS ``text-emphasis-style`` (inline or stylesheet
+class under the same cascade; kept only as an
+allowlisted fill and/or shape keyword —
+``filled``/``open`` and/or ``dot``/``circle``/
+``double-circle``/``triangle``/``sesame`` — in
+canonical single-spaced lowercase form, the fill
+before the shape however the book ordered or cased
+them, a bare fill or bare shape kept as stated
+with the omitted half left to the browser;
+carried as ``emphasis-style:<style>`` on the run,
+links and table cells included, shown as the one
+fixed declaration it names, no CSS text from the
+book kept; carried from a container around the
+prose until a nested element states its own and
+restored after it, ``none`` stated, not absent,
+returning words an enclosing element set with
+emphasis marks to no marks; the style tokens of
+the ``text-emphasis`` shorthand state it too, the
+longhand winning over the shorthand, its colour
+token checked against the same bounded subset the
+decoration colour is read in and never kept, a
+shorthand naming only a colour stating nothing
+about the style; the string form,
+``inherit``/``unset``/``initial``, functional
+values (``var()``/``calc()``/``url()`` and the
+rest), a fill or shape named twice, ``none``
+beside another keyword, and vendor-prefixed
+spellings are not read — an unread value states
+nothing while the words beside it still show;
+where the marks sit (``text-emphasis-position``)
+and their colour (``text-emphasis-color``) are not
+read), and a
 stated CSS
 ``vertical-align`` of ``super``/``sub``/``baseline`` (inline or
 stylesheet class, same cascade as alignment; lengths,

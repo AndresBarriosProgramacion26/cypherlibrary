@@ -74,6 +74,7 @@ from .epub_text import (
     extract_epub_image,
     extract_epub_text,
     normalize_decoration_color,
+    normalize_emphasis_style,
     normalize_language_tag,
     normalize_underline_offset,
     normalize_underline_position,
@@ -261,7 +262,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     offset re-validates as canonical and bounded, and
     at most one
     ``decoration-underline-position:<position>`` entry
-    whose position re-validates as allowlisted; this
+    whose position re-validates as allowlisted, and
+    at most one ``emphasis-style:<style>`` entry whose
+    style re-validates as allowlisted; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -407,6 +410,33 @@ def _emphasized_html(escaped: str, emphasis: object,
         if position and position != "auto")
     underline_position = (underline_positions[0]
                           if underline_positions else "")
+    # A stated emphasis-mark style is shown from the
+    # one fixed declaration it names, on a wrapper
+    # around the run: the marks are drawn beside the
+    # words themselves, whatever lines the run also
+    # carries, and ``text-emphasis-style`` inherits,
+    # so the wrapper's marks are the run's marks.
+    # Extraction states at most one; a hand-built run
+    # carrying several gets the first usable one in
+    # sorted order, re-validated here to the
+    # allowlisted fill and/or shape keyword it names
+    # — anything else a hand-built run carries is
+    # never emitted, and no CSS text from the book
+    # reaches the page.
+    emphasis_styles = sorted(
+        style for entry in (emphasis
+                            if isinstance(
+                                emphasis,
+                                (set, frozenset, list,
+                                 tuple))
+                            else ())
+        if isinstance(entry, str)
+        and entry.startswith("emphasis-style:")
+        for style in [normalize_emphasis_style(
+            entry[len("emphasis-style:"):])]
+        if style and style != "none")
+    emphasis_style = (emphasis_styles[0]
+                      if emphasis_styles else "")
     line_declarations = []
     if decoration_style:
         line_declarations.append(
@@ -478,6 +508,9 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (f'<span style="'
                    f'{"; ".join(line_declarations)}">'
                    f"{escaped}</span>")
+    if emphasis_style:
+        escaped = (f'<span style="text-emphasis-style: '
+                   f'{emphasis_style}">{escaped}</span>')
     if "mark" in kinds:
         escaped = f"<mark>{escaped}</mark>"
     if "q" in kinds:

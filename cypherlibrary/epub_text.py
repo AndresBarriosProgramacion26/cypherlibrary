@@ -365,7 +365,15 @@ class EpubEmphasis:
     under them, or to their left or right in vertical
     text — kept only as an allowlisted keyword or
     keyword pair; a stated ``auto`` is the usual side
-    again and rides as no word),
+    again and rides as no word), one
+    ``emphasis-style:<style>`` entry for a stated CSS
+    ``text-emphasis-style`` (the emphasis marks the
+    book sets beside its words — a dot, circle,
+    triangle, or sesame mark, filled or open, as CJK
+    emphasis states it — kept only as an allowlisted
+    keyword or keyword pair in canonical form; a
+    stated ``none`` is no marks again and rides as no
+    word),
     ``upper``/``lower``/
     ``capitalize`` for a stated CSS ``text-transform``, and
     ``small-caps``/``all-small-caps`` for a stated CSS
@@ -1288,6 +1296,144 @@ def _with_underline_position(emphasis: frozenset,
     return result
 
 
+# The only emphasis-mark style a run may carry. A book
+# states ``text-emphasis-style: filled dot`` (the
+# emphasis marks set beside the words, as CJK books
+# mark a term or a name) or ``open circle`` /
+# ``sesame``, inline or by class, on a container, a
+# paragraph, or an inline span, and a nested passage
+# states its own the same way. Only the allowlisted
+# keywords survive, in canonical single-spaced
+# lowercase form with the fill before the shape
+# however the book ordered them, so nothing of the
+# book's CSS text itself reaches the page. A bare
+# shape (``dot``) and a bare fill (``filled`` /
+# ``open``) are each kept as stated: CSS allows
+# either alone, the omitted half taking its usual
+# value (filled, and the dot shape) in the browser
+# that draws the marks, so neither half is invented
+# here. ``none`` is no marks, the style every run
+# starts in, so it rides as no word at all — it is
+# read only as the reset that takes enclosing marks
+# away, as ``auto`` resets the underline position.
+# The string form (``text-emphasis-style: "x"``, a
+# mark of the book's own choosing),
+# ``inherit``/``unset``/``initial``, functional
+# values (``var()``, ``calc()``, ``url()``), a fill
+# or shape named twice, ``none`` beside another
+# keyword, and vendor-prefixed spellings are not
+# read: an unread value states nothing, so the words
+# beside it still show with the marks already
+# carried. The ``text-emphasis`` shorthand names the
+# style beside an optional colour
+# (``text-emphasis: open circle red``); only its
+# style tokens are read, the colour never kept, and
+# a shorthand naming an unread form — a string, a
+# functional colour, a keyword twice — states
+# nothing, as a ``text-decoration`` shorthand naming
+# an unread colour does. A shorthand naming only a
+# colour states nothing about the style either: the
+# shorthand's reset of the longhands it omits is not
+# modelled, as with the decoration style. Where the
+# marks sit (``text-emphasis-position``) and their
+# colour (``text-emphasis-color``) are not read.
+_EMPHASIS_STYLE_PREFIX = "emphasis-style:"
+_EMPHASIS_STYLE_FILLS = {"filled", "open"}
+_EMPHASIS_STYLE_SHAPES = {
+    "dot", "circle", "double-circle", "triangle",
+    "sesame"}
+
+
+def normalize_emphasis_style(value: object) -> str:
+    """One stated emphasis-mark style reduced to its
+    canonical form — ``none`` (the reset), an
+    allowlisted fill and/or shape keyword, the fill
+    before the shape, single-spaced and lowercase —
+    or "" when it states nothing this reader honours.
+    The reader shares this re-check before emitting a
+    style, so a hand-built run can only ever produce
+    an allowlisted style."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["none"]:
+        return "none"
+    fills = [word for word in words
+             if word in _EMPHASIS_STYLE_FILLS]
+    shapes = [word for word in words
+              if word in _EMPHASIS_STYLE_SHAPES]
+    if (not words or len(words) > 2
+            or len(fills) + len(shapes) != len(words)
+            or len(fills) > 1 or len(shapes) > 1):
+        return ""
+    return " ".join(fills + shapes)
+
+
+def _text_emphasis_shorthand_value(value: str) -> str:
+    """One ``text-emphasis`` shorthand value reduced to
+    the emphasis-mark style it states, or "" when it
+    states nothing this reader honours. The optional
+    colour token is checked against the same bounded
+    subset the decoration colour is read in and then
+    dropped — the marks' colour is never kept — so a
+    shorthand naming an unread colour, a string, or a
+    keyword twice states nothing, and one naming only
+    a colour states nothing about the style."""
+    style_words = []
+    color = ""
+    for word in value.split():
+        if word in _EMPHASIS_STYLE_FILLS \
+                or word in _EMPHASIS_STYLE_SHAPES \
+                or word == "none":
+            style_words.append(word)
+            continue
+        reduced = normalize_decoration_color(word)
+        if not reduced or color:
+            return ""
+        color = reduced
+    if not style_words:
+        return ""
+    return normalize_emphasis_style(" ".join(style_words))
+
+
+def _stated_emphasis_style(emphasis: frozenset) -> str:
+    """The emphasis-mark style an emphasis set carries,
+    or "". Extraction states at most one; a hand-built
+    set carrying several or an unusable style keeps
+    only the first usable one in sorted order,
+    re-checked here so only an allowlisted style can
+    ride."""
+    styles = sorted(
+        style for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(_EMPHASIS_STYLE_PREFIX)
+        for style in [normalize_emphasis_style(
+            entry[len(_EMPHASIS_STYLE_PREFIX):])]
+        if style and style != "none")
+    return styles[0] if styles else ""
+
+
+def _with_emphasis_style(emphasis: frozenset,
+                         style: str) -> frozenset:
+    """``emphasis`` with its emphasis-mark style
+    replaced by a stated one ("" keeps the carried
+    style, until a nested element states its own —
+    ``none`` the stated reset back to no marks,
+    riding as no word)."""
+    reduced = normalize_emphasis_style(style)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _EMPHASIS_STYLE_PREFIX)))
+    if reduced != "none":
+        result = result | {
+            f"{_EMPHASIS_STYLE_PREFIX}{reduced}"}
+    return result
+
+
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
     "sub": "sub", "sup": "sup", "code": "code", "small": "small",
@@ -1380,6 +1526,16 @@ def _clean_emphasis(emphasis) -> frozenset:
     if position:
         cleaned = cleaned | {
             f"{_UNDERLINE_POSITION_PREFIX}{position}"}
+    # At most one stated emphasis-mark style rides a
+    # run, as its canonical ``emphasis-style:<style>``
+    # entry; a hand-built set carrying several or an
+    # unusable style keeps only the first usable one,
+    # so nothing else can ride along.
+    emphasis_style = _stated_emphasis_style(
+        frozenset(emphasis))
+    if emphasis_style:
+        cleaned = cleaned | {
+            f"{_EMPHASIS_STYLE_PREFIX}{emphasis_style}"}
     return cleaned
 
 
@@ -1404,6 +1560,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   decoration_skip_ink: str = "",
                   underline_offset: str = "",
                   underline_position: str = "",
+                  emphasis_style: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -1477,6 +1634,11 @@ def _emphasis_for(tag: str, current: frozenset,
     run's underline on that side of the words,
     replacing any enclosing position; ``auto`` returns
     it to the usual side), and a
+    stated CSS ``text-emphasis-style`` the same way
+    (an allowlisted fill and/or shape keyword sets
+    the run's emphasis marks as stated, replacing any
+    enclosing marks; ``none`` returns the words to no
+    marks), and a
     stated CSS ``writing-mode`` the same way
     (``vertical-rl``/``vertical-lr`` set the words in
     vertical columns; ``horizontal-tb`` returns words an
@@ -1579,6 +1741,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if underline_position:
         result = _with_underline_position(
             result, underline_position)
+    if emphasis_style:
+        result = _with_emphasis_style(
+            result, emphasis_style)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -2887,7 +3052,10 @@ class _CssAlignRule:
     ``text-decoration-color``,
     ``text-decoration-skip-ink``,
     ``text-underline-offset``,
-    ``text-underline-position``, ``text-transform``,
+    ``text-underline-position``,
+    ``text-emphasis-style`` (the ``text-emphasis``
+    shorthand read as its style tokens),
+    ``text-transform``,
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -3060,13 +3228,16 @@ def _parse_css_rules(text: str, order: int) -> list:
                     reducer(declarations).items()):
                 stated.append((prop, value, important))
         # The text-decoration shorthand and the thickness,
-        # colour, underline-offset, and underline-position
-        # longhands likewise: their values are not single
+        # colour, underline-offset, underline-position,
+        # and emphasis-style longhands likewise (the
+        # text-emphasis shorthand read as its style
+        # tokens): their values are not single
         # allowlisted words, so they are read beside the
         # loop above; the rule keeps only the reduced
         # lines/style/thickness/colour markers, the
         # bucketed thickness step, the canonical colour,
-        # the canonical offset, or the canonical position.
+        # the canonical offset, the canonical position,
+        # or the canonical emphasis-mark style.
         for prop, reducer in (
                 ("text-decoration", _text_decoration_value),
                 ("text-decoration-thickness",
@@ -3076,7 +3247,11 @@ def _parse_css_rules(text: str, order: int) -> list:
                 ("text-underline-offset",
                  normalize_underline_offset),
                 ("text-underline-position",
-                 normalize_underline_position)):
+                 normalize_underline_position),
+                ("text-emphasis-style",
+                 normalize_emphasis_style),
+                ("text-emphasis",
+                 _text_emphasis_shorthand_value)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
@@ -4782,6 +4957,39 @@ def _underline_position(style: str | None,
     return _cascaded_decoration(
         style, "text-underline-position",
         normalize_underline_position, rules, tag,
+        class_attr, element_id)
+
+
+def _emphasis_style(style: str | None,
+                    rules: list | None = None,
+                    tag: str = "",
+                    class_attr: str | None = None,
+                    element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``text-emphasis-style``, reduced to "none", an
+    allowlisted fill and/or shape keyword in
+    canonical form, or "" when it states none this
+    reader honours, under the same cascade as
+    alignment. The style tokens in a stated
+    ``text-emphasis`` shorthand (``open circle red``)
+    state it too, its colour token checked and
+    dropped; the longhand, when stated, wins over
+    the shorthand, as ``text-decoration-style`` does.
+    "none" is stated, not absent: it returns words an
+    enclosing element set with emphasis marks to no
+    marks. A shorthand naming only a colour states
+    nothing about the style — the shorthand's reset
+    of the longhands it omits is not modelled, as
+    with the decoration style."""
+    stated = _cascaded_decoration(
+        style, "text-emphasis-style",
+        normalize_emphasis_style, rules, tag,
+        class_attr, element_id)
+    if stated:
+        return stated
+    return _cascaded_decoration(
+        style, "text-emphasis",
+        _text_emphasis_shorthand_value, rules, tag,
         class_attr, element_id)
 
 
@@ -7274,6 +7482,9 @@ def _inline_flow(
         underline_position=_underline_position(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        emphasis_style=_emphasis_style(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -7407,6 +7618,9 @@ def _cell_runs(element, images: list, href: str | None = None,
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
             underline_position=_underline_position(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
+            emphasis_style=_emphasis_style(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
@@ -8146,6 +8360,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             underline_position=_underline_position(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            emphasis_style=_emphasis_style(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -9871,6 +10088,8 @@ class _TextHTMLParser(HTMLParser):
         (decuo-<offset>, auto the reset), and a
         stated underline position likewise
         (decup-<position>, auto the reset), and a
+        stated emphasis-mark style likewise
+        (emphst-<style>, none the reset), and a
         stated relative font-size
         likewise (fs-large/fs-small/fs-medium), and a stated
         float likewise (fl-float-left/fl-float-right/fl-none),
@@ -9956,6 +10175,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("decup-"):
                 result = _with_underline_position(
                     result, kind[6:])
+            elif kind.startswith("emphst-"):
+                result = _with_emphasis_style(
+                    result, kind[7:])
             elif kind == "ff-mono":
                 result = result | {"mono"}
             elif kind == "ff-other":
@@ -10098,6 +10320,12 @@ class _TextHTMLParser(HTMLParser):
         if underline_position:
             self._emphasis_stack.append(
                 (tag, f"decup-{underline_position}"))
+        emphasis_style = _emphasis_style(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if emphasis_style:
+            self._emphasis_stack.append(
+                (tag, f"emphst-{emphasis_style}"))
         writing_mode = _writing_mode(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))
