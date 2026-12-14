@@ -851,6 +851,21 @@ that a work they care about has enough copies. Those are the product.
   neither states nor resets it, and the ``font``
   shorthand is not read, so its resetting of
   kerning is not modelled. A stated CSS
+  ``text-justify`` (the justified passage spreading
+  its extra space between words or between
+  characters, the passage with that spreading
+  stated off; ``inter-word``/``inter-character``/
+  ``none`` only; inline or stylesheet class, same
+  cascade; ``auto`` — the initial setting, which
+  ``initial`` also states — switches it off over
+  inheritance, while ``inherit``/``unset`` state
+  nothing and keep the enclosing setting; a
+  multiple, quoted, or functional value not read)
+  is shown the same way, as one
+  ``text-justify:<setting>`` entry — the setting
+  only spreads space a justified line already has,
+  so on a run the reader does not justify it
+  changes nothing shown. A stated CSS
   ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off

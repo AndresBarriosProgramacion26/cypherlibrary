@@ -899,7 +899,28 @@ the setting already carried; kerning is no part of
 the ``font-variant`` shorthand, so that shorthand
 neither states nor resets it, and the ``font``
 shorthand is not read, so its resetting of kerning
-is not modelled), and
+is not modelled), and a stated CSS ``text-justify``
+(inline or stylesheet class under the same cascade;
+``inter-word``/``inter-character``/``none`` only, how
+a justified line's extra space is spread — between
+words, between characters, or not at all — carried
+as ``text-justify:<setting>`` on the run, links and
+table cells included, shown as the one fixed
+declaration it names, no CSS text from the book
+kept; carried from a container around the prose
+until a nested element states its own and restored
+after it, a stated ``auto`` — the initial setting,
+which a stated ``initial`` also states — returning
+the words to the usual spreading, while
+``inherit``/``unset`` state nothing and keep the
+enclosing setting; a multiple keyword, ``auto``
+beside another keyword, ``revert``, quoted and
+functional values, and vendor-prefixed spellings are
+not read — an unread value states nothing while the
+words beside it still show with the setting already
+carried; the setting only spreads space a justified
+line already has, so on a run the reader does not
+justify it changes nothing shown), and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
 inheritance; a unitless nonzero value is not read; shown at

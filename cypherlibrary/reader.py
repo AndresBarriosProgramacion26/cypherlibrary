@@ -85,6 +85,7 @@ from .epub_text import (
     normalize_font_kerning,
     normalize_language_tag,
     normalize_text_color,
+    normalize_text_justify,
     normalize_underline_offset,
     normalize_underline_position,
 )
@@ -291,6 +292,8 @@ def _emphasized_html(escaped: str, emphasis: object,
     ``alternates:<setting>`` entry whose setting
     re-validates as allowlisted, and at most one
     ``kerning:<setting>`` entry whose setting
+    re-validates as allowlisted, and at most one
+    ``text-justify:<setting>`` entry whose setting
     re-validates as allowlisted; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
@@ -839,6 +842,37 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="font-kerning: '
             f'{kerning_settings[0]}">{escaped}</span>')
+    # A stated text-justify setting is shown the
+    # same way, as the one fixed ``text-justify``
+    # declaration it names, and the small caps, the
+    # figures, the letter joining, the position, the
+    # East Asian forms, the alternate forms, the
+    # letter-pair spacing, and the justified-line
+    # spreading compose as the book stated them.
+    # Extraction states at most one; a hand-built
+    # run carrying several gets the first usable one
+    # in sorted order, re-validated here to the
+    # allowlisted keyword — a multiple, hostile, or
+    # reset kind is never emitted, while ``none``
+    # (spreading stated off) is emitted as stated,
+    # so no CSS text from the book reaches the page.
+    justify_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("text-justify:")
+        for setting in [
+            normalize_text_justify(
+                entry[len("text-justify:"):])]
+        if setting and setting != "auto")
+    if justify_settings:
+        escaped = (
+            '<span style="text-justify: '
+            f'{justify_settings[0]}">{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.

@@ -450,7 +450,14 @@ class EpubEmphasis:
     — ``normal`` stated on or ``none`` stated off
     — kept only as that one allowlisted keyword;
     a stated ``auto`` is the usual setting again
-    and rides as no word),
+    and rides as no word), one
+    ``text-justify:<setting>`` entry for a stated
+    CSS ``text-justify`` (how the book spreads a
+    justified line's extra space — between words,
+    between characters, or not at all — kept only
+    as that one allowlisted keyword; a stated
+    ``auto``, the initial setting, is the usual
+    spreading again and rides as no word),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -488,8 +495,9 @@ class EpubEmphasis:
     one allowlisted ligature setting, the
     one allowlisted variant position, the
     one allowlisted east-asian setting, the
-    one allowlisted alternates setting, and the
-    one allowlisted kerning setting
+    one allowlisted alternates setting, the
+    one allowlisted kerning setting, and the
+    one allowlisted text-justify setting
     can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -645,7 +653,19 @@ def _segment_text(segment) -> str:
 # of the ``font-variant`` shorthand, so that
 # shorthand neither states nor resets it, and the
 # ``font`` shorthand is not read at all, so its
-# resetting of kerning is not modelled either;
+# resetting of kerning is not modelled either,
+# and a stated CSS ``text-justify`` (the justified
+# passage spreading its extra space between words
+# or between characters, the passage with that
+# spreading stated off) as one
+# ``text-justify:<setting>`` entry carrying only
+# ``inter-word``, ``inter-character``, or ``none``
+# (see ``normalize_text_justify``) — ``auto`` is
+# the initial setting, so a stated ``auto`` (or
+# ``initial``) returns the words to the usual
+# spreading and rides as no word, while
+# ``inherit``/``unset`` state nothing and keep the
+# enclosing setting, as ``text-justify`` inherits;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -2099,6 +2119,16 @@ def _clean_emphasis(emphasis) -> frozenset:
     if kerning:
         cleaned = cleaned | {
             f"{_KERNING_PREFIX}{kerning}"}
+    # At most one stated text-justify setting rides
+    # a run, as its canonical
+    # ``text-justify:<setting>`` entry; a hand-built
+    # set carrying several or an unusable setting
+    # keeps only the first usable one, so nothing
+    # else can ride along.
+    justify = _stated_text_justify(frozenset(emphasis))
+    if justify:
+        cleaned = cleaned | {
+            f"{_TEXT_JUSTIFY_PREFIX}{justify}"}
     return cleaned
 
 
@@ -2133,6 +2163,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   east_asian: str = "",
                   alternates: str = "",
                   kerning: str = "",
+                  text_justify: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -2192,7 +2223,13 @@ def _emphasis_for(tag: str, current: frozenset,
     the font's own letter-pair spacing stated on
     or off, replacing any enclosing setting;
     ``auto`` returns the words to the usual
-    setting), and a
+    setting), and a stated CSS ``text-justify``
+    the same way (``inter-word``/``inter-character``/
+    ``none`` spread a justified line's extra space
+    as stated, replacing any enclosing setting;
+    ``auto`` — the initial setting, ``initial``
+    stating the same — returns the words to the
+    usual spreading), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -2300,6 +2337,8 @@ def _emphasis_for(tag: str, current: frozenset,
     setting, ``alternates`` is "", "normal", or a
     canonical allowlisted alternates setting,
     ``kerning`` is "", "auto", "normal", or
+    "none", ``text_justify`` is "", "auto",
+    "initial", "inter-word", "inter-character", or
     "none",
     ``spacing``/``word_spacing``
     are "",
@@ -2393,6 +2432,8 @@ def _emphasis_for(tag: str, current: frozenset,
         result = _with_text_color(result, text_color)
     if kerning:
         result = _with_font_kerning(result, kerning)
+    if text_justify:
+        result = _with_text_justify(result, text_justify)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -3262,6 +3303,34 @@ _ALTERNATES_PREFIX = "alternates:"
 # is not modelled either (documented limit).
 _FONT_KERNING_VALUES = {"auto", "normal", "none"}
 _KERNING_PREFIX = "kerning:"
+# The only text-justify setting a run may carry:
+# ``inter-word``/``inter-character``/``none`` — how
+# a justified line's extra space is spread, between
+# words, between characters, or not at all — inline
+# or by class, on a container, a paragraph, or an
+# inline span, a nested passage stating its own the
+# same way, as ``text-justify`` inherits. Only the
+# one allowlisted keyword survives, so nothing of
+# the book's CSS text itself reaches the page.
+# ``auto`` is the initial setting every run starts
+# in, so it rides as no word at all — it is read
+# only as the reset that takes an enclosing setting
+# away, and ``initial`` states that same reset.
+# ``inherit``/``unset`` state nothing (the enclosing
+# setting is kept, as the property inherits), and a
+# keyword beside another, a keyword twice,
+# ``revert``, quoted or functional values (``var()``,
+# ``calc()``, ``url()``), and vendor-prefixed
+# spellings are not read: an unread value states
+# nothing, so the words beside it still show with
+# the setting already carried. The setting only
+# spreads space a justified line already has, so on
+# a run the reader does not justify it changes
+# nothing shown (documented limit).
+_TEXT_JUSTIFY_VALUES = {"auto", "inter-word",
+                        "inter-character", "none",
+                        "initial"}
+_TEXT_JUSTIFY_PREFIX = "text-justify:"
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
 # leading hyphen, then a letter or underscore, then
@@ -3475,6 +3544,27 @@ def normalize_font_kerning(value: object) -> str:
     if len(words) != 1:
         return ""
     return words[0] if words[0] in _FONT_KERNING_VALUES else ""
+
+
+def normalize_text_justify(value: object) -> str:
+    """One stated text-justify setting reduced to
+    its canonical form — ``auto`` (the reset, which
+    a stated ``initial`` also states, ``auto`` being
+    the initial setting), ``inter-word``,
+    ``inter-character``, or ``none``, lowercase
+    however the book stated it — or "" when it
+    states nothing this reader honours. The reader
+    shares this re-check before emitting a setting,
+    so a hand-built run can only ever produce an
+    allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if len(words) != 1:
+        return ""
+    if words[0] == "initial":
+        return "auto"
+    return words[0] if words[0] in _TEXT_JUSTIFY_VALUES else ""
 
 
 def _font_variant_shorthand_sextuple(value: str) -> tuple:
@@ -3882,6 +3972,48 @@ def _with_font_kerning(emphasis: frozenset,
                 and entry.startswith(_KERNING_PREFIX)))
     if reduced != "auto":
         result = result | {f"{_KERNING_PREFIX}{reduced}"}
+    return result
+
+
+def _stated_text_justify(emphasis: frozenset) -> str:
+    """The text-justify setting an emphasis set
+    carries, or "". Extraction states at most one;
+    a hand-built set carrying several or an
+    unusable setting keeps only the first usable
+    one in sorted order, re-checked here so only an
+    allowlisted setting can ride — ``none`` among
+    them, since spreading stated off is a showing
+    of its own."""
+    settings = sorted(
+        setting for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(_TEXT_JUSTIFY_PREFIX)
+        for setting in [normalize_text_justify(
+            entry[len(_TEXT_JUSTIFY_PREFIX):])]
+        if setting and setting != "auto")
+    return settings[0] if settings else ""
+
+
+def _with_text_justify(emphasis: frozenset,
+                       justify: str) -> frozenset:
+    """``emphasis`` with its text-justify setting
+    replaced by a stated one ("" keeps the carried
+    setting, until a nested element states its own
+    — ``auto`` (or ``initial``) the stated reset
+    back to the usual spreading, riding as no word;
+    ``inter-word``/``inter-character``/``none``
+    riding as stated)."""
+    reduced = normalize_text_justify(justify)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _TEXT_JUSTIFY_PREFIX)))
+    if reduced != "auto":
+        result = result | {
+            f"{_TEXT_JUSTIFY_PREFIX}{reduced}"}
     return result
 
 
@@ -4614,7 +4746,7 @@ class _CssAlignRule:
     ``font-variant-alternates``
     (the ``font-variant`` shorthand expanded to the
     six longhands it resets together),
-    ``font-kerning``,
+    ``font-kerning``, ``text-justify``,
     ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -4727,6 +4859,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                               ("white-space", _WHITE_SPACES),
                               ("font-kerning",
                                _FONT_KERNING_VALUES),
+                              ("text-justify",
+                               _TEXT_JUSTIFY_VALUES),
                               ("float", _FLOATS),
                               ("clear", _CLEARS),
                               ("display", _DISPLAYS),
@@ -6199,6 +6333,24 @@ def _font_kerning(style: str | None,
     element stated, as ``font-kerning`` inherits."""
     return _cascaded(style, "font-kerning",
                      _FONT_KERNING_VALUES, rules, tag,
+                     class_attr, element_id)
+
+
+def _text_justify(style: str | None,
+                  rules: list | None = None, tag: str = "",
+                  class_attr: str | None = None,
+                  element_id: str | None = None) -> str:
+    """An element's stated CSS ``text-justify``, one
+    of ``_TEXT_JUSTIFY_VALUES`` or "" when it states
+    none this reader honours, under the same cascade
+    as alignment. ``auto`` (and ``initial``, the same
+    reset) is stated, not absent: it switches off a
+    text-justify setting an enclosing element
+    stated, as ``text-justify`` inherits;
+    ``inherit``/``unset`` state nothing, so the
+    enclosing setting is kept."""
+    return _cascaded(style, "text-justify",
+                     _TEXT_JUSTIFY_VALUES, rules, tag,
                      class_attr, element_id)
 
 
@@ -9251,6 +9403,9 @@ def _inline_flow(
         kerning=_font_kerning(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        text_justify=_text_justify(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -9408,6 +9563,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             kerning=_font_kerning(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            text_justify=_text_justify(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -9496,8 +9654,8 @@ def _row_cells_xml(tr, images: list,
     # same way, and a stated font variant (small caps,
     # numeric setting, ligature setting, position,
     # east-asian setting, and alternates setting
-    # together) and a stated kerning setting
-    # likewise.
+    # together), a stated kerning setting, and a
+    # stated text-justify setting likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -9506,6 +9664,9 @@ def _row_cells_xml(tr, images: list,
             tr.get("style"), rules, "tr", tr.get("class"),
             tr.get("id")))
     emphasis = _with_font_kerning(emphasis, _font_kerning(
+        tr.get("style"), rules, "tr", tr.get("class"),
+        tr.get("id")))
+    emphasis = _with_text_justify(emphasis, _text_justify(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -9657,7 +9818,8 @@ def _table_parts_xml(table,
             _element_visibility(element, rules), visible)
         # A stated direction (or writing mode, text
         # orientation, text combine, text colour,
-        # font variant, or kerning setting) on the
+        # font variant, kerning setting, or
+        # text-justify setting) on the
         # table, a section, or a wrapper is inherited
         # by the rows and cells inside it, as in a
         # browser.
@@ -9671,6 +9833,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_font_kerning(
             current, _font_kerning(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_text_justify(
+            current, _text_justify(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -10196,6 +10362,9 @@ def _blocks_from_xml(root: ElementTree.Element,
             east_asian=east_asian,
             alternates=alternates,
             kerning=_font_kerning(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            text_justify=_text_justify(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -11913,7 +12082,10 @@ class _TextHTMLParser(HTMLParser):
         stated alternates setting likewise
         (fva-<setting>, fva-normal the reset) and a
         stated kerning setting likewise
-        (fk-normal/fk-none, fk-auto the reset) and a
+        (fk-normal/fk-none, fk-auto the reset), a
+        stated text-justify setting likewise
+        (tj-inter-word/tj-inter-character/tj-none,
+        tj-auto/tj-initial the reset), and a
         stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -11962,6 +12134,9 @@ class _TextHTMLParser(HTMLParser):
                     result = result | {kind[3:]}
             elif kind.startswith("fk-"):
                 result = _with_font_kerning(
+                    result, kind[3:])
+            elif kind.startswith("tj-"):
+                result = _with_text_justify(
                     result, kind[3:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
@@ -12131,6 +12306,12 @@ class _TextHTMLParser(HTMLParser):
         if kerning:
             self._emphasis_stack.append(
                 (tag, f"fk-{kerning}"))
+        justify = _text_justify(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if justify:
+            self._emphasis_stack.append(
+                (tag, f"tj-{justify}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

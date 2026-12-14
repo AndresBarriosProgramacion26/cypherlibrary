@@ -498,7 +498,7 @@ says plainly which is which.
   ``font-variant-position``/
   ``font-variant-east-asian``/
   ``font-variant-alternates``/``font-kerning``/
-  ``letter-spacing``/``word-spacing``/``direction``/
+  ``text-justify``/``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
   ``font-stretch``/``hyphens``/``overflow-wrap``/``word-wrap``/``word-break``/``writing-mode``/
   ``text-orientation``/``text-combine-upright``/
@@ -548,7 +548,8 @@ says plainly which is which.
   ``text-color:<colour>``, ``numeric:<setting>``,
   ``ligatures:<setting>``,
   ``variant-position:<position>``,
-  ``kerning:<setting>``, ``lang:<tag>``}
+  ``kerning:<setting>``,
+  ``text-justify:<setting>``, ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -766,6 +767,20 @@ says plainly which is which.
   shorthand is not read, so neither resets it
   here; the reader re-validates the setting and
   emits only the one fixed declaration it names),
+  and ``text-justify`` declarations reduced to the
+  one allowlisted ``inter-word``/``inter-character``/
+  ``none`` keyword (``auto`` — the initial setting,
+  which ``initial`` also states — switching an
+  inherited setting back to the usual spreading,
+  ``inherit``/``unset`` stating nothing and keeping
+  the enclosing setting; a multiple keyword,
+  ``auto`` beside another keyword, ``revert``,
+  quoted and functional values, and vendor-prefixed
+  spellings not read, an unread value stating
+  nothing while the words beside it still show; the
+  reader re-validates the setting and emits only
+  the one fixed declaration it names, so a forged
+  marker value never reaches the page),
   and
   ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
