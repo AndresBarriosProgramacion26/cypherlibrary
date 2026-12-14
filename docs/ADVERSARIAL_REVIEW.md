@@ -589,3 +589,27 @@ audit — that remains a v1.0 roadmap item.
   still shared among carried shelves, so a token holder can
   register their own shelves up to the cap; the relay still sees
   and can withhold what it carries.
+
+- **Self-signed reuse judged SAN coverage by substring.** Reproduced:
+  a certificate covering `example.com.evil.org` and `192.0.2.40` was
+  accepted on reuse as covering `example.com` and `192.0.2.4`, so
+  serve claimed coverage every pinning peer would then fail
+  verification against; conversely an equivalent IPv6 spelling
+  (`2001:0db8:...:0001` for a certificate holding `2001:db8::1`) was
+  refused, because the tool prints the expanded uppercase form. A
+  key loosened to `0666` (folder `0777`) also stayed that way on
+  reuse, the fingerprint read its file unbounded (a FIFO would hang
+  serve), a FIFO at the key path was misreported as half a pair, and
+  an openssl timeout escaped as a traceback. Fix: printed SAN
+  entries are parsed whole and compared exactly after normalization
+  (DNS lowercased, trailing dot stripped; IPs as addresses), reuse
+  re-tightens key (`0600`, fail-closed) and folder (`0700`) on
+  POSIX, non-regular files at either path are refused by name, the
+  fingerprint reads only a regular file of at most 1 MiB (opened
+  non-blocking where the platform allows, judged by fstat), and
+  every openssl call converts timeout/OS errors to the named
+  refusal. Remaining: the coverage check trusts the certificate
+  tool's own printing of the certificate it loaded, and whoever can
+  write the shelf's data directory can replace the pair — peers
+  detect that as a pin failure and must re-pin; it is not
+  prevented.

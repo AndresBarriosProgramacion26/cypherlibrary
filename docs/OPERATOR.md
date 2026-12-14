@@ -569,7 +569,12 @@ will keep saying *incomplete* until it does.
   the `openssl` command), keeps it in `tls/` inside the data
   directory with the key owner-only, reuses it on every later
   serve, and prints the certificate path plus its SHA-256
-  fingerprint. Send peers the certificate file (`tls/cert.pem`)
+  fingerprint. On every later serve the pair is re-checked before
+  reuse: the names you pass with `--tls-name` must be covered by
+  exact certificate entries (a similar name or address does not
+  count; another spelling of the same IP address does), and key
+  and folder permissions loosened since generation are tightened
+  back to owner-only. Send peers the certificate file (`tls/cert.pem`)
   through a channel you already trust — or read them the
   fingerprint to check the file they received — and they sync
   with `--tls-ca`. If the certificate expires (about 27 months) or

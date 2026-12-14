@@ -44,7 +44,11 @@ says plainly which is which.
   directory, peers verifying against the system trust store or a
   pinned self-signed certificate via `sync --tls-ca`; verification
   is never skipped, and half/expired/uncovered-name material or a
-  missing `openssl` refuses to serve instead of falling back). On an unencrypted
+  missing `openssl` refuses to serve instead of falling back;
+  reuse coverage is exact-entry, loosened key permissions are
+  re-tightened, and the pair is only as safe as the data
+  directory — whoever can write it can replace the pair, which
+  peers detect as a pin failure, not prevent). On an unencrypted
   link an observer can see which nodes talk and what they fetch;
   TLS hides the content, not that two addresses talked, and plain
   HTTP serving beyond loopback warns but remains possible. `sync --proxy socks5://host:port` (likewise `fetch-list` and

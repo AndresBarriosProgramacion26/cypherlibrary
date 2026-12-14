@@ -862,7 +862,14 @@ that a work they care about has enough copies. Those are the product.
   certificate, a symlinked tls folder, or a requested name the
   existing certificate does not cover all refuse to serve with the
   remedy named, and the plain-HTTP warning now points at
-  `--tls-auto`. Still missing: encryption
+  `--tls-auto`. Reuse hardening done (2026-12-13): coverage is
+  judged by exact SAN entry, not substring (`example.com.evil.org`
+  no longer passes as covering `example.com`, nor `192.0.2.40` as
+  `192.0.2.4`; equivalent IPv6 spellings are the same entry),
+  reuse re-tightens a loosened key/folder to owner-only, a
+  non-regular file at either path is named instead of reported as
+  half a pair, the fingerprint reads only a bounded regular file,
+  and openssl timeouts fail closed by name. Still missing: encryption
   by default for every shelf (plain HTTP remains an explicit
   operator choice — it is not silently switched, because peers
   must dial `https://` and hold the pin), and any anonymity

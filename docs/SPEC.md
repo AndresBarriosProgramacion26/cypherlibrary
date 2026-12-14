@@ -1299,9 +1299,24 @@ serve prints the certificate path and its SHA-256 fingerprint for
 the operator to share/check over a trusted channel. Half a pair, an
 expired certificate, a symlinked `tls/` path, or a requested name
 the existing certificate does not cover refuse to serve, naming the
-remedy (delete `tls/` and regenerate; peers re-pin). The private
+remedy (delete `tls/` and regenerate; peers re-pin). Coverage on
+reuse is judged by exact subjectAltName entry — DNS names
+lowercased without a trailing dot, IP addresses as addresses, so
+equivalent spellings match and merely similar names/addresses do
+not — against the entries the certificate tool prints for the
+certificate it loaded. Reuse also re-tightens the key to
+owner-only (and the folder where the platform allows) if
+permissions were loosened since generation, refusing to serve if
+the key cannot be restricted; a non-regular file at the
+certificate or key path is refused by name. The fingerprint is
+computed only from a regular file of at most 1 MiB, and a timeout
+or failure running the certificate tool is a named refusal, never
+a fall back. The private
 key is never synced, bundled, or included in a shelf backup (the
 `tls/` folder is unknown to backup and is skipped and reported).
+Whoever can write the data directory can replace the pair; peers'
+pins then fail until they re-pin, which is the detection, not a
+prevention.
 
 ## 17. Shelf integrity audit (local, not protocol)
 

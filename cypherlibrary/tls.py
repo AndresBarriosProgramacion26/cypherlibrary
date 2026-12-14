@@ -30,6 +30,7 @@ import os
 import re
 import shutil
 import ssl
+import stat
 import subprocess
 import tempfile
 from pathlib import Path
@@ -143,16 +144,42 @@ def _validate_tls_name(name: str) -> str:
     return f"DNS:{lowered}"
 
 
+# A PEM certificate is a few KiB; anything near this cap is not one.
+# The bound exists so a hostile or accidental huge file (or a FIFO,
+# whose read never ends) cannot hang or exhaust the serve command
+# that prints the fingerprint.
+_MAX_CERT_BYTES = 1024 * 1024
+
+
 def certificate_fingerprint(certfile: str | Path) -> str:
     """SHA-256 fingerprint of a PEM certificate, colon-separated hex.
 
     The operator can read this to a peer over a channel they already
     trust; the peer compares it with the certificate file they were
-    handed before pinning it with ``sync --tls-ca``.
+    handed before pinning it with ``sync --tls-ca``. Only a regular
+    file of at most 1 MiB is read.
     """
     try:
-        pem = Path(certfile).read_text(encoding="utf-8")
-        der = ssl.PEM_cert_to_DER_cert(pem)
+        # O_NONBLOCK where available, so opening a FIFO refuses
+        # instead of waiting for a writer that may never come; the
+        # fstat then judges the file actually opened, not a path
+        # that could have been swapped since a separate stat.
+        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
+        flags |= getattr(os, "O_BINARY", 0)
+        with os.fdopen(os.open(certfile, flags), "rb") as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                raise TlsConfigError(
+                    f"TLS certificate is not a regular file: {certfile}"
+                )
+            raw = handle.read(_MAX_CERT_BYTES + 1)
+        if len(raw) > _MAX_CERT_BYTES:
+            raise TlsConfigError(
+                f"TLS certificate file is too large "
+                f"(over {_MAX_CERT_BYTES} bytes): {certfile}"
+            )
+        der = ssl.PEM_cert_to_DER_cert(raw.decode("utf-8"))
+    except TlsConfigError:
+        raise
     except (OSError, ValueError) as error:
         raise TlsConfigError(
             f"could not read TLS certificate ({certfile}): {error}"
@@ -173,14 +200,72 @@ def _openssl() -> str:
     return found
 
 
+def _run_openssl(arguments: list[str], timeout: int):
+    """One openssl call, failing closed: a timeout or an openssl
+    that vanishes between the lookup and the call is a named
+    refusal, never a traceback and never a plain-HTTP fallback."""
+    try:
+        return subprocess.run(
+            arguments, capture_output=True, text=True, timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        raise TlsConfigError(
+            f"openssl timed out after {timeout} seconds; refusing "
+            "to serve rather than guess at the certificate material"
+        ) from None
+    except OSError as error:
+        raise TlsConfigError(
+            f"could not run openssl ({error}); refusing to fall "
+            "back to plain HTTP"
+        ) from None
+
+
+def _normalize_san(kind: str, value: str) -> tuple[str, str] | None:
+    """One SAN entry in comparable form, or None if unparseable.
+
+    DNS names compare lowercased without a trailing dot; IP
+    addresses compare as addresses, so equivalent spellings
+    (``2001:0db8:...:0001`` vs ``2001:db8::1``) are the same entry
+    and a merely similar one (``192.0.2.4`` vs ``192.0.2.40``) is
+    not.
+    """
+    if kind == "DNS":
+        name = value.strip().lower().rstrip(".")
+        return ("DNS", name) if name else None
+    try:
+        return ("IP", str(ipaddress.ip_address(value.strip())))
+    except ValueError:
+        return None
+
+
+def _printed_sans(output: str) -> set[tuple[str, str]]:
+    """The SAN entries openssl prints, as exact normalized entries.
+
+    Output looks like ``DNS:localhost, IP Address:127.0.0.1`` under
+    a header line, possibly wrapped across lines. Entries are
+    split on commas and matched whole — never substring-searched,
+    which once accepted a certificate for ``example.com.evil.org``
+    as covering ``example.com``.
+    """
+    flattened = " ".join(output.split()).replace("IP Address:", "IP:")
+    entries = set()
+    for part in flattened.split(","):
+        match = re.search(r"(DNS|IP):([^\s,]+)", part)
+        if match:
+            normalized = _normalize_san(match.group(1), match.group(2))
+            if normalized is not None:
+                entries.add(normalized)
+    return entries
+
+
 def _check_existing(cert: Path, key: Path, sans: list[str]) -> None:
     """An existing pair is reused only if it loads, is unexpired, and
     covers every name the operator asked for this time."""
     server_context(cert, key)  # raises TlsConfigError when unusable
     openssl = _openssl()
-    expired = subprocess.run(
+    expired = _run_openssl(
         [openssl, "x509", "-in", str(cert), "-noout", "-checkend", "0"],
-        capture_output=True, text=True, timeout=30,
+        timeout=30,
     )
     if expired.returncode != 0:
         raise TlsConfigError(
@@ -191,13 +276,16 @@ def _check_existing(cert: Path, key: Path, sans: list[str]) -> None:
             "can re-pin it"
         )
     if sans:
-        shown = subprocess.run(
+        shown = _run_openssl(
             [openssl, "x509", "-in", str(cert), "-noout",
              "-ext", "subjectAltName"],
-            capture_output=True, text=True, timeout=30,
+            timeout=30,
         )
-        covered = shown.stdout.replace("IP Address:", "IP:")
-        missing = [san for san in sans if san not in covered]
+        covered = _printed_sans(shown.stdout)
+        missing = [
+            san for san in sans
+            if _normalize_san(*san.split(":", 1)) not in covered
+        ]
         if shown.returncode != 0 or missing:
             raise TlsConfigError(
                 "the shelf's existing self-signed certificate does "
@@ -217,9 +305,12 @@ def ensure_self_signed(
     Generated once under ``<data_dir>/tls/`` (key owner-only) with
     SANs for localhost/loopback plus ``names`` — the public name or
     address peers will dial, which verification checks. Reused on
-    later serves so the pin peers hold stays valid. A half-present
-    pair, a symlinked tls folder/file, or an unusable/expired pair
-    fails closed instead of overwriting material peers may pin.
+    later serves so the pin peers hold stays valid; reuse also
+    re-tightens the key (and folder) permissions in case they were
+    loosened since generation. A half-present pair, a symlinked
+    tls folder/file, a non-regular file at either path, or an
+    unusable/expired pair fails closed instead of overwriting
+    material peers may pin.
     """
     sans = [_validate_tls_name(name) for name in names]
     folder = Path(data_dir) / TLS_DIR_NAME
@@ -230,8 +321,48 @@ def ensure_self_signed(
             raise TlsConfigError(
                 f"refusing to use symlinked TLS path: {path}"
             )
-    have_cert, have_key = cert.is_file(), key.is_file()
+
+    def _regular_file(path: Path) -> bool:
+        """Present and a regular file. A FIFO or device at the
+        certificate/key path is named as what it is, not reported
+        as half a pair (and never opened, which could hang)."""
+        try:
+            mode = path.lstat().st_mode
+        except FileNotFoundError:
+            return False
+        except OSError as error:
+            raise TlsConfigError(
+                f"could not inspect TLS path {path}: {error}"
+            ) from None
+        if not stat.S_ISREG(mode):
+            raise TlsConfigError(
+                f"{path} exists but is not a regular file; refusing "
+                "to use it as TLS material — remove the tls folder "
+                "to generate a fresh pair (peers will need the new "
+                "certificate file to re-pin)"
+            )
+        return True
+
+    have_cert, have_key = _regular_file(cert), _regular_file(key)
     if have_cert and have_key:
+        if os.name == "posix":
+            # Permissions may have been loosened since generation
+            # (a restore, a careless chmod); reuse re-tightens
+            # instead of serving with a world-readable key. The
+            # key failing to tighten refuses to serve; the folder
+            # is best-effort, as at generation.
+            try:
+                os.chmod(key, 0o600)
+            except OSError as error:
+                raise TlsConfigError(
+                    f"could not restrict the TLS private key "
+                    f"({key}) to owner-only access: {error}; "
+                    "refusing to serve with it"
+                ) from None
+            try:
+                os.chmod(folder, 0o700)
+            except OSError:
+                pass
         _check_existing(cert, key, sans)
         return cert, key, False
     if have_cert != have_key:
@@ -263,7 +394,7 @@ def ensure_self_signed(
         ) as handle:
             tmp_key = Path(handle.name)
         os.chmod(tmp_key, 0o600)
-        result = subprocess.run(
+        result = _run_openssl(
             [
                 openssl, "req", "-x509",
                 "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
@@ -276,7 +407,7 @@ def ensure_self_signed(
                            "keyEncipherment,keyCertSign",
                 "-addext", "extendedKeyUsage=serverAuth",
             ],
-            capture_output=True, text=True, timeout=60,
+            timeout=60,
         )
         if result.returncode != 0:
             detail = (result.stderr or "").strip().splitlines()
