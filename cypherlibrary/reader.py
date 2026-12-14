@@ -99,6 +99,7 @@ from .epub_text import (
     normalize_table_layout,
     normalize_text_overflow,
     normalize_font_size_adjust,
+    normalize_text_spacing_trim,
     normalize_tab_size,
     normalize_text_color,
     normalize_text_justify,
@@ -357,7 +358,10 @@ def _emphasized_html(escaped: str, emphasis: object,
     at most one
     ``font-size-adjust:<value>`` entry whose
     value re-validates as canonical and
-    bounded;
+    bounded, and at most one
+    ``text-spacing-trim:<value>`` entry
+    whose value re-validates as
+    allowlisted;
     this checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -1639,6 +1643,47 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="font-size-adjust: '
             f'{font_size_adjust_settings[0]}">'
+            f'{escaped}</span>')
+    # A stated text-spacing-trim value is
+    # shown the same way, as the one fixed
+    # ``text-spacing-trim`` declaration it
+    # names, composing with every other
+    # stated setting as the book stated
+    # them. Extraction states at most one;
+    # a hand-built run carrying several gets
+    # the first usable one in sorted order,
+    # re-validated here to the one
+    # allowlisted keyword, lowercase
+    # however it was cased or padded — a
+    # multiple or hostile kind is never
+    # emitted, while each allowlisted value
+    # is emitted as stated; ``normal`` is
+    # the initial value and rides as
+    # stated, so a forged ``initial``
+    # marker emits that same ``normal``,
+    # and no CSS text from the book reaches
+    # the page. It only governs the spacing
+    # around CJK fullwidth punctuation, so
+    # elsewhere — and in a browser without
+    # support for the property — it changes
+    # nothing shown.
+    text_spacing_trim_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("text-spacing-trim:")
+        for setting in [
+            normalize_text_spacing_trim(
+                entry[len("text-spacing-trim:"):])]
+        if setting)
+    if text_spacing_trim_settings:
+        escaped = (
+            '<span style="text-spacing-trim: '
+            f'{text_spacing_trim_settings[0]}">'
             f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that

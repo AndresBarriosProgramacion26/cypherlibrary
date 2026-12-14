@@ -1502,6 +1502,40 @@ newer value) or the stated ratio already
 matches the font in use, it changes
 nothing shown; no font is invented or
 kept),
+and a stated CSS ``text-spacing-trim``
+(inline or stylesheet class under the
+same cascade; how much of the built-in
+spacing around CJK fullwidth punctuation
+the book asks the browser to trim — only
+that one allowlisted keyword, ``normal``,
+``space-all``, ``space-first``,
+``trim-start``, ``trim-both``, or
+``trim-all``, lowercase however the book
+cased it, read — carried as
+``text-spacing-trim:<value>`` on the run,
+links, table cells, and list items
+included, shown as the one fixed
+``text-spacing-trim`` declaration it
+names, no CSS text from the book kept;
+inherited from a container around the
+prose until a nested element states its
+own and restored after it, a stated
+``normal`` — the initial value, a stated
+``initial`` stating the same — riding as
+stated as the explicit reset, while
+``inherit``/``unset`` state nothing and
+keep the enclosing value, as the property
+inherits; a keyword beside another, a
+keyword twice, ``revert``, quoted and
+functional values, and vendor-prefixed
+spellings are not read — an unread value
+states nothing while the words beside it
+still show with the value already
+carried, and no shorthand is read as
+resetting it; the value only governs CJK
+fullwidth punctuation, so elsewhere — and
+in a browser without support for the
+property — it changes nothing shown),
 and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over

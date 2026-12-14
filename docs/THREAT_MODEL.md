@@ -508,7 +508,8 @@ says plainly which is which.
   ``empty-cells``/``border-collapse``/
   ``table-layout``/``border-spacing``/
   ``list-style-position``/``text-overflow``/
-  ``font-size-adjust``/``letter-spacing``/
+  ``font-size-adjust``/``text-spacing-trim``/
+  ``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
   ``font-family``/
@@ -580,6 +581,7 @@ says plainly which is which.
   ``list-style-position:<value>``,
   ``text-overflow:<value>``,
   ``font-size-adjust:<value>``,
+  ``text-spacing-trim:<value>``,
   ``lang:<tag>``}
   parsed
   out of
@@ -1213,6 +1215,35 @@ says plainly which is which.
   the stated ratio already matches the
   font in use, it changes nothing shown;
   no font is invented or kept),
+  and ``text-spacing-trim`` declarations
+  reduced to the one allowlisted keyword —
+  ``normal``, ``space-all``,
+  ``space-first``, ``trim-start``,
+  ``trim-both``, or ``trim-all`` — how
+  much of the built-in spacing around CJK
+  fullwidth punctuation the browser is
+  asked to trim, lowercase however the
+  book cased it (``normal`` — the initial
+  value, a stated ``initial`` stating the
+  same — riding as stated as the explicit
+  reset over inheritance, ``inherit``/
+  ``unset`` stating nothing and keeping
+  the enclosing value; a keyword beside
+  another, a keyword twice, ``revert``,
+  quoted and functional values, and
+  vendor-prefixed spellings not read, an
+  unread value stating nothing while the
+  words beside it still show, and no
+  shorthand read as resetting it; the
+  reader re-validates the value and emits
+  only the one fixed
+  ``text-spacing-trim`` declaration it
+  names, so a forged marker value never
+  reaches the page; the value only
+  governs CJK fullwidth punctuation, so
+  elsewhere — and in a browser without
+  support for the property — it changes
+  nothing shown),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and

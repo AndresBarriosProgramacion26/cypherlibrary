@@ -1250,7 +1250,33 @@ that a work they care about has enough copies. Those are the product.
   (``from-font`` is the newer value) or
   the stated ratio already matches the
   font in use, it changes nothing shown;
-  no font is invented or kept. A
+  no font is invented or kept. A stated CSS
+  ``text-spacing-trim`` (how much of the
+  built-in spacing around CJK fullwidth
+  punctuation the book asks the browser to
+  trim; only that one allowlisted keyword —
+  ``normal``, ``space-all``, ``space-first``,
+  ``trim-start``, ``trim-both``, or
+  ``trim-all``, lowercase however the book
+  cased it — read; inline or stylesheet
+  class, same cascade; ``normal`` is the
+  initial value and rides as stated, stating
+  it — or ``initial`` — resetting an
+  inherited value, while ``inherit``/``unset``
+  state nothing and keep the enclosing
+  value, as the property inherits; a keyword
+  beside another, a keyword twice,
+  ``revert``, quoted and functional values,
+  and vendor-prefixed spellings not read, and
+  no shorthand read as resetting it) is
+  shown the same way, as one
+  ``text-spacing-trim:<value>`` entry on
+  the run and the one fixed
+  ``text-spacing-trim`` declaration it
+  names — the value only governs CJK
+  fullwidth punctuation, so elsewhere — and
+  in a browser without support for the
+  property — it changes nothing shown. A
   stated CSS ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off
