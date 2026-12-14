@@ -661,8 +661,24 @@ and restored after it, ``horizontal-tb`` stated,
 not absent, returning words an enclosing vertical
 element set upright to horizontal lines;
 ``sideways-rl``/``sideways-lr``, unknown, and
-vendor-prefixed values are not read, and
-``text-orientation`` is not read either),
+vendor-prefixed values are not read), a stated CSS
+``text-orientation`` (inline or stylesheet class
+under the same cascade; ``upright`` carried as
+``orientation-upright``, ``mixed`` as
+``orientation-mixed``, and ``sideways`` as
+``orientation-sideways`` on the run, links and table
+cells included, and the one orientation every run of
+a block or cell states on the block/cell itself,
+shown as the one fixed declaration each value names
+— no CSS text from the book kept; inherited from
+the chapter's html/body or a container until a
+nested element states its own and restored after it,
+``mixed`` stated, not absent, returning words an
+enclosing element set upright or sideways to the
+usual mixed setting; ``sideways-right`` is read as
+``sideways``; ``sideways-left``, unknown, and
+vendor-prefixed values and ``text-combine-upright``
+are not read),
 and a stated CSS ``line-height`` (inline or
 stylesheet class under the same cascade; inherited from the
 html/body or a container, a stated ``normal`` or an ordinary

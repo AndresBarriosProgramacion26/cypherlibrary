@@ -125,7 +125,8 @@ def _esc(value: object) -> str:
 
 def _emphasized_html(escaped: str, emphasis: object,
                      suppress_language: str = "",
-                     suppress_writing_mode: str = "") -> str:
+                     suppress_writing_mode: str = "",
+                     suppress_text_orientation: str = "") -> str:
     """Escaped words wrapped in the emphasis/position the book
     stated. Extraction already reduces it to a subset of
     {"em", "strong", "sub", "sup", "code", "small", "s",
@@ -136,7 +137,8 @@ def _emphasized_html(escaped: str, emphasis: object,
     "float-left", "float-right", "condensed",
     "expanded", "hyphens-auto", "hyphens-none",
     "writing-vertical-rl", "writing-vertical-lr",
-    "writing-horizontal-tb"} plus at
+    "writing-horizontal-tb", "orientation-upright",
+    "orientation-mixed", "orientation-sideways"} plus at
     most one ``lang:<tag>`` stated-language entry; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
@@ -157,7 +159,10 @@ def _emphasized_html(escaped: str, emphasis: object,
                               "hyphens-auto", "hyphens-none",
                               "writing-vertical-rl",
                               "writing-vertical-lr",
-                              "writing-horizontal-tb"}
+                              "writing-horizontal-tb",
+                              "orientation-upright",
+                              "orientation-mixed",
+                              "orientation-sideways"}
              if isinstance(emphasis, (set, frozenset, list, tuple))
              else set())
     if "em" in kinds:
@@ -289,6 +294,24 @@ def _emphasized_html(escaped: str, emphasis: object,
             if tag)
         if tags and tags[0] != suppress_language:
             escaped = f'<span lang="{tags[0]}">{escaped}</span>'
+    # A stated text orientation sets the run's glyphs
+    # in a vertical column upright, mixed, or sideways
+    # from the one fixed declaration it names; no CSS
+    # text from the book reaches the page. Extraction
+    # states at most one; a hand-built run carrying
+    # several gets the first in this fixed order. A run
+    # stating the orientation its block/cell already
+    # states needs no wrapper.
+    for word, shown in (
+            ("orientation-upright", "upright"),
+            ("orientation-mixed", "mixed"),
+            ("orientation-sideways", "sideways")):
+        if word in kinds:
+            if shown != suppress_text_orientation:
+                escaped = (
+                    '<span style="text-orientation:'
+                    f'{shown}">{escaped}</span>')
+            break
     # A stated writing mode sets the run in vertical
     # columns (or back to horizontal lines inside a
     # vertical block) from the one fixed declaration it
@@ -338,7 +361,8 @@ def _emphasized_html(escaped: str, emphasis: object,
 
 def _segments_html(segments: list, _depth: int = 0,
                    suppress_language: str = "",
-                   suppress_writing_mode: str = "") -> str:
+                   suppress_writing_mode: str = "",
+                   suppress_text_orientation: str = "") -> str:
     """Segments as HTML: every word escaped, emphasis rebuilt
     from its allowlist, a ruby group rebuilt as a bare
     ``<ruby>`` with its annotation parts in bare ``<rt>``
@@ -354,7 +378,8 @@ def _segments_html(segments: list, _depth: int = 0,
     its block already states (``suppress_language``); a
     stated writing mode likewise, except one stating the
     mode its block/cell already states
-    (``suppress_writing_mode``)."""
+    (``suppress_writing_mode``), and a stated text
+    orientation likewise (``suppress_text_orientation``)."""
     parts = []
     for segment in segments:
         if isinstance(segment, EpubRuby):
@@ -374,7 +399,8 @@ def _segments_html(segments: list, _depth: int = 0,
                 role, run = part
                 rendered = _segments_html(
                     [run], _depth + 1, suppress_language,
-                    suppress_writing_mode)
+                    suppress_writing_mode,
+                    suppress_text_orientation)
                 if role == "annotation":
                     # Consecutive annotation parts (an emphasized
                     # syllable inside one reading) are one
@@ -397,20 +423,23 @@ def _segments_html(segments: list, _depth: int = 0,
                 f'<a href="#chapter-{segment.chapter}">'
                 + _emphasized_html(
                     _esc(segment.text), segment.emphasis,
-                    suppress_language, suppress_writing_mode)
+                    suppress_language, suppress_writing_mode,
+                    suppress_text_orientation)
                 + "</a>")
         elif isinstance(segment, (EpubLink, EpubEmphasis)):
             parts.append(_emphasized_html(
                 _esc(segment.text), segment.emphasis,
-                suppress_language, suppress_writing_mode))
+                suppress_language, suppress_writing_mode,
+                suppress_text_orientation))
         else:
             parts.append(_esc(segment))
     return "".join(parts)
 
 
 def _paragraph_html(paragraph: EpubParagraph) -> str:
-    # The block states its language and writing mode once
-    # (see ``_stated_lang_attr``/``_align_attr``); its runs
+    # The block states its language, writing mode, and
+    # text orientation once (see
+    # ``_stated_lang_attr``/``_align_attr``); its runs
     # stating the same need no wrapper of their own.
     return _segments_html(
         paragraph.segments,
@@ -420,7 +449,11 @@ def _paragraph_html(paragraph: EpubParagraph) -> str:
             getattr(paragraph, "writing_mode", "")
             if getattr(paragraph, "writing_mode", "") in (
                 "vertical-rl", "vertical-lr",
-                "horizontal-tb") else ""))
+                "horizontal-tb") else ""),
+        suppress_text_orientation=(
+            getattr(paragraph, "text_orientation", "")
+            if getattr(paragraph, "text_orientation", "") in (
+                "upright", "mixed", "sideways") else ""))
 
 
 def _row_html(block: object, inner: str) -> str:
@@ -449,9 +482,12 @@ def _row_html(block: object, inner: str) -> str:
         # A cell whose author broke its lines with ``<br>``
         # shows them at one fixed ``white-space:pre-line``
         # around its escaped text, as a paragraph does; a
-        # cell stating a writing mode shows it from the
-        # same fixed declarations a block does.
+        # cell stating a writing mode (or a text
+        # orientation) shows it from the same fixed
+        # declarations a block does.
         declarations = _writing_mode_declarations(cell)
+        declarations.extend(
+            _text_orientation_declarations(cell))
         if "\n" in getattr(cell, "text", ""):
             declarations.append("white-space:pre-line")
         style = (' style="' + ";".join(declarations) + '"'
@@ -467,7 +503,12 @@ def _row_html(block: object, inner: str) -> str:
                     getattr(cell, "writing_mode", "")
                     if getattr(cell, "writing_mode", "") in (
                         "vertical-rl", "vertical-lr",
-                        "horizontal-tb") else ""))
+                        "horizontal-tb") else ""),
+                suppress_text_orientation=(
+                    getattr(cell, "text_orientation", "")
+                    if getattr(cell, "text_orientation", "")
+                    in ("upright", "mixed", "sideways")
+                    else ""))
             + f"</{tag}>")
     return "<tr>" + "".join(rendered) + "</tr>"
 
@@ -633,6 +674,22 @@ def _writing_mode_declarations(block: object) -> list:
     return []
 
 
+def _text_orientation_declarations(block: object) -> list:
+    """The block's (or cell's) stated text orientation
+    as one fixed style declaration: a vertical block's
+    glyphs show upright, mixed, or sideways as the book
+    states (``mixed`` the reset a nested passage inside
+    an upright or sideways container needs).
+    Extraction already reduces the orientation to one
+    of three words; this checks again so the
+    declaration is uninjectable by construction,
+    whatever a hand-built block carries."""
+    text_orientation = getattr(block, "text_orientation", "")
+    if text_orientation in ("upright", "mixed", "sideways"):
+        return [f"text-orientation:{text_orientation}"]
+    return []
+
+
 def _align_attr(block: object) -> str:
     """The block's stated alignment, first-line indent, and
     preserved line breaks as one style attribute, or "".
@@ -657,6 +714,8 @@ def _align_attr(block: object) -> str:
     declarations.extend(_clear_declarations(block))
     declarations.extend(_page_break_declarations(block))
     declarations.extend(_writing_mode_declarations(block))
+    declarations.extend(
+        _text_orientation_declarations(block))
     declarations.extend(_break_declarations(block))
     if declarations:
         return ' style="' + ";".join(declarations) + '"'
@@ -692,8 +751,9 @@ def _block_html(block: object, inner: str) -> str:
     below the chapter title's level, a quotation, a preformatted
     block, a scene break, or a plain paragraph, aligned as the
     book states. List items are grouped by the caller. The kind,
-    alignment, direction, language, and writing mode are
-    extraction's allowlists, never book markup."""
+    alignment, direction, language, writing mode, and text
+    orientation are extraction's allowlists, never book
+    markup."""
     kind = getattr(block, "kind", "p")
     if kind == "hr":
         # A scene break is a bare rule: its plain text
@@ -1173,9 +1233,9 @@ class Reader:
         stated on the label shown on it, a nested section
         rebuilt inside it. No paragraph wrapper and no
         attribute or style from the book, beyond the
-        label's stated language and writing mode on one
-        span — the label has no block element to carry
-        them."""
+        label's stated language, writing mode, and text
+        orientation on one span — the label has no block
+        element to carry them."""
         pieces = []
         for block in blocks:
             if isinstance(block, EpubDetails):
@@ -1195,6 +1255,8 @@ class Reader:
                     piece = _paragraph_html(block)
                     language = _stated_lang_attr(block)
                     writing = _writing_mode_declarations(block)
+                    writing.extend(
+                        _text_orientation_declarations(block))
                     if language or writing:
                         style = (
                             ' style="' + ";".join(writing) + '"'
@@ -1484,6 +1546,9 @@ class Reader:
                             _page_break_declarations(block))
                         declarations.extend(
                             _writing_mode_declarations(block))
+                        declarations.extend(
+                            _text_orientation_declarations(
+                                block))
                         declarations.extend(
                             _break_declarations(block))
                         list_style = getattr(

@@ -11,7 +11,7 @@ bounded so it wraps into columns instead of one strip
 taller than the screen); ``horizontal-tb`` switches an
 inherited vertical mode off, ``sideways-rl``/
 ``sideways-lr``, vendor-prefixed, and unknown values
-state nothing, ``text-orientation`` is not read, and no
+state nothing, and no
 CSS text reaches the page."""
 
 from cypherlibrary import extract_epub_text

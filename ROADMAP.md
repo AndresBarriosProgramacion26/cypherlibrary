@@ -39,7 +39,7 @@ curator page no longer scans the whole catalog, and sync ingest
 that counts chunk references once instead of rescanning every
 chunk on the shelf per work, and EPUB
 float/clear/page-break/font-stretch/hyphens/language/
-writing-mode reading
+writing-mode/text-orientation reading
 that keeps pull quotes beside the prose, the heading
 after them below it, a stated fresh page before a
 part title apart from what precedes it, a heading
@@ -56,8 +56,13 @@ each passage's language, and a vertical book stating
 reading in vertical columns per block, cell, and run,
 a nested ``horizontal-tb`` passage switching back,
 the vertical showing bounded in height so it wraps
-into columns; ``sideways-rl``/``sideways-lr`` and
-``text-orientation`` not read).
+into columns, and a stated ``text-orientation:
+upright`` (or ``sideways``) keeping a vertical
+column's glyphs upright (or turned with the column)
+per block, cell, and run, a nested ``mixed`` passage
+switching back; ``sideways-rl``/``sideways-lr``,
+``sideways-left``, and ``text-combine-upright`` not
+read).
 
 ## v0.1 — The seed (done; ~20% of the way to software v1.0)
 

@@ -473,6 +473,7 @@ says plainly which is which.
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
   ``font-stretch``/``hyphens``/``writing-mode``/
+  ``text-orientation``/
   ``float``/``clear``/``break-before``/``break-after``/
   ``page-break-before``/``page-break-after``/``line-height``/
   ``display``/``visibility``/``opacity`` and the
@@ -490,7 +491,9 @@ says plainly which is which.
   ``float-left``, ``float-right``, ``condensed``,
   ``expanded``, ``hyphens-auto``, ``hyphens-none``,
   ``writing-vertical-rl``, ``writing-vertical-lr``,
-  ``writing-horizontal-tb``, ``lang:<tag>``}
+  ``writing-horizontal-tb``, ``orientation-upright``,
+  ``orientation-mixed``, ``orientation-sideways``,
+  ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -522,12 +525,19 @@ says plainly which is which.
   reduced to vertical-rl, vertical-lr, or
   horizontal-tb (the last switching an inherited
   vertical mode off; ``sideways-rl``/``sideways-lr``,
-  unknown, and vendor-prefixed values and
-  ``text-orientation`` not read; the reader emits only
-  the one fixed declaration each mode names, a
-  vertical showing bounded in height with sideways
-  scrolling, so a book cannot make the reader page
-  taller or wider than its column), and a stated
+  unknown, and vendor-prefixed values not read; the
+  reader emits only the one fixed declaration each
+  mode names, a vertical showing bounded in height
+  with sideways scrolling, so a book cannot make the
+  reader page taller or wider than its column), and
+  ``text-orientation`` declarations reduced to
+  upright, mixed, or sideways (``mixed`` switching an
+  inherited upright/sideways setting off;
+  ``sideways-right`` read as sideways;
+  ``sideways-left``, unknown, and vendor-prefixed
+  values and ``text-combine-upright`` not read; the
+  reader emits only the one fixed declaration each
+  value names), and a stated
   ``lang``/``xml:lang``
   reduced to one short normalized tag (free-text,
   hostile, quote-bearing, or overlong values state
