@@ -972,15 +972,18 @@ that a work they care about has enough copies. Those are the product.
   against the manifest, not who built it. Reader display settings
   done (2026-12-14): a `/display` page sets text size
   (small/default/large/extra-large, large printing 13pt and
-  extra-large 15pt) and a serif or sans-serif typeface, persisted
-  locally in `display.json` — personal, owner-only, never synced
-  or bundled, loaded as hostile input (exactly two allowlisted
-  words or defaults, so no file value can reach the stylesheet),
-  saving guarded by the same per-process form token as progress.
-  It styles the reader and the text extracted from books; a book's
-  own stated sizes and colors remain the book's, the setting is
-  per shelf rather than per person (no accounts), and browser
-  zoom still works.
+  extra-large 15pt), a serif or sans-serif typeface, and line
+  spacing (compact/default/relaxed, applying when printing too),
+  persisted locally in `display.json` — personal, owner-only,
+  never synced or bundled, loaded as hostile input (exactly the
+  written fields holding allowlisted words or defaults whole —
+  a file from before line spacing, holding exactly the two older
+  fields, loads with the default spacing — so no file value can
+  reach the stylesheet), saving guarded by the same per-process
+  form token as progress. It styles the reader and the text
+  extracted from books; a book's own stated sizes, colors, and
+  line spacing remain the book's, the setting is per shelf rather
+  than per person (no accounts), and browser zoom still works.
 - [x] Resumable, chunk-level fetching from multiple peers
   (2026-12-12): a work no peer completes stays *pending* — verified
   chunks and manifest kept under their own caps, never pinned or

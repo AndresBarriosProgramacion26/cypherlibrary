@@ -276,11 +276,14 @@ says plainly which is which.
   the shelf directory can still replace `reading.json` outright —
   they can also replace the shelf — so the file is trusted exactly
   as far as the directory is. Display settings (`display.json`:
-  text size and typeface) get the same treatment: personal, local,
-  never synced or bundled, loaded as hostile input — size-capped,
-  exactly the two written fields holding allowlisted words or the
-  defaults whole, so a planted value shaped like CSS is refused as
-  a word and never reaches the stylesheet — saved owner-only
+  text size, typeface, and line spacing) get the same treatment:
+  personal, local, never synced or bundled, loaded as hostile
+  input — size-capped, exactly the written fields holding
+  allowlisted words or the defaults whole (a file from before line
+  spacing, holding exactly the two older fields, loads with the
+  default spacing; any other omission or extra field falls back
+  whole), so a planted value shaped like CSS is refused as a word
+  and never reaches the stylesheet — saved owner-only
   through an exclusively created temporary file, and changing them
   requires the same per-process form token as progress, so another
   website cannot restyle someone's reader by posting to 127.0.0.1.

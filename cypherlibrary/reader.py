@@ -52,7 +52,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
 from .catalog import CatalogRecord, Collection
-from .display import TEXT_SIZES, TYPEFACES, DisplaySettings
+from .display import LINE_SPACINGS, TEXT_SIZES, TYPEFACES, DisplaySettings
 from .httpserver import HANDLER_TIMEOUT_SECONDS, BoundedThreadingHTTPServer
 from .epub_text import (
     EpubDetails,
@@ -100,6 +100,8 @@ body.text-small{font-size:.9rem}
 body.text-large{font-size:1.15rem}
 body.text-extra-large{font-size:1.35rem}
 body.font-sans,body.font-sans pre{font-family:ui-sans-serif,system-ui,sans-serif}
+body.spacing-compact{line-height:1.35}
+body.spacing-relaxed{line-height:1.85}
 .work{border-bottom:1px solid #ddd;padding:.6rem 0}
 .badge{font-size:.8rem;border:1px solid #999;border-radius:.6rem;padding:.05rem .5rem}
 .meta{color:#555;font-size:.92rem} pre{white-space:pre-wrap;word-wrap:break-word;
@@ -1359,6 +1361,12 @@ _TYPEFACE_LABELS = {
     "sans": "Sans-serif",
 }
 
+_LINE_SPACING_LABELS = {
+    "compact": "Compact",
+    "default": "Default",
+    "relaxed": "Relaxed",
+}
+
 
 class Reader:
     """Renders pages from one node. Split from the HTTP handler so the
@@ -1367,7 +1375,7 @@ class Reader:
 
     Reading progress/bookmarks live in a :class:`ReadingState` beside
     the node (``reading.json``) and display settings (text size,
-    typeface) in a :class:`DisplaySettings` beside it
+    typeface, line spacing) in a :class:`DisplaySettings` beside it
     (``display.json``) — personal, local, never synced. The
     state-changing routes (``POST /progress/<work>`` and
     ``POST /display``) require a per-process token embedded in the
@@ -1513,12 +1521,12 @@ class Reader:
             "<p>Status, percent, and bookmark notes are kept only on "
             "this machine and are never synced or shared.</p>"
             "<h2>Display</h2>"
-            "<p>Text size and typeface are set on the "
+            "<p>Text size, typeface, and line spacing are set on the "
             "<a href=\"/display\">display page</a> and kept only on "
             "this machine. They style these pages and the text "
-            "extracted from books; sizes and colors a book states "
-            "for itself remain the book's, and your browser's zoom "
-            "still works on top.</p>"
+            "extracted from books; sizes, colors, and line "
+            "spacing a book states for itself remain the book's, "
+            "and your browser's zoom still works on top.</p>"
             "<h2>If something looks wrong</h2>"
             "<p><code>cypherlibrary doctor</code> audits this shelf "
             "read-only and names any problem with a suggested next "
@@ -1538,10 +1546,11 @@ class Reader:
 
         body = (
             "<h1>Display</h1>"
-            "<p>Choose the text size and typeface for this shelf's "
-            "reader. The choice is kept only on this machine and is "
-            "never synced or shared; it belongs to the shelf, not "
-            "to a person, because there are no accounts.</p>"
+            "<p>Choose the text size, typeface, and line spacing "
+            "for this shelf's reader. The choice is kept only on "
+            "this machine and is never synced or shared; it "
+            "belongs to the shelf, not to a person, because there "
+            "are no accounts.</p>"
             "<form action=\"/display\" method=\"post\">"
             f"<input type=\"hidden\" name=\"token\" value=\"{self.form_token}\">"
             "<label>Text size <select name=\"text_size\">"
@@ -1552,16 +1561,23 @@ class Reader:
             + options(TYPEFACES, _TYPEFACE_LABELS,
                       self.display.typeface)
             + "</select></label> "
+            "<label>Line spacing <select name=\"line_spacing\">"
+            + options(LINE_SPACINGS, _LINE_SPACING_LABELS,
+                      self.display.line_spacing)
+            + "</select></label> "
             "<button type=\"submit\">Save display settings</button>"
             "</form>"
             "<p>The quick brown fox jumps over the lazy dog — a "
-            "sample sentence at the current size and typeface, so "
-            "saving and reloading shows the change here first.</p>"
+            "sample sentence at the current size, typeface, and "
+            "line spacing, so saving and reloading shows the "
+            "change here first.</p>"
             "<p class=\"meta\">These settings style the reader's "
-            "pages and the text extracted from books. Sizes and "
-            "colors a book states for itself remain the book's, "
-            "and your browser's zoom still works on top. A large "
-            "or extra-large size also prints larger.</p>"
+            "pages and the text extracted from books. Sizes, "
+            "colors, and line spacing a book states for itself "
+            "remain the book's, and your browser's zoom still "
+            "works on top. A large or extra-large size also "
+            "prints larger, and the line spacing you choose "
+            "applies when printing too.</p>"
         )
         return self._render("Display", body)
 
@@ -2758,6 +2774,7 @@ def make_reader_server(
                     reader.display.set(
                         fields.get("text_size", [""])[0],
                         fields.get("typeface", [""])[0],
+                        fields.get("line_spacing", [""])[0],
                     )
                 except ValueError:
                     self._send(b"invalid display settings",

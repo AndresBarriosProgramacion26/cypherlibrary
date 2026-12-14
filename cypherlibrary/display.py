@@ -1,4 +1,4 @@
-"""Reader display settings: text size and typeface, kept locally.
+"""Reader display settings: text size, typeface, line spacing.
 
 Reading comfort is personal and local only, like reading progress:
 the choice lives in ``display.json`` beside the node's other state
@@ -11,10 +11,16 @@ The file can still arrive from elsewhere — a restored backup, a
 copied shelf — so loading treats it as hostile input, exactly like
 ``reading.json``: size-capped before parsing, deeply nested JSON
 refused rather than crashing the reader, and the content must be
-exactly the two fields this module writes, each holding one word
+exactly the fields this module writes, each holding one word
 from a fixed allowlist. Anything else — extra fields, wrong types,
 a value that is not an allowlisted word — falls back to the
-defaults whole; a half-valid file is not half-applied. That
+defaults whole; a half-valid file is not half-applied. The one
+exception is a file written before line spacing existed, holding
+exactly the two older fields: it loads with the default spacing,
+because refusing it would silently discard a choice the reader
+already made. That legacy shape is an exact field set too, not a
+general licence to omit fields — a file missing any other field,
+or carrying an unknown one alongside, still falls back whole. That
 allowlist is also what keeps file content out of the stylesheet:
 only the fixed words below ever map to fixed CSS classes the
 reader defines, so a planted value like a CSS fragment is refused
@@ -28,8 +34,11 @@ somewhere else; if saving fails, the in-memory settings roll back
 to match what is still on disk.
 
 Honest limits: the setting styles the reader's own chrome and the
-text it extracts; sizes and colors a book states for itself remain
-the book's. Browser zoom keeps working on top of it.
+text it extracts; sizes, colors, and line spacing a book states
+for itself remain the book's (a stated leading is an inline style
+on that block, which wins over the spacing inherited from the
+page). The chosen spacing also applies when printing, like the
+text size. Browser zoom keeps working on top of it.
 """
 
 from __future__ import annotations
@@ -43,23 +52,28 @@ from .statefile import read_state_json
 
 TEXT_SIZES = ("small", "default", "large", "extra-large")
 TYPEFACES = ("serif", "sans")
+LINE_SPACINGS = ("compact", "default", "relaxed")
 DEFAULT_TEXT_SIZE = "default"
 DEFAULT_TYPEFACE = "serif"
+DEFAULT_LINE_SPACING = "default"
 # Two short words and their field names are a few dozen bytes;
 # anything larger was not written by this module and is refused
 # unread.
 MAX_FILE_BYTES = 64 * 1024
 FILENAME = "display.json"
-_FIELDS = frozenset({"text_size", "typeface"})
+_FIELDS = frozenset({"text_size", "typeface", "line_spacing"})
+# The exact shape written before line spacing existed; see above.
+_LEGACY_FIELDS = frozenset({"text_size", "typeface"})
 
 
 class DisplaySettings:
-    """Text size/typeface for one shelf, persisted when it has a home."""
+    """Display choices for one shelf, persisted when it has a home."""
 
     def __init__(self, path: str | Path | None = None) -> None:
         self.path = Path(path) if path else None
         self.text_size = DEFAULT_TEXT_SIZE
         self.typeface = DEFAULT_TYPEFACE
+        self.line_spacing = DEFAULT_LINE_SPACING
         if self.path:
             self._load()
 
@@ -77,24 +91,30 @@ class DisplaySettings:
             # Absent, corrupt, oversized, a symlink, or nested
             # past the depth cap: defaults, books unaffected.
             return
-        if not isinstance(data, dict) or set(data) != _FIELDS:
+        if not isinstance(data, dict) or set(data) not in (
+                _FIELDS, _LEGACY_FIELDS):
             return
         text_size = data["text_size"]
         typeface = data["typeface"]
+        # Absent only in the exact legacy shape checked above.
+        line_spacing = data.get("line_spacing", DEFAULT_LINE_SPACING)
         # Exact allowlist words only. Membership in a tuple of
         # strings also refuses non-strings, so no file value can
         # reach a class name or a stylesheet.
-        if text_size not in TEXT_SIZES or typeface not in TYPEFACES:
+        if (text_size not in TEXT_SIZES or typeface not in TYPEFACES
+                or line_spacing not in LINE_SPACINGS):
             return
         self.text_size = text_size
         self.typeface = typeface
+        self.line_spacing = line_spacing
 
     def _save(self) -> None:
         if not self.path:
             return
         self.path.mkdir(parents=True, exist_ok=True)
         payload = json.dumps(
-            {"text_size": self.text_size, "typeface": self.typeface},
+            {"text_size": self.text_size, "typeface": self.typeface,
+             "line_spacing": self.line_spacing},
             ensure_ascii=False, indent=1,
         )
         # Write-then-replace so a crash mid-save cannot truncate
@@ -124,21 +144,32 @@ class DisplaySettings:
         Built only from the allowlisted words, so the result is
         one of a handful of known strings whatever the file held.
         """
-        return f"text-{self.text_size} font-{self.typeface}"
+        return (f"text-{self.text_size} font-{self.typeface} "
+                f"spacing-{self.line_spacing}")
 
-    def set(self, text_size: str, typeface: str) -> None:
-        """Record new settings. Raises ValueError off the allowlists."""
+    def set(self, text_size: str, typeface: str,
+            line_spacing: str) -> None:
+        """Record new settings. Raises ValueError off the allowlists.
+
+        All three are required, so no caller can silently reset a
+        choice it did not mean to touch.
+        """
         if text_size not in TEXT_SIZES:
             raise ValueError(f"text_size must be one of {TEXT_SIZES}")
         if typeface not in TYPEFACES:
             raise ValueError(f"typeface must be one of {TYPEFACES}")
-        previous = (self.text_size, self.typeface)
+        if line_spacing not in LINE_SPACINGS:
+            raise ValueError(
+                f"line_spacing must be one of {LINE_SPACINGS}")
+        previous = (self.text_size, self.typeface, self.line_spacing)
         self.text_size = text_size
         self.typeface = typeface
+        self.line_spacing = line_spacing
         try:
             self._save()
         except BaseException:
             # Disk still holds the old settings; memory must not
             # claim a choice a restart would silently lose.
-            self.text_size, self.typeface = previous
+            (self.text_size, self.typeface,
+             self.line_spacing) = previous
             raise
