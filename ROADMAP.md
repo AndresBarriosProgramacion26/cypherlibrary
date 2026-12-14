@@ -31,7 +31,8 @@ record grouping linear in catalog size for the health report,
 full-text search, edition linking, and commons packaging, and
 indexed single-work/edition lookups so a reader page no longer
 scans the whole catalog, and pledge status linear in the works
-it lists).
+it lists, and collection-target resolution that no longer
+re-hashes every held collection).
 
 ## v0.1 — The seed (done; ~20% of the way to software v1.0)
 

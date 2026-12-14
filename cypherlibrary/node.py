@@ -36,6 +36,7 @@ from .catalog import (
     MAX_COLLECTION_VERSION,
     CatalogRecord,
     Collection,
+    is_valid_collection_id,
     is_valid_series_id,
     new_series_id,
     record_for_work,
@@ -1422,12 +1423,36 @@ class Node:
         if not targets:
             return set()
         works: set[str] = set()
-        for collection in self.collections.values():
-            if collection.collection_id in targets:
-                works.update(collection.work_ids)
-        for collection in self.current_collections():
-            if collection.follow_id and collection.follow_id in targets:
-                works.update(collection.work_ids)
+        # Exact version IDs resolve by direct lookup, never by
+        # scanning: ``collection_id`` is a canonical-JSON hash of
+        # the whole signed payload, work list included, so asking
+        # every held collection for its ID cost ~6.6 s on a shelf
+        # with 200 collections at the 10,000-work cap -- paid on
+        # every sync, health report, and unpin that resolved a
+        # pledge or policy, even when the only target was a follow
+        # ID. Every write path (load, add, bundle import) keys
+        # ``self.collections`` by the computed ID, so the lookup
+        # finds exactly the named version; the matched collection
+        # is re-hashed once to confirm the key still names it, so a
+        # value planted under another collection's ID selects
+        # nothing. A collection hand-planted under a wrong key is
+        # not found by exact ID (it cannot persist that way:
+        # collections.json is a list and load re-keys by ID).
+        for target in targets:
+            if is_valid_collection_id(target):
+                collection = self.collections.get(target)
+                if collection is not None and \
+                        collection.collection_id == target:
+                    works.update(collection.work_ids)
+        # Follow IDs are the only targets that need the current
+        # version of each series; exact-only targets skip that
+        # derivation too.
+        if any(isinstance(target, str) and "@" in target
+               for target in targets):
+            for collection in self.current_collections():
+                if collection.follow_id and \
+                        collection.follow_id in targets:
+                    works.update(collection.work_ids)
         return works
 
     def _selected_collection_works(self) -> set[str]:

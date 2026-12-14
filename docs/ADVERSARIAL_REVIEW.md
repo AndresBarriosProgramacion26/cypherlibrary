@@ -848,3 +848,23 @@ audit — that remains a v1.0 roadmap item.
   both shapes (`tests/test_pledge_status_hardening.py`).
   Remaining: a report listing many large collections still costs
   linear time in the works it lists, by design.
+
+- **Collection-target resolution re-hashed every collection
+  (collection-works hardening, 2026-12-14).**
+  `_collection_works_for` -- shared by the pinning policy and
+  preservation pledges, so paid on every sync, health report,
+  and unpin that resolved one -- asked every held collection for
+  its `collection_id`, a canonical-JSON hash of the whole signed
+  payload, work list included, even when the only target was a
+  follow ID. Reproduced: 200 collections at the 10,000-work cap
+  cost ~6.6 s to resolve one follow target. Fix: exact version
+  IDs resolve by direct lookup (every write path keys the
+  collections dict by the computed ID; the matched collection is
+  re-hashed once to confirm, so a value planted under another
+  collection's ID selects nothing), and only follow-ID targets
+  derive current versions. Differential tests pin resolution to
+  the naive scan, with a timing regression
+  (`tests/test_collection_works_hardening.py`). Remaining: a
+  collection hand-planted in memory under a wrong key is not
+  found by exact ID -- it cannot persist that way, since
+  `collections.json` is a list and load re-keys by ID.
