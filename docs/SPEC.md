@@ -459,8 +459,12 @@ overflowing the column, every page carrying a skip link to its one
 ``main`` landmark, a labelled navigation landmark, a search box
 labelled in words and not only by its placeholder, clearly visible
 keyboard focus in both themes, touch-sized navigation targets, and
-a forced-colours variant that yields to the system theme, all
-without script,
+a forced-colours variant that yields to the system theme, and a
+print stylesheet (black on white even from dark mode or pale book
+text, navigation/search/progress forms omitted, headings kept
+with the text after them, figures/quotations/table rows not split
+where avoidable; a folded ``details`` section prints only if opened
+first, as browsers decide that), all without script,
 work/collection/curator pages, TXT/MD opened in place, EPUB opened
 in place as plain text extracted in spine order (`epub_text`:
 chapter markup is parsed only to recover its words, image

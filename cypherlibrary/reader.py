@@ -152,6 +152,24 @@ a:focus-visible,button:focus-visible,input:focus-visible,
 select:focus-visible,textarea:focus-visible,summary:focus-visible{
 outline-color:#c9a7eb}
 }
+@page{margin:2cm}
+@media print{
+:root{color-scheme:light}
+body{max-width:none;margin:0;padding:0;font-size:11pt;
+color:#000;background:#fff}
+*{color:#000!important;background:transparent!important;
+box-shadow:none!important;text-shadow:none!important}
+nav,.skip,form{display:none!important}
+a{text-decoration:none}
+mark{text-decoration:underline}
+.meta,figcaption,blockquote{color:#000!important}
+.work,.badge,th,td,blockquote{border-color:#999}
+.tablewrap{overflow:visible}
+img{max-width:100%}
+figure,blockquote,tr{break-inside:avoid}
+h1,h2,h3,h4,h5,h6{break-after:avoid}
+p,li{orphans:3;widows:3}
+}
 """.strip()
 
 
@@ -1453,7 +1471,9 @@ class Reader:
             "<em>catalog only</em> is known by its signed catalog "
             "record, but its bytes are not on this shelf yet, so it "
             "cannot be opened until a sync fetches it from a peer "
-            "that holds it.</p>"
+            "that holds it. Printing a page prints the work itself "
+            "in black on white, without the navigation or forms; "
+            "open a folded section first if you want it on paper.</p>"
             "<h2>Bringing works in</h2>"
             + self._first_run_guide().split("</h2>", 1)[1]
             + "<h2>Your reading progress</h2>"
