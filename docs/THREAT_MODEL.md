@@ -472,6 +472,7 @@ says plainly which is which.
   ``text-transform``/``font-variant``/``font-variant-caps``/
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
+  ``font-stretch``/
   ``float``/``clear``/``break-before``/``break-after``/
   ``page-break-before``/``page-break-after``/``line-height``/
   ``display``/``visibility``/``opacity`` and the
@@ -486,7 +487,8 @@ says plainly which is which.
   ``ins``, ``samp``, ``upper``, ``lower``, ``capitalize``,
   ``small-caps``, ``all-small-caps``, ``spaced``,
   ``word-spaced``, ``large``, ``mono``, ``rtl``, ``ltr``,
-  ``float-left``, ``float-right``}
+  ``float-left``, ``float-right``, ``condensed``,
+  ``expanded``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -509,7 +511,9 @@ says plainly which is which.
   lengths are not read), and ``font-family`` declarations
   reduced to monospace or not by the first generic family
   alone (no named font is kept, so no font name reaches the
-  page), and ``float`` declarations reduced to which side
+  page), and ``font-stretch`` declarations reduced to
+  condensed or expanded (the stated keyword step or
+  percentage never kept), and ``float`` declarations reduced to which side
   the words sit at (only the side is read, the stated width
   and margins never kept, so a book cannot push words off
   the column; the logical values and a float inside a table

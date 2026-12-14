@@ -394,7 +394,7 @@ _EMPHASIS_KINDS = frozenset(
      "ins", "samp", "u", "overline", "upper", "lower",
      "capitalize", "small-caps", "all-small-caps", "spaced",
      "word-spaced", "large", "mono", "rtl", "ltr", "ruby", "rt",
-     "float-left", "float-right"})
+     "float-left", "float-right", "condensed", "expanded"})
 _EMPHASIS_TAGS = {
     "em": "em", "i": "em", "strong": "strong", "b": "strong",
     "sub": "sub", "sup": "sup", "code": "code", "small": "small",
@@ -421,7 +421,8 @@ def _emphasis_for(tag: str, current: frozenset,
                   direction: str = "",
                   font_size: str = "",
                   font_family: str = "",
-                  float_side: str = "") -> frozenset:
+                  float_side: str = "",
+                  font_stretch: str = "") -> frozenset:
     """The emphasis/position inside one element: its tag's kind,
     with a stated CSS ``vertical-align`` winning over both the
     tag's default position and any inherited one, as in a
@@ -507,6 +508,10 @@ def _emphasis_for(tag: str, current: frozenset,
         result = result | {"mono"}
     elif font_family == "other":
         result = result - {"mono", "code", "kbd", "samp"}
+    if font_stretch:
+        result = result - {"condensed", "expanded"}
+        if font_stretch in ("condensed", "expanded"):
+            result = result | {font_stretch}
     if float_side:
         # A stated float replaces any enclosing one (a floated
         # drop cap inside a floated aside floats its own way);
@@ -1459,7 +1464,7 @@ class _CssAlignRule:
     ``text-decoration-line``, ``text-transform``,
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
-    ``white-space``, ``font-size``, ``font-family``,
+    ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
     ``line-height``, ``background-color``, ``border``, ``float``,
     ``clear``, ``break-before``, ``break-after`` (the legacy
     ``page-break-*`` aliases read as the same property), or a
@@ -1591,6 +1596,11 @@ def _parse_css_rules(text: str, order: int) -> list:
         value, important = _font_family_declaration(declarations)
         if value:
             stated.append(("font-family", value, important))
+        # font-stretch likewise: the rule keeps only the
+        # reduced "condensed"/"expanded"/"normal".
+        value, important = _font_stretch_declaration(declarations)
+        if value:
+            stated.append(("font-stretch", value, important))
         # opacity likewise: the rule keeps only the reduced
         # "gone"/"shown".
         value, important = _opacity_declaration(declarations)
@@ -2114,6 +2124,78 @@ def _font_family(style: str | None,
     if sheet and sheet_important:
         return sheet
     return inline or sheet
+
+_FONT_STRETCH_KEYWORDS = {
+    "ultra-condensed": "condensed", "extra-condensed": "condensed",
+    "condensed": "condensed", "semi-condensed": "condensed",
+    "normal": "normal", "semi-expanded": "expanded",
+    "expanded": "expanded", "extra-expanded": "expanded",
+    "ultra-expanded": "expanded",
+}
+_FONT_STRETCH_PERCENT = re.compile(
+    r"^([+]?(?:\d+(?:\.\d+)?|\.\d+))%$")
+
+
+def _font_stretch_value(value: str) -> str:
+    """One ``font-stretch`` value reduced to "condensed",
+    "expanded", "normal", or "" when it states nothing this
+    reader honours. A percentage within five points of the
+    normal width states that width, not a step away; the
+    stated percentage itself is never kept."""
+    if value in _FONT_STRETCH_KEYWORDS:
+        return _FONT_STRETCH_KEYWORDS[value]
+    match = _FONT_STRETCH_PERCENT.match(value)
+    if match is None:
+        return ""
+    amount = float(match.group(1))
+    if amount == 0:
+        return ""
+    if amount < 95:
+        return "condensed"
+    return "expanded" if amount > 105 else "normal"
+
+
+def _font_stretch_declaration(
+        declarations: str) -> tuple[str, bool]:
+    """The ``font-stretch`` a declaration block states, as
+    (value, important) reduced by ``_font_stretch_value`` —
+    the same ``!important``/last-valid-wins reading as
+    ``_font_size_declaration``."""
+    found = ("", False)
+    for declaration in declarations[:8192].split(";"):
+        name, sep, value = declaration.partition(":")
+        if not sep or name.strip().lower() != "font-stretch":
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        reduced = _font_stretch_value(value)
+        if reduced and (important or not found[1]):
+            found = (reduced, important)
+    return found
+
+
+def _font_stretch(style: str | None,
+                  rules: list | None = None, tag: str = "",
+                  class_attr: str | None = None,
+                  element_id: str | None = None) -> str:
+    """An element's stated CSS ``font-stretch``, reduced to
+    "condensed", "expanded", "normal", or "" when it states
+    none this reader honours, under the same cascade as
+    alignment. "normal" is stated, not absent: it returns
+    words an enclosing element set condensed or expanded to
+    the normal width, as ``font-stretch`` inherits."""
+    inline, inline_important = _font_stretch_declaration(
+        style or "")
+    sheet, sheet_important = _sheet_value(
+        rules or [], "font-stretch", tag, class_attr, element_id)
+    if inline and inline_important:
+        return inline
+    if sheet and sheet_important:
+        return sheet
+    return inline or sheet
+
 
 def _line_height(style: str | None,
                  rules: list | None = None, tag: str = "",
@@ -4069,7 +4151,10 @@ def _inline_flow(
                      element.get("class"),
                      element.get("id")),
         _float(element.get("style"), rules, tag,
-               element.get("class"), element.get("id")))
+               element.get("class"), element.get("id")),
+        _font_stretch(element.get("style"), rules, tag,
+                      element.get("class"),
+                      element.get("id")))
     if visible:
         _append_text(buffer, element.text or "", href, emphasis)
     for child in element:
@@ -4168,7 +4253,10 @@ def _cell_runs(element, images: list, href: str | None = None,
                          node.get("class"),
                          node.get("id")),
             _float(node.get("style"), rules, node_tag,
-                   node.get("class"), node.get("id")))
+                   node.get("class"), node.get("id")),
+            _font_stretch(node.get("style"), rules, node_tag,
+                          node.get("class"),
+                          node.get("id")))
         # A float inside a table is not read: a cell is one
         # place in the grid (see _FLOATS).
         emphasis = emphasis - _FLOAT_KINDS
@@ -5645,6 +5733,10 @@ class _TextHTMLParser(HTMLParser):
                 result = result - _FLOAT_KINDS
                 if kind != "fl-none":
                     result = result | {kind[3:]}
+            elif kind.startswith("fst-"):
+                result = result - {"condensed", "expanded"}
+                if kind != "fst-normal":
+                    result = result | {kind[4:]}
             elif kind == "ff-mono":
                 result = result | {"mono"}
             elif kind == "ff-other":
@@ -5730,6 +5822,12 @@ class _TextHTMLParser(HTMLParser):
         if float_side:
             self._emphasis_stack.append(
                 (tag, f"fl-{float_side}"))
+        font_stretch = _font_stretch(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if font_stretch:
+            self._emphasis_stack.append(
+                (tag, f"fst-{font_stretch}"))
 
     def _pop_emphasis(self, tag) -> None:
         # Remove only the innermost open element of this tag:

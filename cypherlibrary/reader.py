@@ -130,7 +130,8 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     "ins", "samp", "u", "overline", "upper", "lower", "capitalize",
     "small-caps", "all-small-caps", "spaced",
     "word-spaced", "large", "mono", "rtl", "ltr",
-    "float-left", "float-right"}; this
+    "float-left", "float-right", "condensed",
+    "expanded"}; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -145,7 +146,8 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
                               "small-caps", "all-small-caps",
                               "spaced", "word-spaced",
                               "large", "mono", "rtl", "ltr",
-                              "float-left", "float-right"}
+                              "float-left", "float-right",
+                              "condensed", "expanded"}
              if isinstance(emphasis, (set, frozenset, list, tuple))
              else set())
     if "em" in kinds:
@@ -220,6 +222,15 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     if "mono" in kinds:
         escaped = (f'<span style="font-family: monospace">'
                    f"{escaped}</span>")
+    # A stated condensed/expanded width is shown at one fixed
+    # step each way; the book's stated keyword/percentage
+    # never reaches the page. Extraction states at most one;
+    # a hand-built run carrying both gets the first here.
+    for word in ("condensed", "expanded"):
+        if word in kinds:
+            escaped = (f'<span style="font-stretch: {word}">'
+                       f"{escaped}</span>")
+            break
     if "sub" in kinds:
         escaped = f"<sub>{escaped}</sub>"
     if "sup" in kinds:

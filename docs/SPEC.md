@@ -605,8 +605,17 @@ the element stating it, no empty paragraph standing in
 the text; a break before the chapter's first block or
 with no text block after it states nothing, consecutive
 stated breaks are one break, and a break inside a table
-or on an inline element is not read), and a
-stated CSS ``line-height`` (inline or
+or on an inline element is not read), a stated CSS
+``font-stretch`` (inline or stylesheet class under the
+same cascade; a condensed keyword or a percentage below
+normal width carried as ``condensed``, an expanded
+keyword or a percentage above it as ``expanded``, shown
+at one fixed step each way, the stated keyword step or
+percentage never kept; ``normal`` or a percentage at
+normal width stated, not absent, returning words an
+enclosing element set condensed or expanded to the
+normal width; unitless and zero values are not read),
+and a stated CSS ``line-height`` (inline or
 stylesheet class under the same cascade; inherited from the
 html/body or a container, a stated ``normal`` or an ordinary
 leading switching a tight/loose leading off; carried as
