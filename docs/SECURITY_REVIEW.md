@@ -14,20 +14,47 @@ makes an audit possible, plus the honest limits in
 
 In scope for review:
 
-- The reference implementation in `cypherlibrary/` (Python 3.10+,
-  standard library plus the dependencies in `requirements.txt`).
+- The reference implementation in `cypherlibrary/` (Python 3.10+).
+  The declared runtime dependency is the native Ed25519 library
+  (`pynacl` in `pyproject.toml`/`requirements.txt`; the test runner
+  in `requirements.txt` is development-only). When the native
+  library is absent — the single-file `cypherlibrary.pyz` path —
+  signing falls back to the standard-library-only `_ed25519.py`:
+  same keys and signatures, slower and **not constant-time**, so
+  that path is in scope and regular publishers should prefer the
+  installed package.
 - The wire/file formats in [SPEC.md](SPEC.md): works and chunks,
   signed catalog records and collections, peer announcements and
   directories, catalog bundles, starter-commons packages, fetch
   lists, signed blocklists, key statements, holder statements,
-  backups.
+  backups, the relay registration/poll protocol, and the
+  reproducible release archive verified by `release.py`.
 - Every path that parses bytes from someone else: peer sync (HTTP,
-  optionally TLS or a SOCKS5 proxy), bundle/commons/directory/
-  blocklist/fetch-list import, EPUB/PDF metadata and in-place text
-  and image extraction, backup restore, and the local reader serving
-  untrusted catalog metadata.
-- Operator actions that change network exposure: `serve`,
-  `announce`, `map-port`/`unmap-port` (UPnP, NAT-PMP, PCP).
+  optionally TLS or a SOCKS5 proxy, including proxy and gateway
+  replies), bundle/commons/directory/blocklist/fetch-list import,
+  bulk folder import, EPUB/PDF metadata and in-place text and
+  image extraction, backup restore, release-archive verification,
+  relay registration/poll bodies, and the local reader serving
+  untrusted catalog metadata and accepting its progress form.
+- Operator actions that change network exposure: `serve`
+  (including `--via-relay`), `relay-serve`, `read` bound beyond
+  loopback, `announce`, `map-port`/`unmap-port` (UPnP, NAT-PMP,
+  PCP).
+
+Module inventory, so a new module cannot silently fall outside
+this package: `__init__.py`, `__main__.py`, `_ed25519.py`,
+`backup.py`, `bulk.py`, `bundle.py`, `catalog.py`, `ccitt.py`,
+`cli.py`, `commons.py`, `doctor.py`, `drill.py`, `epub_text.py`,
+`fetchlist.py`, `fulltext.py`, `fuzzing.py`, `health.py`,
+`holders.py`, `httpserver.py`, `identity.py`, `keystatements.py`,
+`metadata.py`, `node.py`, `pdf_text.py`, `peers.py`, `pledges.py`,
+`policy.py`, `portmap.py`, `ratelimit.py`, `reachability.py`,
+`reader.py`, `reading.py`, `relay.py`, `release.py`, `repair.py`,
+`reputation.py`, `search.py`, `socks.py`, `starter.py`,
+`statefile.py`, `tls.py`, `trust.py`, `work.py`. A test
+(`tests/test_security_review_package.py`) fails when a module,
+a cited test file, or a fuzz target is missing from this
+document.
 
 Out of scope: the anonymity properties of any proxy network a
 shelf is routed through, the security of the operator's machine and
@@ -41,15 +68,17 @@ are present and signed, never that they are true.
 | Invariant | Tests |
 |---|---|
 | A work is its hash: chunks verify individually and assembled bytes must hash to the work ID before anything is pinned or served as held; a tampered or poisoned manifest cannot replace a held work | `test_work.py`, `test_adversarial.py`, `test_fetch.py`, `test_node.py` |
-| Catalog records, collections, key statements, peer announcements, holder statements, and blocklists are accepted only with a valid signature and structurally sane fields (types/bounds checked before the signature); a blocked or revoked curator's material is refused and purged | `test_catalog.py`, `test_collections.py`, `test_keystatements.py`, `test_trust.py`, `test_shared_blocklist.py`, `test_holders.py` |
-| Hostile files (bundles, commons packages, directories, fetch lists, backups) are size/count-capped before parsing, verified entry by entry, and import dials, pins, and fetches nothing beyond what the command states | `test_bundle.py`, `test_commons.py`, `test_commons_hardening.py`, `test_directory.py`, `test_fetchlist.py`, `test_backup.py`, `test_backup_hardening.py` |
-| Hostile EPUB/PDF bytes are parsed under byte/text/count caps, DTDs and archive escapes are refused, nothing is extracted to disk, and extracted text/images are escaped or magic-checked before the reader serves them | `test_metadata.py`, `test_pdf_metadata.py`, `test_epub_text.py`, `test_pdf_text.py`, `test_epub_images.py`, `test_pdf_images.py`, `test_reader.py` |
-| Garbage input ends in the documented refusal, never an unhandled crash: coverage-guided mutation fuzzing of every hostile-input parser and of signed-object verification | `test_fuzz_parsers.py`, `scripts/fuzz_parsers.py` |
+| Catalog records, collections, key statements, peer announcements and directories, holder statements, and blocklists are accepted only with a valid signature and structurally sane fields (types/bounds checked before the signature); a blocked or revoked curator's material is refused and purged | `test_catalog.py`, `test_collections.py`, `test_keystatements.py`, `test_trust.py`, `test_shared_blocklist.py`, `test_holders.py`, `test_peers.py`, `test_directory.py` |
+| Hostile files (bundles, commons packages, directories, fetch lists, backups, release archives) are size/count-capped before or during parsing, verified entry by entry, and import dials, pins, and fetches nothing beyond what the command states (a fetch-list `--apply` and a commons adopt do exactly the fetching/pledging they state, nothing earlier) | `test_bundle.py`, `test_commons.py`, `test_commons_hardening.py`, `test_directory.py`, `test_fetchlist.py`, `test_backup.py`, `test_backup_hardening.py`, `test_release.py`, `test_release_hardening.py`, `test_bulk.py` |
+| Hostile EPUB/PDF bytes are parsed under byte/text/count caps, DTDs and archive escapes are refused, nothing is extracted to disk, and extracted text is escaped, raster images are magic-checked or re-encoded, and SVG is served only as a sanitized rebuild before the reader serves them | `test_metadata.py`, `test_pdf_metadata.py`, `test_epub_text.py`, `test_pdf_text.py`, `test_epub_images.py`, `test_pdf_images.py`, `test_reader.py` |
+| The fuzzed parsers refuse mutated garbage in their documented way (no crash found at the seeds run; sampling is not proof): coverage-guided mutation fuzzing of the byte parsers and signed-object verification enumerated under Reproduce below — backup restore, relay, gateway/proxy replies, release verification, and HTTP handling are **not** fuzz targets and rely on their unit/hardening tests | `test_fuzz_parsers.py`, `scripts/fuzz_parsers.py` |
 | JSON nested past 100 levels is refused at every ingest site (peer answers, bundles, commons, directories, fetch lists, blocklists, backup manifests, relay bodies/answers, probe, PCP state, `relay.json`, state files) as that surface's named refusal, never a parser or canonicalisation `RecursionError`; `relay.json` is size-capped before parsing | `test_json_nesting_hardening.py`, `test_statefile_hardening.py`, `test_commons_hardening.py`, `test_reading_hardening.py`, `test_directory.py` |
 | Learning an address never dials it; syncing known peers refuses loopback/private/reserved literal addresses by default, including through a proxy; a dead proxy never falls back to a direct connection | `test_peers.py`, `test_socks.py`, `test_proxy_fetch_check.py`, `test_reachability.py` |
-| Serving is rate-limited per client and globally, handler concurrency is capped, and plain HTTP beyond loopback warns; TLS material that is unusable refuses to serve instead of falling back, self-signed reuse judges SAN coverage by exact entry and re-tightens loosened key permissions, and the fingerprint read is bounded to a regular file | `test_ratelimit.py`, `test_tls.py`, `test_tls_auto.py`, `test_tls_hardening.py` |
+| Peer serving and the relay are rate-limited per client and globally **by default** (loopback clients exempt on a shelf; `--no-rate-limit` turns it off for trusted networks), handler concurrency is capped on shelf, relay, and reader alike, the reader itself is not rate-limited, and plain HTTP beyond loopback warns; TLS material that is unusable refuses to serve instead of falling back, self-signed reuse judges SAN coverage by exact entry and re-tightens loosened key permissions, and the fingerprint read is bounded to a regular file | `test_ratelimit.py`, `test_tls.py`, `test_tls_auto.py`, `test_tls_hardening.py`, `test_http_server_hardening.py`, `test_relay.py`, `test_relay_hardening.py` |
 | Port mapping is an explicit operator action with a bounded lease and unprivileged ports only; gateway replies are believed only when they match the request (address, nonce/echoed fields), and a mapping is never stolen | `test_portmap.py`, `test_natpmp.py`, `test_pcp.py` |
-| Local state that fails to parse fails closed where reverting would widen trust (policy, trust list, key statements, pledges), and derived data (full-text index, reading state, reputation) is never signed, synced, or bundled | `test_policy.py`, `test_pledges.py`, `test_reading.py`, `test_reading_hardening.py`, `test_statefile_hardening.py`, `test_fulltext_index.py`, `test_reputation.py`, `test_reputation_holdings_hardening.py` |
+| Local state that fails to parse fails closed where reverting would widen trust (policy, declined list, trust list, key statements, pledges), and derived data (full-text index, reading state, reputation, holdings sightings) is never signed, synced, or bundled; holder/health claims are shown but never counted as copies | `test_policy.py`, `test_pledges.py`, `test_reading.py`, `test_reading_hardening.py`, `test_statefile_hardening.py`, `test_state_symlink_hardening.py`, `test_fulltext_index.py`, `test_reputation.py`, `test_reputation_holdings_hardening.py`, `test_health.py`, `test_holders.py` |
+| Key files are hostile until proven otherwise: symlinks/non-regular/oversized key files are refused, creation is atomic at mode 0600 and never replaces an existing key, and the reader refuses a rebound Host header on loopback and guards its progress form with a per-process token | `test_keyfile_hardening.py`, `test_reader.py`, `test_reader_host_guard.py`, `test_reading.py` |
+| A relay cannot forge what it carries (answers still verify by signature/hash at the peer), peer paths are allowlisted, and a shelf id derives from its secret so another secret cannot claim it after a prune or restart | `test_relay.py`, `test_relay_hardening.py`, `test_relay_shelf_id.py` |
 | Bad days are rehearsed, not assumed: shelf audit/repair, backup/restore with hash verification (future-dated manifests refused before extraction, private files owner-only, mid-backup symlink swaps abort, entry cap read from the zip tail before parsing), and mass-node-loss / key-compromise drills with structured step results | `test_doctor.py`, `test_repair.py`, `test_backup.py`, `test_backup_hardening.py`, `test_drill.py` |
 
 ## Reproduce the checks
@@ -61,6 +90,16 @@ are present and signed, never that they are true.
 .venv/bin/python -m cypherlibrary drill   # bad-days rehearsal
 ```
 
+Fuzz targets, enumerated so the coverage claim cannot drift:
+byte parsers `verify_commons`, `parse_directory`,
+`parse_fetch_list`, `extract_epub_metadata`, `extract_epub_text`,
+`extract_pdf_metadata`, `extract_pdf_text`; signed-object
+verification for `CatalogRecord`, `Collection`, `KeyStatement`,
+`PeerAnnouncement`, `PeerDirectory`, `HolderStatement`,
+`Manifest`; plus bundle import (`import_bundle`, at a tenth of
+the iterations) and `parse_blocklist`. Anything not named here
+is not fuzzed.
+
 The fuzzer is deterministic (`--seed`, `--iterations`): the same
 seed always produces the same mutations, so any failure reproduces
 exactly and prints the offending sample. The byte parsers are fuzzed
@@ -70,8 +109,9 @@ input for that parser reached is kept in that parser's corpus
 with another kept input, and the run reports the package lines
 reached and the corpus size. Coverage is line coverage of this
 package only, measured in-process — no branch or native coverage —
-and it proves parsers refuse garbage without crashing, not that
-they are correct. Its first run (2026-12-12)
+and it shows the fuzzed parsers refused the sampled garbage
+without crashing, not that they are correct or that unfuzzed
+parsers refuse anything. Its first run (2026-12-12)
 found two real crashes — a key statement with a non-string `kind`
 raising `TypeError` out of bundle import, and an EPUB claiming an
 unsupported ZIP version raising `NotImplementedError` out of
@@ -95,7 +135,7 @@ metadata/reader extraction — both fixed, with regression tests in
   a token-gated relay (`relay.py`, `tests/test_relay.py`): the
   relay sees and can withhold what it carries, but forged answers
   fail signature/hash verification at the peer, peer paths are
-  allowlisted and rate-limited, handler threads and socket
+  allowlisted and rate-limited by default, handler threads and socket
   inactivity are bounded, hostile field types are refused, and a
   shelf id is derived from its secret and cannot be claimed
   with another secret after an idle prune or relay restart
@@ -106,6 +146,13 @@ metadata/reader extraction — both fixed, with regression tests in
   images are not decoded (CCITT fax scanned pages and
   one-bit image-mask stencils are, under the same caps; a
   stencil's fill colour is not recovered).
+- The standard-library Ed25519 fallback is not constant-time
+  (see Scope); timing side channels against a publishing shelf
+  on that path are not defended.
+- The local reader is not rate-limited and binding it beyond
+  loopback publishes held works to whoever can reach it; it is
+  a personal reader, not a public server. Peer serving's rate
+  limits can likewise be switched off (`--no-rate-limit`).
 - Backups are unencrypted; a backup containing keys is as sensitive
   as the keys. Manifest hashes prove consistency, not authenticity.
 - Record dates are signer-asserted, so rotation cannot stop a
@@ -114,9 +161,12 @@ metadata/reader extraction — both fixed, with regression tests in
 
 ## Reporting a finding
 
-Open an issue on the public repository describing the invariant
-violated and the smallest input that violates it, or — for a finding
-that would put volunteers at risk if published immediately — say so
-in the issue title without the details and wait for a reply before
-posting them. A reproducer against the fuzzer's seed/iteration
-format is especially welcome.
+Follow [SECURITY.md](../SECURITY.md): report privately through
+the maintainers' usual contact channel before publishing
+details, with the invariant violated and the smallest input
+that violates it. No private channel is named in this
+repository, so if you do not already have one, open an issue
+whose title says only that you have a security finding and wait
+for a reply before posting any detail — do not put a working
+reproducer in a public issue first. A reproducer against the
+fuzzer's seed/iteration format is especially welcome.

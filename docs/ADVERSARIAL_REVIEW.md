@@ -4,7 +4,8 @@ A self-review of the v0.1 code, attacking it the way a hostile or
 buggy peer would. Every finding below was reproduced against the
 published code before being fixed; `tests/test_adversarial.py` locks
 each fix in. This is an internal review, not an independent security
-audit — that remains a v1.0 roadmap item.
+audit — that remains a post-1.0 roadmap item (the
+independent review itself; v1.0 is complete software).
 
 ## Findings, fixed in this batch
 

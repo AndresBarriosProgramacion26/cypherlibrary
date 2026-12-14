@@ -1,4 +1,4 @@
-"""Mutation-fuzz the hostile-input parsers; exit 1 on any crash.
+"""Mutation-fuzz the selected hostile-input parsers; exit 1 on any crash.
 
 Deterministic: the same --seed always produces the same mutations, so
 a failure reproduces exactly. See cypherlibrary/fuzzing.py and

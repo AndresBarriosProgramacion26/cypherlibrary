@@ -21,8 +21,8 @@ command and a single-file app (`cypherlibrary.pyz`), a read-only shelf integrity
 backup/restore, safe shelf repair (`repair`), bad-days drills (`drill`), local peer reputation, and self-signed
 `--tls-auto` encrypted serving, starter-commons packages
 (`commons build/verify/adopt`), EPUB/PDF raster images in
-the reader (CCITT fax scanned pages and one-bit image-mask stencils included), a first security-review package slice with a
-deterministic parser fuzzer, EPUB internal links, PDF
+the reader (CCITT fax scanned pages and one-bit image-mask stencils included), a security-review package (reviewer's pass done,
+independent review post-1.0) with a deterministic parser fuzzer, EPUB internal links, PDF
 internal links with the document outline, PDF inline
 images, parallel chunk fetching, and speed-aware chunk
 scheduling, linear-time CCITT two-dimensional fax
@@ -1574,9 +1574,20 @@ whether the world uses it is the next goal, not this one.
   at 256 inputs) of mutants that reached a package line no earlier
   input reached, mutate from the corpus with occasional splicing,
   and report lines reached and corpus size — line coverage of this
-  package only, in-process, still deterministic per seed. Still
-  missing: a reviewer's pass over the package itself — the package
-  existing is not an audit.
+  package only, in-process, still deterministic per seed.
+  Reviewer's pass done (2026-12-14): every invariant and cited
+  test file checked against the code; fixed a fuzz-coverage claim
+  wider than the fuzzer (targets now enumerated, unfuzzed parsers
+  named), scope that omitted the relay, release-archive
+  verification, bulk import, and the non-constant-time Ed25519
+  fallback, rate-limit claims that hid the off switch and the
+  reader's exemption, a reporting process contradicting
+  SECURITY.md, and stale v0.1 labels in SPEC/THREAT_MODEL/
+  ADVERSARIAL_REVIEW. `tests/test_security_review_package.py`
+  now fails when a cited test, module, or fuzz target drifts out
+  of the package. Still missing: the independent review itself
+  (post-1.0) — a self-review pass is not an audit, so this item
+  stays [~].
 
 ## Post-1.0 — A living library
 

@@ -1,8 +1,9 @@
-"""Deterministic mutation fuzzing of the hostile-input parsers.
+"""Deterministic mutation fuzzing of selected hostile-input parsers.
 
-Every byte this software parses from someone else — a catalog bundle,
+The parsers named in ``_BYTE_TARGETS``/``_OBJECT_CLASSES`` below,
+plus bundle import and blocklist parsing — a catalog bundle,
 a starter-commons package, a peer directory, a fetch list, an EPUB or
-PDF a curator was handed, the JSON a peer serves — must end in one of
+PDF a curator was handed — must end in one of
 two ways: accepted after verification, or refused with the parser's
 documented error (a ``ValueError`` subclass) or a counted rejection.
 Any other exception is a crash a hostile file can trigger, and this
@@ -332,10 +333,14 @@ def _fuzz_blocklist(rng: random.Random, iterations: int,
 
 
 def run_fuzz(seed: int = 42, iterations: int = 2000) -> FuzzReport:
-    """Mutate every hostile-input parser ``iterations`` times each.
+    """Mutate each fuzz target ``iterations`` times (bundle import
+    a tenth as often).
 
     Deterministic for a given seed. ``report.ok`` is True when every
-    parser refused garbage only in its documented way.
+    fuzzed parser refused the sampled garbage only in its
+    documented way. Parsers not named as targets here — backup
+    restore, relay, gateway/proxy replies, release verification,
+    HTTP handling — are not fuzzed by this harness.
     """
     rng = random.Random(seed)
     report = FuzzReport(seed=seed, iterations=iterations)

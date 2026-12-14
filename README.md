@@ -177,7 +177,7 @@ catalog bundles, operator policy, EPUB/PDF metadata prefill, bulk
 folder import, fetch lists, in-place EPUB/PDF text reading,
 reachability diagnosis, UPnP/NAT-PMP/PCP port mapping, replication health, curator blocklist with shared signed lists, serving rate limits, full-text search, faceted catalog search, curator key revocation/rotation, signed collection updates, preservation pledges, signed holder statements, SOCKS5 proxy sync/fetch/check, a persistent full-text index, TLS encrypted peer links, an installable command and a single-file app (`cypherlibrary.pyz`, Python 3.10+ standard library only), a read-only shelf integrity audit (`doctor`), full shelf backup/restore, safe shelf repair (`repair`, dry run by default), bad-days drills (`drill`: mass node loss and curator key compromise rehearsed end to end), local peer reputation,
 self-signed `--tls-auto` encrypted serving, and starter-commons
-packages (`commons build/verify/adopt`), EPUB/PDF raster images in the reader (CCITT fax scanned pages included), a first security-review package slice with a deterministic, coverage-guided parser fuzzer, EPUB internal links, and PDF internal links with the document outline done). The core loop — add, catalogue, replicate, survive the
+packages (`commons build/verify/adopt`), EPUB/PDF raster images in the reader (CCITT fax scanned pages included), a security-review package (reviewer's pass done; independent review post-1.0) with a deterministic, coverage-guided parser fuzzer, EPUB internal links, and PDF internal links with the document outline done). The core loop — add, catalogue, replicate, survive the
 origin, verify — works and is tested. A living network of many
 volunteers is the post-1.0 goal; see the [roadmap](ROADMAP.md).
 

@@ -22,7 +22,7 @@ says plainly which is which.
 - **Origin disappearance.** Once replicated, a work no longer needs
   its origin node or its curator to exist. The demo proves this.
 
-## What it does not resist (v0.1, and some of it ever)
+## What it does not resist (some of it ever)
 
 - **Universal deletion.** If every node that pinned a work deletes it
   or goes offline, the work is gone. "Uncensorable" means no single

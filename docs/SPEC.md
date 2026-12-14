@@ -1,6 +1,6 @@
-# CypherLibrary Protocol Spec (v0.1)
+# CypherLibrary Protocol Spec
 
-This document describes what the v0.1 code actually does. Where the
+This document describes what the code actually does. Where the
 design intends more than the code implements, it says so.
 
 ## 1. Works and chunks
