@@ -625,8 +625,11 @@ or never break to the default, as ``hyphens`` inherits
 from a container around the prose; unknown and
 vendor-prefixed values are not read, and ``auto``
 hyphenates only where the browser knows the words'
-language — the reader page states ``en`` and no book
-language is invented for it),
+language — the read page states the work's catalog
+language on the article when every record's claim is
+the same short well-formed tag, normalized; free-text,
+hostile, or disagreeing claims state nothing, and the
+reader's own chrome stays ``en``),
 and a stated CSS ``line-height`` (inline or
 stylesheet class under the same cascade; inherited from the
 html/body or a container, a stated ``normal`` or an ordinary

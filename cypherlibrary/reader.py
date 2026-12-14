@@ -237,8 +237,9 @@ def _emphasized_html(escaped: str, emphasis: object) -> str:
     # reaches the page. Extraction states at most one; a
     # hand-built run carrying both gets the first here.
     # ``hyphens: auto`` hyphenates only where the browser
-    # knows the words' language; the page states ``en``
-    # and no book language is invented for it.
+    # knows the words' language; the read page states the
+    # work's catalog language on the article when the records
+    # agree on a usable tag (see ``_work_language``).
     for word, shown in (("hyphens-auto", "auto"),
                         ("hyphens-none", "none")):
         if word in kinds:
@@ -584,6 +585,54 @@ def _page(title: str, body: str) -> bytes:
     ).encode("utf-8")
 
 
+_LANG_TAG = re.compile(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*")
+
+
+def _language_tag(value: object) -> str | None:
+    """A catalog language as a browser-usable language tag, or None.
+
+    The catalog field is free text a curator typed ("pt", "pt-BR",
+    "Portuguese", or hostile markup). Only a short well-formed tag
+    (primary subtag plus alphanumeric subtags) is ever stated on a
+    page, normalized the usual way (``PT-br`` -> ``pt-BR``,
+    ``zh-hans`` -> ``zh-Hans``); anything else states nothing, so
+    no catalog text can ride into an attribute.
+    """
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    if len(value) > 35 or not _LANG_TAG.fullmatch(value):
+        return None
+    parts = value.split("-")
+    out = [parts[0].lower()]
+    for part in parts[1:]:
+        if len(part) == 4 and part.isalpha():
+            out.append(part.title())  # script subtag
+        elif len(part) == 2 and part.isalpha():
+            out.append(part.upper())  # region subtag
+        else:
+            out.append(part.lower())
+    return "-".join(out)
+
+
+def _work_language(records: list) -> str | None:
+    """The one language every usable catalog claim agrees on.
+
+    Records for a work come from different curators; when their
+    stated tags disagree the reader states none rather than pick
+    a winner, and a free-text claim ("Portuguese") is not a tag a
+    browser can hyphenate or pronounce by, so it states nothing.
+    """
+    tags = {_language_tag(r.language) for r in records}
+    tags.discard(None)
+    return tags.pop() if len(tags) == 1 else None
+
+
+def _lang_attr(records: list) -> str:
+    tag = _work_language(records)
+    return f' lang="{tag}"' if tag else ""
+
+
 def _search_form(
     query: str = "", full_text: bool = False,
     filters: SearchFilters | None = None,
@@ -907,7 +956,7 @@ class Reader:
             return None
         held = self.node.has_work(work_id)
         title = records[0].title if records else work_id
-        parts = [f"<h1>{_esc(title)}</h1>"]
+        parts = [f"<h1{_lang_attr(records)}>{_esc(title)}</h1>"]
         if held:
             readable = any(r.format in _READABLE_FORMATS for r in records)
             if readable:
@@ -968,8 +1017,9 @@ class Reader:
         except (KeyError, IntegrityError):
             return None
         title = records[0].title
+        lang = _lang_attr(records)
         header = (
-            f"<h1>{_esc(title)}</h1>"
+            f"<h1{lang}>{_esc(title)}</h1>"
             f"<p class=\"meta\"><a href=\"/work/{quote(work_id)}\">About this work</a> · "
             f"<a href=\"/download/{quote(work_id)}\">Download verified copy</a></p>"
         )
@@ -977,14 +1027,14 @@ class Reader:
             work_id, return_to="read"
         )
         if any(r.format == "epub" for r in records):
-            return _page(title, header + self._epub_body(data, work_id) + footer)
+            return _page(title, header + f"<article{lang}>" + self._epub_body(data, work_id) + "</article>" + footer)
         if any(r.format == "pdf" for r in records):
-            return _page(title, header + self._pdf_body(data, work_id) + footer)
+            return _page(title, header + f"<article{lang}>" + self._pdf_body(data, work_id) + "</article>" + footer)
         text = data.decode("utf-8", errors="replace")
         truncated = len(text) > MAX_READ_CHARS
         body = (
             header
-            + f"<pre>{_esc(text[:MAX_READ_CHARS])}</pre>"
+            + f"<article{lang}><pre>{_esc(text[:MAX_READ_CHARS])}</pre></article>"
             + ("<p class=\"meta\">Shown in part; download for the full verified text.</p>"
                if truncated else "")
             + footer

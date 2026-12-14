@@ -44,7 +44,10 @@ part title apart from what precedes it, a heading
 set condensed or expanded at that width, and
 justified prose hyphenating where the book states
 ``hyphens: auto`` while a heading or URL it states
-``hyphens: none`` for never breaks).
+``hyphens: none`` for never breaks, and the read page
+stating the work's catalog language — when the records
+agree on a usable tag — so hyphenation and screen
+readers know the words' language).
 
 ## v0.1 — The seed (done; ~20% of the way to software v1.0)
 
