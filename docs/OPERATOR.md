@@ -491,8 +491,13 @@ will keep saying *incomplete* until it does.
   dials out, and prints the `<relay>/s/<shelf-id>` address to
   announce. The relay sees the catalog and chunks it carries and
   can withhold them, but cannot forge them — signatures and
-  hashes verify at the syncing peer as usual. It is not
-  anonymity: the relay knows the shelf's address. Announce only an address that
+  hashes verify at the syncing peer as usual. The shelf id is
+  derived from the shelf's secret (owner-only in `relay.json`),
+  so another token holder cannot claim your announced address
+  after the relay prunes your shelf or restarts; an identity
+  created before that derivation moves once to the derived id on
+  first load — re-announce the printed address after upgrading.
+  It is not anonymity: the relay knows the shelf's address. Announce only an address that
   actually answers — and check before you announce:
 
   ```bash

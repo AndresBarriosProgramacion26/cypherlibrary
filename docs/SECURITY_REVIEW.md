@@ -97,7 +97,9 @@ metadata/reader extraction — both fixed, with regression tests in
   fail signature/hash verification at the peer, peer paths are
   allowlisted and rate-limited, handler threads and socket
   inactivity are bounded, hostile field types are refused, and a
-  shelf id re-registers only with its secret (atomically written,
+  shelf id is derived from its secret and cannot be claimed
+  with another secret after an idle prune or relay restart
+  (atomically written,
   owner-only `relay.json`).
 - The reader extracts EPUB/PDF text and raster images under caps;
   it is not a layout engine, and PDF JPEG 2000/JBIG2

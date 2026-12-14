@@ -562,3 +562,22 @@ audit — that remains a v1.0 roadmap item.
   Remaining: verify still holds the archive and its accepted members
   in memory, bounded by the caps; the checksum remains unsigned
   until the operator signing step.
+
+- **A relayed shelf id could be stolen after the idle prune.**
+  Reproduced: the shelf id was random and the relay remembered its
+  secret only while the shelf stayed registered, so after 180 idle
+  seconds (or a relay restart, which forgets every shelf) anyone
+  holding the shared registration token could re-register a known
+  shelf id with their own secret and take over the address peers
+  already knew — the docs claimed the opposite. Fix: the shelf id
+  is now derived from the secret (first 128 bits of a
+  domain-separated SHA-256) and registration refuses an id that
+  does not derive from the secret presented, so claiming an
+  announced address needs a preimage, with no tombstone state for
+  the relay to keep. A pre-derivation identity keeps its secret
+  and moves once to the derived id on first load (persisted
+  atomically, other relays untouched); the printed address changes
+  and must be re-announced. Remaining: the registration token is
+  still shared among carried shelves, so a token holder can
+  register their own shelves up to the cap; the relay still sees
+  and can withhold what it carries.

@@ -218,7 +218,10 @@ says plainly which is which.
   own view) and can withhold, delay, or drop answers, but forged
   answers fail signature/hash verification at the syncing peer.
   Registration requires the operator's token, so the relay is not
-  an open proxy; a shelf id re-registers only with its secret
+  an open proxy; a shelf id is derived from its secret, so
+  claiming an announced id with another secret is refused even
+  after the relay prunes the shelf or restarts (the relay keeps
+  no tombstones — the id itself proves the claim)
   (owner-only in `relay.json`, never in a backup), peer paths are
   allowlisted to the five read-only shelf paths, and shelves,
   queues, answer sizes, and per-client rates are capped at the

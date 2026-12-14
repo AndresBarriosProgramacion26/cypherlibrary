@@ -19,11 +19,12 @@ from cypherlibrary.relay import (
     RelayError,
     load_or_create_relay_identity,
     make_relay_server,
+    shelf_id_for_secret,
 )
 
 TOKEN = "operator-token"
-SHELF = "a" * 32
 SECRET = "s" * 40
+SHELF = shelf_id_for_secret(SECRET)
 
 
 def test_hostile_field_types_are_refused_not_crashed():
@@ -62,7 +63,7 @@ def test_non_ascii_operator_token_still_works():
     relay = Relay("tökén-ç")
     relay.register("tökén-ç", SHELF, SECRET)
     with pytest.raises(RelayError):
-        relay.register("tökén-x", "b" * 32, SECRET)
+        relay.register("tökén-x", shelf_id_for_secret("u" * 40), "u" * 40)
 
 
 @pytest.fixture()
@@ -104,7 +105,12 @@ def test_hostile_json_over_http_gets_400_not_a_dropped_handler(relay_server):
                   "body_b64": "eA=="}, token=SECRET) == 400
     # The relay is still answering afterwards.
     assert _post(f"{url}/relay/register",
-                 {"shelf_id": "b" * 32, "secret": SECRET}) == 200
+                 {"shelf_id": shelf_id_for_secret("u" * 40),
+                  "secret": "u" * 40}) == 200
+    # An id that does not derive from the presented secret is
+    # refused even with the operator token.
+    assert _post(f"{url}/relay/register",
+                 {"shelf_id": "b" * 32, "secret": SECRET}) == 400
 
 
 def test_handler_threads_are_bounded(relay_server):

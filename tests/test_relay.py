@@ -19,6 +19,7 @@ from cypherlibrary.relay import (
     RelayError,
     load_or_create_relay_identity,
     make_relay_server,
+    shelf_id_for_secret,
 )
 
 DATA = b"A relayed document, copied many times over. " * 40
@@ -84,7 +85,7 @@ def test_registration_needs_the_operator_token(relay_url, tmp_path):
 
 def test_shelf_id_cannot_be_stolen_with_another_secret():
     relay = Relay(TOKEN)
-    shelf_id = "a" * 32
+    shelf_id = shelf_id_for_secret("s" * 40)
     relay.register(TOKEN, shelf_id, "s" * 40)
     relay.register(TOKEN, shelf_id, "s" * 40)  # same secret: fine
     with pytest.raises(RelayError):
@@ -95,20 +96,22 @@ def test_shelf_id_cannot_be_stolen_with_another_secret():
 
 def test_peer_paths_are_allowlisted():
     relay = Relay(TOKEN, peer_wait=0.1, poll_wait=0.1)
-    relay.register(TOKEN, "b" * 32, "s" * 40)
+    shelf_id = shelf_id_for_secret("s" * 40)
+    relay.register(TOKEN, shelf_id, "s" * 40)
     for path in ("/admin", "/chunk/../catalog", "/catalog?x=1",
-                 "/chunk/not-hex", "/relay/poll/" + "b" * 32):
+                 "/chunk/not-hex", "/relay/poll/" + shelf_id):
         with pytest.raises(RelayError):
-            relay.peer_request("b" * 32, path)
+            relay.peer_request(shelf_id, path)
     with pytest.raises(RelayError):
         relay.peer_request("c" * 32, "/catalog")  # unknown shelf
 
 
 def test_unanswered_shelf_fails_honestly_not_fabricated():
     relay = Relay(TOKEN, peer_wait=0.2, poll_wait=0.1)
-    relay.register(TOKEN, "d" * 32, "s" * 40)
+    shelf_id = shelf_id_for_secret("s" * 40)
+    relay.register(TOKEN, shelf_id, "s" * 40)
     with pytest.raises(RelayError, match="did not answer"):
-        relay.peer_request("d" * 32, "/catalog")
+        relay.peer_request(shelf_id, "/catalog")
 
 
 def test_identity_is_stable_owner_only_and_per_relay(tmp_path):

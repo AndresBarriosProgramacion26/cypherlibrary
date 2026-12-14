@@ -123,7 +123,9 @@ that a work they care about has enough copies. Those are the product.
   relay sees what it carries and can withhold it, but cannot
   forge it; peer paths are allowlisted to the five read-only
   shelf paths and rate-limited at the relay and the shelf, a
-  shelf id re-registers only with its secret (kept owner-only
+  shelf id is derived from its secret, so it cannot be claimed
+  with another secret even after the relay prunes or restarts
+  (secret kept owner-only
   in `relay.json`, never in a backup), and queues/shelves/
   answers are capped. Hardened (2026-12-13): handler threads and
   socket inactivity bounded (excess requests get 503), hostile

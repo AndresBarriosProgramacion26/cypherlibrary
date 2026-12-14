@@ -47,6 +47,7 @@ from cypherlibrary.relay import (
     _request,
     load_or_create_relay_identity,
     make_relay_server,
+    shelf_id_for_secret,
 )
 from cypherlibrary.statefile import (
     MAX_JSON_DEPTH,
@@ -302,7 +303,7 @@ def test_relay_request_body_nested_json_gets_a_400():
             assert refused.value.code == 400
             assert b"not JSON" in refused.value.read()
         # The relay is unharmed: an honest registration still works.
-        relay.register("operator-token", "b" * 32, "s" * 40)
+        relay.register("operator-token", shelf_id_for_secret("s" * 40), "s" * 40)
     finally:
         server.shutdown()
         server.server_close()

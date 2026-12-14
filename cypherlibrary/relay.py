@@ -31,8 +31,15 @@ five read-only shelf paths and rate-limited per client address at
 the relay, handler threads and socket inactivity are bounded so a
 flood or slow-loris clients cannot pin the relay, hostile field
 types are refused rather than crashed on, and the shelf applies
-its own rate limiter before answering. A shelf id can be re-registered only with its secret, so
-another shelf cannot steal a relayed address peers already know.
+its own rate limiter before answering. A shelf id is derived from
+its secret (the first 128 bits of a domain-separated SHA-256), and
+registration refuses an id that does not match the secret presented,
+so another shelf cannot steal a relayed address peers already know
+— not while it is live, not after the relay prunes it for idleness,
+and not after the relay restarts and forgets every shelf: claiming
+the id means presenting a secret that hashes to it. Identities
+minted before ids were derived move once, on first load, to the id
+their existing secret derives; re-announce the printed address.
 Nothing here is anonymity: the relay knows the shelf's address, and
 peers know the relay's. Hole punching (no carrier at all) is still
 missing; a relay is the reachable friend, not magic.
@@ -101,6 +108,17 @@ def _secret_hash(secret: str) -> str:
     return hashlib.sha256(secret.encode("utf-8")).hexdigest()
 
 
+def shelf_id_for_secret(secret: str) -> str:
+    """The shelf id a secret claims: 128 bits of a domain-separated
+    hash of the secret. The relay keeps no memory of pruned or
+    pre-restart shelves, so the id itself must prove the claim —
+    anyone who knows only the id (it is in the announced address)
+    would need a preimage to register it with another secret."""
+    return hashlib.sha256(
+        b"cypherlibrary-relay-shelf\0" + secret.encode("utf-8")
+    ).hexdigest()[:32]
+
+
 class _Pending:
     __slots__ = ("request_id", "path", "event", "status", "body",
                  "retry_after")
@@ -166,6 +184,9 @@ class Relay:
             raise RelayError("shelf id must be 32 hex characters")
         if not isinstance(secret, str) or len(secret) < 32:
             raise RelayError("shelf secret too short")
+        if not hmac.compare_digest(
+                shelf_id, shelf_id_for_secret(secret)):
+            raise RelayError("shelf id does not match its secret")
         with self._lock:
             self._prune()
             shelf = self._shelves.get(shelf_id)
@@ -435,15 +456,34 @@ def load_or_create_relay_identity(data_dir: Path, relay_url: str):
             except OSError as error:
                 raise RelayError(
                     f"relay.json permissions cannot be tightened: {error}")
-            return entry["shelf_id"], entry["secret"]
-    shelf_id, secret = secrets.token_hex(16), secrets.token_hex(32)
+            derived = shelf_id_for_secret(entry["secret"])
+            if entry["shelf_id"] == derived:
+                return entry["shelf_id"], entry["secret"]
+            # A pre-derivation identity: its random id could be
+            # claimed by anyone with the registration token once
+            # the relay pruned or forgot it. Keep the secret, move
+            # once to the id it derives, and persist that move;
+            # the printed peer address changes and must be
+            # re-announced. Other relays' entries are untouched.
+            identities[origin] = {"shelf_id": derived,
+                                  "secret": entry["secret"]}
+            _write_relay_identities(Path(data_dir), path, identities)
+            return derived, entry["secret"]
+    secret = secrets.token_hex(32)
+    shelf_id = shelf_id_for_secret(secret)
     identities[origin] = {"shelf_id": shelf_id, "secret": secret}
-    Path(data_dir).mkdir(parents=True, exist_ok=True)
+    _write_relay_identities(Path(data_dir), path, identities)
+    return shelf_id, secret
+
+
+def _write_relay_identities(data_dir: Path, path: Path,
+                            identities: dict) -> None:
+    data_dir.mkdir(parents=True, exist_ok=True)
     # Write-then-replace, owner-only from the first byte: truncating
     # relay.json in place would lose every relay identity (and the
     # addresses peers know) to a crash mid-write.
     fd, temporary = tempfile.mkstemp(
-        dir=Path(data_dir), prefix=".relay-", suffix=".tmp")
+        dir=data_dir, prefix=".relay-", suffix=".tmp")
     try:
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -458,7 +498,6 @@ def load_or_create_relay_identity(data_dir: Path, relay_url: str):
             pass
         raise
     os.chmod(path, 0o600)
-    return shelf_id, secret
 
 
 def _request(url, token, payload=None, timeout=35.0):
