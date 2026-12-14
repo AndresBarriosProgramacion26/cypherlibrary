@@ -506,7 +506,7 @@ says plainly which is which.
   ``tab-size``/``caption-side``/
   ``empty-cells``/``border-collapse``/
   ``table-layout``/``border-spacing``/
-  ``letter-spacing``/
+  ``list-style-position``/``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
   ``font-family``/
@@ -574,7 +574,9 @@ says plainly which is which.
   ``empty-cells:<value>``,
   ``border-collapse:<value>``,
   ``table-layout:<value>``,
-  ``border-spacing:<value>``, ``lang:<tag>``}
+  ``border-spacing:<value>``,
+  ``list-style-position:<value>``,
+  ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -1113,6 +1115,30 @@ says plainly which is which.
   value rides on the run's span, so it does not
   space the rebuilt table's cells in the current
   layout; no spacing is invented),
+  and ``list-style-position`` declarations
+  reduced to the one allowlisted keyword
+  ``inside`` — the marker flowing with the
+  item's text — however the book cased it
+  (``outside`` — the initial value, a stated
+  ``initial`` stating the same — riding
+  unstated as the reset and a stated
+  ``inside`` riding as stated over
+  inheritance, ``inherit``/``unset`` stating
+  nothing and keeping the enclosing value; a
+  keyword beside another, a keyword twice,
+  ``revert``, quoted and functional values,
+  the ``list-style`` shorthand, and
+  vendor-prefixed spellings not read, an
+  unread value stating nothing while the words
+  beside it still show; the reader
+  re-validates the value and emits only the
+  one fixed ``list-style-position:inside``
+  declaration, so a forged marker value never
+  reaches the page; this reader rebuilds lists
+  in its own markup and the carried value
+  rides on the run's span, so it may not move
+  the rebuilt marker in the current layout; no
+  marker is invented),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and

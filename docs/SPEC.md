@@ -1376,6 +1376,36 @@ spacing has no effect, and the carried value
 rides on the run's span, so it does not space
 the rebuilt table's cells in the current layout;
 no spacing is invented),
+and a stated CSS ``list-style-position``
+(inline or stylesheet class under the same
+cascade; where a list item's marker sits —
+``inside`` flowing with the item's text,
+``outside`` hanging beside it — only that one
+allowlisted keyword read — carried as
+``list-style-position:<value>`` on the run,
+links, table cells, and list items included,
+shown as the one fixed
+``list-style-position:inside`` declaration, no
+CSS text from the book kept; carried from a
+container around the prose until a nested
+element states its own and restored after it,
+a stated ``outside`` — the initial value, a
+stated ``initial`` stating the same — riding
+unstated as the reset back to the hanging
+marker and a stated ``inside`` riding as
+stated over inheritance, while
+``inherit``/``unset`` state nothing and keep
+the enclosing value; a keyword beside
+another, a keyword twice, ``revert``, quoted
+and functional values, the ``list-style``
+shorthand, and vendor-prefixed spellings are
+not read — an unread value states nothing
+while the words beside it still show with the
+value already carried; this reader rebuilds
+lists in its own markup and the carried value
+rides on the run's span, so it may not move
+the rebuilt marker in the current layout; no
+marker is invented),
 and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over

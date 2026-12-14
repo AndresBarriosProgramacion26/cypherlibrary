@@ -1158,7 +1158,29 @@ that a work they care about has enough copies. Those are the product.
   effect, and the carried value rides on the
   run's span, so it does not space the rebuilt
   table's cells in the current layout; no
-  spacing is invented. A
+  spacing is invented.
+  A stated CSS ``list-style-position`` (where a
+  list item's marker sits — ``inside`` flowing
+  with the item's text, ``outside`` hanging
+  beside it; only that one allowlisted keyword
+  read; inline or stylesheet class, same
+  cascade; ``outside`` is the initial value and
+  rides unstated, stating it — or ``initial``
+  — only resetting an inherited value, while
+  ``inherit``/``unset`` state nothing and keep
+  the enclosing value, as the property
+  inherits; a keyword beside another, a keyword
+  twice, ``revert``, quoted or functional
+  values, and the ``list-style`` shorthand not
+  read) is shown the same way, as one
+  ``list-style-position:<value>`` entry on the
+  run and the one fixed
+  ``list-style-position:inside`` declaration —
+  this reader rebuilds lists in its own markup
+  and the carried value rides on the run's
+  span, so it may not move the rebuilt marker
+  in the current layout; no marker is
+  invented. A
   stated CSS ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off

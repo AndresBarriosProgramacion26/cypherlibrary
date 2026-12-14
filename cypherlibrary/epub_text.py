@@ -602,7 +602,17 @@ class EpubEmphasis:
     canonical bounded lengths; ``0`` is the
     initial value and rides unstated,
     stating it only resetting an inherited
-    value),
+    value), one
+    ``list-style-position:<value>`` entry for
+    a stated CSS ``list-style-position``
+    (where the book places a list item's
+    marker — ``inside`` flowing with the
+    item's text, ``outside`` hanging beside
+    it — kept only as that one allowlisted
+    keyword; ``outside`` is the initial
+    value and rides unstated, stating it
+    only resetting an inherited value; the
+    ``list-style`` shorthand is not read),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -657,9 +667,10 @@ class EpubEmphasis:
     allowlisted caption-side setting, the one
     allowlisted empty-cells setting, the one
     allowlisted border-collapse setting, the
-    one allowlisted table-layout setting, and
-    the one canonical bounded border-spacing
-    setting can ride
+    one allowlisted table-layout setting, the
+    one canonical bounded border-spacing
+    setting, and the one allowlisted
+    list-style-position setting can ride
     here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -1180,6 +1191,34 @@ def _segment_text(segment) -> str:
 # does not space the rebuilt table's cells
 # in the current layout; elsewhere it
 # changes nothing shown;
+# and a stated CSS ``list-style-position``
+# (where a list item's marker sits) as one
+# ``list-style-position:<value>`` entry
+# carrying only the allowlisted keyword
+# ``inside`` — the marker flowing with the
+# item's text — ``outside``, the hanging
+# marker, being the initial value, so it
+# rides as no entry at all and is read only
+# as the reset that takes an enclosing value
+# away, a stated ``initial`` stating that
+# same ``outside`` again, as
+# ``list-style-position`` inherits;
+# ``inherit``/``unset`` state nothing and
+# keep the enclosing value, and a keyword
+# beside another, a keyword twice,
+# ``revert``, quoted or functional values
+# (``var()``, ``calc()``, ``url()``), the
+# ``list-style`` shorthand, and
+# vendor-prefixed spellings are not read: an
+# unread value states nothing, so the words
+# beside it still show with the value already
+# carried. The value only positions a marker
+# the book itself states — no marker is
+# invented — and this reader rebuilds lists
+# in its own markup, the carried value riding
+# on the run's span, so it may not move the
+# rebuilt marker in the current layout;
+# elsewhere it changes nothing shown;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -2820,6 +2859,21 @@ def _clean_emphasis(emphasis) -> frozenset:
         cleaned = cleaned | {
             f"{_BORDER_SPACING_PREFIX}"
             f"{border_spacing}"}
+    # At most one stated list-style-position
+    # setting rides a run, as its canonical
+    # ``list-style-position:<value>`` entry; a
+    # hand-built set carrying several or an
+    # unusable setting keeps only the first
+    # usable one, so nothing else can ride
+    # along. The initial ``outside`` rides as
+    # no entry at all.
+    list_style_position = (
+        _stated_list_style_position(
+            frozenset(emphasis)))
+    if list_style_position:
+        cleaned = cleaned | {
+            f"{_LIST_STYLE_POSITION_PREFIX}"
+            f"{list_style_position}"}
     return cleaned
 
 
@@ -2870,6 +2924,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   border_collapse: str = "",
                   table_layout: str = "",
                   border_spacing: str = "",
+                  list_style_position: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -3041,6 +3096,14 @@ def _emphasis_for(tag: str, current: frozenset,
     the initial value, ``initial`` stating
     the same — takes the spacing away again,
     as ``border-spacing`` inherits), and a
+    stated CSS ``list-style-position`` the
+    same way (``inside`` sets a list item's
+    marker flowing with its text as stated,
+    replacing any enclosing value;
+    ``outside`` — the initial value,
+    ``initial`` stating the same — hangs the
+    marker beside the text again, as
+    ``list-style-position`` inherits), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -3193,6 +3256,9 @@ def _emphasis_for(tag: str, current: frozenset,
     ``border_spacing`` is "" or one or two
     canonical bounded lengths (``0`` the
     stated reset, riding as no entry),
+    ``list_style_position`` is "", "outside",
+    or "inside" (``outside`` the stated
+    reset, riding as no entry),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -3330,6 +3396,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if border_spacing:
         result = _with_border_spacing(
             result, border_spacing)
+    if list_style_position:
+        result = _with_list_style_position(
+            result, list_style_position)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -3412,8 +3481,9 @@ def _list_int(value) -> int | None:
 # in the text point at "point (b)" — so the marker style survives,
 # reduced to one of these words whether stated by the older
 # ``type`` attribute or by CSS ``list-style-type`` (inline or
-# stylesheet). Marker images, positions, and custom counter styles
-# are not read.
+# stylesheet). Marker images and custom counter styles
+# are not read; a stated ``list-style-position`` rides the
+# run instead (see ``_LIST_STYLE_POSITION_VALUES``).
 _LIST_STYLES = {
     "decimal", "decimal-leading-zero", "lower-alpha", "upper-alpha",
     "lower-roman", "upper-roman", "disc", "circle", "square", "none",
@@ -4790,6 +4860,37 @@ _BORDER_SPACING_VALUE = re.compile(
 _BORDER_SPACING_BOUNDS = {
     None: 0.0, "px": 512.0, "em": 32.0,
     "rem": 32.0, "ch": 64.0}
+# The only list-style-position value a run
+# may carry: where a list item's marker sits,
+# inline or by class, on the list, an item, a
+# container, or an inline span, a nested
+# passage stating its own the same way, as
+# ``list-style-position`` inherits. Only
+# ``inside`` and ``outside`` are read — the
+# values the CSS list model states.
+# ``outside`` is the initial value, so it
+# rides as no entry at all — it is read only
+# as the reset that takes an enclosing value
+# away, a stated ``initial`` stating that
+# same ``outside`` again. ``inherit``/
+# ``unset`` state nothing (the enclosing
+# value is kept, as the property inherits),
+# and a keyword beside another, a keyword
+# twice, ``revert``, quoted or functional
+# values (``var()``, ``calc()``, ``url()``),
+# the ``list-style`` shorthand, and
+# vendor-prefixed spellings are not read: an
+# unread value states nothing, so the words
+# beside it still show with the value
+# already carried. The value only positions
+# a marker the book itself states — no
+# marker is invented — and this reader
+# rebuilds lists in its own markup, the
+# carried value riding on the run's span, so
+# it may not move the rebuilt marker in the
+# current layout (documented limit).
+_LIST_STYLE_POSITION_VALUES = {"outside", "inside"}
+_LIST_STYLE_POSITION_PREFIX = "list-style-position:"
 
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
@@ -5448,6 +5549,31 @@ def normalize_border_spacing(value: object) -> str:
     if all(length == "0" for length in lengths):
         return "0"
     return " ".join(lengths)
+
+
+def normalize_list_style_position(value: object) -> str:
+    """One stated list-style-position value
+    reduced to its canonical form —
+    ``outside`` (the initial value, which a
+    stated ``initial`` also states) or
+    ``inside``, lowercase however the book
+    cased it — or "" when it states nothing
+    this reader honours (``inherit``/
+    ``unset`` included). The reader shares
+    this re-check before emitting a value, so
+    a hand-built run can only ever produce an
+    allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["initial"]:
+        return "outside"
+    if len(words) == 1:
+        return (words[0]
+                if words[0]
+                in _LIST_STYLE_POSITION_VALUES
+                else "")
+    return ""
 
 
 def _text_wrap_shorthand_pair(value: str) -> tuple:
@@ -6693,6 +6819,57 @@ def _with_border_spacing(
             f"{_BORDER_SPACING_PREFIX}{reduced}"}
     return result
 
+
+def _stated_list_style_position(
+        emphasis: frozenset) -> str:
+    """The list-style-position value an
+    emphasis set carries, or "". Extraction
+    states at most one; a hand-built set
+    carrying several or an unusable value
+    keeps only the first usable one in sorted
+    order, re-checked here so only an
+    allowlisted value can ride. The initial
+    ``outside`` is no value at all here: it
+    rides unstated."""
+    values = sorted(
+        value for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(
+            _LIST_STYLE_POSITION_PREFIX)
+        for value in [
+            normalize_list_style_position(
+                entry[
+                    len(_LIST_STYLE_POSITION_PREFIX):])]
+        if value and value != "outside")
+    return values[0] if values else ""
+
+
+def _with_list_style_position(
+        emphasis: frozenset, value: str) -> frozenset:
+    """``emphasis`` with its
+    list-style-position value replaced by a
+    stated one ("" keeps the carried value,
+    until a nested element states its own —
+    ``outside``, the initial value a stated
+    ``initial`` also states, the stated reset
+    back to the hanging marker, riding as no
+    entry, and ``inside`` riding as stated,
+    so an item stated back to ``outside``
+    inside a list stated ``inside`` keeps its
+    own hanging marker)."""
+    reduced = normalize_list_style_position(value)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _LIST_STYLE_POSITION_PREFIX)))
+    if reduced != "outside":
+        result = result | {
+            f"{_LIST_STYLE_POSITION_PREFIX}{reduced}"}
+    return result
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -7434,7 +7611,7 @@ class _CssAlignRule:
     ``tab-size``, ``caption-side``,
     ``empty-cells``, ``border-collapse``,
     ``table-layout``, ``border-spacing``,
-    ``letter-spacing``,
+    ``list-style-position``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
     ``hyphens``, ``overflow-wrap`` (the legacy
@@ -7617,8 +7794,9 @@ def _parse_css_rules(text: str, order: int) -> list:
         # colour, underline-offset, underline-position,
         # ruby-position, ruby-align, tab-size,
         # caption-side, empty-cells,
-        # border-collapse, table-layout, and
-        # border-spacing longhands likewise:
+        # border-collapse, table-layout,
+        # border-spacing, and
+        # list-style-position longhands likewise:
         # their values are not single
         # allowlisted words (``initial`` states
         # the initial position, alignment, size,
@@ -7665,7 +7843,9 @@ def _parse_css_rules(text: str, order: int) -> list:
                 ("table-layout",
                  normalize_table_layout),
                 ("border-spacing",
-                 normalize_border_spacing)):
+                 normalize_border_spacing),
+                ("list-style-position",
+                 normalize_list_style_position)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
@@ -9470,6 +9650,28 @@ def _border_spacing(
     return _cascaded_decoration(
         style, "border-spacing",
         normalize_border_spacing, rules, tag,
+        class_attr, element_id)
+
+
+def _list_style_position(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``list-style-position``, reduced to
+    "outside", "inside", or "" when it states
+    none this reader honours, under the same
+    cascade as alignment. ``outside`` (and
+    ``initial``, the same value) is stated,
+    not absent: it is the reset, replacing an
+    ``inside`` an enclosing element stated,
+    as ``list-style-position`` inherits;
+    ``inherit``/``unset`` state nothing, so
+    the enclosing value is kept."""
+    return _cascaded_decoration(
+        style, "list-style-position",
+        normalize_list_style_position, rules, tag,
         class_attr, element_id)
 
 def _stated_spacing(prop: str, style: str | None,
@@ -12569,6 +12771,9 @@ def _inline_flow(
         border_spacing=_border_spacing(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        list_style_position=_list_style_position(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -12774,6 +12979,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             border_spacing=_border_spacing(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            list_style_position=_list_style_position(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -12876,8 +13084,9 @@ def _row_cells_xml(tr, images: list,
     # setting, a stated caption-side setting, a
     # stated empty-cells setting, a stated
     # border-collapse setting, a stated
-    # table-layout setting, and a stated
-    # border-spacing setting likewise.
+    # table-layout setting, a stated
+    # border-spacing setting, and a stated
+    # list-style-position setting likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -12948,6 +13157,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_border_spacing(
         emphasis, _border_spacing(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_list_style_position(
+        emphasis, _list_style_position(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -13109,7 +13322,8 @@ def _table_parts_xml(table,
         # setting, ruby-align setting, tab-size
         # setting, caption-side setting,
         # empty-cells setting, border-collapse
-        # setting, or border-spacing setting)
+        # setting, border-spacing setting, or
+        # list-style-position setting)
         # on the
         # table, a section, or a wrapper is inherited
         # by the rows and cells inside it, as in a
@@ -13191,6 +13405,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_border_spacing(
             current, _border_spacing(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_list_style_position(
+            current, _list_style_position(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -13764,6 +13982,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             border_spacing=_border_spacing(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            list_style_position=_list_style_position(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -15531,7 +15752,10 @@ class _TextHTMLParser(HTMLParser):
         tablelayout-auto the reset), a stated
         border-spacing likewise
         (borderspacing-<value>,
-        borderspacing-0 the reset), and a
+        borderspacing-0 the reset), a stated
+        list-style-position likewise
+        (liststylepos-<value>,
+        liststylepos-outside the reset), and a
         stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -15632,6 +15856,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("borderspacing-"):
                 result = _with_border_spacing(
                     result, kind[14:])
+            elif kind.startswith("liststylepos-"):
+                result = _with_list_style_position(
+                    result, kind[13:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -15902,6 +16129,14 @@ class _TextHTMLParser(HTMLParser):
             self._emphasis_stack.append(
                 (tag,
                  f"borderspacing-{border_spacing}"))
+        list_style_position = _list_style_position(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if list_style_position:
+            self._emphasis_stack.append(
+                (tag,
+                 "liststylepos-"
+                 f"{list_style_position}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

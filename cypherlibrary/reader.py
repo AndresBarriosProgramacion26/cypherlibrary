@@ -95,6 +95,7 @@ from .epub_text import (
     normalize_empty_cells,
     normalize_border_collapse,
     normalize_border_spacing,
+    normalize_list_style_position,
     normalize_table_layout,
     normalize_tab_size,
     normalize_text_color,
@@ -345,7 +346,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     and at most one
     ``border-spacing:<value>`` entry whose
     value re-validates as canonical and
-    bounded;
+    bounded, and at most one
+    ``list-style-position:<value>`` entry
+    whose value re-validates as allowlisted;
     this checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -1502,6 +1505,45 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="border-spacing: '
             f'{border_spacing_settings[0]}">'
+            f'{escaped}</span>')
+    # A stated list-style-position value is
+    # shown the same way, as the one fixed
+    # ``list-style-position:inside``
+    # declaration — the only value that can
+    # ride — composing with every other
+    # stated setting as the book stated them.
+    # Extraction states at most one; a
+    # hand-built run carrying several gets the
+    # first usable one in sorted order,
+    # re-validated here to the allowlisted
+    # value however it was cased — a multiple
+    # or hostile kind is never emitted;
+    # ``outside`` is the initial value and
+    # needs no declaration, so a forged
+    # ``outside``/``initial`` marker emits
+    # nothing either, and no CSS text from the
+    # book reaches the page. It only positions
+    # a marker the book states; this reader
+    # rebuilds lists in its own markup and the
+    # declaration rides on the run's span, so
+    # it may not move the rebuilt marker in
+    # the current layout.
+    list_style_position_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("list-style-position:")
+        for setting in [
+            normalize_list_style_position(
+                entry[len("list-style-position:"):])]
+        if setting and setting != "outside")
+    if list_style_position_settings:
+        escaped = (
+            '<span style="list-style-position:inside">'
             f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
