@@ -457,30 +457,35 @@ class _RateLimitGate:
             yield
 
 class _RecordsByWork(dict):
-    """The catalog dict, keeping work/edition indexes current.
+    """The catalog dict, keeping work/edition/curator indexes current.
 
     ``records_for`` and ``editions_of`` are asked on every reader
     work page; scanning the whole catalog for each made a page cost
     linear time in catalog size (200 single-work lookups over
     50,000 records took ~1.8 s), so a large shelf's reader slowed
     with every record it replicated even though the page shows one
-    work. The indexes are maintained on every mutation route the
-    codebase uses -- assignment, deletion, ``pop``, ``clear``,
-    ``update``, ``setdefault``, ``|=`` -- because bundle import and
-    the starter shelf write ``node.records`` directly, not through
-    a Node method. Each record keeps the sequence number of its
-    first insertion, so a record replaced in place (same ID,
-    another work) still lists in catalog order, exactly as the
-    naive scan listed it. If ``node.records`` is ever replaced
-    wholesale with a plain dict, the Node falls back to scanning
-    rather than trusting a stale index. Mutating a stored record's
-    ``work_id``/``edition_of`` in place is not tracked; nothing in
-    the codebase does that -- records are replaced, not edited.
+    work. The curator page had the same shape: it scanned every
+    record to list one curator's (100 pages over 50,000 records
+    with one match took ~2.7 s). The indexes are maintained on
+    every mutation route the codebase uses -- assignment, deletion,
+    ``pop``, ``clear``, ``update``, ``setdefault``, ``|=`` --
+    because bundle import and the starter shelf write
+    ``node.records`` directly, not through a Node method. Each
+    record keeps the sequence number of its first insertion, so a
+    record replaced in place (same ID, another work or curator)
+    still lists in catalog order, exactly as the naive scan listed
+    it. If ``node.records`` is ever replaced wholesale with a plain
+    dict, the Node falls back to scanning rather than trusting a
+    stale index. Mutating a stored record's
+    ``work_id``/``edition_of``/``curator`` in place is not tracked;
+    nothing in the codebase does that -- records are replaced, not
+    edited.
     """
 
     def __init__(self, *args, **kwargs):
         self._by_work: dict[str, dict[str, CatalogRecord]] = {}
         self._by_edition: dict[str, dict[str, CatalogRecord]] = {}
+        self._by_curator: dict[str, dict[str, CatalogRecord]] = {}
         self._sequence: dict[str, int] = {}
         self._next_sequence = 0
         super().__init__()
@@ -503,12 +508,16 @@ class _RecordsByWork(dict):
         edition_of = getattr(record, "edition_of", "")
         if edition_of:
             self._by_edition.setdefault(edition_of, {})[record_id] = record
+        curator = getattr(record, "curator", "")
+        self._by_curator.setdefault(curator, {})[record_id] = record
 
     def _unindex(self, record_id, record):
         self._drop(self._by_work, record.work_id, record_id)
         edition_of = getattr(record, "edition_of", "")
         if edition_of:
             self._drop(self._by_edition, edition_of, record_id)
+        self._drop(self._by_curator, getattr(record, "curator", ""),
+                   record_id)
         self._sequence.pop(record_id, None)
 
     def __setitem__(self, record_id, record):
@@ -520,6 +529,9 @@ class _RecordsByWork(dict):
             if old_edition and old_edition != getattr(
                     record, "edition_of", ""):
                 self._drop(self._by_edition, old_edition, record_id)
+            old_curator = getattr(old, "curator", "")
+            if old_curator != getattr(record, "curator", ""):
+                self._drop(self._by_curator, old_curator, record_id)
         super().__setitem__(record_id, record)
         self._index(record_id, record)
 
@@ -546,6 +558,7 @@ class _RecordsByWork(dict):
         super().clear()
         self._by_work.clear()
         self._by_edition.clear()
+        self._by_curator.clear()
         self._sequence.clear()
 
     def setdefault(self, record_id, default=None):
@@ -568,6 +581,10 @@ class _RecordsByWork(dict):
 
     def for_work(self, work_id):
         group = self._by_work.get(work_id)
+        return self._in_catalog_order(group) if group else []
+
+    def for_curator(self, curator):
+        group = self._by_curator.get(curator)
         return self._in_catalog_order(group) if group else []
 
     def editions(self, work_id):
@@ -2123,6 +2140,17 @@ class Node:
         if isinstance(self.records, _RecordsByWork):
             return self.records.for_work(work_id)
         return [r for r in self.records.values() if r.work_id == work_id]
+
+    def records_for_curator(self, curator: str) -> list[CatalogRecord]:
+        """This curator's records in catalog order, from the index
+        the catalog dict maintains -- the reader curator page used
+        to scan every record the shelf had replicated to list one
+        curator's works. A plain dict swapped in wholesale has no
+        index, so it is scanned, never trusted stale."""
+        if isinstance(self.records, _RecordsByWork):
+            return self.records.for_curator(curator)
+        return [r for r in self.records.values()
+                if getattr(r, "curator", "") == curator]
 
     def records_by_work(self) -> dict[str, list[CatalogRecord]]:
         """Every record grouped by work, in catalog order.

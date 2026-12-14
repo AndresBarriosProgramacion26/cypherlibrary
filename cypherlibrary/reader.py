@@ -1634,7 +1634,7 @@ class Reader:
         return _page(collection.name, "".join(parts))
 
     def curator_page(self, curator: str) -> bytes | None:
-        records = [r for r in self.node.records.values() if r.curator == curator]
+        records = self.node.records_for_curator(curator)
         collections = [
             item for item in self.node.current_collection_items()
             if item[1].curator == curator

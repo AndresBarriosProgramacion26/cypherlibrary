@@ -889,3 +889,25 @@ audit — that remains a v1.0 roadmap item.
   under that key -- which is also the key its page resolves by;
   it cannot persist that way, since `collections.json` is a list
   and load re-keys by ID.
+
+- **Curator page scanned the whole catalog
+  (curator-index hardening, 2026-12-14).** The reader curator
+  page filtered every record in the catalog to list one
+  curator's works, so its cost was linear in catalog size even
+  for a curator with a single record. Reproduced: 100 pages over
+  50,000 records with one match cost ~2.7 s, paid again
+  identically on every reload. Fix: the catalog dict's
+  work/edition indexes now carry a by-curator index, maintained
+  on every mutation route (assignment/replacement, deletion,
+  `pop`, `popitem`, `clear`, `update`, `setdefault`, `|=`) and
+  keeping first-insertion order so answers match the naive scan
+  exactly; `Node.records_for_curator` serves the page, and a
+  plain dict swapped in wholesale is scanned, never trusted
+  stale. Differential tests pin the index to the naive scan
+  under randomized mutations, with a timing regression
+  (`tests/test_curator_index_hardening.py`). The same 100 pages
+  now cost ~0.002 s. Remaining: mutating a stored record's
+  `curator` in place is not tracked (nothing in the codebase
+  does that -- records are replaced, not edited), and
+  whole-catalog operations (search, health) remain linear in
+  catalog size by design.
