@@ -1163,7 +1163,39 @@ already carried; the position only places a
 ruby annotation the book itself states, no
 annotation is invented, so elsewhere, and in a
 browser without ruby layout support for it, it
-changes nothing shown), and
+changes nothing shown), and a stated CSS
+``ruby-align`` (inline or stylesheet class
+under the same cascade; ``start``/``center``/
+``space-between`` only, however the book cased
+them, how the book spreads a ruby annotation
+against its base when their lengths differ —
+flush with the start, centred, or spread to
+the edges — carried as
+``ruby-align:<alignment>`` on the run, links
+and table cells included, shown as the one
+fixed declaration it names on the run and on
+the rebuilt ruby group, no CSS text from the
+book kept; carried from a container around
+the prose until a nested element states its
+own and restored after it, a stated
+``space-around`` — the initial alignment, a
+stated ``initial`` stating the same — riding
+unstated as the reset back to the usual
+spacing around the annotation and each other
+alignment riding as stated over inheritance,
+while ``inherit``/``unset`` state nothing and
+keep the enclosing alignment, and ``normal``
+is not a ruby alignment; a multiple keyword,
+a keyword twice, ``revert``, quoted and
+functional values, and vendor-prefixed
+spellings are not read — an unread value
+states nothing while the words beside it
+still show with the alignment already
+carried; the alignment only spreads a ruby
+annotation the book itself states, no
+annotation is invented, so elsewhere, and in
+a browser without ruby layout support for
+it, it changes nothing shown), and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
 inheritance; a unitless nonzero value is not read; shown at

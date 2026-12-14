@@ -89,6 +89,7 @@ from .epub_text import (
     normalize_hanging_punctuation,
     normalize_language_tag,
     normalize_line_break,
+    normalize_ruby_align,
     normalize_ruby_position,
     normalize_text_color,
     normalize_text_justify,
@@ -250,7 +251,8 @@ def _emphasized_html(escaped: str, emphasis: object,
                      suppress_writing_mode: str = "",
                      suppress_text_orientation: str = "",
                      suppress_text_combine: str = "",
-                     suppress_ruby_position: bool = False) -> str:
+                     suppress_ruby_position: bool = False,
+                     suppress_ruby_align: bool = False) -> str:
     """Escaped words wrapped in the emphasis/position the book
     stated. Extraction already reduces it to a subset of
     {"em", "strong", "sub", "sup", "code", "small", "s",
@@ -320,7 +322,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     most one ``text-rendering:<setting>`` entry
     whose setting re-validates as allowlisted, and
     at most one ``ruby-position:<position>`` entry
-    whose position re-validates as allowlisted;
+    whose position re-validates as allowlisted, and
+    at most one ``ruby-align:<alignment>`` entry
+    whose alignment re-validates as allowlisted;
     this checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -1211,6 +1215,46 @@ def _emphasized_html(escaped: str, emphasis: object,
             escaped = (
                 '<span style="ruby-position: '
                 f'{ruby_settings[0]}">{escaped}</span>')
+    # A stated ruby alignment is shown the same
+    # way, as the one fixed ``ruby-align``
+    # declaration it names, composing with the
+    # ruby position and every other stated
+    # setting as the book stated them.
+    # Extraction states at most one; a hand-built
+    # run carrying several gets the first usable
+    # one in sorted order, re-validated here to
+    # the allowlisted keyword however it was
+    # cased — a multiple or hostile kind is never
+    # emitted, while ``start``, ``center``, and
+    # ``space-between`` are emitted as stated;
+    # ``space-around`` is the initial alignment
+    # and needs no declaration, so a forged
+    # ``space-around``/``initial`` marker emits
+    # nothing either, and no CSS text from the
+    # book reaches the page. Inside a rebuilt
+    # ruby group the declaration rides the
+    # ``<ruby>`` element itself instead (see
+    # ``_segments_html``), where it spreads the
+    # annotation, so the parts suppress theirs.
+    if not suppress_ruby_align:
+        ruby_align_settings = sorted(
+            setting for entry in (emphasis
+                                  if isinstance(
+                                      emphasis,
+                                      (set, frozenset, list,
+                                       tuple))
+                                  else ())
+            if isinstance(entry, str)
+            and entry.startswith("ruby-align:")
+            for setting in [
+                normalize_ruby_align(
+                    entry[len("ruby-align:"):])]
+            if setting and setting != "space-around")
+        if ruby_align_settings:
+            escaped = (
+                '<span style="ruby-align: '
+                f'{ruby_align_settings[0]}">'
+                f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.
@@ -1408,17 +1452,19 @@ def _segments_html(segments: list, _depth: int = 0,
                    suppress_writing_mode: str = "",
                    suppress_text_orientation: str = "",
                    suppress_text_combine: str = "",
-                   suppress_ruby_position: bool = False) -> str:
+                   suppress_ruby_position: bool = False,
+                   suppress_ruby_align: bool = False) -> str:
     """Segments as HTML: every word escaped, emphasis rebuilt
     from its allowlist, a ruby group rebuilt as a
     ``<ruby>`` with its annotation parts in bare ``<rt>``
     elements (no attribute or style from the book beyond
-    the one fixed ``ruby-position`` declaration a stated
-    position names, re-validated from the base parts'
-    carried setting — or the annotation's, for a group
-    with no base — so the browser sets the annotation
-    where the book stated it instead of at its own
-    default position, and the plain text's
+    the fixed ``ruby-position``/``ruby-align``
+    declarations a stated position/alignment names,
+    re-validated from the base parts' carried settings
+    — or the annotation's, for a group with no base —
+    so the browser sets and spreads the annotation
+    where and how the book stated it instead of at its
+    own defaults, and the plain text's
     parentheses are not shown), and a link run clickable only
     when extraction vetted its target as a chapter of this
     book — the anchor is built from that chapter index, never
@@ -1454,7 +1500,8 @@ def _segments_html(segments: list, _depth: int = 0,
                     suppress_writing_mode,
                     suppress_text_orientation,
                     suppress_text_combine,
-                    suppress_ruby_position=True)
+                    suppress_ruby_position=True,
+                    suppress_ruby_align=True)
                 if role == "annotation":
                     # Consecutive annotation parts (an emphasized
                     # syllable inside one reading) are one
@@ -1471,44 +1518,55 @@ def _segments_html(segments: list, _depth: int = 0,
                     inner.append(rendered)
             if annotating:
                 inner.append("</rt>")
-            # The group's stated ruby position rides
-            # the ``<ruby>`` element itself, the
-            # element the property places the
-            # annotation for: the base parts carry
-            # the container's inherited position, so
-            # theirs is read first, and a group with
-            # no base (a stray annotation) falls back
-            # to the annotation's. Re-validated here
-            # to the allowlisted keyword or keyword
-            # pair in canonical order, so a forged
-            # marker value never reaches the page,
-            # and the initial ``over`` needs no
+            # The group's stated ruby position and
+            # alignment ride the ``<ruby>`` element
+            # itself, the element the properties
+            # place and spread the annotation for:
+            # the base parts carry the container's
+            # inherited settings, so theirs are read
+            # first, and a group with no base (a
+            # stray annotation) falls back to the
+            # annotation's. Re-validated here to the
+            # allowlisted keywords in canonical
+            # order, so a forged marker value never
+            # reaches the page, and the initial
+            # ``over``/``space-around`` need no
             # declaration.
-            ruby_settings = []
-            for wanted in ("base", "annotation"):
-                ruby_settings = sorted(
-                    setting for part in segment.parts
-                    if isinstance(part, (list, tuple))
-                    and len(part) == 2
-                    and part[0] == wanted
-                    for entry in (
-                        getattr(part[1], "emphasis", ())
-                        if isinstance(
-                            getattr(part[1], "emphasis", ()),
-                            (set, frozenset, list, tuple))
-                        else ())
-                    if isinstance(entry, str)
-                    and entry.startswith("ruby-position:")
-                    for setting in [
-                        normalize_ruby_position(
-                            entry[len("ruby-position:"):])]
-                    if setting and setting != "over")
+            ruby_declarations = []
+            for prop, normalizer, initial in (
+                    ("ruby-position",
+                     normalize_ruby_position, "over"),
+                    ("ruby-align",
+                     normalize_ruby_align,
+                     "space-around")):
+                ruby_settings = []
+                for wanted in ("base", "annotation"):
+                    ruby_settings = sorted(
+                        setting for part in segment.parts
+                        if isinstance(part, (list, tuple))
+                        and len(part) == 2
+                        and part[0] == wanted
+                        for entry in (
+                            getattr(part[1], "emphasis", ())
+                            if isinstance(
+                                getattr(part[1], "emphasis", ()),
+                                (set, frozenset, list, tuple))
+                            else ())
+                        if isinstance(entry, str)
+                        and entry.startswith(f"{prop}:")
+                        for setting in [
+                            normalizer(
+                                entry[len(prop) + 1:])]
+                        if setting and setting != initial)
+                    if ruby_settings:
+                        break
                 if ruby_settings:
-                    break
+                    ruby_declarations.append(
+                        f"{prop}: {ruby_settings[0]}")
             ruby_style = (
-                ' style="ruby-position: '
-                f'{ruby_settings[0]}"'
-                if ruby_settings else "")
+                ' style="'
+                + "; ".join(ruby_declarations) + '"'
+                if ruby_declarations else "")
             parts.append(
                 f"<ruby{ruby_style}>{''.join(inner)}</ruby>")
         elif isinstance(segment, EpubLink) and segment.chapter is not None:
@@ -1519,7 +1577,8 @@ def _segments_html(segments: list, _depth: int = 0,
                     suppress_language, suppress_writing_mode,
                     suppress_text_orientation,
                     suppress_text_combine,
-                    suppress_ruby_position)
+                    suppress_ruby_position,
+                    suppress_ruby_align)
                 + "</a>")
         elif isinstance(segment, (EpubLink, EpubEmphasis)):
             parts.append(_emphasized_html(
@@ -1527,7 +1586,8 @@ def _segments_html(segments: list, _depth: int = 0,
                 suppress_language, suppress_writing_mode,
                 suppress_text_orientation,
                 suppress_text_combine,
-                suppress_ruby_position))
+                suppress_ruby_position,
+                suppress_ruby_align))
         else:
             parts.append(_esc(segment))
     return "".join(parts)

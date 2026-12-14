@@ -536,7 +536,19 @@ class EpubEmphasis:
     that one allowlisted keyword or keyword pair
     in canonical order; ``over`` alone is the
     initial position and rides unstated, stating
-    it only resetting an inherited position),
+    it only resetting an inherited position), one
+    ``ruby-align:<alignment>`` entry for a
+    stated CSS ``ruby-align`` (how the book
+    spreads a ruby annotation against its base
+    when their lengths differ — ``start`` flush
+    with the base's start, ``center`` centred,
+    ``space-between`` spread to its edges, or
+    ``space-around`` with space around it —
+    kept only as that one allowlisted keyword;
+    ``space-around`` is the initial alignment
+    and rides unstated, stating it only
+    resetting an inherited alignment; there is
+    no ``normal`` alignment),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -584,8 +596,9 @@ class EpubEmphasis:
     one allowlisted font-optical-sizing setting,
     the one allowlisted font-variant-emoji
     setting, the one allowlisted
-    text-rendering setting, and the one
-    allowlisted ruby-position setting can ride
+    text-rendering setting, the one
+    allowlisted ruby-position setting, and the
+    one allowlisted ruby-align setting can ride
     here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -905,7 +918,35 @@ def _segment_text(segment) -> str:
 # book itself states — no annotation is
 # invented — so elsewhere, and in a browser
 # without ruby layout support for it, it
-# changes nothing shown;
+# changes nothing shown; and a stated CSS
+# ``ruby-align`` (the annotation spread
+# against its base as the book states it when
+# their lengths differ — flush with the start,
+# centred, or spread to the edges) as one
+# ``ruby-align:<alignment>`` entry carrying
+# only ``start``, ``center``, or
+# ``space-between`` however the book cased it
+# (see ``normalize_ruby_align``) —
+# ``space-around`` is the initial alignment,
+# so it rides as no entry at all and is read
+# only as the reset that takes an enclosing
+# alignment away, a stated ``initial``
+# stating that same ``space-around`` again,
+# as ``ruby-align`` inherits; there is no
+# ``normal`` alignment, and ``inherit``/
+# ``unset`` state nothing and keep the
+# enclosing alignment, and a keyword beside
+# another, a keyword twice, ``revert``,
+# quoted or functional values (``var()``,
+# ``calc()``, ``url()``), and vendor-prefixed
+# spellings are not read: an unread value
+# states nothing, so the words beside it
+# still show with the alignment already
+# carried. The alignment only spreads a ruby
+# annotation the book itself states — no
+# annotation is invented — so elsewhere, and
+# in a browser without ruby layout support
+# for it, it changes nothing shown;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -2456,6 +2497,19 @@ def _clean_emphasis(emphasis) -> frozenset:
     if ruby_position:
         cleaned = cleaned | {
             f"{_RUBY_POSITION_PREFIX}{ruby_position}"}
+    # At most one stated ruby-align setting
+    # rides a run, as its canonical
+    # ``ruby-align:<alignment>`` entry; a
+    # hand-built set carrying several or an
+    # unusable setting keeps only the first usable
+    # one, so nothing else can ride along. The
+    # initial ``space-around`` rides as no entry
+    # at all.
+    ruby_align = _stated_ruby_align(
+        frozenset(emphasis))
+    if ruby_align:
+        cleaned = cleaned | {
+            f"{_RUBY_ALIGN_PREFIX}{ruby_align}"}
     return cleaned
 
 
@@ -2499,6 +2553,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   font_variant_emoji: str = "",
                   text_rendering: str = "",
                   ruby_position: str = "",
+                  ruby_align: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -2621,7 +2676,14 @@ def _emphasis_for(tag: str, current: frozenset,
     enclosing position; ``over`` alone — the
     initial position, ``initial`` stating the
     same — returns the annotation to over its
-    base), and a
+    base), and a stated CSS ``ruby-align``
+    the same way (``start``/``center``/
+    ``space-between`` spread a ruby annotation
+    against its base as stated, replacing any
+    enclosing alignment; ``space-around`` —
+    the initial alignment, ``initial`` stating
+    the same — returns the annotation to the
+    usual spacing around it), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -2755,7 +2817,10 @@ def _emphasis_for(tag: str, current: frozenset,
     "over", "under", "inter-character", or a
     canonical ``over``/``under`` plus
     ``left``/``right`` pair (``over`` the stated
-    reset, riding as no entry),
+    reset, riding as no entry), ``ruby_align``
+    is "", "start", "center", "space-between",
+    or "space-around" (``space-around`` the
+    stated reset, riding as no entry),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -2872,6 +2937,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if ruby_position:
         result = _with_ruby_position(
             result, ruby_position)
+    if ruby_align:
+        result = _with_ruby_align(
+            result, ruby_align)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -4078,6 +4146,41 @@ _RUBY_POSITION_VALUES = {
     "over left", "over right",
     "under left", "under right"}
 _RUBY_POSITION_PREFIX = "ruby-position:"
+# The only ruby alignment a run may carry:
+# ``start`` (the annotation flush with the
+# base's start), ``center`` (centred on it), or
+# ``space-between`` (spread to its edges),
+# however the book cased it — inline or by
+# class, on a container, a paragraph, the ruby
+# element itself, or an inline span, a nested
+# passage stating its own the same way, as
+# ``ruby-align`` inherits. Only the allowlisted
+# keyword survives, so nothing of the book's
+# CSS text itself reaches the page.
+# ``space-around`` is the initial alignment,
+# so it rides as no entry at all — it is read
+# only as the reset that takes an enclosing
+# alignment away, a stated ``initial`` stating
+# that same ``space-around`` again. There is
+# no ``normal`` alignment. ``inherit``/
+# ``unset`` state nothing (the enclosing
+# alignment is kept, as the property
+# inherits), and a keyword beside another, a
+# keyword twice, ``revert``, quoted or
+# functional values (``var()``, ``calc()``,
+# ``url()``), and vendor-prefixed spellings are
+# not read: an unread value states nothing, so
+# the words beside it still show with the
+# alignment already carried. The alignment
+# only spreads a ruby annotation the book
+# itself states — no annotation is invented —
+# so elsewhere, and in a browser without ruby
+# layout support for it, it changes nothing
+# shown (documented limit).
+_RUBY_ALIGN_VALUES = {
+    "start", "center", "space-between",
+    "space-around"}
+_RUBY_ALIGN_PREFIX = "ruby-align:"
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
 # leading hyphen, then a letter or underscore, then
@@ -4524,6 +4627,31 @@ def normalize_ruby_position(value: object) -> str:
             pair = f"{sides[0]} {edges[0]}"
             if pair in _RUBY_POSITION_VALUES:
                 return pair
+    return ""
+
+
+def normalize_ruby_align(value: object) -> str:
+    """One stated ruby alignment reduced to its
+    canonical form — ``start``, ``center``,
+    ``space-between``, or ``space-around`` (the
+    initial alignment, which a stated
+    ``initial`` also states), lowercase however
+    the book cased it — or "" when it states
+    nothing this reader honours (``normal``,
+    which is not a ruby alignment, and
+    ``inherit``/``unset`` included). The reader
+    shares this re-check before emitting an
+    alignment, so a hand-built run can only
+    ever produce an allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["initial"]:
+        return "space-around"
+    if len(words) == 1:
+        return (words[0]
+                if words[0] in _RUBY_ALIGN_VALUES
+                else "")
     return ""
 
 
@@ -5442,6 +5570,53 @@ def _with_ruby_position(
     return result
 
 
+def _stated_ruby_align(
+        emphasis: frozenset) -> str:
+    """The ruby alignment an emphasis set
+    carries, or "". Extraction states at most
+    one; a hand-built set carrying several or an
+    unusable alignment keeps only the first
+    usable one in sorted order, re-checked here
+    so only an allowlisted alignment can ride.
+    The initial ``space-around`` is no alignment
+    at all here: it rides unstated."""
+    alignments = sorted(
+        alignment for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(_RUBY_ALIGN_PREFIX)
+        for alignment in [normalize_ruby_align(
+            entry[len(_RUBY_ALIGN_PREFIX):])]
+        if alignment and alignment != "space-around")
+    return alignments[0] if alignments else ""
+
+
+def _with_ruby_align(
+        emphasis: frozenset, alignment: str) -> frozenset:
+    """``emphasis`` with its ruby alignment
+    replaced by a stated one ("" keeps the
+    carried alignment, until a nested element
+    states its own — ``space-around``, the
+    initial alignment a stated ``initial`` also
+    states, the stated reset back to the usual
+    spacing around the annotation, riding as
+    no entry, and each other alignment riding
+    as stated, so an annotation stated back to
+    ``space-around`` inside one stated
+    ``center`` keeps its own showing)."""
+    reduced = normalize_ruby_align(alignment)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _RUBY_ALIGN_PREFIX)))
+    if reduced != "space-around":
+        result = result | {
+            f"{_RUBY_ALIGN_PREFIX}{reduced}"}
+    return result
+
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -6179,7 +6354,8 @@ class _CssAlignRule:
     two longhands it resets together),
     ``font-optical-sizing``,
     ``font-variant-emoji``, ``text-rendering``,
-    ``ruby-position``, ``letter-spacing``,
+    ``ruby-position``, ``ruby-align``,
+    ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
     ``hyphens``, ``overflow-wrap`` (the legacy
@@ -6359,13 +6535,16 @@ def _parse_css_rules(text: str, order: int) -> list:
                     reducer(declarations).items()):
                 stated.append((prop, value, important))
         # The text-decoration shorthand and the thickness,
-        # colour, underline-offset, underline-position, and
-        # ruby-position longhands likewise: their values are
-        # not single allowlisted words, so they are read
-        # beside the loop above; the rule keeps only the
-        # reduced lines/style/thickness/colour markers, the
+        # colour, underline-offset, underline-position,
+        # ruby-position, and ruby-align longhands likewise:
+        # their values are not single allowlisted words
+        # (``initial`` states the initial position or
+        # alignment again), so they are read beside the
+        # loop above; the rule keeps only the reduced
+        # lines/style/thickness/colour markers, the
         # bucketed thickness step, the canonical colour,
-        # the canonical offset, or the canonical position.
+        # the canonical offset, the canonical position, or
+        # the canonical alignment.
         # The emphasis-mark longhands and shorthand are
         # read in declaration order below, the shorthand
         # expanded to the style and colour longhands it
@@ -6385,7 +6564,9 @@ def _parse_css_rules(text: str, order: int) -> list:
                 ("text-underline-position",
                  normalize_underline_position),
                 ("ruby-position",
-                 normalize_ruby_position)):
+                 normalize_ruby_position),
+                ("ruby-align",
+                 normalize_ruby_align)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
@@ -8033,6 +8214,29 @@ def _ruby_position(
     return _cascaded_decoration(
         style, "ruby-position",
         normalize_ruby_position, rules, tag,
+        class_attr, element_id)
+
+
+def _ruby_align(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS ``ruby-align``,
+    reduced to "start", "center",
+    "space-between", "space-around", or ""
+    when it states none this reader honours,
+    under the same cascade as alignment.
+    ``space-around`` (and ``initial``, the same
+    alignment) is stated, not absent: it is the
+    reset, replacing a ``start``/``center``/
+    ``space-between`` an enclosing element
+    stated, as ``ruby-align`` inherits;
+    ``inherit``/``unset`` state nothing, so the
+    enclosing alignment is kept."""
+    return _cascaded_decoration(
+        style, "ruby-align",
+        normalize_ruby_align, rules, tag,
         class_attr, element_id)
 
 
@@ -11112,6 +11316,9 @@ def _inline_flow(
         ruby_position=_ruby_position(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        ruby_align=_ruby_align(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -11296,6 +11503,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             ruby_position=_ruby_position(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            ruby_align=_ruby_align(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -11392,8 +11602,9 @@ def _row_cells_xml(tr, images: list,
     # text-wrap setting, a stated
     # font-optical-sizing setting, a stated
     # font-variant-emoji setting, a stated
-    # text-rendering setting, and a stated
-    # ruby-position setting likewise.
+    # text-rendering setting, a stated
+    # ruby-position setting, and a stated
+    # ruby-align setting likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -11436,6 +11647,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_ruby_position(
         emphasis, _ruby_position(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_ruby_align(
+        emphasis, _ruby_align(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -11593,8 +11808,8 @@ def _table_parts_xml(table,
         # font-synthesis setting, text-wrap
         # setting, font-optical-sizing setting,
         # font-variant-emoji setting,
-        # text-rendering setting, or ruby-position
-        # setting) on the
+        # text-rendering setting, ruby-position
+        # setting, or ruby-align setting) on the
         # table, a section, or a wrapper is inherited
         # by the rows and cells inside it, as in a
         # browser.
@@ -11644,6 +11859,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_ruby_position(
             current, _ruby_position(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_ruby_align(
+            current, _ruby_align(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -12196,6 +12415,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             ruby_position=_ruby_position(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            ruby_align=_ruby_align(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -13945,7 +14167,10 @@ class _TextHTMLParser(HTMLParser):
         stated keyword, trnd-auto the explicit
         reset), a stated ruby-position likewise
         (rubypos-<position> in canonical order,
-        rubypos-over the reset), and a
+        rubypos-over the reset), a stated
+        ruby-align likewise
+        (rubyalign-<alignment>,
+        rubyalign-space-around the reset), and a
         stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -14025,6 +14250,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("rubypos-"):
                 result = _with_ruby_position(
                     result, kind[8:])
+            elif kind.startswith("rubyalign-"):
+                result = _with_ruby_align(
+                    result, kind[10:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -14250,6 +14478,12 @@ class _TextHTMLParser(HTMLParser):
         if ruby_position:
             self._emphasis_stack.append(
                 (tag, f"rubypos-{ruby_position}"))
+        ruby_align = _ruby_align(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if ruby_align:
+            self._emphasis_stack.append(
+                (tag, f"rubyalign-{ruby_align}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

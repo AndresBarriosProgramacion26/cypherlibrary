@@ -1012,7 +1012,27 @@ that a work they care about has enough copies. Those are the product.
   states, no annotation is invented, so
   elsewhere, and in a browser without ruby
   layout support for it, it changes nothing
-  shown. A stated CSS
+  shown. A stated CSS ``ruby-align`` (the
+  annotation spread against its base when their
+  lengths differ, flush with the start, centred,
+  or spread to the edges; ``start``/``center``/
+  ``space-between`` only, however the book cased
+  them; inline or stylesheet class, same
+  cascade; ``space-around`` is the initial
+  alignment and rides unstated, stating it — or
+  ``initial`` — only resetting an inherited
+  alignment, while ``inherit``/``unset`` state
+  nothing and keep the enclosing alignment, and
+  ``normal`` is not a ruby alignment; a
+  multiple, quoted, or functional value not
+  read) is shown the same way, as one
+  ``ruby-align:<alignment>`` entry on the run
+  and the one fixed declaration on the rebuilt
+  ruby group — the alignment only spreads a ruby
+  annotation the book itself states, no
+  annotation is invented, so elsewhere, and in a
+  browser without ruby layout support for it, it
+  changes nothing shown. A stated CSS
   ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off
