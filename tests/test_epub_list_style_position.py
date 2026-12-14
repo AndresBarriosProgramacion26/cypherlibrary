@@ -16,9 +16,9 @@ value, while ``inherit``/``unset`` state
 nothing and keep the enclosing value, a
 keyword beside another, a keyword twice,
 ``revert``, quoted or functional values,
-the ``list-style`` shorthand, and a hostile
-value state nothing while the words beside
-it still show, and no CSS text reaches the
+and a hostile value state nothing while
+the words beside it still show, and no CSS
+text reaches the
 page. ``list-style-position`` inherits, so
 a value stated on a container or list is
 carried to the words inside it until a
@@ -221,7 +221,8 @@ def test_unread_values_state_nothing():
         "'inside'\">7</span> "
         'h <span style="-moz-list-style-position: '
         'inside">8</span> '
-        'i <span style="list-style: inside square">9</span> '
+        'i <span style="-moz-list-style: inside '
+        'square">9</span> '
         'j <span style="list-style-position: '
         'bogus">10</span> fim.</p>'
         '<p class="li">k <span style="list-style-position: '
@@ -232,9 +233,9 @@ def test_unread_values_state_nothing():
     first, second = book.chapters[0].blocks
     # A keyword twice, a keyword beside
     # another, revert, a quoted or functional
-    # value, a vendor-prefixed spelling, the
-    # ``list-style`` shorthand, and an unknown
-    # value state nothing (1-10 plain text),
+    # value, a vendor-prefixed spelling, and
+    # an unknown value state nothing (1-10
+    # plain text),
     # and no marker is invented for them.
     assert [shape for shape in shapes(first)
             if shape[0] == "EpubEmphasis"] == []

@@ -612,7 +612,10 @@ class EpubEmphasis:
     keyword; ``outside`` is the initial
     value and rides unstated, stating it
     only resetting an inherited value; the
-    ``list-style`` shorthand is not read),
+    ``list-style`` shorthand states it
+    together with the marker style it
+    resets, expanded to the two longhands
+    in declaration order),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -1207,12 +1210,20 @@ def _segment_text(segment) -> str:
 # keep the enclosing value, and a keyword
 # beside another, a keyword twice,
 # ``revert``, quoted or functional values
-# (``var()``, ``calc()``, ``url()``), the
-# ``list-style`` shorthand, and
+# (``var()``, ``calc()``, ``url()``), and
 # vendor-prefixed spellings are not read: an
 # unread value states nothing, so the words
 # beside it still show with the value already
-# carried. The value only positions a marker
+# carried. The ``list-style`` shorthand
+# states this value together with the marker
+# style, expanded to the two longhands in
+# declaration order and resetting whichever
+# it omits (``disc``/``outside``), as CSS
+# states it; a shorthand naming an image
+# other than ``none`` — a ``url()`` this
+# reader never fetches or emits — or an
+# unread marker style states nothing at all.
+# The value only positions a marker
 # the book itself states — no marker is
 # invented — and this reader rebuilds lists
 # in its own markup, the carried value riding
@@ -3481,9 +3492,14 @@ def _list_int(value) -> int | None:
 # in the text point at "point (b)" — so the marker style survives,
 # reduced to one of these words whether stated by the older
 # ``type`` attribute or by CSS ``list-style-type`` (inline or
-# stylesheet). Marker images and custom counter styles
-# are not read; a stated ``list-style-position`` rides the
-# run instead (see ``_LIST_STYLE_POSITION_VALUES``).
+# stylesheet), the ``list-style`` shorthand stating it
+# together with the position it resets, expanded to the
+# two longhands in declaration order (see
+# ``_list_style_declarations``). Marker images other than
+# ``none`` and custom counter styles are not read — a
+# shorthand naming one states nothing at all; a stated
+# ``list-style-position`` rides the run instead (see
+# ``_LIST_STYLE_POSITION_VALUES``).
 _LIST_STYLES = {
     "decimal", "decimal-leading-zero", "lower-alpha", "upper-alpha",
     "lower-roman", "upper-roman", "disc", "circle", "square", "none",
@@ -4878,11 +4894,14 @@ _BORDER_SPACING_BOUNDS = {
 # and a keyword beside another, a keyword
 # twice, ``revert``, quoted or functional
 # values (``var()``, ``calc()``, ``url()``),
-# the ``list-style`` shorthand, and
-# vendor-prefixed spellings are not read: an
-# unread value states nothing, so the words
-# beside it still show with the value
-# already carried. The value only positions
+# and vendor-prefixed spellings are not read:
+# an unread value states nothing, so the
+# words beside it still show with the value
+# already carried. The ``list-style``
+# shorthand states this value together with
+# the marker style it resets (see
+# ``_list_style_declarations``). The value
+# only positions
 # a marker the book itself states — no
 # marker is invented — and this reader
 # rebuilds lists in its own markup, the
@@ -5574,6 +5593,126 @@ def normalize_list_style_position(value: object) -> str:
                 in _LIST_STYLE_POSITION_VALUES
                 else "")
     return ""
+
+
+def _list_style_shorthand_pair(value: str) -> tuple:
+    """One ``list-style`` shorthand value reduced
+    to the (type, position) pair it states, or
+    ("", "") when it states nothing this reader
+    honours. The components may come in any
+    order, and the shorthand resets the two
+    longhands together, so an omitted type
+    states ``disc`` and an omitted position
+    states ``outside`` — the initial values —
+    and ``initial`` alone states that same
+    pair. A ``none`` sets whichever of the type
+    and the image is not otherwise stated to
+    ``none``, as CSS states it: alone (or
+    beside a position) it is the type, beside
+    a stated type it is the image, and twice
+    it is both; a third ``none``, a type or a
+    position twice, an image other than
+    ``none`` (a ``url()`` or any other image
+    value — never fetched, never emitted), a
+    marker style outside the allowlist (a
+    custom counter style, a quoted string),
+    and every other unread word state nothing
+    at all. ``inherit``/``unset``/``revert``
+    as the whole shorthand state nothing
+    either, as with the longhands."""
+    words = value.split()
+    if words == ["initial"]:
+        return ("disc", "outside")
+    style = ""
+    position = ""
+    nones = 0
+    for word in words:
+        if word == "none":
+            nones += 1
+        elif word in _LIST_STYLE_POSITION_VALUES:
+            if position:
+                return ("", "")
+            position = word
+        elif word in _LIST_STYLES:
+            if style:
+                return ("", "")
+            style = word
+        else:
+            return ("", "")
+    if not words or nones > 2:
+        return ("", "")
+    if nones == 2 and style:
+        # Both the type and the image are
+        # otherwise stated, so a ``none`` has
+        # nothing left to set: the declaration
+        # is in error and states nothing.
+        return ("", "")
+    if not style:
+        style = "none" if nones else "disc"
+    return (style, position or "outside")
+
+
+def _list_style_declarations(declarations: str) -> list:
+    """The list-style declarations one declaration
+    block states, as [(longhand, value,
+    important)] with at most one entry per
+    longhand — the ``list-style`` shorthand
+    expanded to the type and position
+    longhands it resets together, read in
+    declaration order, so a later shorthand
+    overrides an earlier longhand and a later
+    longhand overrides the shorthand's
+    component beside it, an ``!important``
+    declaration winning wherever it sits and
+    an unread value stating nothing. A stated
+    ``initial`` type states ``disc``, the
+    initial marker, as ``initial`` position
+    states ``outside``. The same reading
+    serves an inline style and a stylesheet
+    rule's block, so the cascade between
+    shorthand and longhands is the browser's
+    in both."""
+    winners: dict = {}
+    for position, declaration in enumerate(
+            declarations[:8192].split(";")):
+        name, sep, value = declaration.partition(":")
+        if not sep:
+            continue
+        name = name.strip().lower()
+        if name not in ("list-style", "list-style-type",
+                        "list-style-position"):
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        if name == "list-style":
+            style, marker_position = (
+                _list_style_shorthand_pair(value))
+            stated = (("list-style-type", style),
+                      ("list-style-position",
+                       marker_position)) if style else ()
+        elif name == "list-style-type":
+            stated = ((name, "disc" if value == "initial"
+                       else value
+                       if value in _LIST_STYLES
+                       else ""),)
+        else:
+            stated = ((name,
+                       normalize_list_style_position(
+                           value)),)
+        for prop, reduced in stated:
+            if not reduced:
+                continue
+            held = winners.get(prop)
+            if held is None or (important, position) > \
+                    (held[1], held[2]):
+                winners[prop] = (reduced, important,
+                                 position)
+    return [(prop, value, important)
+            for prop, (value, important, _position) in
+            sorted(winners.items(),
+                   key=lambda item: item[1][2])]
 
 
 def _text_wrap_shorthand_pair(value: str) -> tuple:
@@ -7578,7 +7717,10 @@ class _CssAlignRule:
     combinators, pseudo-classes, or attribute selectors; a rule
     using those is not read), the property it states
     (``text-align``, ``text-align-last``,
-    ``vertical-align``, ``list-style-type``,
+    ``vertical-align``,
+    ``list-style-type``/``list-style-position``
+    (the ``list-style`` shorthand expanded to
+    the two longhands it resets together),
     ``font-style``, ``font-weight``, ``text-decoration``,
     ``text-decoration-line``, ``text-decoration-style``,
     ``text-decoration-thickness``,
@@ -7611,7 +7753,7 @@ class _CssAlignRule:
     ``tab-size``, ``caption-side``,
     ``empty-cells``, ``border-collapse``,
     ``table-layout``, ``border-spacing``,
-    ``list-style-position``, ``letter-spacing``,
+    ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
     ``hyphens``, ``overflow-wrap`` (the legacy
@@ -7703,7 +7845,6 @@ def _parse_css_rules(text: str, order: int) -> list:
                                _ALIGN_LAST_STATED),
                               ("vertical-align",
                                _VERTICAL_ALIGNMENTS),
-                              ("list-style-type", _LIST_STYLES),
                               ("font-style", _FONT_STYLES),
                               ("font-weight", _FONT_WEIGHTS),
                               ("text-decoration-line",
@@ -7794,9 +7935,8 @@ def _parse_css_rules(text: str, order: int) -> list:
         # colour, underline-offset, underline-position,
         # ruby-position, ruby-align, tab-size,
         # caption-side, empty-cells,
-        # border-collapse, table-layout,
-        # border-spacing, and
-        # list-style-position longhands likewise:
+        # border-collapse, table-layout, and
+        # border-spacing longhands likewise:
         # their values are not single
         # allowlisted words (``initial`` states
         # the initial position, alignment, size,
@@ -7843,9 +7983,7 @@ def _parse_css_rules(text: str, order: int) -> list:
                 ("table-layout",
                  normalize_table_layout),
                 ("border-spacing",
-                 normalize_border_spacing),
-                ("list-style-position",
-                 normalize_list_style_position)):
+                 normalize_border_spacing)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
@@ -7876,6 +8014,18 @@ def _parse_css_rules(text: str, order: int) -> list:
         # or style word.
         stated.extend(
             _text_wrap_declarations(declarations))
+        # The list-style longhands and shorthand
+        # are read in declaration order the same
+        # way, the shorthand expanded to the type
+        # and position longhands it resets
+        # together, so a later shorthand overrides
+        # an earlier longhand in the same block and
+        # a later longhand overrides the
+        # shorthand's component beside it; the rule
+        # keeps only the allowlisted marker word
+        # or position keyword.
+        stated.extend(
+            _list_style_declarations(declarations))
         # hanging-punctuation likewise: its value is a
         # combination of keywords, not one allowlisted
         # word, so it is read beside the loop above
@@ -9668,11 +9818,27 @@ def _list_style_position(
     ``inside`` an enclosing element stated,
     as ``list-style-position`` inherits;
     ``inherit``/``unset`` state nothing, so
-    the enclosing value is kept."""
-    return _cascaded_decoration(
-        style, "list-style-position",
-        normalize_list_style_position, rules, tag,
+    the enclosing value is kept. The
+    ``list-style`` shorthand states the
+    position together with the marker style
+    and resets it to ``outside`` when it
+    names none, declaration order deciding
+    between shorthand and longhand beside it,
+    inline and in a stylesheet block alike
+    (see ``_list_style_declarations``)."""
+    inline = {prop: (value, important)
+              for prop, value, important in
+              _list_style_declarations(style or "")}
+    inline_value, inline_important = inline.get(
+        "list-style-position", ("", False))
+    sheet, sheet_important = _sheet_value(
+        rules or [], "list-style-position", tag,
         class_attr, element_id)
+    if inline_value and inline_important:
+        return inline_value
+    if sheet and sheet_important:
+        return sheet
+    return inline_value or sheet
 
 def _stated_spacing(prop: str, style: str | None,
                     rules: list | None = None, tag: str = "",
@@ -10843,11 +11009,19 @@ def _list_style(style: str | None, type_attr: str | None,
     the ``type`` attribute is a presentational hint any stylesheet
     rule beats; a normal inline style beats normal rules; a
     stylesheet ``!important`` beats a normal inline style; an
-    inline ``!important`` beats everything. With nothing stated,
+    inline ``!important`` beats everything. The ``list-style``
+    shorthand states the style together with the position and
+    resets it to ``disc`` when it names none, declaration order
+    deciding between shorthand and longhand beside it, inline
+    and in a stylesheet block alike (see
+    ``_list_style_declarations``). With nothing stated,
     ``inherited`` (the enclosing list's style, for an item) holds,
     as ``list-style-type`` inherits in a browser."""
-    inline, inline_important = _css_declaration(
-        style or "", "list-style-type", _LIST_STYLES)
+    inline = {prop: (value, important)
+              for prop, value, important in
+              _list_style_declarations(style or "")}
+    inline, inline_important = inline.get(
+        "list-style-type", ("", False))
     sheet, sheet_important = _sheet_value(
         rules or [], "list-style-type", tag, class_attr, element_id)
     if inline and inline_important:
@@ -15793,6 +15967,19 @@ class _TextHTMLParser(HTMLParser):
         while nested
         ``<sub>``/``<sup>`` tags keep both, as in the XML path."""
         result: frozenset = frozenset()
+        # A position stated on an open list is
+        # inherited by its items, as in the XML
+        # path: the innermost list stating one
+        # seeds the run, and an item or nested
+        # element stating its own replaces it
+        # through the stack below. (A block start
+        # clears the stack, so the list's own
+        # entries cannot ride it there.)
+        for ctx in reversed(self._list_stack):
+            if len(ctx) > 18 and ctx[18]:
+                result = _with_list_style_position(
+                    result, ctx[18])
+                break
         for _tag, kind in self._emphasis_stack:
             if kind == "baseline":
                 result = result - {"sub", "sup"}
@@ -17949,7 +18136,12 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_orphans_widows(
                                              tag, values),
                                          self._stated_align_last(
-                                             tag, values)])
+                                             tag, values),
+                                         _list_style_position(
+                                             values.get("style"),
+                                             self._css_rules, tag,
+                                             values.get("class"),
+                                             values.get("id"))])
             else:
                 self._list_stack.append(["ul", None, 0, True,
                                          _list_style(
@@ -17999,7 +18191,12 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_orphans_widows(
                                              tag, values),
                                          self._stated_align_last(
-                                             tag, values)])
+                                             tag, values),
+                                         _list_style_position(
+                                             values.get("style"),
+                                             self._css_rules, tag,
+                                             values.get("class"),
+                                             values.get("id"))])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
             self._emphasis_stack = []

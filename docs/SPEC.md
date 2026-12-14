@@ -1397,15 +1397,36 @@ stated over inheritance, while
 ``inherit``/``unset`` state nothing and keep
 the enclosing value; a keyword beside
 another, a keyword twice, ``revert``, quoted
-and functional values, the ``list-style``
-shorthand, and vendor-prefixed spellings are
-not read — an unread value states nothing
+and functional values, and vendor-prefixed
+spellings are not read — an unread value
+states nothing
 while the words beside it still show with the
 value already carried; this reader rebuilds
 lists in its own markup and the carried value
 rides on the run's span, so it may not move
 the rebuilt marker in the current layout; no
-marker is invented),
+marker is invented; the ``list-style``
+shorthand states the position together with
+the marker style, expanded to the
+``list-style-type`` and
+``list-style-position`` longhands in
+declaration order, inline and in a stylesheet
+block alike, so a later shorthand overrides
+an earlier longhand and a later longhand
+overrides the shorthand's component beside
+it, an ``!important`` declaration winning
+wherever it sits; components may come in any
+order, an omitted type stating ``disc`` and
+an omitted position stating ``outside`` —
+the initial values, a stated ``initial``
+stating that same pair — and a ``none``
+setting whichever of the type and the image
+is not otherwise stated, as CSS states it,
+while an image other than ``none`` (a
+``url()`` never fetched or emitted), a marker
+style outside the allowlist, a component
+twice, and ``inherit``/``unset``/``revert``
+as the whole shorthand state nothing at all),
 and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
@@ -1949,9 +1970,13 @@ one of ten allowlisted words (decimal, decimal-leading-zero,
 lower/upper-alpha, lower/upper-roman, disc, circle, square,
 none) from the ``type`` attribute (case-sensitive codes, a hint
 any rule beats) or CSS ``list-style-type`` inline/stylesheet
-under the alignment cascade, an item's own stated style winning
-over its list's and otherwise inheriting it — marker images,
-positions, and custom counter styles are not read;
+under the alignment cascade — the ``list-style`` shorthand
+stating it together with the position, expanded to the two
+longhands in declaration order and resetting an omitted
+type to ``disc`` — an item's own stated style winning
+over its list's and otherwise inheriting it; marker images
+other than ``none`` and custom counter styles are not read,
+a shorthand naming one stating nothing at all;
 a definition term/description carries only its allowlisted kind
 (``dt``/``dd``; a paragraph inside one is that term or
 description, unclosed terms close as browsers read them), the

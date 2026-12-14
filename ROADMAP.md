@@ -449,7 +449,8 @@ that a work they care about has enough copies. Those are the product.
   XHTML and HTML-fallback chapters alike. At-rules (``@media``,
   ``@import``), combinators, pseudo-classes, attribute
   selectors, and every property but ``text-align``/
-  ``vertical-align``/``list-style-type``/``font-style``/
+  ``vertical-align``/``list-style``/``list-style-type``/
+  ``list-style-position``/``font-style``/
   ``font-weight``/``text-decoration`` (below) are not read,
   so no book CSS text reaches the page and no sheet can make the
   reader fetch anything. EPUB emphasis done (2026-12-13):
@@ -497,8 +498,14 @@ that a work they care about has enough copies. Those are the product.
   own stated style wins over its list's), reduced to one of
   ten allowlisted words (decimal, letters, roman, bullet
   shapes, none) and re-checked at render, XHTML and
-  HTML-fallback alike; marker images, positions, and custom
-  counter styles are not read. EPUB definition lists done (2026-12-13): a
+  HTML-fallback alike; the ``list-style`` shorthand states
+  the style together with the position below, expanded to
+  the two longhands in declaration order and resetting
+  whichever it omits (``disc``/``outside``), a ``none``
+  setting whichever of the type and the image is not
+  otherwise stated, as CSS states it; marker images other
+  than ``none`` and custom counter styles are not read — a
+  shorthand naming one states nothing at all. EPUB definition lists done (2026-12-13): a
   glossary's term/definition pairing survives into the reader —
   ``dt``/``dd`` keep their kinds (a definition wrapped in a
   paragraph is still the definition), consecutive terms and
@@ -1170,9 +1177,14 @@ that a work they care about has enough copies. Those are the product.
   ``inherit``/``unset`` state nothing and keep
   the enclosing value, as the property
   inherits; a keyword beside another, a keyword
-  twice, ``revert``, quoted or functional
-  values, and the ``list-style`` shorthand not
-  read) is shown the same way, as one
+  twice, ``revert``, and quoted or functional
+  values not read; the ``list-style`` shorthand
+  states it together with the marker style,
+  expanded to the two longhands in declaration
+  order and resetting an omitted position to
+  ``outside``, a shorthand naming an image
+  other than ``none`` stating nothing at all)
+  is shown the same way, as one
   ``list-style-position:<value>`` entry on the
   run and the one fixed
   ``list-style-position:inside`` declaration —

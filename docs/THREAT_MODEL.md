@@ -483,7 +483,8 @@ says plainly which is which.
   manifest-contradicted members load nothing, ``@import`` is
   skipped whole), and only simple element/class/id selectors
   and the ``text-align``/``text-align-last``/
-  ``vertical-align``/``list-style-type``/
+  ``vertical-align``/``list-style``/
+  ``list-style-type``/
   ``font-style``/``font-weight``/``text-decoration``/
   ``text-decoration-line``/``text-decoration-style``/
   ``text-decoration-thickness``/
@@ -1127,10 +1128,16 @@ says plainly which is which.
   nothing and keeping the enclosing value; a
   keyword beside another, a keyword twice,
   ``revert``, quoted and functional values,
-  the ``list-style`` shorthand, and
-  vendor-prefixed spellings not read, an
+  and vendor-prefixed spellings not read, an
   unread value stating nothing while the words
-  beside it still show; the reader
+  beside it still show; the ``list-style``
+  shorthand is expanded to the type and
+  position longhands in declaration order,
+  resetting whichever it omits, and a
+  shorthand naming an image other than
+  ``none`` — a ``url()`` never fetched or
+  emitted — or a marker style outside the
+  allowlist states nothing at all; the reader
   re-validates the value and emits only the
   one fixed ``list-style-position:inside``
   declaration, so a forged marker value never
@@ -1317,7 +1324,8 @@ says plainly which is which.
   only as ``ul``/``ol`` plus a bounded integer counted at
   extraction from ``start``/``value``/``reversed`` and one of
   ten allowlisted marker-style words from ``type``/
-  ``list-style-type`` — the attribute/CSS text itself never
+  ``list-style-type``/``list-style`` — the attribute/CSS
+  text itself never
   reaches the page, so a hostile ``value`` or marker
   declaration cannot become markup. A captioned figure
   likewise survives only as the grouping of its content and
