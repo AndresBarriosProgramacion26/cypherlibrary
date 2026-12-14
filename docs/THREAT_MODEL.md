@@ -470,7 +470,7 @@ says plainly which is which.
   and the ``text-align``/``vertical-align``/``list-style-type``/
   ``font-style``/``font-weight``/``text-decoration``/
   ``text-decoration-line``/``text-decoration-style``/
-  ``text-transform``/``font-variant``/``font-variant-caps``/
+  ``text-decoration-thickness``/``text-transform``/``font-variant``/``font-variant-caps``/
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
   ``font-stretch``/``hyphens``/``writing-mode``/
@@ -495,6 +495,13 @@ says plainly which is which.
   ``expanded``, ``hyphens-auto``, ``hyphens-none``,
   ``decoration-double``, ``decoration-dotted``,
   ``decoration-dashed``, ``decoration-wavy``,
+  ``decoration-thickness-004``,
+  ``decoration-thickness-006``,
+  ``decoration-thickness-009``,
+  ``decoration-thickness-013``,
+  ``decoration-thickness-019``,
+  ``decoration-thickness-028``,
+  ``decoration-thickness-from-font``,
   ``writing-vertical-rl``, ``writing-vertical-lr``,
   ``writing-horizontal-tb``, ``orientation-upright``,
   ``orientation-mixed``, ``orientation-sideways``,
@@ -510,14 +517,25 @@ says plainly which is which.
   ``datetime`` attributes are never read),
   ``vertical-align: super``/``sub``/``baseline``,
   ``text-decoration`` lines (``line-through``/``underline``/
-  ``overline``/``none``; colour/thickness never kept, a
-  shorthand naming them stating nothing) and
+  ``overline``/``none``; colour never kept, a
+  shorthand naming it stating nothing),
   ``text-decoration-style`` declarations — the style word
   in the shorthand included — reduced to double, dotted,
   dashed, or wavy (``solid`` switching an enclosing style
   back to the plain line; unknown values not read; the
   reader emits only the one fixed declaration each value
-  names, on the element carrying the line),
+  names, on the element carrying the line), and
+  ``text-decoration-thickness`` declarations — the
+  thickness token in the shorthand included — reduced to
+  ``from-font`` or one of a few fixed em steps (the
+  stated length/percentage converted approximately,
+  clamped, and bucketed at extraction, never kept;
+  ``auto`` switching an enclosing thickness back to the
+  usual weight; zero, negative, unitless, non-finite,
+  and vendor-prefixed values not read; the reader
+  re-checks the allowlist and emits only the one fixed
+  declaration each step names, on the element carrying
+  the line),
   ``font-style``/``font-weight`` declarations reduced to
   on/off states, ``text-transform`` declarations reduced
   to one of three fixed showings, and ``font-variant``/

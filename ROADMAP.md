@@ -39,7 +39,7 @@ curator page no longer scans the whole catalog, and sync ingest
 that counts chunk references once instead of rescanning every
 chunk on the shelf per work, and EPUB
 float/clear/page-break/font-stretch/hyphens/
-text-decoration-style/language/
+text-decoration-style/text-decoration-thickness/language/
 writing-mode/text-orientation/text-combine-upright
 reading
 that keeps pull quotes beside the prose, the heading
@@ -52,7 +52,12 @@ justified prose hyphenating where the book states
 ``text-decoration-style: wavy`` (or ``double``/``dotted``/
 ``dashed``, or the style word in the ``text-decoration``
 shorthand) keeping the book's lines drawn as stated while
-a nested ``solid`` returns them to the plain line, the
+a nested ``solid`` returns them to the plain line, a stated
+``text-decoration-thickness`` (or the thickness token in
+the shorthand) keeping them at the book's stated weight —
+converted approximately to em, clamped, and bucketed to
+one of a few fixed steps — while a nested ``auto`` returns
+them to the usual weight, the
 read page
 stating the work's catalog language — when the records
 agree on a usable tag — and a passage stating its own
@@ -456,7 +461,7 @@ that a work they care about has enough copies. Those are the product.
   the book drew as the allowlisted words ``u``/``overline``,
   alone or combined with the strike in any order; a stated
   line adds to an inherited one, ``none`` switches all three
-  off, and blink / decoration colour and thickness state
+  off, and blink / decoration colour state
   nothing. Decoration style done (2026-12-14): a stated CSS
   ``text-decoration-style`` of ``double``/``dotted``/
   ``dashed``/``wavy`` — or the style word in the
@@ -469,9 +474,31 @@ that a work they care about has enough copies. Those are the product.
   each names on the element carrying the line; a nested
   stated style replaces an enclosing one and ``solid``
   returns the words to the plain line, while a shorthand
-  naming a colour or thickness still states nothing and
+  naming a colour still states nothing and
   the shorthand's resetting of the longhands it omits is
-  not modelled. ``<mark>``
+  not modelled. Decoration thickness done (2026-12-14):
+  a stated CSS ``text-decoration-thickness`` — or the
+  thickness token in the ``text-decoration`` shorthand
+  (``underline 0.13em``) — inline or stylesheet class
+  under the same cascade, the longhand winning over the
+  shorthand, keeps how heavy the book drew its lines:
+  a stated length/percentage is converted approximately
+  to em (px against a 16px base, pt at 4/3px, a
+  percentage of the font size), clamped to a sane range,
+  and bucketed to the nearest of a few fixed steps,
+  carried as the allowlisted words
+  ``decoration-thickness-004``/``-006``/``-009``/``-013``/
+  ``-019``/``-028`` (hundredths of an em) or
+  ``decoration-thickness-from-font``, shown as the one
+  fixed declaration each names on the element carrying
+  the line, composing with a stated style; a nested
+  stated thickness replaces an enclosing one and
+  ``auto`` returns the words to the usual weight, while
+  zero/negative/unitless/non-finite/vendor values and a
+  shorthand naming a colour or a second thickness state
+  nothing. The stated thickness itself is approximated,
+  never kept exactly, and decoration colour is still
+  not read. ``<mark>``
   (highlighted text) and ``<q>`` (an inline quotation) keep
   their meaning the same way, as the allowlisted words
   ``mark``/``q``; a ``cite`` attribute is never read, and the

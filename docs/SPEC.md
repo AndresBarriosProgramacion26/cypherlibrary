@@ -513,7 +513,7 @@ stated CSS ``text-decoration``/``text-decoration-line`` naming
 ``line-through``/``underline``/``overline`` alone or combined
 in any order, and ``<u>`` (``none`` switches all three lines
 off; a stated line adds to an inherited one; blink and
-decoration colour/thickness are not read, so a shorthand
+decoration colour are not read, so a shorthand
 naming them states nothing), a stated CSS
 ``text-decoration-style`` of ``double``/``dotted``/
 ``dashed``/``wavy`` (inline or stylesheet class under the
@@ -529,7 +529,28 @@ and restored after it, ``solid`` stated, not absent,
 returning words an enclosing element drew wavy to the
 plain line; the style shows only where a line is drawn,
 and the shorthand's resetting of the longhands it omits
-is not modelled), and a stated CSS
+is not modelled), a stated CSS
+``text-decoration-thickness`` (inline or stylesheet class
+under the same cascade, or the thickness token in the
+``text-decoration`` shorthand, the longhand winning over
+the shorthand; a stated length/percentage converted
+approximately to em — px against a 16px base, pt at
+4/3px, a percentage of the font size — clamped to a sane
+range and bucketed to the nearest of a few fixed steps,
+carried as ``decoration-thickness-004``/``-006``/``-009``/
+``-013``/``-019``/``-028`` or
+``decoration-thickness-from-font`` on the run, links and
+table cells included, shown as the one fixed declaration
+each names on the element carrying the line, composing
+with a stated style, no CSS text from the book kept;
+carried from a container around the prose until a nested
+element states its own and restored after it, ``auto``
+stated, not absent, returning words an enclosing element
+drew heavy to the usual weight; zero, negative, unitless,
+non-finite, and vendor-prefixed values are not read, the
+thickness shows only where a line is drawn, and the
+shorthand's resetting of the longhands it omits is not
+modelled), and a stated CSS
 ``vertical-align`` of ``super``/``sub``/``baseline`` (inline or
 stylesheet class, same cascade as alignment; lengths,
 percentages, and table-cell values are not read; a stated

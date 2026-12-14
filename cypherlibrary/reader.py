@@ -139,6 +139,10 @@ def _emphasized_html(escaped: str, emphasis: object,
     "expanded", "hyphens-auto", "hyphens-none",
     "decoration-double", "decoration-dotted",
     "decoration-dashed", "decoration-wavy",
+    "decoration-thickness-004", "decoration-thickness-006",
+    "decoration-thickness-009", "decoration-thickness-013",
+    "decoration-thickness-019", "decoration-thickness-028",
+    "decoration-thickness-from-font",
     "writing-vertical-rl", "writing-vertical-lr",
     "writing-horizontal-tb", "orientation-upright",
     "orientation-mixed", "orientation-sideways",
@@ -166,6 +170,13 @@ def _emphasized_html(escaped: str, emphasis: object,
                               "decoration-dotted",
                               "decoration-dashed",
                               "decoration-wavy",
+                              "decoration-thickness-004",
+                              "decoration-thickness-006",
+                              "decoration-thickness-009",
+                              "decoration-thickness-013",
+                              "decoration-thickness-019",
+                              "decoration-thickness-028",
+                              "decoration-thickness-from-font",
                               "writing-vertical-rl",
                               "writing-vertical-lr",
                               "writing-horizontal-tb",
@@ -186,41 +197,67 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = f"<code>{escaped}</code>"
     if "small" in kinds:
         escaped = f"<small>{escaped}</small>"
-    # A stated decoration style is shown from the one fixed
-    # declaration it names, on the very elements carrying
-    # the lines — ``text-decoration-style`` does not inherit,
-    # so a wrapper around a ``<u>`` would leave its line
-    # plain. Extraction states at most one; a hand-built run
-    # carrying several gets the first in this fixed order.
-    # No CSS text from the book reaches the page: the book's
-    # decoration colour/thickness are never read at all.
+    # A stated decoration style and thickness are shown
+    # from the fixed declarations they name, on the very
+    # elements carrying the lines — neither
+    # ``text-decoration-style`` nor
+    # ``text-decoration-thickness`` inherits, so a wrapper
+    # around a ``<u>`` would leave its line plain and at
+    # the usual weight. Extraction states at most one of
+    # each; a hand-built run carrying several gets the
+    # first in these fixed orders. No CSS text from the
+    # book reaches the page: the book's stated thickness
+    # was bucketed to one of these fixed steps at
+    # extraction, and its decoration colour is never read
+    # at all.
     decoration_style = next(
         (word for word in ("double", "dotted", "dashed",
                            "wavy")
          if f"decoration-{word}" in kinds), "")
-    line_style = (f' style="text-decoration-style: '
-                  f'{decoration_style}"'
-                  if decoration_style else "")
+    decoration_thickness = next(
+        (shown for code, shown in (
+            ("004", "0.04em"), ("006", "0.06em"),
+            ("009", "0.09em"), ("013", "0.13em"),
+            ("019", "0.19em"), ("028", "0.28em"),
+            ("from-font", "from-font"))
+         if f"decoration-thickness-{code}" in kinds), "")
+    line_declarations = []
+    if decoration_style:
+        line_declarations.append(
+            f"text-decoration-style: {decoration_style}")
+    if decoration_thickness:
+        line_declarations.append(
+            "text-decoration-thickness: "
+            f"{decoration_thickness}")
+    line_style = (f' style="{"; ".join(line_declarations)}"'
+                  if line_declarations else "")
     if "s" in kinds:
         escaped = f"<s{line_style}>{escaped}</s>"
     if "u" in kinds:
         escaped = f"<u{line_style}>{escaped}</u>"
     # A stated overline is shown from one fixed style, in
-    # the stated decoration style when the book states one.
+    # the stated decoration style and at the stated
+    # thickness when the book states them.
     if "overline" in kinds:
         shown = (f"overline {decoration_style}"
                  if decoration_style else "overline")
-        escaped = (f'<span style="text-decoration: {shown}">'
+        declarations = [f"text-decoration: {shown}"]
+        if decoration_thickness:
+            declarations.append(
+                "text-decoration-thickness: "
+                f"{decoration_thickness}")
+        escaped = (f'<span style="{"; ".join(declarations)}">'
                    f"{escaped}</span>")
-    if decoration_style and not kinds & {"s", "u", "overline",
-                                         "ins"}:
-        # A style stated with no line of its own (the line
-        # sits on an enclosing element the flat run does not
-        # carry, or on the reader's own link underline):
-        # shown as the fixed declaration alone, which draws
-        # nothing by itself.
-        escaped = (f'<span style="text-decoration-style: '
-                   f'{decoration_style}">{escaped}</span>')
+    if line_declarations and not kinds & {"s", "u",
+                                          "overline", "ins"}:
+        # A style or thickness stated with no line of its
+        # own (the line sits on an enclosing element the
+        # flat run does not carry, or on the reader's own
+        # link underline): shown as the fixed declarations
+        # alone, which draw nothing by themselves.
+        escaped = (f'<span style="'
+                   f'{"; ".join(line_declarations)}">'
+                   f"{escaped}</span>")
     if "mark" in kinds:
         escaped = f"<mark>{escaped}</mark>"
     if "q" in kinds:
@@ -229,7 +266,8 @@ def _emphasized_html(escaped: str, emphasis: object,
                  "samp"):
         if word in kinds:
             # ``<ins>`` carries an underline of its own, so
-            # it takes the stated decoration style too.
+            # it takes the stated decoration style and
+            # thickness too.
             attr = line_style if word == "ins" else ""
             escaped = f"<{word}{attr}>{escaped}</{word}>"
     # A stated text-transform is shown, not rewritten: the words
