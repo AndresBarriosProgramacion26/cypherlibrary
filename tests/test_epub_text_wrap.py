@@ -178,9 +178,12 @@ def test_unread_values_state_nothing():
         assert leak not in html
 
 
-def test_longhands_not_read():
-    # The mode/style longhands state nothing here;
-    # only the shorthand is read (documented limit).
+def test_longhands_now_read():
+    # Semantics changed when the longhand slice
+    # landed: the mode/style longhands are read
+    # (see tests/test_epub_text_wrap_longhands.py),
+    # where this test once asserted the documented
+    # limit that they stated nothing.
     book = extract_epub_text(make_book([("c1", "cap1.xhtml", chapter(
         "Capítulo",
         '<p>Um <span style="text-wrap-mode: nowrap">'
@@ -188,7 +191,12 @@ def test_longhands_not_read():
         '<span style="text-wrap-style: balance">'
         "três</span> fim.</p>",
     ))]))
-    assert emphases(book.chapters[0].blocks[0]) == []
+    assert emphases(book.chapters[0].blocks[0]) == [
+        ("EpubEmphasis", "dois",
+         frozenset({"text-wrap:nowrap"})),
+        ("EpubEmphasis", "três",
+         frozenset({"text-wrap:balance"})),
+    ]
 
 
 def test_html_fallback_and_reader_recheck():

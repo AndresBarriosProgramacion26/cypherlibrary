@@ -986,9 +986,13 @@ def _emphasized_html(escaped: str, emphasis: object,
             '<span style="font-synthesis: '
             f'{synthesis_settings[0]}">{escaped}</span>')
     # A stated text-wrap setting is shown the
-    # same way, as the one fixed ``text-wrap``
-    # declaration it names, and the small caps,
-    # the figures, the letter joining, the
+    # same way, as the fixed declaration(s) it
+    # names — the one ``text-wrap`` declaration
+    # for ``nowrap``/``balance``/``pretty``/
+    # ``stable``, the two longhand declarations
+    # for a no-wrap mode carrying a stated style
+    # under it — and the small caps, the
+    # figures, the letter joining, the
     # position, the East Asian forms, the
     # alternate forms, the letter-pair spacing,
     # the justified-line spreading, the CJK line
@@ -998,7 +1002,7 @@ def _emphasized_html(escaped: str, emphasis: object,
     # states at most one; a hand-built run
     # carrying several gets the first usable one
     # in sorted order, re-validated here to the
-    # one allowlisted keyword — a combined,
+    # one allowlisted setting — a combined,
     # duplicated, hostile, or reset kind is never
     # emitted, so no CSS text from the book
     # reaches the page.
@@ -1016,9 +1020,17 @@ def _emphasized_html(escaped: str, emphasis: object,
                 entry[len("text-wrap:"):])]
         if setting and setting != "wrap")
     if wrap_settings:
+        setting = wrap_settings[0]
+        if setting.startswith("nowrap-"):
+            declaration = (
+                "text-wrap-mode: nowrap; "
+                "text-wrap-style: "
+                f"{setting[len('nowrap-'):]}")
+        else:
+            declaration = f"text-wrap: {setting}"
         escaped = (
-            '<span style="text-wrap: '
-            f'{wrap_settings[0]}">{escaped}</span>')
+            f'<span style="{declaration}">'
+            f"{escaped}</span>")
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.

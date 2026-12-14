@@ -21,8 +21,7 @@ browser's own stylesheet states ``pre`` for it; a stated
 ``normal``/``nowrap`` flattens it again. ``nowrap``'s own
 no-wrap showing is not rendered, a ``white-space`` stated on
 an inline element or a table cell is not read, and neither
-are the ``white-space-collapse``/``text-wrap-mode``/
-``text-wrap-style`` longhands. No
+is the ``white-space-collapse`` longhand. No
 CSS text reaches the page."""
 
 from cypherlibrary import extract_epub_text

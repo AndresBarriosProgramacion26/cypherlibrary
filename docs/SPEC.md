@@ -997,25 +997,40 @@ reader's font lacks, so where the real face
 exists it changes nothing shown), and a stated
 CSS ``text-wrap`` (inline or stylesheet class
 under the same cascade; ``nowrap``/``balance``/
-``pretty``/``stable`` only, how the book breaks
-its lines — a heading or label kept on one line,
-a heading's lines evened out, kinder breaks in a
-paragraph, breaks kept put as content changes —
-carried as ``text-wrap:<setting>`` on the run,
-links and table cells included, shown as the one
-fixed declaration it names, no CSS text from the
-book kept; carried from a container around the
-prose until a nested element states its own and
-restored after it, a stated ``wrap`` — the
-initial setting, which a stated ``initial`` also
-states — returning the words to the usual
-wrapping, while ``inherit``/``unset`` state
-nothing and keep the enclosing setting; a
-combined two-keyword statement, a keyword twice,
-``revert``, quoted and functional values, and
-vendor-prefixed spellings are not read, and
-neither are the ``text-wrap-mode``/
-``text-wrap-style`` longhands — an unread value
+``pretty``/``stable`` only, or its
+``text-wrap-mode``/``text-wrap-style`` longhands
+stating the mode (``wrap``/``nowrap``) and the
+style (``auto``/``balance``/``pretty``/
+``stable``) one component at a time, the
+shorthand resetting the component it omits so
+declaration order decides between a shorthand
+and a longhand beside it and each longhand
+cascading on its own across the inline style
+and the sheets — how the book breaks its lines:
+a heading or label kept on one line, a heading's
+lines evened out, kinder breaks in a paragraph,
+breaks kept put as content changes — carried as
+``text-wrap:<setting>`` on the run
+(``nowrap-balance``/``nowrap-pretty``/
+``nowrap-stable`` for a no-wrap mode carrying a
+stated style under it, so a nested passage
+stating the mode back to ``wrap`` alone finds
+the style still there), links and table cells
+included, shown as the fixed declaration(s) it
+names, no CSS text from the book kept; carried
+from a container around the prose until a nested
+element states its own component and restored
+after it, a stated ``wrap`` with ``auto`` — the
+initial pair, which a stated ``initial`` also
+states, for the shorthand both components at
+once and for a longhand its own — returning the
+words to the usual wrapping, while
+``inherit``/``unset`` state nothing and keep the
+enclosing component; a combined two-keyword
+statement, a keyword twice, a keyword of the
+other component, ``revert``, quoted and
+functional values, and vendor-prefixed spellings
+are not read — an unread value
 states nothing while the words beside it still
 show with the setting already carried; the
 ``white-space`` shorthand's resetting of the
@@ -1450,8 +1465,7 @@ block preserves its breaks unstated, a stated
 preserved block's edges are dropped and at most one empty
 line stands in a row inside it; a ``white-space`` on an
 inline element or a table cell and the
-``white-space-collapse``/``text-wrap-mode``/
-``text-wrap-style`` longhands state nothing), and the author's own ``<br>`` line breaks (verse,
+``white-space-collapse`` longhand state nothing), and the author's own ``<br>`` line breaks (verse,
 addresses, and signatures marked with ``<br/>`` and no CSS;
 each line cleaned as flowing prose while a
 source-formatting newline still collapses to a space, the

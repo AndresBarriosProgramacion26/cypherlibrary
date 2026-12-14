@@ -471,8 +471,7 @@ says plainly which is which.
   — and the reader emits one fixed ``white-space:pre-wrap``
   around escaped text; a ``white-space`` on an inline
   element or a table cell and the
-  ``white-space-collapse``/``text-wrap-mode``/
-  ``text-wrap-style`` longhands state nothing), and an author's ``<br>`` line breaks only as
+  ``white-space-collapse`` longhand state nothing), and an author's ``<br>`` line breaks only as
   breaks between cleaned lines in the extracted text (edge
   breaks dropped, a run of breaks at most one empty line,
   so a hostile block cannot flood the page with emptiness;
@@ -500,7 +499,9 @@ says plainly which is which.
   ``font-variant-alternates``/``font-kerning``/
   ``text-justify``/``line-break``/
   ``hanging-punctuation``/``font-synthesis``/
-  ``text-wrap``/``letter-spacing``/``word-spacing``/
+  ``text-wrap``/``text-wrap-mode``/
+  ``text-wrap-style``/``letter-spacing``/
+  ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
   ``font-family``/
   ``font-stretch``/``hyphens``/``overflow-wrap``/``word-wrap``/``word-break``/``writing-mode``/
@@ -838,21 +839,27 @@ says plainly which is which.
   never reaches the page),
   and ``text-wrap`` declarations reduced to the
   allowlisted ``nowrap``, ``balance``, ``pretty``,
-  and ``stable`` keywords (``wrap`` — the initial
-  setting, which ``initial`` also states —
+  and ``stable`` keywords, and its
+  ``text-wrap-mode``/``text-wrap-style``
+  longhands to the allowlisted mode
+  (``wrap``/``nowrap``) and style (``auto``/
+  ``balance``/``pretty``/``stable``) keywords,
+  the shorthand expanded to the two longhands it
+  resets together so declaration order decides
+  between them (``wrap`` with ``auto`` — the
+  initial pair, which ``initial`` also states —
   switching an inherited setting back to the
   usual wrapping, ``inherit``/``unset`` stating
-  nothing and keeping the enclosing setting; a
+  nothing and keeping the enclosing component; a
   combined two-keyword statement, a keyword
-  twice, ``revert``, quoted and functional
-  values, and vendor-prefixed spellings not read,
-  and neither are the ``text-wrap-mode``/
-  ``text-wrap-style`` longhands, an unread value
-  stating nothing while the words beside it still
-  show; the reader re-validates the setting and
-  emits only the one fixed declaration it names,
-  so a forged marker value never reaches the
-  page),
+  twice, a keyword of the other component,
+  ``revert``, quoted and functional values, and
+  vendor-prefixed spellings not read, an unread
+  value stating nothing while the words beside
+  it still show; the reader re-validates the
+  setting and emits only the fixed
+  declaration(s) it names, so a forged marker
+  value never reaches the page),
   and
   ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed

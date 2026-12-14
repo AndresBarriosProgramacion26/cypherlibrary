@@ -484,15 +484,20 @@ class EpubEmphasis:
     stated ``weight style``, the initial setting,
     is the usual faking again and rides as no
     word), one ``text-wrap:<setting>`` entry for a
-    stated CSS ``text-wrap`` (how the book breaks
-    its lines — ``nowrap`` keeping a heading or
-    label on one line, ``balance`` evening a
-    heading's lines out, ``pretty`` choosing
-    kinder breaks in a paragraph, ``stable``
-    keeping the breaks put as content changes —
-    kept only as that one allowlisted keyword; a
-    stated ``wrap``, the initial setting, is the
-    usual wrapping again and rides as no word),
+    stated CSS ``text-wrap`` or its
+    ``text-wrap-mode``/``text-wrap-style``
+    longhands (how the book breaks its lines —
+    ``nowrap`` keeping a heading or label on one
+    line, ``balance`` evening a heading's lines
+    out, ``pretty`` choosing kinder breaks in a
+    paragraph, ``stable`` keeping the breaks put
+    as content changes, and ``nowrap-balance``/
+    ``nowrap-pretty``/``nowrap-stable`` for a
+    no-wrap mode carrying a stated style under it
+    — kept only as that one allowlisted setting;
+    a stated ``wrap`` mode with an ``auto`` style,
+    the initial pair, is the usual wrapping again
+    and rides as no word),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -748,16 +753,21 @@ def _segment_text(segment) -> str:
 # balanced, the label kept on one line, the
 # paragraph broken prettily) as one
 # ``text-wrap:<setting>`` entry carrying only
-# ``nowrap``, ``balance``, ``pretty``, or
-# ``stable`` (see ``normalize_text_wrap``) —
-# ``wrap`` is the initial setting, so a stated
-# ``wrap`` (or ``initial``) returns the words to
-# the usual wrapping and rides as no word, while
+# ``nowrap``, ``balance``, ``pretty``, ``stable``,
+# or ``nowrap-balance``/``nowrap-pretty``/
+# ``nowrap-stable`` (see ``normalize_text_wrap``)
+# — the shorthand and the ``text-wrap-mode``/
+# ``text-wrap-style`` longhands state the mode
+# and style together or one at a time, in
+# declaration order, the shorthand resetting the
+# component it omits; ``wrap`` with ``auto`` is
+# the initial pair, so stating it (or
+# ``initial``) returns the words to the usual
+# wrapping and rides as no word, while
 # ``inherit``/``unset`` state nothing and keep
-# the enclosing setting, as ``text-wrap``
-# inherits; the ``text-wrap-mode``/
-# ``text-wrap-style`` longhands and a combined
-# two-keyword statement are not read, and the
+# the enclosing component, as both longhands
+# inherit; a combined two-keyword shorthand
+# statement is not read, and the
 # ``white-space`` shorthand's resetting of the
 # wrap mode is not modelled;
 # and a
@@ -2303,7 +2313,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   line_break: str = "",
                   hanging_punctuation: str = "",
                   font_synthesis: str = "",
-                  text_wrap: str = "",
+                  text_wrap: tuple = ("", ""),
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -2391,12 +2401,15 @@ def _emphasis_for(tag: str, current: frozenset,
     style`` — the initial setting, ``initial``
     stating the same — returns the words to the
     usual faking), and a stated CSS ``text-wrap``
-    the same way (``nowrap``/``balance``/
-    ``pretty``/``stable`` break the lines as
-    stated, replacing any enclosing setting;
-    ``wrap`` — the initial setting, ``initial``
-    stating the same — returns the words to the
-    usual wrapping), and a
+    the same way (its
+    mode and style — ``wrap``/``nowrap`` and
+    ``auto``/``balance``/``pretty``/``stable`` —
+    break the lines as stated, each stated
+    component replacing the enclosing one and an
+    unstated one kept, as both longhands
+    inherit; ``wrap`` with ``auto`` — the initial
+    pair, ``initial`` stating the same — returns
+    the words to the usual wrapping), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -2513,9 +2526,11 @@ def _emphasis_for(tag: str, current: frozenset,
     hanging-punctuation combination,
     ``font_synthesis`` is "", "initial", or a
     canonical allowlisted font-synthesis
-    combination, ``text_wrap`` is "", "wrap",
-    "initial", or an allowlisted text-wrap
-    setting,
+    combination, ``text_wrap`` is a (mode, style)
+    pair, each
+    "" (unstated) or an allowlisted longhand
+    value (``wrap``/``nowrap``;
+    ``auto``/``balance``/``pretty``/``stable``),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -2618,8 +2633,8 @@ def _emphasis_for(tag: str, current: frozenset,
     if font_synthesis:
         result = _with_font_synthesis(
             result, font_synthesis)
-    if text_wrap:
-        result = _with_text_wrap(result, text_wrap)
+    if any(text_wrap):
+        result = _with_text_wrap(result, *text_wrap)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -3612,37 +3627,67 @@ _FONT_SYNTHESIS_PREFIX = "font-synthesis:"
 # ``nowrap`` (the heading or label kept on one
 # line), ``balance`` (a heading's lines evened
 # out), ``pretty`` (kinder breaks in a paragraph,
-# no lone short last line), or ``stable`` (the
-# breaks kept put as content changes) — inline or
-# by class, on a container, a paragraph, or an
-# inline span, a nested passage stating its own
-# the same way, as ``text-wrap`` inherits. Only
-# the one allowlisted keyword survives, so
-# nothing of the book's CSS text itself reaches
-# the page. ``wrap`` is the initial setting every
-# run starts in, so it rides as no word at all —
-# it is read only as the reset that takes an
-# enclosing setting away, and ``initial`` states
-# that same reset. ``inherit``/``unset`` state
-# nothing (the enclosing setting is kept, as the
-# property inherits), and a keyword beside
-# another (a combined mode-and-style statement
-# such as ``wrap balance``), a keyword twice,
-# ``revert``, quoted or functional values
+# no lone short last line), ``stable`` (the
+# breaks kept put as content changes), or
+# ``nowrap-balance``/``nowrap-pretty``/
+# ``nowrap-stable`` (a no-wrap mode carrying a
+# stated style under it, so a nested passage
+# stating the mode back to ``wrap`` alone finds
+# the style still there) — inline or by class,
+# on a container, a paragraph, or an inline
+# span, a nested passage stating its own the
+# same way, as both longhands inherit. The
+# ``text-wrap`` shorthand states the mode and
+# the style together, resetting the component
+# it omits (``nowrap`` is mode ``nowrap`` with
+# style ``auto``; ``balance``/``pretty``/
+# ``stable`` are mode ``wrap`` with that style;
+# ``wrap`` is ``wrap`` with ``auto``), and the
+# ``text-wrap-mode`` (``wrap``/``nowrap``) and
+# ``text-wrap-style`` (``auto``/``balance``/
+# ``pretty``/``stable``) longhands state one
+# component at a time, so declaration order
+# decides between a shorthand and a longhand
+# beside it, inline and in a stylesheet block
+# alike (see ``_text_wrap_declarations``), and
+# each longhand cascades on its own across the
+# inline style and the sheets. Only the one
+# allowlisted setting survives, so nothing of
+# the book's CSS text itself reaches the page.
+# ``wrap`` with ``auto`` is the initial pair
+# every run starts in, so it rides as no word
+# at all — it is read only as the reset that
+# takes an enclosing setting away, and
+# ``initial`` states that same reset, for the
+# shorthand both components at once and for a
+# longhand its own component (mode ``wrap``,
+# style ``auto``). ``inherit``/``unset`` state
+# nothing (the enclosing component is kept, as
+# both longhands inherit), and a keyword beside
+# another (a combined mode-and-style shorthand
+# statement such as ``wrap balance``), a keyword
+# twice, ``revert``, quoted or functional values
 # (``var()``, ``calc()``, ``url()``), and
 # vendor-prefixed spellings are not read: an
 # unread value states nothing, so the words
 # beside it still show with the setting already
-# carried. The ``text-wrap-mode``/
-# ``text-wrap-style`` longhands are not read, and
-# the ``white-space`` shorthand's resetting of
-# the wrap mode is not modelled. The setting
-# only chooses where lines break, so
+# carried. The ``white-space`` shorthand's
+# resetting of the wrap mode is not modelled.
+# The setting only chooses where lines break, so
 # ``balance``/``pretty``/``stable`` change
 # nothing shown in a browser without support for
 # them (documented limit).
 _TEXT_WRAP_VALUES = {"wrap", "nowrap", "balance",
                      "pretty", "stable", "initial"}
+_TEXT_WRAP_MODE_VALUES = {"wrap", "nowrap", "initial"}
+_TEXT_WRAP_STYLE_VALUES = {"auto", "balance",
+                           "pretty", "stable",
+                           "initial"}
+_TEXT_WRAP_SETTINGS = {"wrap", "nowrap", "balance",
+                       "pretty", "stable",
+                       "nowrap-balance",
+                       "nowrap-pretty",
+                       "nowrap-stable", "initial"}
 _TEXT_WRAP_PREFIX = "text-wrap:"
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
@@ -3970,14 +4015,17 @@ def normalize_text_wrap(value: object) -> str:
     """One stated text-wrap setting reduced to
     its canonical form — ``wrap`` (the reset,
     which a stated ``initial`` also states,
-    ``wrap`` being the initial setting),
-    ``nowrap``, ``balance``, ``pretty``, or
-    ``stable``, lowercase however the book stated
-    it — or "" when it states nothing this reader
-    honours. The reader shares this re-check
-    before emitting a setting, so a hand-built
-    run can only ever produce an allowlisted
-    one."""
+    ``wrap`` with an ``auto`` style being the
+    initial pair), ``nowrap``, ``balance``,
+    ``pretty``, ``stable``, or
+    ``nowrap-balance``/``nowrap-pretty``/
+    ``nowrap-stable`` (a no-wrap mode carrying a
+    stated style under it), lowercase however
+    the book stated it — or "" when it states
+    nothing this reader honours. The reader
+    shares this re-check before emitting a
+    setting, so a hand-built run can only ever
+    produce an allowlisted one."""
     if not isinstance(value, str):
         return ""
     words = value.strip().lower().split()
@@ -3985,7 +4033,92 @@ def normalize_text_wrap(value: object) -> str:
         return ""
     if words[0] == "initial":
         return "wrap"
-    return words[0] if words[0] in _TEXT_WRAP_VALUES else ""
+    return (words[0] if words[0] in _TEXT_WRAP_SETTINGS
+            else "")
+
+
+def _text_wrap_shorthand_pair(value: str) -> tuple:
+    """One ``text-wrap`` shorthand value reduced
+    to the (mode, style) pair it states, or
+    ("", "") when it states nothing this reader
+    honours. The shorthand resets the two
+    longhands together, so ``nowrap`` states
+    style ``auto`` beside it, ``balance``/
+    ``pretty``/``stable`` state mode ``wrap``
+    beside them, ``wrap`` states the initial
+    pair, and ``initial`` states that same pair.
+    A combined two-keyword statement, a keyword
+    twice, and every other unread value state
+    nothing at all; ``inherit``/``unset`` as the
+    whole shorthand state nothing either, as
+    with the longhands."""
+    if value not in _TEXT_WRAP_VALUES:
+        return ("", "")
+    if value in ("wrap", "initial"):
+        return ("wrap", "auto")
+    if value == "nowrap":
+        return ("nowrap", "auto")
+    return ("wrap", value)
+
+
+def _text_wrap_declarations(declarations: str) -> list:
+    """The text-wrap declarations one declaration
+    block states, as [(longhand, value,
+    important)] with at most one entry per
+    longhand — the ``text-wrap`` shorthand
+    expanded to the mode and style longhands it
+    resets together, read in declaration order,
+    so a later shorthand overrides an earlier
+    longhand and a later longhand overrides the
+    shorthand's component beside it, an
+    ``!important`` declaration winning wherever
+    it sits and an unread value stating nothing.
+    The same reading serves an inline style and
+    a stylesheet rule's block, so the cascade
+    between shorthand and longhands is the
+    browser's in both."""
+    winners: dict = {}
+    for position, declaration in enumerate(
+            declarations[:8192].split(";")):
+        name, sep, value = declaration.partition(":")
+        if not sep:
+            continue
+        name = name.strip().lower()
+        if name not in ("text-wrap", "text-wrap-mode",
+                        "text-wrap-style"):
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        if name == "text-wrap":
+            mode, style = _text_wrap_shorthand_pair(
+                value)
+            stated = (("text-wrap-mode", mode),
+                      ("text-wrap-style", style)) \
+                if mode else ()
+        elif name == "text-wrap-mode":
+            stated = ((name, "wrap" if value == "initial"
+                       else value
+                       if value in _TEXT_WRAP_MODE_VALUES
+                       else ""),)
+        else:
+            stated = ((name, "auto" if value == "initial"
+                       else value
+                       if value in _TEXT_WRAP_STYLE_VALUES
+                       else ""),)
+        for prop, reduced in stated:
+            if not reduced:
+                continue
+            held = winners.get(prop)
+            if held is None or (important, position) > \
+                    (held[1], held[2]):
+                winners[prop] = (reduced, important,
+                                 position)
+    return [(prop, value, important)
+            for prop, (value, important, _position) in
+            sorted(winners.items(),
+                   key=lambda item: item[1][2])]
 
 
 def _font_variant_shorthand_sextuple(value: str) -> tuple:
@@ -4583,26 +4716,58 @@ def _stated_text_wrap(emphasis: frozenset) -> str:
     return settings[0] if settings else ""
 
 
+def _text_wrap_pair(setting: str) -> tuple:
+    """The (mode, style) pair one canonical
+    setting names; no setting is the initial
+    pair, ``wrap`` with ``auto``."""
+    if setting == "nowrap":
+        return ("nowrap", "auto")
+    if setting in ("balance", "pretty", "stable"):
+        return ("wrap", setting)
+    if setting.startswith("nowrap-"):
+        return ("nowrap", setting[len("nowrap-"):])
+    return ("wrap", "auto")
+
+
 def _with_text_wrap(
-        emphasis: frozenset, wrapping: str) -> frozenset:
-    """``emphasis`` with its text-wrap setting
-    replaced by a stated one ("" keeps the
-    carried setting, until a nested element
-    states its own — ``wrap`` (or ``initial``)
-    the stated reset back to the usual wrapping,
-    riding as no word; ``nowrap``/``balance``/
-    ``pretty``/``stable`` riding as stated)."""
-    reduced = normalize_text_wrap(wrapping)
-    if not reduced:
+        emphasis: frozenset, mode: str = "",
+        style: str = "") -> frozenset:
+    """``emphasis`` with its text-wrap mode
+    and/or style replaced by stated ones ("" for
+    a component keeps the carried one, until a
+    nested element states its own — ``wrap``
+    with ``auto`` the stated reset back to the
+    usual wrapping, riding as no word;
+    ``nowrap``/``balance``/``pretty``/``stable``
+    and a no-wrap mode carrying a stated style
+    riding as stated)."""
+    if mode not in ("wrap", "nowrap"):
+        mode = ""
+    if style not in ("auto", "balance", "pretty",
+                     "stable"):
+        style = ""
+    if not mode and not style:
         return emphasis
+    carried_mode, carried_style = _text_wrap_pair(
+        _stated_text_wrap(emphasis))
+    mode = mode or carried_mode
+    style = style or carried_style
+    if mode == "wrap" and style == "auto":
+        setting = ""
+    elif style == "auto":
+        setting = "nowrap"
+    elif mode == "wrap":
+        setting = style
+    else:
+        setting = f"nowrap-{style}"
     result = frozenset(
         entry for entry in emphasis
         if not (isinstance(entry, str)
                 and entry.startswith(
                     _TEXT_WRAP_PREFIX)))
-    if reduced != "wrap":
+    if setting:
         result = result | {
-            f"{_TEXT_WRAP_PREFIX}{reduced}"}
+            f"{_TEXT_WRAP_PREFIX}{setting}"}
     return result
 
 
@@ -5295,9 +5460,8 @@ def _background_declaration(declarations: str) -> tuple[str, bool]:
 # lines instead of overflowing the column and
 # ``break-spaces`` shows as ``pre-wrap``. Only the allowlisted
 # word survives, on the block; a ``white-space`` stated on an
-# inline element or a table cell is not read, and neither are
-# the ``white-space-collapse``/``text-wrap-mode``/
-# ``text-wrap-style`` longhands. A
+# inline element or a table cell is not read, and neither is
+# the ``white-space-collapse`` longhand. A
 # ``<pre>`` block preserves its breaks the same way even when
 # no CSS states it, as a browser's own stylesheet states
 # ``pre`` for it; a stated ``normal``/``nowrap`` on the block
@@ -5338,7 +5502,10 @@ class _CssAlignRule:
     six longhands it resets together),
     ``font-kerning``, ``text-justify``,
     ``line-break``, ``hanging-punctuation``,
-    ``font-synthesis``, ``text-wrap``,
+    ``font-synthesis``,
+    ``text-wrap-mode``/``text-wrap-style``
+    (the ``text-wrap`` shorthand expanded to the
+    two longhands it resets together),
     ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -5455,8 +5622,6 @@ def _parse_css_rules(text: str, order: int) -> list:
                                _TEXT_JUSTIFY_VALUES),
                               ("line-break",
                                _LINE_BREAK_VALUES),
-                              ("text-wrap",
-                               _TEXT_WRAP_VALUES),
                               ("float", _FLOATS),
                               ("clear", _CLEARS),
                               ("display", _DISPLAYS),
@@ -5559,6 +5724,17 @@ def _parse_css_rules(text: str, order: int) -> list:
         # canonical alternates setting.
         stated.extend(
             _font_variant_declarations(declarations))
+        # The text-wrap longhands and shorthand are
+        # read in declaration order the same way,
+        # the shorthand expanded to the mode and
+        # style longhands it resets together, so a
+        # later shorthand overrides an earlier
+        # longhand in the same block and a later
+        # longhand overrides the shorthand beside
+        # it; the rule keeps only the reduced mode
+        # or style word.
+        stated.extend(
+            _text_wrap_declarations(declarations))
         # hanging-punctuation likewise: its value is a
         # combination of keywords, not one allowlisted
         # word, so it is read beside the loop above
@@ -7047,19 +7223,43 @@ def _font_synthesis(
 def _text_wrap(style: str | None,
                rules: list | None = None, tag: str = "",
                class_attr: str | None = None,
-               element_id: str | None = None) -> str:
-    """An element's stated CSS ``text-wrap``,
-    one of ``_TEXT_WRAP_VALUES`` or "" when it
-    states none this reader honours, under the
-    same cascade as alignment. ``wrap`` (and
-    ``initial``, the same reset) is stated, not
-    absent: it switches off a text-wrap setting
-    an enclosing element stated, as ``text-wrap``
-    inherits; ``inherit``/``unset`` state
-    nothing, so the enclosing setting is kept."""
-    return _cascaded(style, "text-wrap",
-                     _TEXT_WRAP_VALUES, rules, tag,
-                     class_attr, element_id)
+               element_id: str | None = None) -> tuple:
+    """An element's stated CSS text wrapping as
+    the (``text-wrap-mode``, ``text-wrap-style``)
+    pair it states — each "" when it states none
+    this reader honours — under the same cascade
+    as alignment. The ``text-wrap`` shorthand
+    states the two longhands together and resets
+    the component it omits, so declaration order
+    decides between a shorthand and a longhand
+    beside it, inline and in a stylesheet block
+    alike (see ``_text_wrap_declarations``).
+    Across the inline style and the sheets,
+    inline ``!important`` beats sheet
+    ``!important`` beats inline beats sheet, per
+    longhand. ``wrap``/``auto`` are stated, not
+    absent: each switches off its component of a
+    setting an enclosing element stated, as both
+    longhands inherit; ``inherit``/``unset``
+    state nothing, so the enclosing component is
+    kept."""
+    inline = {prop: (value, important)
+              for prop, value, important in
+              _text_wrap_declarations(style or "")}
+    stated = []
+    for prop in ("text-wrap-mode", "text-wrap-style"):
+        inline_value, inline_important = inline.get(
+            prop, ("", False))
+        sheet, sheet_important = _sheet_value(
+            rules or [], prop, tag, class_attr,
+            element_id)
+        if inline_value and inline_important:
+            stated.append(inline_value)
+        elif sheet and sheet_important:
+            stated.append(sheet)
+        else:
+            stated.append(inline_value or sheet)
+    return tuple(stated)
 
 
 def _stated_spacing(prop: str, style: str | None,
@@ -10417,7 +10617,7 @@ def _row_cells_xml(tr, images: list,
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_wrap(
-        emphasis, _text_wrap(
+        emphasis, *_text_wrap(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -10606,7 +10806,7 @@ def _table_parts_xml(table,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_wrap(
-            current, _text_wrap(
+            current, *_text_wrap(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -12877,9 +13077,11 @@ class _TextHTMLParser(HTMLParser):
         font-synthesis setting likewise
         (fsyn-<tokens> in canonical combination,
         fsyn-weight style/fsyn-initial the reset), a
-        stated text-wrap setting likewise
-        (tw-<setting>, tw-wrap/tw-initial the
-        reset), and a
+        stated text-wrap mode/style likewise
+        (twm-wrap/twm-nowrap and
+        tws-auto/tws-balance/tws-pretty/
+        tws-stable, each component stated or
+        reset on its own), and a
         stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -12941,9 +13143,12 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("fsyn-"):
                 result = _with_font_synthesis(
                     result, kind[5:])
-            elif kind.startswith("tw-"):
+            elif kind.startswith("twm-"):
                 result = _with_text_wrap(
-                    result, kind[3:])
+                    result, mode=kind[4:])
+            elif kind.startswith("tws-"):
+                result = _with_text_wrap(
+                    result, style=kind[4:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -13136,12 +13341,15 @@ class _TextHTMLParser(HTMLParser):
         if synthesis:
             self._emphasis_stack.append(
                 (tag, f"fsyn-{synthesis}"))
-        wrapping = _text_wrap(
+        wrap_mode, wrap_style = _text_wrap(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))
-        if wrapping:
+        if wrap_mode:
             self._emphasis_stack.append(
-                (tag, f"tw-{wrapping}"))
+                (tag, f"twm-{wrap_mode}"))
+        if wrap_style:
+            self._emphasis_stack.append(
+                (tag, f"tws-{wrap_style}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),
