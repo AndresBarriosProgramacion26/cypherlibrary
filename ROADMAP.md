@@ -974,13 +974,16 @@ that a work they care about has enough copies. Those are the product.
   (small/default/large/extra-large, large printing 13pt and
   extra-large 15pt), a serif or sans-serif typeface, line
   spacing (compact/default/relaxed, applying when printing too),
-  and theme (system/light/dark — light paper on a dark system or
+  theme (system/light/dark — light paper on a dark system or
   a dark page on a light one, printing always black on white),
+  and reading width (narrow/default/wide column on a wide screen,
+  the screen itself on a phone, the paper's own width in print),
   persisted locally in `display.json` — personal, owner-only,
   never synced or bundled, loaded as hostile input (exactly the
   written fields holding allowlisted words or defaults whole —
   a file from before line spacing, holding exactly the two older
-  fields, or from before the theme, holding exactly three, loads
+  fields, from before the theme, holding exactly three, or from
+  before the reading width, holding exactly four, loads
   with the defaults it predates — so no file value can reach the
   stylesheet), saving guarded by the same per-process form token
   as progress. It styles the reader and the text extracted from

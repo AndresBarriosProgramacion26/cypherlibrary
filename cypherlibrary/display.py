@@ -1,4 +1,4 @@
-"""Reader display settings: text size, typeface, line spacing, theme.
+"""Reader display settings: size, typeface, spacing, theme, width.
 
 Reading comfort is personal and local only, like reading progress:
 the choice lives in ``display.json`` beside the node's other state
@@ -17,7 +17,8 @@ a value that is not an allowlisted word — falls back to the
 defaults whole; a half-valid file is not half-applied. The
 exceptions are files written before a setting existed, holding
 exactly the older fields — two fields from before line spacing,
-three from before the theme: they load with the defaults for the
+three from before the theme, four from before the reading width:
+they load with the defaults for the
 settings they predate, because refusing them would silently
 discard a choice the reader already made. Those legacy shapes
 are exact field sets too, not a general licence to omit fields —
@@ -40,8 +41,11 @@ text it extracts; sizes, colors, and line spacing a book states
 for itself remain the book's (a stated leading is an inline style
 on that block, which wins over the spacing inherited from the
 page). The chosen spacing also applies when printing, like the
-text size; the theme does not — print stays black on white
-whatever theme is chosen, so a dark page never reaches paper.
+text size; the theme and the reading width do not — print stays
+black on white at the paper's own width whatever is chosen, so a
+dark page never reaches paper and a narrow column never wastes it.
+The width only caps the column on screens wider than it; on a
+phone every width is the screen.
 Browser zoom keeps working on top of it.
 """
 
@@ -58,20 +62,24 @@ TEXT_SIZES = ("small", "default", "large", "extra-large")
 TYPEFACES = ("serif", "sans")
 LINE_SPACINGS = ("compact", "default", "relaxed")
 THEMES = ("system", "light", "dark")
+READING_WIDTHS = ("narrow", "default", "wide")
 DEFAULT_TEXT_SIZE = "default"
 DEFAULT_TYPEFACE = "serif"
 DEFAULT_LINE_SPACING = "default"
 DEFAULT_THEME = "system"
+DEFAULT_READING_WIDTH = "default"
 # Two short words and their field names are a few dozen bytes;
 # anything larger was not written by this module and is refused
 # unread.
 MAX_FILE_BYTES = 64 * 1024
 FILENAME = "display.json"
 _FIELDS = frozenset(
+    {"text_size", "typeface", "line_spacing", "theme", "width"})
+# The exact shapes written before line spacing, before the theme,
+# and before the reading width existed; see above.
+_LEGACY_FIELDS = frozenset(
     {"text_size", "typeface", "line_spacing", "theme"})
-# The exact shapes written before line spacing and before the
-# theme existed; see above.
-_LEGACY_FIELDS = frozenset({"text_size", "typeface", "line_spacing"})
+_OLDER_FIELDS = frozenset({"text_size", "typeface", "line_spacing"})
 _OLDER_LEGACY_FIELDS = frozenset({"text_size", "typeface"})
 
 
@@ -84,6 +92,7 @@ class DisplaySettings:
         self.typeface = DEFAULT_TYPEFACE
         self.line_spacing = DEFAULT_LINE_SPACING
         self.theme = DEFAULT_THEME
+        self.width = DEFAULT_READING_WIDTH
         if self.path:
             self._load()
 
@@ -102,24 +111,28 @@ class DisplaySettings:
             # past the depth cap: defaults, books unaffected.
             return
         if not isinstance(data, dict) or set(data) not in (
-                _FIELDS, _LEGACY_FIELDS, _OLDER_LEGACY_FIELDS):
+                _FIELDS, _LEGACY_FIELDS, _OLDER_FIELDS,
+                _OLDER_LEGACY_FIELDS):
             return
         text_size = data["text_size"]
         typeface = data["typeface"]
         # Absent only in the exact legacy shapes checked above.
         line_spacing = data.get("line_spacing", DEFAULT_LINE_SPACING)
         theme = data.get("theme", DEFAULT_THEME)
+        width = data.get("width", DEFAULT_READING_WIDTH)
         # Exact allowlist words only. Membership in a tuple of
         # strings also refuses non-strings, so no file value can
         # reach a class name or a stylesheet.
         if (text_size not in TEXT_SIZES or typeface not in TYPEFACES
                 or line_spacing not in LINE_SPACINGS
-                or theme not in THEMES):
+                or theme not in THEMES
+                or width not in READING_WIDTHS):
             return
         self.text_size = text_size
         self.typeface = typeface
         self.line_spacing = line_spacing
         self.theme = theme
+        self.width = width
 
     def _save(self) -> None:
         if not self.path:
@@ -127,7 +140,8 @@ class DisplaySettings:
         self.path.mkdir(parents=True, exist_ok=True)
         payload = json.dumps(
             {"text_size": self.text_size, "typeface": self.typeface,
-             "line_spacing": self.line_spacing, "theme": self.theme},
+             "line_spacing": self.line_spacing, "theme": self.theme,
+             "width": self.width},
             ensure_ascii=False, indent=1,
         )
         # Write-then-replace so a crash mid-save cannot truncate
@@ -158,13 +172,14 @@ class DisplaySettings:
         one of a handful of known strings whatever the file held.
         """
         return (f"text-{self.text_size} font-{self.typeface} "
-                f"spacing-{self.line_spacing} theme-{self.theme}")
+                f"spacing-{self.line_spacing} theme-{self.theme} "
+                f"width-{self.width}")
 
     def set(self, text_size: str, typeface: str,
-            line_spacing: str, theme: str) -> None:
+            line_spacing: str, theme: str, width: str) -> None:
         """Record new settings. Raises ValueError off the allowlists.
 
-        All four are required, so no caller can silently reset a
+        All five are required, so no caller can silently reset a
         choice it did not mean to touch.
         """
         if text_size not in TEXT_SIZES:
@@ -176,17 +191,20 @@ class DisplaySettings:
                 f"line_spacing must be one of {LINE_SPACINGS}")
         if theme not in THEMES:
             raise ValueError(f"theme must be one of {THEMES}")
+        if width not in READING_WIDTHS:
+            raise ValueError(f"width must be one of {READING_WIDTHS}")
         previous = (self.text_size, self.typeface,
-                    self.line_spacing, self.theme)
+                    self.line_spacing, self.theme, self.width)
         self.text_size = text_size
         self.typeface = typeface
         self.line_spacing = line_spacing
         self.theme = theme
+        self.width = width
         try:
             self._save()
         except BaseException:
             # Disk still holds the old settings; memory must not
             # claim a choice a restart would silently lose.
             (self.text_size, self.typeface,
-             self.line_spacing, self.theme) = previous
+             self.line_spacing, self.theme, self.width) = previous
             raise

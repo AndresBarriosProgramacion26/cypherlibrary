@@ -54,6 +54,7 @@ from urllib.parse import parse_qs, quote, urlparse
 from .catalog import CatalogRecord, Collection
 from .display import (
     LINE_SPACINGS,
+    READING_WIDTHS,
     TEXT_SIZES,
     THEMES,
     TYPEFACES,
@@ -128,6 +129,8 @@ body.text-extra-large{font-size:1.35rem}
 body.font-sans,body.font-sans pre{font-family:ui-sans-serif,system-ui,sans-serif}
 body.spacing-compact{line-height:1.35}
 body.spacing-relaxed{line-height:1.85}
+body.width-narrow{max-width:36rem}
+body.width-wide{max-width:60rem}
 .work{border-bottom:1px solid var(--rule);padding:.6rem 0}
 .badge{font-size:.8rem;border:1px solid var(--badge);border-radius:.6rem;padding:.05rem .5rem}
 .meta{color:var(--muted);font-size:.92rem} pre{white-space:pre-wrap;word-wrap:break-word;
@@ -180,7 +183,8 @@ outline-color:Highlight}}
 @media print{
 :root{color-scheme:light}
 body.theme-system,body.theme-light,body.theme-dark{color-scheme:light}
-body{max-width:none;margin:0;padding:0;font-size:11pt;
+body,body.width-narrow,body.width-wide{max-width:none}
+body{margin:0;padding:0;font-size:11pt;
 color:#000;background:#fff}
 body.text-small{font-size:10pt}
 body.text-large{font-size:13pt}
@@ -1391,6 +1395,12 @@ _THEME_LABELS = {
     "dark": "Dark",
 }
 
+_WIDTH_LABELS = {
+    "narrow": "Narrow",
+    "default": "Default",
+    "wide": "Wide",
+}
+
 
 class Reader:
     """Renders pages from one node. Split from the HTTP handler so the
@@ -1399,7 +1409,7 @@ class Reader:
 
     Reading progress/bookmarks live in a :class:`ReadingState` beside
     the node (``reading.json``) and display settings (text size,
-    typeface, line spacing, theme) in a :class:`DisplaySettings`
+    typeface, line spacing, theme, reading width) in a :class:`DisplaySettings`
     beside it
     (``display.json``) — personal, local, never synced. The
     state-changing routes (``POST /progress/<work>`` and
@@ -1546,7 +1556,7 @@ class Reader:
             "<p>Status, percent, and bookmark notes are kept only on "
             "this machine and are never synced or shared.</p>"
             "<h2>Display</h2>"
-            "<p>Text size, typeface, line spacing, and theme are "
+            "<p>Text size, typeface, line spacing, theme, and reading width are "
             "set on the <a href=\"/display\">display page</a> and "
             "kept only on this machine. The theme follows your "
             "system unless you choose light or dark there. They "
@@ -1573,8 +1583,8 @@ class Reader:
 
         body = (
             "<h1>Display</h1>"
-            "<p>Choose the text size, typeface, line spacing, and "
-            "theme for this shelf's reader. The choice is kept "
+            "<p>Choose the text size, typeface, line spacing, theme, and "
+            "reading width for this shelf's reader. The choice is kept "
             "only on this machine and is never synced or shared; "
             "it belongs to the shelf, not to a person, because "
             "there "
@@ -1596,11 +1606,15 @@ class Reader:
             "<label>Theme <select name=\"theme\">"
             + options(THEMES, _THEME_LABELS, self.display.theme)
             + "</select></label> "
+            "<label>Reading width <select name=\"width\">"
+            + options(READING_WIDTHS, _WIDTH_LABELS,
+                      self.display.width)
+            + "</select></label> "
             "<button type=\"submit\">Save display settings</button>"
             "</form>"
             "<p>The quick brown fox jumps over the lazy dog — a "
             "sample sentence at the current size, typeface, line "
-            "spacing, and theme, so saving and reloading shows "
+            "spacing, theme, and width, so saving and reloading shows "
             "the change here first.</p>"
             "<p class=\"meta\">These settings style the reader's "
             "pages and the text extracted from books. Sizes, "
@@ -1608,8 +1622,10 @@ class Reader:
             "remain the book's, and your browser's zoom still "
             "works on top. A large or extra-large size also "
             "prints larger, and the line spacing you choose "
-            "applies when printing too; the theme does not — "
-            "printing stays black on white.</p>"
+            "applies when printing too; the theme and reading "
+            "width do not — printing stays black on white at "
+            "the paper's own width. On a phone every width is "
+            "the screen.</p>"
         )
         return self._render("Display", body)
 
@@ -2808,6 +2824,7 @@ def make_reader_server(
                         fields.get("typeface", [""])[0],
                         fields.get("line_spacing", [""])[0],
                         fields.get("theme", [""])[0],
+                        fields.get("width", [""])[0],
                     )
                 except ValueError:
                     self._send(b"invalid display settings",
