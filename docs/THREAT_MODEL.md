@@ -478,7 +478,7 @@ says plainly which is which.
   ``float``/``clear``/``break-before``/``break-after``/
   ``break-inside``/``page-break-before``/
   ``page-break-after``/``page-break-inside``/
-  ``column-count``/``column-width``/``columns``/
+  ``orphans``/``widows``/``column-count``/``column-width``/``columns``/
   ``column-rule``/``column-rule-width``/
   ``column-rule-style``/``column-rule-color``/
   ``line-height``/
@@ -614,7 +614,19 @@ says plainly which is which.
   group, so no CSS text reaches the page and a book
   cannot smuggle layout through it; ``avoid-region``
   and a value on an inline element or inside a cell
-  are not read), and ``column-count``/``column-width``/
+  are not read), and ``orphans``/``widows``
+  declarations reduced to one allowlisted count from
+  1 to 10 on the block, row, cell, or group (the
+  initial value 2 stamps nothing, so a stated
+  ``2``/``initial`` only resets an inherited count;
+  zero, a negative, fractional, huge, or non-integer
+  count states nothing, so a book cannot strand a
+  block whole behind an unbounded count or smuggle a
+  declaration through a count token, and a value on
+  an inline element or inside a cell is not read; the
+  reader re-checks each count and emits only the
+  fixed declaration it names), and
+  ``column-count``/``column-width``/
   ``columns``/``column-rule`` declarations reduced to
   one allowlisted multi-column kind (a count of 2-4, a
   stated 5-12 clamped to 4, a width bucketed to a fixed

@@ -1429,6 +1429,64 @@ def _union_break_inside(first: str, second: str) -> str:
     return values.pop() if values else ""
 
 
+# The only ``orphans``/``widows`` counts a block, cell,
+# or group may carry: a stated CSS ``orphans: 3`` (the
+# fewest lines of a paragraph a book asks to leave at
+# the foot of a page or column before a break) or
+# ``widows: 3`` (the fewest to carry to the top of the
+# next), as one allowlisted count from 1 to 10, so no
+# CSS text reaches the page. Both properties inherit
+# and their initial value is 2, so a stated or
+# inherited 2 is the reader's own default and is not
+# stamped (a stated ``initial`` or ``2`` inside a
+# container stating 3 resets the block to that default
+# by stamping nothing); a stated ``inherit``/``unset``
+# keeps the inherited count. A count past 10, zero, a
+# negative or fractional count, or a non-integer states
+# nothing, as an invalid declaration does in a browser:
+# no book means a paragraph to hold ten lines from a
+# break here, and an unbounded count could strand a
+# block whole. The reader has no container box, so —
+# as with ``break-inside`` — each block, row, cell, or
+# group inside a container is stamped with the count
+# it inherits or states, and the reader shows the one
+# fixed declaration it names. A value on an inline
+# element or on a block inside a cell is not read; a
+# value on the chapter's html/body is, as both
+# properties inherit from there.
+_ORPHANS_WIDOWS_VALUES = (
+    {str(count) for count in range(1, 11)} - {"2"})
+_ORPHANS_WIDOWS_STATED = _ORPHANS_WIDOWS_VALUES | {"2", "inherit"}
+# The elements whose stated orphans/widows are read:
+# block, container, table-part, and group elements,
+# and the chapter's html/body they inherit from.
+_ORPHANS_WIDOWS_TAGS = _BREAK_INSIDE_TAGS | {"html", "body"}
+
+
+def _merge_orphans_widows(inherited: tuple,
+                          stated: tuple) -> tuple:
+    """An element's effective (orphans, widows): its own
+    stated count where it states one, the inherited
+    count where it states none or ``inherit`` — each
+    property on its own, as both inherit in a browser."""
+    return tuple(
+        own if own in _ORPHANS_WIDOWS_STATED
+        and own != "inherit" else kept
+        for own, kept in zip(stated, inherited))
+
+
+def _stamped_orphans_widows(pair: tuple) -> tuple:
+    """An effective (orphans, widows) pair as stamped on
+    a block: each count kept only when it is one this
+    reader shows — a stated or inherited 2, the initial
+    value, stamps nothing."""
+    if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+        return ("", "")
+    return tuple(
+        value if value in _ORPHANS_WIDOWS_VALUES else ""
+        for value in pair)
+
+
 # The only multi-column layout a block, cell, or group may
 # carry: a stated CSS ``column-count`` of 2, 3, or 4 (the
 # reference work, newspaper, or index a book sets in
@@ -2207,7 +2265,8 @@ class _CssAlignRule:
     ``background-color``, ``border``, ``float``,
     ``clear``, ``break-before``, ``break-after``,
     ``break-inside`` (the legacy ``page-break-*`` aliases
-    read as the same properties), ``column-count``,
+    read as the same properties), ``orphans``, ``widows``,
+    ``column-count``,
     ``column-width`` (the ``columns`` shorthand read as
     the two longhands), ``column-rule-width``,
     ``column-rule-style``, ``column-rule-color`` (the
@@ -2323,6 +2382,13 @@ def _parse_css_rules(text: str, order: int) -> list:
         value, important = _break_inside_declaration(declarations)
         if value:
             stated.append(("break-inside", value, important))
+        # Orphans/widows likewise: the rule keeps only the
+        # reduced count (or the ``inherit`` marker).
+        for prop in ("orphans", "widows"):
+            value, important = _orphans_widows_declaration(
+                declarations, prop)
+            if value:
+                stated.append((prop, value, important))
         # Columns likewise: the ``columns`` shorthand
         # states both longhands, read in declaration
         # order and stored under the longhand names; the
@@ -2878,6 +2944,76 @@ def _break_inside(style: str | None,
     else:
         value = inline or sheet
     return value if value in _BREAK_INSIDE_VALUES else ""
+
+
+def _orphans_widows_declaration(
+        declarations: str, prop: str) -> tuple[str, bool]:
+    """The ``orphans`` or ``widows`` a declaration block
+    states, as (value, important), or ("", False). Only
+    a positive integer count from 1 to 10 is kept,
+    ``initial`` as the initial 2, and ``inherit``/
+    ``unset`` as the ``inherit`` marker (both properties
+    inherit, so ``unset`` inherits too); zero, a
+    negative, fractional, huge, or non-integer count
+    states nothing and resets nothing, as an invalid
+    declaration does in a browser. The last valid
+    declaration wins within one importance."""
+    found = ("", False)
+    for declaration in declarations[:8192].split(";"):
+        name, sep, value = declaration.partition(":")
+        if not sep or name.strip().lower() != prop:
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        if value == "initial":
+            reduced = "2"
+        elif value in ("inherit", "unset"):
+            reduced = "inherit"
+        else:
+            digits = value[1:] if value[:1] in ("+", "-") \
+                else value
+            digits = digits.lstrip("0")
+            if not digits.isdigit() or len(digits) > 2:
+                continue
+            count = int(digits)
+            if value.startswith("-") or not 1 <= count <= 10:
+                continue
+            reduced = str(count)
+        if important or not found[1]:
+            found = (reduced, important)
+    return found
+
+
+def _orphans_widows(style: str | None,
+                    rules: list | None = None, tag: str = "",
+                    class_attr: str | None = None,
+                    element_id: str | None = None,
+                    inherited: tuple = ("", "")) -> tuple:
+    """An element's effective CSS (orphans, widows):
+    its own stated count for each property under the
+    same cascade as alignment, or the ``inherited``
+    count where it states none or ``inherit`` — both
+    properties inherit, so a container's or the
+    chapter's count holds for the blocks inside it
+    until a nearer element states its own. A stated
+    2 (or ``initial``) is kept here as the reset it
+    is; stamping suppresses it, as 2 is the initial
+    value the reader already shows."""
+    stated = []
+    for prop in ("orphans", "widows"):
+        inline, inline_important = \
+            _orphans_widows_declaration(style or "", prop)
+        sheet, sheet_important = _sheet_value(
+            rules or [], prop, tag, class_attr, element_id)
+        if inline and inline_important:
+            stated.append(inline)
+        elif sheet and sheet_important:
+            stated.append(sheet)
+        else:
+            stated.append(inline or sheet)
+    return _merge_orphans_widows(inherited, tuple(stated))
 
 
 _COLUMN_COUNT_TOKEN = re.compile(r"^\+?(\d{1,3})$")
@@ -4225,6 +4361,16 @@ class EpubCell:
     # the book states for this cell itself, never CSS
     # text copied from the book.
     columns: str = ""
+    # One of _ORPHANS_WIDOWS_VALUES or "": the fewest
+    # lines the book asks to leave before a break in
+    # this cell (its own, or inherited from the row,
+    # table, or a container), never CSS text copied
+    # from the book. A stated or inherited 2, the
+    # initial value, is "" here.
+    orphans: str = ""
+    # The same for the fewest lines to carry past a
+    # break in this cell.
+    widows: str = ""
 
     def __post_init__(self) -> None:
         if self.direction not in _DIRECTIONS:
@@ -4240,6 +4386,10 @@ class EpubCell:
             self.break_inside = ""
         if self.columns not in _COLUMN_KINDS:
             self.columns = ""
+        if self.orphans not in _ORPHANS_WIDOWS_VALUES:
+            self.orphans = ""
+        if self.widows not in _ORPHANS_WIDOWS_VALUES:
+            self.widows = ""
 
 
 class EpubParagraph(str):
@@ -4284,6 +4434,8 @@ class EpubParagraph(str):
     page_break_before: bool
     break_inside: str
     columns: str
+    orphans: str
+    widows: str
     list_kind: str
     list_value: int | None
     list_new: bool
@@ -4302,7 +4454,9 @@ class EpubParagraph(str):
                 text_orientation: str = "",
                 text_combine: str = "",
                 break_inside: str = "",
-                columns: str = ""):
+                columns: str = "",
+                orphans: str = "",
+                widows: str = ""):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
@@ -4436,6 +4590,24 @@ class EpubParagraph(str):
         # see it.
         paragraph.columns = (
             columns if columns in _COLUMN_KINDS else "")
+        # One of _ORPHANS_WIDOWS_VALUES or "" each: the
+        # fewest lines the book asks to leave before a
+        # break in this block (``orphans``) and to carry
+        # past one (``widows``), its own or inherited
+        # from a container or the chapter — the stanza
+        # does not strand one line at a page's foot or
+        # head where the reader is paged or printed.
+        # One allowlisted count each, never CSS text
+        # from the book; a stated or inherited 2, the
+        # initial value, stamps nothing, and neither
+        # carries words, so search and the text cap
+        # never see them.
+        paragraph.orphans = (
+            orphans if orphans in _ORPHANS_WIDOWS_VALUES
+            else "")
+        paragraph.widows = (
+            widows if widows in _ORPHANS_WIDOWS_VALUES
+            else "")
         # A list item also carries which list it sits in and, for
         # an ordered list, the marker number the book counts it
         # as — steps and references lose their meaning flattened
@@ -4497,12 +4669,16 @@ class EpubDetails(str):
     cells: list
     break_inside: str
     columns: str
+    orphans: str
+    widows: str
 
     def __new__(cls, summary_blocks: list | None = None,
                 blocks: list | None = None,
                 is_open: bool = False,
                 break_inside: str = "",
-                columns: str = ""):
+                columns: str = "",
+                orphans: str = "",
+                widows: str = ""):
         summary = [block for block in summary_blocks
                    if isinstance(block, (str, EpubImage))] \
             if isinstance(summary_blocks, (list, tuple)) else []
@@ -4528,6 +4704,15 @@ class EpubDetails(str):
         # stated columns are stamped on its blocks.
         details.columns = (
             columns if columns in _COLUMN_KINDS else "")
+        # One of _ORPHANS_WIDOWS_VALUES or "" each: the
+        # line counts the book states for the section
+        # (its own, or inherited from a container).
+        details.orphans = (
+            orphans if orphans in _ORPHANS_WIDOWS_VALUES
+            else "")
+        details.widows = (
+            widows if widows in _ORPHANS_WIDOWS_VALUES
+            else "")
         details.kind = "details"
         details.segments = []
         details.cells = []
@@ -4553,7 +4738,9 @@ class EpubDetails(str):
 def _make_details(summary_blocks: list, blocks: list,
                   is_open: bool = False,
                   break_inside: str = "",
-                  columns: str = "") -> EpubDetails | None:
+                  columns: str = "",
+                  orphans_widows: tuple = ("", "")
+                  ) -> EpubDetails | None:
     """One extracted section, or None when it is empty: a
     ``<details>`` stating no summary and no content (or only
     scene breaks at its content's edges, which separate
@@ -4565,8 +4752,9 @@ def _make_details(summary_blocks: list, blocks: list,
     content = _normalize_scene_breaks(list(blocks))
     if not summary and not content:
         return None
+    orphans, widows = _stamped_orphans_widows(orphans_widows)
     return EpubDetails(summary, content, is_open, break_inside,
-                       columns)
+                       columns, orphans, widows)
 
 
 class EpubFigure(str):
@@ -4611,12 +4799,16 @@ class EpubFigure(str):
     cells: list
     break_inside: str
     columns: str
+    orphans: str
+    widows: str
 
     def __new__(cls, caption_blocks: list | None = None,
                 blocks: list | None = None,
                 caption_at: int = 0,
                 break_inside: str = "",
-                columns: str = ""):
+                columns: str = "",
+                orphans: str = "",
+                widows: str = ""):
         caption = [block for block in caption_blocks
                    if isinstance(block, (str, EpubImage))] \
             if isinstance(caption_blocks, (list, tuple)) else []
@@ -4650,6 +4842,15 @@ class EpubFigure(str):
         # stated columns are stamped on its blocks.
         figure.columns = (
             columns if columns in _COLUMN_KINDS else "")
+        # One of _ORPHANS_WIDOWS_VALUES or "" each: the
+        # line counts the book states for the figure
+        # (its own, or inherited from a container).
+        figure.orphans = (
+            orphans if orphans in _ORPHANS_WIDOWS_VALUES
+            else "")
+        figure.widows = (
+            widows if widows in _ORPHANS_WIDOWS_VALUES
+            else "")
         figure.kind = "figure"
         figure.segments = []
         figure.cells = []
@@ -4675,7 +4876,9 @@ class EpubFigure(str):
 def _make_figure(caption_blocks: list, blocks: list,
                  caption_at: int = 0,
                  break_inside: str = "",
-                 columns: str = "") -> EpubFigure | None:
+                 columns: str = "",
+                 orphans_widows: tuple = ("", "")
+                 ) -> EpubFigure | None:
     """One extracted captioned figure, or None when it is
     empty: a ``<figure>`` whose stated caption and content
     are both empty (or only scene breaks at their edges,
@@ -4689,8 +4892,9 @@ def _make_figure(caption_blocks: list, blocks: list,
     after = _normalize_scene_breaks(list(blocks[caption_at:]))
     if not caption and not before and not after:
         return None
+    orphans, widows = _stamped_orphans_widows(orphans_widows)
     return EpubFigure(caption, before + after, len(before),
-                      break_inside, columns)
+                      break_inside, columns, orphans, widows)
 
 
 def _block_images(blocks: list) -> list:
@@ -4729,7 +4933,9 @@ def _replace_images(blocks: list, vetted_by_raw: dict) -> list:
                 _replace_images(block.blocks, vetted_by_raw),
                 block.is_open,
                 getattr(block, "break_inside", ""),
-                getattr(block, "columns", ""))
+                getattr(block, "columns", ""),
+                (getattr(block, "orphans", ""),
+                 getattr(block, "widows", "")))
             if made is not None:
                 kept.append(made)
         elif isinstance(block, EpubFigure):
@@ -4743,7 +4949,9 @@ def _replace_images(blocks: list, vetted_by_raw: dict) -> list:
                     vetted_by_raw),
                 len(before),
                 getattr(block, "break_inside", ""),
-                getattr(block, "columns", ""))
+                getattr(block, "columns", ""),
+                (getattr(block, "orphans", ""),
+                 getattr(block, "widows", "")))
             if made is not None:
                 kept.append(made)
         else:
@@ -4834,7 +5042,9 @@ def _normalize_scene_breaks(blocks: list,
             block = _make_details(
                 block.summary_blocks, block.blocks, block.is_open,
                 getattr(block, "break_inside", ""),
-                getattr(block, "columns", ""))
+                getattr(block, "columns", ""),
+                (getattr(block, "orphans", ""),
+                 getattr(block, "widows", "")))
             if block is None:
                 continue
         elif isinstance(block, EpubFigure):
@@ -4844,7 +5054,9 @@ def _normalize_scene_breaks(blocks: list,
                 block.caption_blocks, block.blocks,
                 block.caption_at,
                 getattr(block, "break_inside", ""),
-                getattr(block, "columns", ""))
+                getattr(block, "columns", ""),
+                (getattr(block, "orphans", ""),
+                 getattr(block, "widows", "")))
             if block is None:
                 continue
         if _is_scene_break(block) and (
@@ -5315,7 +5527,8 @@ def _preserved_paragraph(runs: list, kind: str, align: str,
                          writing_mode: str = "",
                          text_orientation: str = "",
                          text_combine: str = "",
-                         break_inside: str = ""
+                         break_inside: str = "",
+                         orphans_widows: tuple = ("", "")
                          ) -> EpubParagraph | None:
     """One paragraph whose line breaks are the author's (see
     ``_paragraph_from_runs``): the runs cleaned with their
@@ -5386,7 +5599,9 @@ def _preserved_paragraph(runs: list, kind: str, align: str,
         text_combine=(
             text_combine
             or _uniform_run_text_combine(runs)),
-        break_inside=break_inside)
+        break_inside=break_inside,
+        orphans=_stamped_orphans_widows(orphans_widows)[0],
+        widows=_stamped_orphans_widows(orphans_widows)[1])
 
 
 def _paragraph_from_runs(runs: list, kind: str = "p",
@@ -5405,7 +5620,8 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
                          writing_mode: str = "",
                          text_orientation: str = "",
                          text_combine: str = "",
-                         break_inside: str = ""
+                         break_inside: str = "",
+                         orphans_widows: tuple = ("", "")
                          ) -> EpubParagraph | None:
     """One paragraph from raw (text, href-or-None, emphasis) runs,
     or None when the runs hold no words. The paragraph's plain
@@ -5445,7 +5661,8 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
             white_space if white_space in _PRESERVED_WHITE_SPACES
             else "pre", line_height, inset, shaded, bordered,
             clear, page_break_before, language, writing_mode,
-            text_orientation, text_combine, break_inside)
+            text_orientation, text_combine, break_inside,
+            orphans_widows)
     if any(_LINE_BREAK in raw for raw, _, _ in runs):
         lines: list = [[]]
         for raw, href, emphasis in runs:
@@ -5495,7 +5712,11 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
             text_combine=(
                 text_combine
                 or _uniform_run_text_combine(runs)),
-            break_inside=break_inside)
+            break_inside=break_inside,
+            orphans=_stamped_orphans_widows(
+                orphans_widows)[0],
+            widows=_stamped_orphans_widows(
+                orphans_widows)[1])
     segments = []
     # The whitespace between one cleaned run and the next, so a
     # separating space is stated once — and so source formatting
@@ -5576,7 +5797,9 @@ def _paragraph_from_runs(runs: list, kind: str = "p",
         text_combine=(
             text_combine
             or _uniform_run_text_combine(runs)),
-        break_inside=break_inside)
+        break_inside=break_inside,
+        orphans=_stamped_orphans_widows(orphans_widows)[0],
+        widows=_stamped_orphans_widows(orphans_widows)[1])
 
 
 def _span(value, cap: int) -> int:
@@ -5596,16 +5819,20 @@ def _span(value, cap: int) -> int:
 
 
 def _row_blocks(raw_cells: list, images: list,
-                break_inside: str = "") -> list:
+                break_inside: str = "",
+                orphans_widows: tuple = ("", "")) -> list:
     """One table row as flow blocks: the ``tr`` paragraph, then any
     images the row's cells embedded (an image inside a cell cannot
     sit inside the rendered table cell without breaking the row,
     so it follows the row in the flow, where the reader shows it
     as a figure). ``raw_cells`` is ``(header, runs, colspan,
-    rowspan, direction, break_inside, columns)`` tuples, and
+    rowspan, direction, break_inside, columns,
+    orphans_widows)`` tuples, and
     ``break_inside`` is the keep-together stated for the
     row itself (its own, or its table's, section's, or a
-    container's carried to it). Empty cells keep their place; a row of only
+    container's carried to it); ``orphans_widows`` is
+    the line-count pair the row states or inherits the
+    same way, each cell carrying its own pair. Empty cells keep their place; a row of only
     empty cells is dropped (its images still show). Past
     ``MAX_CELLS_PER_ROW`` cells the excess merges into the last
     cell, joined with ``" | "``, so no words are lost to the cap.
@@ -5617,7 +5844,8 @@ def _row_blocks(raw_cells: list, images: list,
         head = raw_cells[:MAX_CELLS_PER_ROW - 1]
         excess = raw_cells[MAX_CELLS_PER_ROW - 1:]
         merged_runs: list = []
-        for position, (_, runs, _, _, _, _, _) in enumerate(excess):
+        for position, (_, runs, _, _, _, _, _, _) in enumerate(
+                excess):
             if position:
                 merged_runs.append((" | ", None, frozenset()))
             merged_runs.extend(runs)
@@ -5625,12 +5853,13 @@ def _row_blocks(raw_cells: list, images: list,
             excess[0][0], merged_runs,
             min(MAX_COLSPAN, sum(cell[2] for cell in excess)),
             excess[0][3], excess[0][4], excess[0][5],
-            excess[0][6])]
+            excess[0][6], excess[0][7])]
     cells = []
     used = 0
     for position, (header, runs, colspan, rowspan,
                    direction, cell_break_inside,
-                   cell_columns) in enumerate(raw_cells):
+                   cell_columns,
+                   cell_orphans_widows) in enumerate(raw_cells):
         # Reserve one column for every cell still to come, so
         # the grid never exceeds the cap and no cell vanishes.
         room = MAX_CELLS_PER_ROW - used - (
@@ -5654,6 +5883,10 @@ def _row_blocks(raw_cells: list, images: list,
                           if paragraph else ""),
             break_inside=cell_break_inside,
             columns=cell_columns,
+            orphans=_stamped_orphans_widows(
+                cell_orphans_widows)[0],
+            widows=_stamped_orphans_widows(
+                cell_orphans_widows)[1],
         ))
     if not any(cell.text for cell in cells):
         return list(images)
@@ -5664,7 +5897,9 @@ def _row_blocks(raw_cells: list, images: list,
         segments.extend(cell.segments)
     row = EpubParagraph(
         " | ".join(cell.text for cell in cells), segments, "tr",
-        cells, break_inside=break_inside)
+        cells, break_inside=break_inside,
+        orphans=_stamped_orphans_widows(orphans_widows)[0],
+        widows=_stamped_orphans_widows(orphans_widows)[1])
     return [row, *images]
 
 
@@ -5697,7 +5932,8 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
                 page_break_holder: list | None = None,
                 text_orientation: str = "",
                 text_combine: str = "",
-                break_inside: str = "") -> None:
+                break_inside: str = "",
+                orphans_widows: tuple = ("", "")) -> None:
     runs: list = []
 
     def flush_runs() -> None:
@@ -5725,7 +5961,8 @@ def _flush_flow(buffer: _FlowBuffer, out: list, kind: str = "p",
             writing_mode=writing_mode,
             text_orientation=text_orientation,
             text_combine=text_combine,
-            break_inside=break_inside)
+            break_inside=break_inside,
+            orphans_widows=orphans_widows)
         if paragraph is not None and clear_holder:
             clear_holder[0] = ""
         if paragraph is not None and page_break_holder:
@@ -6028,11 +6265,14 @@ def _cell_runs(element, images: list, href: str | None = None,
 def _row_cells_xml(tr, images: list,
                    emphasis: frozenset = frozenset(),
                    rules: list | None = None,
-                   visible: bool = True) -> list:
+                   visible: bool = True,
+                   orphans_widows: tuple = ("", "")) -> list:
     """A ``tr`` element's ``(header, runs, colspan, rowspan,
-    direction, break_inside, columns)`` cells, the last
-    two the keep-together and multi-column layout stated
-    for the cell itself. Words sitting
+    direction, break_inside, columns, orphans_widows)``
+    cells, the keep-together and multi-column layout
+    stated for the cell itself and the line-count pair
+    it states or inherits from the row (``orphans_widows``,
+    the row's effective pair). Words sitting
     in the row outside any cell become a plain cell of their own
     where they sit, so nothing is lost and the columns after
     them stay put."""
@@ -6061,7 +6301,8 @@ def _row_cells_xml(tr, images: list,
     def flush_stray() -> None:
         if _clean_text("".join(raw for raw, _, _ in stray)):
             cells.append((False, list(stray), 1, 1,
-                          _stated_direction(emphasis), "", ""))
+                          _stated_direction(emphasis), "", "",
+                          orphans_widows))
         stray.clear()
 
     if tr.text and visible:
@@ -6093,14 +6334,19 @@ def _row_cells_xml(tr, images: list,
                           _columns(
                               child.get("style"), rules, tag,
                               child.get("class"),
-                              child.get("id"))))
+                              child.get("id")),
+                          _orphans_widows(
+                              child.get("style"), rules, tag,
+                              child.get("class"),
+                              child.get("id"),
+                              inherited=orphans_widows)))
         elif tag == "table":
             flush_stray()
             cells.append((False,
                           _nested_table_runs(child, images, None,
                                              emphasis, rules, visible),
                           1, 1, _stated_direction(emphasis), "",
-                          ""))
+                          "", orphans_widows))
         elif tag in _SKIP_TAGS:
             pass
         elif tag in ("img", "image"):
@@ -6129,14 +6375,18 @@ def _table_parts_xml(table,
                      emphasis: frozenset = frozenset(),
                      rules: list | None = None,
                      visible: bool = True,
-                     break_inside: str = "") -> list:
+                     break_inside: str = "",
+                     orphans_widows: tuple = ("", "")) -> list:
     """A table's parts in order: ``("caption", runs, images,
-    direction, break_inside)`` and ``("row", raw_cells,
-    images, break_inside)``, the last the keep-together
-    stated for the caption or row (its own, or the
-    table's, a section's, or a container's carried to
-    it); ``break_inside`` is a container's carried to
-    the table itself.
+    direction, break_inside, columns, orphans_widows)``
+    and ``("row", raw_cells, images, break_inside,
+    orphans_widows)``, the keep-together stated for the
+    caption or row (its own, or the table's, a
+    section's, or a container's carried to it) and the
+    line-count pair it states or inherits the same way;
+    ``break_inside`` is a container's carried to the
+    table itself and ``orphans_widows`` the pair the
+    table inherits from its container or the chapter.
     Sections (thead/tbody/tfoot)
     are transparent, a caption stays a paragraph of its own, a
     cell with no row around it is a one-cell row, and stray words
@@ -6144,17 +6394,20 @@ def _table_parts_xml(table,
     parts: list = []
 
     def stray_part(runs, images, direction="",
-                   stray_break_inside="") -> None:
+                   stray_break_inside="",
+                   stray_orphans_widows=("", "")) -> None:
         if _clean_text("".join(raw for raw, _, _ in runs)):
             parts.append(("caption", runs, images, direction,
-                          stray_break_inside))
+                          stray_break_inside, "",
+                          stray_orphans_widows))
         else:
             parts.extend(("caption", [], [image], direction,
-                          stray_break_inside)
+                          stray_break_inside, "",
+                          stray_orphans_widows)
                          for image in images)
 
     def walk(element, current, visible=True,
-             carried="") -> None:
+             carried="", carried_ow=("", "")) -> None:
         if _element_hidden(element, rules):
             return
         visible = _effective_visible(
@@ -6192,9 +6445,19 @@ def _table_parts_xml(table,
             carried = _union_break_inside(carried, _break_inside(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
+        # Orphans/widows inherit: a count stated on the
+        # table, a section, or a wrapper holds for the
+        # caption, rows, and cells inside it until a
+        # nearer element states its own.
+        if tag in _ORPHANS_WIDOWS_TAGS:
+            carried_ow = _orphans_widows(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id"),
+                inherited=carried_ow)
         if element.text and element.text.strip() and visible:
             stray_part([(element.text, None, current)], [],
-                       _stated_direction(current), carried)
+                       _stated_direction(current), carried,
+                       carried_ow)
         for child in element:
             tag = _local_name(child.tag)
             if _element_hidden(child, rules) or (
@@ -6225,20 +6488,32 @@ def _table_parts_xml(table,
                               _columns(
                                   child.get("style"), rules,
                                   tag, child.get("class"),
-                                  child.get("id"))))
+                                  child.get("id")),
+                              _orphans_widows(
+                                  child.get("style"), rules,
+                                  tag, child.get("class"),
+                                  child.get("id"),
+                                  inherited=carried_ow)))
             elif tag in ("thead", "tbody", "tfoot", "table"):
-                walk(child, current, visible, carried)
+                walk(child, current, visible, carried,
+                     carried_ow)
             elif tag == "tr":
                 images = []
+                row_ow = _orphans_widows(
+                    child.get("style"), rules, tag,
+                    child.get("class"), child.get("id"),
+                    inherited=carried_ow)
                 parts.append(("row",
-                              _row_cells_xml(child, images, current,
-                                             rules, visible),
+                              _row_cells_xml(
+                                  child, images, current,
+                                  rules, visible, row_ow),
                               images,
                               _union_break_inside(
                                   carried, _break_inside(
                                       child.get("style"), rules,
                                       tag, child.get("class"),
-                                      child.get("id")))))
+                                      child.get("id"))),
+                              row_ow))
             elif tag in ("td", "th"):
                 images = []
                 parts.append(("row", [(tag == "th",
@@ -6267,13 +6542,20 @@ def _table_parts_xml(table,
                                             child.get("style"),
                                             rules, tag,
                                             child.get("class"),
-                                            child.get("id")))],
-                              images, carried))
+                                            child.get("id")),
+                                        _orphans_widows(
+                                            child.get("style"),
+                                            rules, tag,
+                                            child.get("class"),
+                                            child.get("id"),
+                                            inherited=carried_ow))],
+                              images, carried, carried_ow))
             elif any(_local_name(d.tag) in ("tr", "caption", "table",
                                              "td", "th")
                      for d in child.iter() if d is not child):
                 # a wrapper: look inside it
-                walk(child, current, visible, carried)
+                walk(child, current, visible, carried,
+                     carried_ow)
             else:
                 images = []
                 stray_part(
@@ -6288,12 +6570,20 @@ def _table_parts_xml(table,
                     _union_break_inside(carried, _break_inside(
                         child.get("style"), rules, tag,
                         child.get("class"), child.get("id"))
-                        if tag in _BREAK_INSIDE_TAGS else ""))
+                        if tag in _BREAK_INSIDE_TAGS else ""),
+                    _orphans_widows(
+                        child.get("style"), rules, tag,
+                        child.get("class"), child.get("id"),
+                        inherited=carried_ow)
+                    if tag in _ORPHANS_WIDOWS_TAGS
+                    else carried_ow)
             if child.tail and child.tail.strip() and visible:
                 stray_part([(child.tail, None, current)], [],
-                           _stated_direction(current), carried)
+                           _stated_direction(current), carried,
+                           carried_ow)
 
-    walk(table, emphasis, visible, break_inside)
+    walk(table, emphasis, visible, break_inside,
+         orphans_widows)
     return parts
 
 
@@ -6315,10 +6605,12 @@ def _nested_table_runs(table, images: list, href,
         else:
             if not any(_clean_text(
                     "".join(raw for raw, _, _ in cell_runs))
-                       for _, cell_runs, _, _, _, _, _ in payload):
+                       for _, cell_runs, _, _, _, _, _, _
+                       in payload):
                 continue  # an all-empty inner row says nothing
             part_runs = []
-            for position, (_, cell_runs, _, _, _, _, _) in enumerate(payload):
+            for position, (_, cell_runs, _, _, _, _, _, _ow) \
+                    in enumerate(payload):
                 if position:
                     part_runs.append((" | ", href, emphasis))
                 part_runs.extend(cell_runs)
@@ -6366,14 +6658,18 @@ def _table_blocks_xml(table,
                       emphasis: frozenset = frozenset(),
                       rules: list | None = None,
                       visible: bool = True,
-                      break_inside: str = "") -> list:
+                      break_inside: str = "",
+                      orphans_widows: tuple = ("", "")) -> list:
     blocks: list = []
     for kind, payload, images, *rest in _table_parts_xml(
-            table, emphasis, rules, visible, break_inside):
+            table, emphasis, rules, visible, break_inside,
+            orphans_widows):
         if kind == "caption":
             paragraph = _paragraph_from_runs(
                 payload, direction=rest[0] if rest else "",
-                break_inside=rest[1] if len(rest) > 1 else "")
+                break_inside=rest[1] if len(rest) > 1 else "",
+                orphans_widows=(rest[3]
+                                if len(rest) > 3 else ("", "")))
             if paragraph is not None:
                 # The caption's own stated columns ride
                 # its paragraph; a container around the
@@ -6386,7 +6682,9 @@ def _table_blocks_xml(table,
         else:
             blocks.extend(_row_blocks(
                 payload, images,
-                break_inside=rest[0] if rest else ""))
+                break_inside=rest[0] if rest else "",
+                orphans_widows=(rest[1]
+                                if len(rest) > 1 else ("", ""))))
     return blocks
 
 
@@ -6408,7 +6706,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                 figure_depth: int = 0,
                 clear_holder: list | None = None,
                 page_break_holder: list | None = None,
-                break_inside: str = "") -> list:
+                break_inside: str = "",
+                orphans_widows: tuple = ("", "")) -> list:
         # A stated ``break-after`` is pending only once the
         # element's own blocks are made, however many it
         # held, so it is noted here around the collecting
@@ -6432,7 +6731,7 @@ def _blocks_from_xml(root: ElementTree.Element,
             pending, indent, white_space, line_height, inset,
             shaded, bordered, visible, details_depth,
             figure_depth, clear_holder, page_break_holder,
-            break_inside)
+            break_inside, orphans_widows)
         # A stated multi-column layout applies to this
         # container (see _COLUMN_KINDS): its kind is
         # stamped on the blocks it holds that no inner
@@ -6478,7 +6777,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                 figure_depth: int = 0,
                 clear_holder: list | None = None,
                 page_break_holder: list | None = None,
-                break_inside: str = "") -> list:
+                break_inside: str = "",
+                orphans_widows: tuple = ("", "")) -> list:
         if _element_hidden(element, rules):
             # Hidden from the flow whole: a hidden list item
             # consumes no number, as in a browser.
@@ -6630,6 +6930,17 @@ def _blocks_from_xml(root: ElementTree.Element,
                 break_inside, _break_inside(
                     element.get("style"), rules, tag,
                     element.get("class"), element.get("id")))
+        # Orphans/widows inherit: a count stated on this
+        # element replaces the inherited one for it and
+        # everything inside it, each property on its
+        # own; the chapter's html/body state theirs the
+        # same way (see _ORPHANS_WIDOWS_VALUES). A value
+        # on an inline element is not read.
+        if tag in _ORPHANS_WIDOWS_TAGS:
+            orphans_widows = _orphans_widows(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id"),
+                inherited=orphans_widows)
         if tag in _SKIP_TAGS:
             return []
         # Clear does not inherit and the reader has no
@@ -6691,13 +7002,14 @@ def _blocks_from_xml(root: ElementTree.Element,
             list_ctx[3] = False
         if tag == "table":
             return _table_blocks_xml(element, emphasis, rules,
-                                     visible, break_inside)
+                                     visible, break_inside,
+                                     orphans_widows)
         if tag == "tr":
             images: list = []
             return _row_blocks(
                 _row_cells_xml(element, images, emphasis, rules,
-                               visible),
-                images, break_inside)
+                               visible, orphans_widows),
+                images, break_inside, orphans_widows)
         if tag in ("td", "th"):
             # A cell with no row around it reads as a paragraph.
             images = []
@@ -6710,7 +7022,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                 clear=clear_holder[0] if clear_holder else "",
                 page_break_before=bool(
                     page_break_holder and page_break_holder[0]),
-                break_inside=break_inside)
+                break_inside=break_inside,
+                orphans_widows=orphans_widows)
             if paragraph is not None and clear_holder:
                 clear_holder[0] = ""
             if paragraph is not None and page_break_holder:
@@ -6771,7 +7084,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         page_break_holder=page_break_holder,
                         text_orientation=_stated_text_orientation(emphasis),
                         text_combine=_stated_text_combine(emphasis),
-                        break_inside=break_inside)
+                        break_inside=break_inside,
+                        orphans_widows=orphans_widows)
                     label_at = len(blocks)
                     label_blocks = collect(
                         child, "p", align, emphasis, None, None,
@@ -6780,7 +7094,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         child_details_depth, child_figure_depth,
                             clear_holder=clear_holder,
                             page_break_holder=page_break_holder,
-                            break_inside=break_inside)
+                            break_inside=break_inside,
+                            orphans_widows=orphans_widows)
                 elif child_tag == "hr":
                     _flush_flow(
                         buffer, blocks, content_context, align,
@@ -6791,7 +7106,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         page_break_holder=page_break_holder,
                         text_orientation=_stated_text_orientation(emphasis),
                         text_combine=_stated_text_combine(emphasis),
-                        break_inside=break_inside)
+                        break_inside=break_inside,
+                        orphans_widows=orphans_widows)
                     if _effective_visible(
                             _element_visibility(child, rules),
                             visible) and not _element_hidden(
@@ -6834,7 +7150,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         page_break_holder=page_break_holder,
                         text_orientation=_stated_text_orientation(emphasis),
                         text_combine=_stated_text_combine(emphasis),
-                        break_inside=break_inside)
+                        break_inside=break_inside,
+                        orphans_widows=orphans_widows)
                     blocks.extend(collect(
                         child, content_context, align, emphasis,
                         list_ctx, None, indent, white_space,
@@ -6842,7 +7159,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         visible, child_details_depth,
                         child_figure_depth, clear_holder=clear_holder,
                             page_break_holder=page_break_holder,
-                            break_inside=break_inside))
+                            break_inside=break_inside,
+                            orphans_widows=orphans_widows))
                 elif child_tag in ("img", "image"):
                     image = (None if _element_hidden(child, rules)
                              or not _effective_visible(
@@ -6893,6 +7211,20 @@ def _blocks_from_xml(root: ElementTree.Element,
                         if child_tag in _BREAK_INSIDE_TAGS
                         and not _element_hidden(child, rules)
                         else "")
+                    # Line counts this container states are
+                    # noted the same way: its own words
+                    # flush as their own block carrying
+                    # them, so the words around it keep
+                    # the counts they inherit.
+                    child_orphans_widows = (
+                        _orphans_widows(
+                            child.get("style"), rules,
+                            child_tag, child.get("class"),
+                            child.get("id"),
+                            inherited=orphans_widows)
+                        if child_tag in _ORPHANS_WIDOWS_TAGS
+                        and not _element_hidden(child, rules)
+                        else orphans_widows)
                     # A multi-column layout this container
                     # states is noted the same way: its own
                     # words flush as their own block stamped
@@ -6928,7 +7260,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                             child.get("class"), child.get("id"),
                             "after") == "page")
                     if (stated in _CLEAR_VALUES or break_before
-                            or child_break_inside or child_columns):
+                            or child_break_inside or child_columns
+                            or child_orphans_widows
+                            != orphans_widows):
                         _flush_flow(
                             buffer, blocks, content_context,
                             align, None,
@@ -6940,7 +7274,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                             page_break_holder=page_break_holder,
                             text_orientation=_stated_text_orientation(emphasis),
                             text_combine=_stated_text_combine(emphasis),
-                            break_inside=break_inside)
+                            break_inside=break_inside,
+                            orphans_widows=orphans_widows)
                         if stated in _CLEAR_VALUES:
                             clear_holder[0] = _union_clear(
                                 clear_holder[0], stated)
@@ -6949,7 +7284,10 @@ def _blocks_from_xml(root: ElementTree.Element,
                     columns_at = len(blocks)
                     _inline_flow(child, buffer, emphasis=emphasis,
                                  rules=rules, visible=visible)
-                    if break_after or child_break_inside or child_columns:
+                    if (break_after or child_break_inside
+                            or child_columns
+                            or child_orphans_widows
+                            != orphans_widows):
                         _flush_flow(
                             buffer, blocks, content_context,
                             align, None,
@@ -6962,7 +7300,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                             text_orientation=_stated_text_orientation(emphasis),
                             text_combine=_stated_text_combine(emphasis),
                             break_inside=_union_break_inside(
-                                break_inside, child_break_inside))
+                                break_inside, child_break_inside),
+                            orphans_widows=child_orphans_widows)
                         _stamp_columns(blocks[columns_at:],
                                        child_columns)
                         if break_after:
@@ -6978,7 +7317,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         page_break_holder=page_break_holder,
                         text_orientation=_stated_text_orientation(emphasis),
                         text_combine=_stated_text_combine(emphasis),
-                        break_inside=break_inside)
+                        break_inside=break_inside,
+                        orphans_widows=orphans_widows)
             if tag == "figure":
                 if not label_seen:
                     # No caption stated: not a group, the
@@ -6986,19 +7326,23 @@ def _blocks_from_xml(root: ElementTree.Element,
                     return blocks
                 # No attribute or style of the figure or its
                 # caption is kept beyond the stated
-                # keep-together; the caption's place among
+                # keep-together and line counts; the
+                # caption's place among
                 # the content is the other thing carried.
                 made = _make_figure(label_blocks, blocks,
-                                    label_at, break_inside)
+                                    label_at, break_inside,
+                                    orphans_widows=orphans_widows)
                 return [made] if made is not None else []
             # The stated ``open`` attribute, by presence
             # alone as in a browser, is the one attribute
-            # kept, beside the stated keep-together; every
+            # kept, beside the stated keep-together and
+            # line counts; every
             # other attribute and style of the section and
             # its summary states nothing here.
             made = _make_details(
                 label_blocks, blocks,
-                element.get("open") is not None, break_inside)
+                element.get("open") is not None, break_inside,
+                orphans_widows=orphans_widows)
             return [made] if made is not None else []
         if tag in _BLOCK_TAGS and not _has_block_descendant(element):
             buffer: _FlowBuffer = []
@@ -7014,7 +7358,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                             page_break_holder=page_break_holder,
                             text_orientation=_stated_text_orientation(emphasis),
                             text_combine=_stated_text_combine(emphasis),
-                            break_inside=break_inside)
+                            break_inside=break_inside,
+                            orphans_widows=orphans_widows)
             return blocks
         # A container that is itself a list item or quotation lends
         # its kind to the paragraphs and loose words inside it.
@@ -7043,7 +7388,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                             page_break_holder=page_break_holder,
                             text_orientation=_stated_text_orientation(emphasis),
                             text_combine=_stated_text_combine(emphasis),
-                            break_inside=break_inside)
+                            break_inside=break_inside,
+                            orphans_widows=orphans_widows)
                 if _effective_visible(
                         _element_visibility(child, rules),
                         visible) and not _element_hidden(
@@ -7086,7 +7432,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                                 page_break_holder=page_break_holder,
                                 text_orientation=_stated_text_orientation(emphasis),
                                 text_combine=_stated_text_combine(emphasis),
-                                break_inside=break_inside)
+                                break_inside=break_inside,
+                                orphans_widows=orphans_widows)
                 blocks.extend(collect(
                     child, context, align, emphasis,
                     list_ctx, pending, indent,
@@ -7097,7 +7444,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                     figure_depth + (1 if tag == "figure"
                                     else 0), clear_holder=clear_holder,
                             page_break_holder=page_break_holder,
-                            break_inside=break_inside))
+                            break_inside=break_inside,
+                            orphans_widows=orphans_widows))
             elif child_tag in ("img", "image"):
                 image = (None if _element_hidden(child, rules)
                          or not _effective_visible(
@@ -7143,6 +7491,17 @@ def _blocks_from_xml(root: ElementTree.Element,
                     if child_tag in _BREAK_INSIDE_TAGS
                     and not _element_hidden(child, rules)
                     else "")
+                # Line counts noted the same way (see the
+                # group loop above).
+                child_orphans_widows = (
+                    _orphans_widows(
+                        child.get("style"), rules,
+                        child_tag, child.get("class"),
+                        child.get("id"),
+                        inherited=orphans_widows)
+                    if child_tag in _ORPHANS_WIDOWS_TAGS
+                    and not _element_hidden(child, rules)
+                    else orphans_widows)
                 # A multi-column layout this container
                 # states is noted the same way: its own
                 # words flush as their own block stamped
@@ -7175,7 +7534,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                         child.get("class"), child.get("id"),
                         "after") == "page")
                 if (stated in _CLEAR_VALUES or break_before
-                        or child_break_inside or child_columns):
+                        or child_break_inside or child_columns
+                        or child_orphans_widows
+                        != orphans_widows):
                     _flush_flow(
                         buffer, blocks, context, align,
                         pending if context == "li" else None,
@@ -7187,7 +7548,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         page_break_holder=page_break_holder,
                         text_orientation=_stated_text_orientation(emphasis),
                         text_combine=_stated_text_combine(emphasis),
-                        break_inside=break_inside)
+                        break_inside=break_inside,
+                        orphans_widows=orphans_widows)
                     if stated in _CLEAR_VALUES:
                         clear_holder[0] = _union_clear(
                             clear_holder[0], stated)
@@ -7196,7 +7558,10 @@ def _blocks_from_xml(root: ElementTree.Element,
                 columns_at = len(blocks)
                 _inline_flow(child, buffer, emphasis=emphasis,
                              rules=rules, visible=visible)
-                if break_after or child_break_inside or child_columns:
+                if (break_after or child_break_inside
+                        or child_columns
+                        or child_orphans_widows
+                        != orphans_widows):
                     _flush_flow(
                         buffer, blocks, context, align,
                         pending if context == "li" else None,
@@ -7209,7 +7574,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         text_orientation=_stated_text_orientation(emphasis),
                         text_combine=_stated_text_combine(emphasis),
                         break_inside=_union_break_inside(
-                            break_inside, child_break_inside))
+                            break_inside, child_break_inside),
+                        orphans_widows=child_orphans_widows)
                     _stamp_columns(blocks[columns_at:],
                                    child_columns)
                     if break_after:
@@ -7226,7 +7592,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         page_break_holder=page_break_holder,
                         text_orientation=_stated_text_orientation(emphasis),
                         text_combine=_stated_text_combine(emphasis),
-                        break_inside=break_inside)
+                        break_inside=break_inside,
+                        orphans_widows=orphans_widows)
         return blocks
 
     if _element_hidden(root, rules):
@@ -7243,6 +7610,7 @@ def _blocks_from_xml(root: ElementTree.Element,
     seed_white_space = ""
     seed_line_height = ""
     seed_inset = ""
+    seed_orphans_widows: tuple = ("", "")
     seed_visible = True
     if body is not root:
         seed_visible = _effective_visible(
@@ -7295,12 +7663,19 @@ def _blocks_from_xml(root: ElementTree.Element,
             root.get("style"), rules, _local_name(root.tag),
             root.get("class"), root.get("id"),
             _stated_direction(seed))
+        # Line counts stated on the html element are
+        # inherited the same way, until the body or a
+        # nearer element states its own.
+        seed_orphans_widows = _orphans_widows(
+            root.get("style"), rules, _local_name(root.tag),
+            root.get("class"), root.get("id"))
     return collect(body, emphasis=seed, indent=seed_indent,
                    white_space=seed_white_space,
                    line_height=seed_line_height,
                    inset=seed_inset,
                    visible=seed_visible, clear_holder=[""],
-                   page_break_holder=[False])
+                   page_break_holder=[False],
+                   orphans_widows=seed_orphans_widows)
 
 
 def _drop_title_heading(
@@ -7439,12 +7814,14 @@ class _TextHTMLParser(HTMLParser):
         # (tag, align, pending, direction, indent, white_space,
         # line_height, inset, shaded, bordered, language,
         # writing_mode, text_orientation, text_combine,
-        # break_inside, columns), outermost first
+        # break_inside, columns, orphans_widows), outermost
+        # first
         self._block_stack: list = []
         # [kind, next value, step, new, style, direction, inset,
         # shaded, bordered, language, writing_mode,
         # text_orientation, text_combine, break_inside,
-        # columns, block depth when opened] per list
+        # columns, block depth when opened, orphans_widows]
+        # per list
         self._list_stack: list = []
         # The html/body elements' attributes, for a direction
         # stated there (``<html dir="rtl">``): read lazily, so
@@ -7459,6 +7836,7 @@ class _TextHTMLParser(HTMLParser):
         self._caption_text_combine = ""
         self._caption_break_inside = ""
         self._caption_columns = ""
+        self._caption_orphans_widows: tuple = ("", "")
         # Open tables, outermost first. Each context holds the row
         # and cell being read (``cell`` is [header, runs, colspan,
         # rowspan]), images
@@ -7525,7 +7903,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -7542,7 +7920,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -7568,7 +7946,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -7771,7 +8149,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -7801,7 +8179,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -7828,7 +8206,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -7930,6 +8308,53 @@ class _TextHTMLParser(HTMLParser):
             if len(entry) > 14:
                 value = _union_break_inside(value, entry[14])
         return value
+
+    def _stated_orphans_widows(self, tag: str,
+                               values: dict) -> tuple:
+        # One element's own stated (orphans, widows), or
+        # ("", "") for an element whose stated value is
+        # not read (inline). The ``inherit`` marker rides
+        # along, to resolve against whatever encloses it.
+        if tag not in _ORPHANS_WIDOWS_TAGS:
+            return ("", "")
+        return _orphans_widows(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _document_orphans_widows(self) -> tuple:
+        # Line counts stated on the html element are
+        # inherited by the body and everything in it,
+        # until the body or a nearer element states its
+        # own, each property on its own.
+        pair: tuple = ("", "")
+        for tag, attrs in (("html", self._html_attrs),
+                           ("body", self._body_attrs)):
+            if attrs is not None:
+                pair = _orphans_widows(
+                    attrs.get("style"), self._css_rules, tag,
+                    attrs.get("class"), attrs.get("id"),
+                    inherited=pair)
+        return pair
+
+    def _effective_orphans_widows(self) -> tuple:
+        # The innermost stated count wins for each
+        # property, as both inherit in a browser: the
+        # document's pair, then each open list's and
+        # open block's own stated pair in the order
+        # they opened (a list sits between its items
+        # and any container around it), as in the XML
+        # path.
+        pair = self._document_orphans_widows()
+        candidates = [
+            (index, entry[16])
+            for index, entry in enumerate(self._block_stack)
+            if len(entry) > 16]
+        candidates.extend(
+            (ctx[15] - 0.5, ctx[16])
+            for ctx in self._list_stack if len(ctx) > 16)
+        for _position, stated in sorted(candidates):
+            pair = _merge_orphans_widows(pair, stated)
+        return pair
 
     def _stated_columns(self, tag: str, values: dict) -> str:
         # One element's own stated multi-column layout,
@@ -8286,7 +8711,9 @@ class _TextHTMLParser(HTMLParser):
             return  # its blocks already routed through
         made = _make_details(frame["summary_blocks"],
                              frame["blocks"], frame["is_open"],
-                             frame.get("break_inside", ""))
+                             frame.get("break_inside", ""),
+                             orphans_widows=frame.get(
+                                 "orphans_widows", ("", "")))
         if made is not None and not made.columns:
             made.columns = frame.get("columns", "")
         if made is not None:
@@ -8304,7 +8731,9 @@ class _TextHTMLParser(HTMLParser):
             return
         made = _make_figure(frame["caption_blocks"],
                             frame["blocks"], frame["caption_at"],
-                            frame.get("break_inside", ""))
+                            frame.get("break_inside", ""),
+                            orphans_widows=frame.get(
+                                "orphans_widows", ("", "")))
         if made is not None and not made.columns:
             made.columns = frame.get("columns", "")
         if made is not None:
@@ -8604,7 +9033,8 @@ class _TextHTMLParser(HTMLParser):
             self._entry_text_orientation(tag, values),
             self._entry_text_combine(tag, values),
             self._stated_break_inside(tag, values),
-            self._stated_columns(tag, values)))
+            self._stated_columns(tag, values),
+            self._stated_orphans_widows(tag, values)))
 
     def _flush(self, kind: str | None = None,
                direction: str | None = None,
@@ -8613,13 +9043,14 @@ class _TextHTMLParser(HTMLParser):
                text_orientation: str | None = None,
                text_combine: str | None = None,
                break_inside: str | None = None,
-               columns: str = "") -> None:
+               columns: str = "",
+               orphans_widows: tuple | None = None) -> None:
         effective = kind or self._effective_kind()
         list_info: tuple = ()
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -8662,7 +9093,11 @@ class _TextHTMLParser(HTMLParser):
             break_inside=(
                 self._effective_break_inside()
                 if break_inside is None
-                else break_inside))
+                else break_inside),
+            orphans_widows=(
+                self._effective_orphans_widows()
+                if orphans_widows is None
+                else orphans_widows))
         if paragraph is not None:
             self._pending_clear = ""
             self._pending_page_break = False
@@ -8694,12 +9129,14 @@ class _TextHTMLParser(HTMLParser):
     def _close_cell(self, context) -> None:
         if context["cell"] is not None:
             (header, runs, colspan, rowspan, direction,
-             cell_break_inside, cell_columns) = context["cell"]
+             cell_break_inside, cell_columns,
+             cell_orphans_widows) = context["cell"]
             if context["row"] is None:
                 context["row"] = []
             context["row"].append(
                 (header, runs, colspan, rowspan, direction,
-                 cell_break_inside, cell_columns))
+                 cell_break_inside, cell_columns,
+                 cell_orphans_widows))
             context["cell"] = None
 
     def _flatten_target(self, context):
@@ -8721,11 +9158,12 @@ class _TextHTMLParser(HTMLParser):
             if target is not None:
                 if any(_clean_text(
                         "".join(raw for raw, _, _ in runs))
-                       for _, runs, _, _, _, _, _ in cells):
+                       for _, runs, _, _, _, _, _, _
+                       in cells):
                     if context["flattened"]:
                         target.append(("; ", None, frozenset()))
-                    for position, (_, runs, _, _, _, _, _) in enumerate(
-                            cells):
+                    for position, (_, runs, _, _, _, _, _, _ow) \
+                            in enumerate(cells):
                         if position:
                             target.append((" | ", None, frozenset()))
                         target.extend(runs)
@@ -8739,7 +9177,8 @@ class _TextHTMLParser(HTMLParser):
                     _union_break_inside(
                         context.get("break_inside", ""),
                         context.get("section_break_inside", "")),
-                    context.get("row_break_inside", ""))):
+                    context.get("row_break_inside", "")),
+                context.get("row_orphans_widows", ("", ""))):
             self._append_block(block)
 
     def _emit_image(self, image) -> None:
@@ -8787,7 +9226,8 @@ class _TextHTMLParser(HTMLParser):
                    text_orientation: str = "",
                    text_combine: str = "",
                    break_inside: str = "",
-                   columns: str = ""):
+                   columns: str = "",
+                   orphans_widows: tuple = ("", "")):
         outer = self._tables[-1] if self._tables else None
         flatten = bool(outer and (outer["cell"] is not None
                                   or outer["caption_runs"] is not None))
@@ -8822,6 +9262,19 @@ class _TextHTMLParser(HTMLParser):
         if not flatten:
             break_inside = _union_break_inside(
                 self._effective_break_inside(), break_inside)
+        # Line counts inherit into the table: from the
+        # outer cell a nested table sits in, else from
+        # the enclosing block/document, until the table
+        # itself states its own.
+        if flatten and outer["cell"] is not None:
+            inherited_ow = outer["cell"][7]
+        elif flatten:
+            inherited_ow = outer.get(
+                "orphans_widows", ("", ""))
+        else:
+            inherited_ow = self._effective_orphans_widows()
+        orphans_widows = _merge_orphans_widows(
+            inherited_ow, orphans_widows)
         context = {
             "row": None, "cell": None, "images": [],
             "flatten": flatten, "outer": outer if flatten else None,
@@ -8851,6 +9304,9 @@ class _TextHTMLParser(HTMLParser):
             "section_break_inside": "",
             "row_break_inside": "",
             "caption_break_inside": "",
+            "orphans_widows": orphans_widows,
+            "section_orphans_widows": ("", ""),
+            "row_orphans_widows": ("", ""),
             "columns": columns,
             "columns_depth": len(self._block_stack),
         }
@@ -8925,6 +9381,8 @@ class _TextHTMLParser(HTMLParser):
         stated_break_inside = self._stated_break_inside(
             tag, values)
         stated_columns = self._stated_columns(tag, values)
+        stated_orphans_widows = self._stated_orphans_widows(
+            tag, values)
         if tag == "table":
             if (self._tables and self._tables[-1]["implicit"]
                     and self._tables[-1]["row"] is None
@@ -8937,7 +9395,8 @@ class _TextHTMLParser(HTMLParser):
                 text_orientation=stated_text_orientation,
                 text_combine=stated_text_combine,
                 break_inside=stated_break_inside,
-                columns=stated_columns)
+                columns=stated_columns,
+                orphans_widows=stated_orphans_widows)
             return
         if tag in ("col", "colgroup"):
             return
@@ -8996,6 +9455,13 @@ class _TextHTMLParser(HTMLParser):
                         else self._effective_break_inside(),
                         stated_break_inside))
                 self._caption_columns = stated_columns
+                self._caption_orphans_widows = \
+                    _merge_orphans_widows(
+                        self._tables[-1].get(
+                            "orphans_widows", ("", ""))
+                        if self._tables
+                        else self._effective_orphans_widows(),
+                        stated_orphans_widows)
             return
         if self._caption_depth or (
                 self._tables
@@ -9017,6 +9483,9 @@ class _TextHTMLParser(HTMLParser):
                     stated_text_combine)
                 self._tables[-1]["section_break_inside"] = (
                     stated_break_inside)
+                self._tables[-1][
+                    "section_orphans_widows"] = (
+                    stated_orphans_widows)
             return
         context = (self._tables[-1] if self._tables
                    else self._new_table(implicit=True))
@@ -9044,6 +9513,15 @@ class _TextHTMLParser(HTMLParser):
                 or context["section_text_combine"]
                 or context["text_combine"])
             context["row_break_inside"] = stated_break_inside
+            context["row_orphans_widows"] = \
+                _merge_orphans_widows(
+                    _merge_orphans_widows(
+                        context.get("orphans_widows",
+                                    ("", "")),
+                        context.get(
+                            "section_orphans_widows",
+                            ("", ""))),
+                    stated_orphans_widows)
         else:  # td / th: a new cell closes the previous one
             if context["row"] is None:
                 if not context["flatten"]:
@@ -9065,6 +9543,13 @@ class _TextHTMLParser(HTMLParser):
                     context["section_text_combine"]
                     or context["text_combine"])
                 context["row_break_inside"] = ""
+                context["row_orphans_widows"] = \
+                    _merge_orphans_widows(
+                        context.get("orphans_widows",
+                                    ("", "")),
+                        context.get(
+                            "section_orphans_widows",
+                            ("", "")))
             self._close_cell(context)
             context["cell"] = [
                 tag == "th", [],
@@ -9072,7 +9557,11 @@ class _TextHTMLParser(HTMLParser):
                 _span(values.get("rowspan"), MAX_ROWSPAN),
                 stated or context["row_direction"]
                 or context["direction"],
-                stated_break_inside, stated_columns]
+                stated_break_inside, stated_columns,
+                _merge_orphans_widows(
+                    context.get("row_orphans_widows",
+                                ("", "")),
+                    stated_orphans_widows)]
             context["cell_language"] = (
                 stated_language or context["row_language"]
                 or context["language"])
@@ -9117,7 +9606,8 @@ class _TextHTMLParser(HTMLParser):
                             self._caption_text_orientation,
                             self._caption_text_combine,
                             self._caption_break_inside,
-                            self._caption_columns)
+                            self._caption_columns,
+                            self._caption_orphans_widows)
                 self._caption_direction = ""
                 self._caption_language = ""
                 self._caption_writing_mode = ""
@@ -9125,6 +9615,7 @@ class _TextHTMLParser(HTMLParser):
                 self._caption_text_combine = ""
                 self._caption_break_inside = ""
                 self._caption_columns = ""
+                self._caption_orphans_widows = ("", "")
         elif tag in ("thead", "tbody", "tfoot", "tr"):
             if self._tables:
                 self._emit_row(self._tables[-1])
@@ -9139,6 +9630,8 @@ class _TextHTMLParser(HTMLParser):
                         "section_text_combine"] = ""
                     self._tables[-1][
                         "section_break_inside"] = ""
+                    self._tables[-1][
+                        "section_orphans_widows"] = ("", "")
         elif tag in ("td", "th"):
             if self._tables:
                 self._close_cell(self._tables[-1])
@@ -9517,6 +10010,8 @@ class _TextHTMLParser(HTMLParser):
                         "columns": outer_columns,
                         "break_inside":
                             self._effective_break_inside(),
+                        "orphans_widows":
+                            self._effective_orphans_widows(),
                         "seq": self._next_group_seq(),
                         "is_open": "open" in values,
                         "summary_blocks": [], "blocks": [],
@@ -9585,6 +10080,8 @@ class _TextHTMLParser(HTMLParser):
                         "columns": outer_columns,
                         "break_inside":
                             self._effective_break_inside(),
+                        "orphans_widows":
+                            self._effective_orphans_widows(),
                         "seq": self._next_group_seq(),
                         "caption_blocks": [], "blocks": [],
                         "caption_seen": False,
@@ -9659,7 +10156,8 @@ class _TextHTMLParser(HTMLParser):
                 self._entry_text_orientation(tag, values),
                 self._entry_text_combine(tag, values),
                 self._stated_break_inside(tag, values),
-                self._stated_columns(tag, values)))
+                self._stated_columns(tag, values),
+                self._stated_orphans_widows(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
                 and not self._tables:
@@ -9722,7 +10220,9 @@ class _TextHTMLParser(HTMLParser):
                                              tag, values),
                                          self._stated_columns(
                                              tag, values),
-                                         len(self._block_stack)])
+                                         len(self._block_stack),
+                                         self._stated_orphans_widows(
+                                             tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
                                          _list_style(
@@ -9768,7 +10268,9 @@ class _TextHTMLParser(HTMLParser):
                                              tag, values),
                                          self._stated_columns(
                                              tag, values),
-                                         len(self._block_stack)])
+                                         len(self._block_stack),
+                                         self._stated_orphans_widows(
+                                             tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
             self._emphasis_stack = []
@@ -9804,7 +10306,8 @@ class _TextHTMLParser(HTMLParser):
                 self._entry_text_orientation(tag, values),
                 self._entry_text_combine(tag, values),
                 self._stated_break_inside(tag, values),
-                self._stated_columns(tag, values)))
+                self._stated_columns(tag, values),
+                self._stated_orphans_widows(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
                      "dl"):

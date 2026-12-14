@@ -38,7 +38,8 @@ collection shown, an indexed curator lookup so the reader
 curator page no longer scans the whole catalog, and sync ingest
 that counts chunk references once instead of rescanning every
 chunk on the shelf per work, and EPUB
-float/clear/page-break/columns/font-stretch/hyphens/
+float/clear/page-break/break-inside/orphans/widows/
+columns/font-stretch/hyphens/
 text-decoration-style/text-decoration-thickness/language/
 writing-mode/text-orientation/text-combine-upright
 reading
@@ -618,7 +619,25 @@ that a work they care about has enough copies. Those are the product.
   has no container box, so a container's value is
   carried to each block inside it and each block is
   kept whole, though a break between two blocks of a
-  multi-block container can still fall there. Multi-column
+  multi-block container can still fall there. A stated
+  CSS ``orphans``/``widows`` count (the fewest lines of
+  a paragraph a book asks to leave at a page's or
+  column's foot or carry to its head; inline or
+  stylesheet class, same cascade, each property
+  cascading on its own) is carried as one allowlisted
+  count from 1 to 10 on the block, row, cell, or
+  figure/section group, shown as the one fixed
+  declaration it names where the reader is paged or
+  printed. Both properties inherit, so a container's
+  or the chapter's html/body count holds for the
+  blocks inside it until a nearer element states its
+  own; the initial value 2 stamps nothing, so a
+  stated ``2``/``initial`` resets an inherited count
+  to the reader's own default and ``inherit``/``unset``
+  keep the inherited one. Zero, a negative,
+  fractional, huge, or non-integer count states
+  nothing, and a value on an inline element or on a
+  block inside a cell is not read. Multi-column
   layout done (2026-12-14): a stated CSS ``column-count``
   of 2, 3, or 4 (a stated 5-12 clamped to 4),
   ``column-width`` bucketed to a few fixed em steps, and

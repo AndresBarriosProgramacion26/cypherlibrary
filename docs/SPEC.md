@@ -661,6 +661,23 @@ reader has no container box, so a container's value is
 carried to each block inside it and each block is kept
 whole, though a break between two blocks of a
 multi-block container can still fall there), a stated
+CSS ``orphans``/``widows`` count (inline or stylesheet
+class under the same cascade, each property cascading
+on its own; the fewest lines of a paragraph a book
+asks to leave at a page's or column's foot or carry to
+its head; carried as one allowlisted count from 1 to
+10 on the block, row, cell, or figure/section group,
+shown as the one fixed declaration it names where the
+reader is paged or printed; both properties inherit,
+so a container's or the chapter's html/body count
+holds for the blocks inside it until a nearer element
+states its own; the initial value 2 stamps nothing, so
+a stated ``2``/``initial`` resets an inherited count
+to the reader's own default and ``inherit``/``unset``
+keep the inherited one; zero, a negative, fractional,
+huge, or non-integer count states nothing, and a value
+on an inline element or on a block inside a cell is
+not read), a stated
 CSS multi-column layout (``column-count`` of 2, 3, or 4
 — a stated 5-12 clamped to 4 — ``column-width``
 converted approximately to em and bucketed to a few

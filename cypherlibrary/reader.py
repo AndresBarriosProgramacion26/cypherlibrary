@@ -571,11 +571,13 @@ def _row_html(block: object, inner: str) -> str:
     ``td``, each cell's segments escaped and linked exactly as a
     paragraph's are, with the book's bounded colspan/rowspan
     kept so merged cells stay merged and a stated
-    keep-together shown on the row and on each cell that
-    states one. A row built by hand
+    keep-together and line counts shown on the row and
+    on each cell that states them. A row built by hand
     without cells renders its text as one plain cell."""
     cells = getattr(block, "cells", [])
     row_declarations = _break_inside_declarations(block)
+    row_declarations.extend(
+        _orphans_widows_declarations(block))
     row_style = (' style="' + ";".join(row_declarations) + '"'
                  if row_declarations else "")
     if not cells:
@@ -602,6 +604,8 @@ def _row_html(block: object, inner: str) -> str:
         # shows it from the same fixed declarations a
         # block does.
         declarations = _break_inside_declarations(cell)
+        declarations.extend(
+            _orphans_widows_declarations(cell))
         declarations.extend(_columns_declarations(cell))
         declarations.extend(_writing_mode_declarations(cell))
         declarations.extend(
@@ -862,6 +866,28 @@ def _break_inside_declarations(block: object) -> list:
     return []
 
 
+def _orphans_widows_declarations(block: object) -> list:
+    """The block's (or cell's, or group's) stated line
+    counts as fixed style declarations: the paragraph
+    the book asks not to strand one line at a page's
+    or column's foot (``orphans``) or head
+    (``widows``) keeps the fewest lines it states
+    where the reader is paged or printed. Extraction
+    already reduces each count to one allowlisted
+    integer from 1 to 10 (a stated or inherited 2,
+    the initial value, stamps nothing) and never
+    keeps any CSS text; this checks again so the
+    declarations are uninjectable by construction,
+    whatever a hand-built block carries."""
+    declarations = []
+    for prop in ("orphans", "widows"):
+        count = getattr(block, prop, "")
+        if count in ("1", "3", "4", "5", "6", "7", "8",
+                     "9", "10"):
+            declarations.append(f"{prop}:{count}")
+    return declarations
+
+
 def _writing_mode_declarations(block: object) -> list:
     """The block's (or cell's) stated writing mode as fixed
     style declarations: a vertical block shows in
@@ -946,6 +972,7 @@ def _align_attr(block: object) -> str:
     declarations.extend(_clear_declarations(block))
     declarations.extend(_page_break_declarations(block))
     declarations.extend(_break_inside_declarations(block))
+    declarations.extend(_orphans_widows_declarations(block))
     declarations.extend(_writing_mode_declarations(block))
     declarations.extend(
         _text_orientation_declarations(block))
@@ -1492,6 +1519,8 @@ class Reader:
                     language = _stated_lang_attr(block)
                     writing = _break_inside_declarations(block)
                     writing.extend(
+                        _orphans_widows_declarations(block))
+                    writing.extend(
                         _writing_mode_declarations(block))
                     writing.extend(
                         _text_orientation_declarations(block))
@@ -1561,6 +1590,8 @@ class Reader:
             return ""
         budget_before = state["budget"]
         declarations = _break_inside_declarations(block)
+        declarations.extend(
+            _orphans_widows_declarations(block))
         style = (' style="' + ";".join(declarations) + '"'
                  if declarations else "")
         parts = [f"<details open{style}>"
@@ -1632,6 +1663,8 @@ class Reader:
             return ""
         budget_before = state["budget"]
         declarations = _break_inside_declarations(block)
+        declarations.extend(
+            _orphans_widows_declarations(block))
         style = (' style="' + ";".join(declarations) + '"'
                  if declarations else "")
         parts = [f"<figure{style}>"]
@@ -1827,6 +1860,9 @@ class Reader:
                             _page_break_declarations(block))
                         declarations.extend(
                             _break_inside_declarations(block))
+                        declarations.extend(
+                            _orphans_widows_declarations(
+                                block))
                         declarations.extend(
                             _writing_mode_declarations(block))
                         declarations.extend(
