@@ -1463,7 +1463,60 @@ that a work they care about has enough copies. Those are the product.
   follows the image's own size and shape
   — and in a browser without support for
   the property — it may change nothing
-  shown.
+  shown. A stated CSS ``aspect-ratio``
+  (the shape the browser gives the
+  box of the book's images and
+  containers; only the canonical
+  form — ``auto``, a bounded ratio
+  such as ``4 / 3`` (each side a
+  positive number no more than
+  10000 with bounded decimals,
+  padding dropped, a whole-number
+  ratio reduced to its simplest
+  terms, and the quotient itself
+  between 1/100 and 100), or
+  ``auto`` beside that ratio,
+  written ``auto`` first however
+  the book ordered it — read;
+  inline or stylesheet class, same
+  cascade; ``auto`` is the initial
+  value and rides as stated,
+  stating it — or ``initial`` —
+  resetting a carried value, though
+  the property does not inherit and
+  the carried value rides only
+  inside the element stating it,
+  while ``inherit``/``unset`` state
+  nothing and keep the enclosing
+  value; a ratio stated twice,
+  ``auto`` twice or beside anything
+  but one ratio, a zero, negative,
+  or out-of-bounds side or
+  quotient, ``revert``, quoted and
+  functional values, and
+  vendor-prefixed spellings not
+  read, and no shorthand read as
+  resetting it) is shown the same
+  way, as one
+  ``aspect-ratio:<value>`` entry on
+  the run — the carried value,
+  stamped on each image inside the
+  passage, the image's own stated
+  value winning — and the one fixed
+  ``aspect-ratio`` declaration it
+  names, on the run and on the
+  image the reader already renders
+  — the value only governs the
+  shape of the box of images and
+  passages the reader already
+  renders, no image invented or
+  resized by the reader and the
+  container box itself not
+  recreated, so where the box
+  follows the image's own size and
+  shape — and in a browser without
+  support for the property — it may
+  change nothing shown.
   A
   stated CSS ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same

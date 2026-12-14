@@ -512,6 +512,7 @@ says plainly which is which.
   ``text-autospace``/``unicode-bidi``/
   ``image-rendering``/``object-fit``/
   ``object-position``/
+  ``aspect-ratio``/
   ``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
@@ -590,6 +591,7 @@ says plainly which is which.
   ``image-rendering:<value>``,
   ``object-fit:<value>``,
   ``object-position:<value>``,
+  ``aspect-ratio:<value>``,
   ``lang:<tag>``}
   parsed
   out of
@@ -1441,6 +1443,60 @@ says plainly which is which.
   letterboxes, and no image is invented
   or cropped by the reader — so at an
   image's natural size, where the box
+  follows the image's own size and
+  shape, and in a browser without
+  support for the property, it may
+  change nothing shown),
+  and ``aspect-ratio`` declarations
+  reduced to their canonical form —
+  ``auto``, a bounded ratio such as
+  ``4 / 3`` (each side a positive
+  number no more than 10000 with
+  bounded decimals, padding dropped,
+  a whole-number ratio reduced to
+  its simplest terms, and the
+  quotient itself between 1/100 and
+  100), or ``auto`` beside that
+  ratio, written ``auto`` first —
+  the shape the browser gives the
+  box of the book's images and
+  containers, however the book cased
+  or ordered them (``auto`` — the
+  initial value, a stated
+  ``initial`` stating the same —
+  riding as stated as the explicit
+  reset over a carried value, though
+  the property does not inherit and
+  the carried value rides only inside
+  the element stating it,
+  ``inherit``/``unset`` stating
+  nothing and keeping the enclosing
+  value; a ratio stated twice,
+  ``auto`` twice or beside anything
+  but one ratio, a zero, negative,
+  or out-of-bounds side or quotient,
+  ``revert``, quoted and functional
+  values, and vendor-prefixed
+  spellings not read, an unread
+  value stating nothing while the
+  images beside it still show, and
+  no shorthand read as resetting it;
+  the value is stamped on each image
+  inside the passage, the image's
+  own stated value winning, and the
+  reader re-validates it and emits
+  only the one fixed
+  ``aspect-ratio`` declaration it
+  names, on the run and on the image
+  it already renders, so a forged
+  marker value never reaches the
+  page; the value only governs the
+  shape of the box of images and
+  passages the reader already
+  renders — no image is invented or
+  resized by the reader, and the
+  container box itself is not
+  recreated — so where the box
   follows the image's own size and
   shape, and in a browser without
   support for the property, it may

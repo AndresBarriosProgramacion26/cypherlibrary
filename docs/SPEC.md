@@ -1760,6 +1760,62 @@ follows the image's own size and
 shape, and in a browser without
 support for the property, it may
 change nothing shown),
+and a stated CSS ``aspect-ratio``
+(inline or stylesheet class under the
+same cascade; the shape the browser
+gives the box of the book's images
+and containers — only the canonical
+form, ``auto``, a bounded ratio such
+as ``4 / 3`` (each side a positive
+number no more than 10000 with
+bounded decimals, padding dropped, a
+whole-number ratio reduced to its
+simplest terms, and the quotient
+itself between 1/100 and 100), or
+``auto`` beside that ratio, written
+``auto`` first however the book
+ordered it, read — carried as
+``aspect-ratio:<value>`` on the run,
+links, table cells, and list items
+included, and stamped on each image
+inside the passage, the image's own
+stated value winning, shown as the
+one fixed ``aspect-ratio``
+declaration it names, on the run and
+on the image the reader already
+renders, no CSS text from the book
+kept; carried from a container
+around the prose until a nested
+element states its own and restored
+after it, a stated ``auto`` — the
+initial value, a stated ``initial``
+stating the same — riding as stated
+as the explicit reset, while
+``inherit``/``unset`` state nothing
+and keep the enclosing value, though
+the property does not inherit and
+the carried value rides only inside
+the element stating it; a ratio
+stated twice, ``auto`` twice or
+beside anything but one ratio, a
+zero, negative, or out-of-bounds
+side or quotient, ``revert``,
+quoted and functional values, and
+vendor-prefixed spellings are not
+read — an unread value states
+nothing while the images beside it
+still show with the value already
+carried, and no shorthand is read as
+resetting it; the value only governs
+the shape of the box of images and
+passages the reader already renders
+— no image is invented or resized
+by the reader, and the container box
+itself is not recreated — so where
+the box follows the image's own size
+and shape, and in a browser without
+support for the property, it may
+change nothing shown),
 and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over

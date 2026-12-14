@@ -105,6 +105,7 @@ from .epub_text import (
     normalize_image_rendering,
     normalize_object_fit,
     normalize_object_position,
+    normalize_aspect_ratio,
     normalize_tab_size,
     normalize_text_color,
     normalize_text_justify,
@@ -380,6 +381,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     whose value re-validates as
     allowlisted, and at most
     one ``object-position:<value>``
+    entry whose value re-validates as
+    canonical, and at most
+    one ``aspect-ratio:<value>``
     entry whose value re-validates as
     canonical;
     this checks again so the tags
@@ -1941,6 +1945,60 @@ def _emphasized_html(escaped: str, emphasis: object,
             '<span style="object-position: '
             f'{object_position_settings[0]}">'
             f'{escaped}</span>')
+    # A stated aspect-ratio value is
+    # shown the same way, as the one
+    # fixed ``aspect-ratio``
+    # declaration it names, composing
+    # with every other stated setting as
+    # the book stated them. Extraction
+    # states at most one; a hand-built
+    # run carrying several gets the
+    # first usable one in sorted order,
+    # re-validated here to its canonical
+    # form, lowercase however it was
+    # cased or padded — a ratio stated
+    # twice, ``auto`` twice or beside
+    # anything but one ratio, a zero,
+    # negative, or out-of-bounds side or
+    # quotient, and a hostile kind are
+    # never emitted, while each
+    # canonical shape is emitted as
+    # stated, ``auto`` — the initial
+    # value a stated ``initial`` also
+    # states — included, and no CSS
+    # text from the book reaches the
+    # page. The declaration on the run
+    # carries the value stated for the
+    # passage; where it takes effect is
+    # the image itself, stamped at
+    # extraction and emitted on the
+    # ``<img>`` (see ``_image_style``).
+    # It only governs the shape of the
+    # box of images and passages the
+    # reader already renders — no image
+    # is invented or resized here, and
+    # the container box itself is not
+    # recreated — so where the box
+    # follows the image's own size and
+    # shape it may change nothing shown.
+    aspect_ratio_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("aspect-ratio:")
+        for setting in [
+            normalize_aspect_ratio(
+                entry[len("aspect-ratio:"):])]
+        if setting)
+    if aspect_ratio_settings:
+        escaped = (
+            '<span style="aspect-ratio: '
+            f'{aspect_ratio_settings[0]}">'
+            f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.
@@ -2291,28 +2349,37 @@ def _image_style(image: object) -> str:
     stated value, or the one carried from the
     passage around it, stamped at extraction),
     and the one fixed ``object-position``
+    declaration it stated the same way, and
+    the one fixed ``aspect-ratio``
     declaration it stated the same way, each
     when that value re-validates here as
     allowlisted or canonical — ``auto``,
-    ``fill``, and ``50% 50%``, the initial
-    values a stated ``initial`` also states,
-    included, so an image stated back to
-    ``auto`` inside a container stated
-    ``pixelated``, back to ``fill`` inside one
-    stated ``cover``, or back to ``50% 50%``
-    inside one stated ``left top``, keeps its
-    own scaling, fitting, and placing. A
-    hand-built or mutated image carrying a
+    ``fill``, ``50% 50%``, and ``auto`` again
+    for the shape, the initial values a
+    stated ``initial`` also states, included,
+    so an image stated back to ``auto``
+    inside a container stated ``pixelated``,
+    back to ``fill`` inside one stated
+    ``cover``, back to ``50% 50%`` inside one
+    stated ``left top``, or back to ``auto``
+    inside one stated ``4 / 3``, keeps its
+    own scaling, fitting, placing, and shape.
+    A hand-built or mutated image carrying a
     keyword beside another, a keyword twice, a
-    length or offset form, or a hostile value
-    emits no such declaration, and no CSS text
-    from the book reaches the page. The values
-    only govern how the browser scales this
-    image when it shows it larger or smaller
-    than its own size, how it fits the image
-    into its box, and where inside that box it
-    places it; no image is invented, upscaled,
-    or cropped here."""
+    length or offset form, a ratio stated
+    twice, or a zero, negative, or
+    out-of-bounds side or quotient, or a
+    hostile value emits no such declaration,
+    and no CSS text from the book reaches the
+    page. The values only govern how the
+    browser scales this image when it shows
+    it larger or smaller than its own size,
+    how it fits the image into its box, where
+    inside that box it places it, and the
+    shape it gives that box; no image is
+    invented, upscaled, cropped, or resized
+    here, and the container box itself is not
+    recreated."""
     declarations = ["max-width:100%"]
     rendering = normalize_image_rendering(
         getattr(image, "image_rendering", ""))
@@ -2328,6 +2395,11 @@ def _image_style(image: object) -> str:
     if position:
         declarations.append(
             f"object-position: {position}")
+    ratio = normalize_aspect_ratio(
+        getattr(image, "aspect_ratio", ""))
+    if ratio:
+        declarations.append(
+            f"aspect-ratio: {ratio}")
     return ' style="' + ";".join(declarations) + '"'
 
 
