@@ -104,6 +104,7 @@ from .epub_text import (
     normalize_unicode_bidi,
     normalize_image_rendering,
     normalize_object_fit,
+    normalize_object_position,
     normalize_tab_size,
     normalize_text_color,
     normalize_text_justify,
@@ -377,7 +378,10 @@ def _emphasized_html(escaped: str, emphasis: object,
     allowlisted, and at most
     one ``object-fit:<value>`` entry
     whose value re-validates as
-    allowlisted;
+    allowlisted, and at most
+    one ``object-position:<value>``
+    entry whose value re-validates as
+    canonical;
     this checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -1885,6 +1889,58 @@ def _emphasized_html(escaped: str, emphasis: object,
             '<span style="object-fit: '
             f'{object_fit_settings[0]}">'
             f'{escaped}</span>')
+    # A stated object-position value is
+    # shown the same way, as the one
+    # fixed ``object-position``
+    # declaration it names, composing
+    # with every other stated setting as
+    # the book stated them. Extraction
+    # states at most one; a hand-built
+    # run carrying several gets the
+    # first usable one in sorted order,
+    # re-validated here to its canonical
+    # form, lowercase however it was
+    # cased or padded — lengths, the
+    # offset forms, a keyword twice or
+    # beside its opposite, and a hostile
+    # kind are never emitted, while each
+    # canonical placing is emitted as
+    # stated, ``50% 50%`` — the initial
+    # value a stated ``initial`` also
+    # states — included, and no CSS
+    # text from the book reaches the
+    # page. The declaration on the run
+    # carries the value stated for the
+    # passage; where it takes effect is
+    # the image itself, stamped at
+    # extraction and emitted on the
+    # ``<img>`` (see ``_image_style``).
+    # It only governs where the browser
+    # places images the reader already
+    # renders inside their box — it
+    # matters when ``object-fit`` crops
+    # or letterboxes, and no image is
+    # invented or cropped here — so at
+    # an image's natural size it may
+    # change nothing shown.
+    object_position_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("object-position:")
+        for setting in [
+            normalize_object_position(
+                entry[len("object-position:"):])]
+        if setting)
+    if object_position_settings:
+        escaped = (
+            '<span style="object-position: '
+            f'{object_position_settings[0]}">'
+            f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.
@@ -2234,22 +2290,29 @@ def _image_style(image: object) -> str:
     ``object-fit`` declaration it stated (its own
     stated value, or the one carried from the
     passage around it, stamped at extraction),
-    each when that value re-validates here as
-    allowlisted — ``auto`` and ``fill``, the
-    initial values a stated ``initial`` also
-    states, included, so an image stated back to
+    and the one fixed ``object-position``
+    declaration it stated the same way, each
+    when that value re-validates here as
+    allowlisted or canonical — ``auto``,
+    ``fill``, and ``50% 50%``, the initial
+    values a stated ``initial`` also states,
+    included, so an image stated back to
     ``auto`` inside a container stated
-    ``pixelated``, or back to ``fill`` inside one
-    stated ``cover``, keeps its own scaling and
-    fitting. A hand-built or mutated image
-    carrying a keyword beside another, a keyword
-    twice, or a hostile value emits no such
-    declaration, and no CSS text from the book
-    reaches the page. The values only govern how
-    the browser scales this image when it shows
-    it larger or smaller than its own size and
-    how it fits the image into its box; no image
-    is invented, upscaled, or cropped here."""
+    ``pixelated``, back to ``fill`` inside one
+    stated ``cover``, or back to ``50% 50%``
+    inside one stated ``left top``, keeps its
+    own scaling, fitting, and placing. A
+    hand-built or mutated image carrying a
+    keyword beside another, a keyword twice, a
+    length or offset form, or a hostile value
+    emits no such declaration, and no CSS text
+    from the book reaches the page. The values
+    only govern how the browser scales this
+    image when it shows it larger or smaller
+    than its own size, how it fits the image
+    into its box, and where inside that box it
+    places it; no image is invented, upscaled,
+    or cropped here."""
     declarations = ["max-width:100%"]
     rendering = normalize_image_rendering(
         getattr(image, "image_rendering", ""))
@@ -2260,6 +2323,11 @@ def _image_style(image: object) -> str:
         getattr(image, "object_fit", ""))
     if fit:
         declarations.append(f"object-fit: {fit}")
+    position = normalize_object_position(
+        getattr(image, "object_position", ""))
+    if position:
+        declarations.append(
+            f"object-position: {position}")
     return ' style="' + ";".join(declarations) + '"'
 
 

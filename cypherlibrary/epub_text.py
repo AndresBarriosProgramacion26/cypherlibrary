@@ -318,6 +318,20 @@ class EpubImage:
     # inside a container stated ``cover`` keeps
     # its own fitting.
     object_fit: str = ""
+    # The book's stated CSS
+    # ``object-position`` for this image
+    # — its own stated value, or the one
+    # carried from the container, link,
+    # cell, or list item around it —
+    # reduced to its canonical form (see
+    # ``normalize_object_position``), or
+    # "" when none was stated. ``50% 50%``,
+    # the initial value a stated
+    # ``initial`` also states, rides as
+    # stated, so an image stated back to
+    # it inside a container stated
+    # ``left top`` keeps its own placing.
+    object_position: str = ""
 
     def __post_init__(self) -> None:
         if self.columns not in _COLUMN_KINDS:
@@ -326,6 +340,9 @@ class EpubImage:
             self.image_rendering)
         self.object_fit = normalize_object_fit(
             self.object_fit)
+        self.object_position = (
+            normalize_object_position(
+                self.object_position))
 
 
 @dataclass
@@ -742,7 +759,32 @@ class EpubEmphasis:
     that same ``fill`` again, so an image
     stated back to ``fill`` inside a
     container stated ``cover`` keeps its
-    own fitting),
+    own fitting), one
+    ``object-position:<value>`` entry for
+    a stated CSS ``object-position``
+    (where inside its box the browser
+    places the book's images — which
+    part shows when ``object-fit``
+    crops, where the whole image sits
+    when it letterboxes — kept only in
+    canonical form: one or two tokens,
+    each ``left``/``center``/``right``/
+    ``top``/``bottom`` or a percentage
+    from ``0%`` to ``100%``, a keyword
+    pair written horizontal first
+    however the book ordered it, a
+    single token carried as stated; the
+    entry rides the runs inside the
+    element stating it, as the property
+    does not inherit, and an image
+    inside the passage is stamped with
+    it, and ``50% 50%`` is the initial
+    value and rides as stated,
+    ``initial`` stating that same
+    ``50% 50%`` again, so an image
+    stated back to it inside a
+    container stated ``left top`` keeps
+    its own placing),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -809,9 +851,10 @@ class EpubEmphasis:
     text-autospace setting, and the one
     allowlisted unicode-bidi setting,
     the one allowlisted
-    image-rendering setting, and the
-    one allowlisted object-fit setting
-    can ride here — the book's
+    image-rendering setting, the one
+    allowlisted object-fit setting, and
+    the one canonical object-position
+    setting can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
 
@@ -1643,6 +1686,70 @@ def _segment_text(segment) -> str:
 # the image's own size and shape, and
 # in a browser without support for the
 # property, it changes nothing shown;
+# and a stated CSS ``object-position``
+# (where inside its box the browser
+# places the book's images) as one
+# ``object-position:<value>`` entry
+# carrying only its canonical form:
+# one or two tokens, each
+# ``left``/``center``/``right``/
+# ``top``/``bottom`` or a percentage
+# from ``0%`` to ``100%`` (bounded
+# decimals, canonicalized), lowercase
+# however the book cased it, a keyword
+# pair written horizontal first
+# however the book ordered it
+# (``top left`` read as ``left top``),
+# a single token carried as stated
+# (``left`` alone, as CSS reads it,
+# placing the image at the left and
+# centred vertically), and a
+# percentage pair keeping its stated
+# order, the first across and the
+# second down (see
+# ``normalize_object_position``).
+# ``50% 50%`` is the initial value and
+# rides as stated, a stated
+# ``initial`` stating that same
+# ``50% 50%`` again, so an image
+# stated back to it inside a
+# container stated ``left top`` keeps
+# its own placing; the entry rides
+# the runs inside the element stating
+# it — ``object-position`` does not
+# inherit, so, as with ``float``, the
+# carried value rides only inside
+# that element — and is stamped on
+# each image inside the passage, the
+# image's own stated value winning,
+# so the reader can emit it on the
+# ``<img>`` it already shows.
+# ``inherit``/``unset`` state nothing
+# and keep the enclosing value, and
+# lengths, the three- and four-token
+# offset forms, a keyword twice or
+# beside its opposite on the same
+# axis, ``revert``, quoted or
+# functional values (``var()``,
+# ``calc()``, ``url()``), and
+# vendor-prefixed spellings are not
+# read: an unread value states
+# nothing, so the images beside it
+# still show with the value already
+# carried. No shorthand is read as
+# resetting it. The value only
+# governs where the browser places
+# images the reader already renders
+# inside their box — it matters when
+# ``object-fit`` crops or
+# letterboxes, and no image is
+# invented or cropped by the reader
+# — so at an image's natural size,
+# where the box follows the image's
+# own size and shape, and in a
+# browser without support for the
+# property, it may change nothing
+# shown;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -3401,6 +3508,22 @@ def _clean_emphasis(emphasis) -> frozenset:
         cleaned = cleaned | {
             f"{_OBJECT_FIT_PREFIX}"
             f"{object_fit}"}
+    # At most one stated object-position
+    # setting rides a run, as its
+    # canonical ``object-position:<value>``
+    # entry; a hand-built set carrying
+    # several or an unusable setting
+    # keeps only the first usable one,
+    # so nothing else can ride along.
+    # The initial ``50% 50%`` rides as
+    # stated, like every other value.
+    object_position = (
+        _stated_object_position(
+            frozenset(emphasis)))
+    if object_position:
+        cleaned = cleaned | {
+            f"{_OBJECT_POSITION_PREFIX}"
+            f"{object_position}"}
     return cleaned
 
 
@@ -3459,6 +3582,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   unicode_bidi: str = "",
                   image_rendering: str = "",
                   object_fit: str = "",
+                  object_position: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -3715,6 +3839,19 @@ def _emphasis_for(tag: str, current: frozenset,
     though ``object-fit`` does not
     inherit and rides only inside the
     element stating it), and a
+    stated CSS ``object-position`` the
+    same way (a canonical placing asks
+    for that position of the book's
+    images inside their box as stated,
+    replacing any enclosing value;
+    ``50% 50%`` — the initial value,
+    ``initial`` stating the same —
+    rides as stated, the explicit
+    reset back to the browser's own
+    placing, though
+    ``object-position`` does not
+    inherit and rides only inside the
+    element stating it), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -3895,6 +4032,9 @@ def _emphasis_for(tag: str, current: frozenset,
     ``object_fit`` is "" or one
     allowlisted keyword (``fill`` the
     stated reset, riding as stated),
+    ``object_position`` is "" or one
+    canonical placing (``50% 50%`` the
+    stated reset, riding as stated),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -4056,6 +4196,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if object_fit:
         result = _with_object_fit(
             result, object_fit)
+    if object_position:
+        result = _with_object_position(
+            result, object_position)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -5877,6 +6020,77 @@ _OBJECT_FIT_VALUES = {
     "fill", "contain", "cover",
     "none", "scale-down"}
 _OBJECT_FIT_PREFIX = "object-fit:"
+# The only object-position value a run
+# may carry: where inside its box the
+# browser places the book's images,
+# inline or by class, on the image
+# itself, a container, a cell, or an
+# inline span, a nested passage
+# stating its own the same way.
+# ``object-position`` does not
+# inherit, so — as with ``float`` —
+# the value rides the runs inside the
+# element stating it until that
+# element closes. Only the canonical
+# form is kept (see
+# ``normalize_object_position``): one
+# or two tokens, each
+# ``left``/``center``/``right``/
+# ``top``/``bottom`` or a percentage
+# from ``0%`` to ``100%``, lowercase
+# however the book cased them, a
+# keyword pair written horizontal
+# first however the book ordered it,
+# a single token carried as stated,
+# and a percentage pair keeping its
+# stated order, so nothing of the
+# book's CSS text itself reaches the
+# page. ``50% 50%`` is the initial
+# value and rides as stated, a stated
+# ``initial`` stating that same
+# ``50% 50%`` again, so an image
+# stated back to it inside a
+# container stated ``left top`` keeps
+# its own placing. The entry rides
+# the runs as the carried value and
+# is stamped on each image inside the
+# passage, the image's own stated
+# value winning. ``inherit``/
+# ``unset`` state nothing (the
+# enclosing value is kept), and
+# lengths, the three- and four-token
+# offset forms, a keyword twice or
+# beside its opposite on the same
+# axis, ``revert``, quoted or
+# functional values (``var()``,
+# ``calc()``, ``url()``), and
+# vendor-prefixed spellings are not
+# read: an unread value states
+# nothing, so the images beside it
+# still show with the value already
+# carried. No shorthand is read as
+# resetting it. The value only
+# governs where the browser places
+# images the reader already renders
+# inside their box — it matters when
+# ``object-fit`` crops or
+# letterboxes, and no image is
+# invented or cropped by the reader
+# — so at an image's natural size,
+# where the box follows the image's
+# own size and shape, and in a
+# browser without support for the
+# property, it may change nothing
+# shown (documented limit).
+_OBJECT_POSITION_HORIZONTAL = {"left", "right"}
+_OBJECT_POSITION_VERTICAL = {"top", "bottom"}
+_OBJECT_POSITION_KEYWORDS = (
+    _OBJECT_POSITION_HORIZONTAL
+    | _OBJECT_POSITION_VERTICAL | {"center"})
+_OBJECT_POSITION_PERCENT = re.compile(
+    r"^(?:(\d{1,3})(?:\.(\d{1,4}))?"
+    r"|\.(\d{1,4}))%$")
+_OBJECT_POSITION_PREFIX = "object-position:"
 
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
@@ -6793,6 +7007,150 @@ def normalize_object_fit(
                 in _OBJECT_FIT_VALUES
                 else "")
     return ""
+
+
+def _canonical_object_position_percent(
+        token: str) -> str:
+    """One stated percentage token in
+    canonical form — ``25%``, ``12.5%``
+    — or "" when it is not a bounded
+    percentage from ``0%`` to ``100%``
+    (at most four decimal places, no
+    sign, no length unit). Leading and
+    trailing zeros are dropped, so the
+    same placing always rides the same
+    way however the book padded it."""
+    match = _OBJECT_POSITION_PERCENT.match(token)
+    if not match:
+        return ""
+    whole = int(match.group(1) or "0")
+    fraction = (match.group(2)
+                or match.group(3) or "")
+    if whole > 100 or (whole == 100
+                       and fraction.strip("0")):
+        return ""
+    fraction = fraction.rstrip("0")
+    if fraction:
+        return f"{whole}.{fraction}%"
+    return f"{whole}%"
+
+
+def normalize_object_position(
+        value: object) -> str:
+    """One stated object-position value
+    reduced to its canonical form, or
+    "" when it states nothing this
+    reader honours. One or two tokens
+    are read, each a keyword
+    (``left``/``center``/``right``/
+    ``top``/``bottom``, lowercase
+    however the book cased it) or a
+    percentage from ``0%`` to ``100%``
+    with bounded decimals,
+    canonicalized. A keyword pair is
+    written horizontal first however
+    the book ordered it (``top left``
+    read as ``left top``, ``top
+    center`` as ``center top``); a
+    single token rides as stated
+    (``left`` alone placing the image
+    at the left and centred
+    vertically, as CSS reads it, and
+    ``center`` as stated); a percentage
+    pair keeps its stated order, the
+    first across and the second down,
+    and a percentage beside an axis
+    keyword keeps the place that
+    states its axis (``left 25%``,
+    ``25% top`` — the reversed forms
+    state nothing). ``50% 50%`` is the
+    initial value, which a stated
+    ``initial`` also states, and rides
+    as stated. Lengths, the three- and
+    four-token offset forms, a keyword
+    twice or beside its opposite on
+    the same axis, and
+    ``inherit``/``unset`` state
+    nothing. The reader shares this
+    re-check before emitting a value,
+    so a hand-built run or image can
+    only ever produce a canonical
+    one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["initial"]:
+        return "50% 50%"
+    if not 1 <= len(words) <= 2:
+        return ""
+    tokens = []
+    for word in words:
+        if word in _OBJECT_POSITION_KEYWORDS:
+            tokens.append(word)
+            continue
+        percent = (
+            _canonical_object_position_percent(
+                word))
+        if not percent:
+            return ""
+        tokens.append(percent)
+    if len(tokens) == 1:
+        return tokens[0]
+    first, second = tokens
+    def axis(token: str) -> str:
+        if token in _OBJECT_POSITION_HORIZONTAL:
+            return "horizontal"
+        if token in _OBJECT_POSITION_VERTICAL:
+            return "vertical"
+        if token == "center":
+            return "center"
+        return "percent"
+    first_axis, second_axis = axis(first), axis(second)
+    if first_axis == second_axis == "horizontal":
+        return ""
+    if first_axis == second_axis == "vertical":
+        return ""
+    if {first_axis, second_axis} == {
+            "horizontal", "vertical"}:
+        return (f"{first} {second}"
+                if first_axis == "horizontal"
+                else f"{second} {first}")
+    if {first_axis, second_axis} == {
+            "horizontal", "center"}:
+        horizontal = (first
+                      if first_axis == "horizontal"
+                      else second)
+        return f"{horizontal} center"
+    if {first_axis, second_axis} == {
+            "vertical", "center"}:
+        vertical = (first
+                    if first_axis == "vertical"
+                    else second)
+        return f"center {vertical}"
+    if first_axis == "percent" and second_axis in (
+            "horizontal", "vertical"):
+        # ``25% top`` states the percentage
+        # across; ``25% left`` would put
+        # both on the same axis and states
+        # nothing.
+        return (f"{first} {second}"
+                if second_axis == "vertical"
+                else "")
+    if second_axis == "percent" and first_axis in (
+            "horizontal", "vertical"):
+        # ``left 25%`` states the
+        # percentage down; ``top 25%``
+        # would put both on the same axis
+        # and states nothing.
+        return (f"{first} {second}"
+                if first_axis == "horizontal"
+                else "")
+    # ``center center``, a percentage
+    # beside ``center`` either way
+    # round, and a percentage pair: the
+    # stated order already states which
+    # token is across and which is down.
+    return f"{first} {second}"
 
 
 def _list_style_shorthand_pair(value: str) -> tuple:
@@ -8598,6 +8956,77 @@ def _stamp_object_fit(image, emphasis: frozenset,
     return image
 
 
+def _stated_object_position(
+        emphasis: frozenset) -> str:
+    """The object-position value an
+    emphasis set carries, or "".
+    Extraction states at most one; a
+    hand-built set carrying several or
+    an unusable value keeps only the
+    first usable one in sorted order,
+    re-checked here so only a
+    canonical value can ride. The
+    initial ``50% 50%`` rides as
+    stated, like every other value."""
+    values = sorted(
+        value for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(
+            _OBJECT_POSITION_PREFIX)
+        for value in [
+            normalize_object_position(
+                entry[len(
+                    _OBJECT_POSITION_PREFIX):])]
+        if value)
+    return values[0] if values else ""
+
+
+def _with_object_position(
+        emphasis: frozenset, value: str) -> frozenset:
+    """``emphasis`` with its
+    object-position value replaced by
+    a stated one ("" keeps the
+    enclosing value, until a nested
+    element states its own — ``50%
+    50%``, the initial value a stated
+    ``initial`` also states, and each
+    other canonical placing riding as
+    stated, so an image stated back
+    to it inside a container stated
+    ``left top`` keeps its own
+    placing)."""
+    reduced = normalize_object_position(value)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _OBJECT_POSITION_PREFIX)))
+    return result | {
+        f"{_OBJECT_POSITION_PREFIX}{reduced}"}
+
+
+def _stamp_object_position(image, emphasis: frozenset,
+                           own: str = ""):
+    """``image`` stamped with the
+    object-position value it shows
+    with: its own stated value when it
+    states one, else the value carried
+    from the passage around it (the
+    entry the runs carry), else "".
+    None passes through, so a refused
+    image stays refused. The stamp is
+    re-checked by ``EpubImage`` itself
+    and again by the reader before it
+    is emitted."""
+    if image is not None:
+        image.object_position = (
+            normalize_object_position(own)
+            or _stated_object_position(emphasis))
+    return image
+
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -9346,6 +9775,7 @@ class _CssAlignRule:
     ``text-spacing-trim``,
     ``text-autospace``, ``unicode-bidi``,
     ``image-rendering``, ``object-fit``,
+    ``object-position``,
     ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -9534,8 +9964,9 @@ def _parse_css_rules(text: str, order: int) -> list:
         # text-spacing-trim,
         # text-autospace,
         # unicode-bidi,
-        # image-rendering, and object-fit
-        # longhands likewise:
+        # image-rendering, object-fit, and
+        # object-position longhands
+        # likewise:
         # their values are not single
         # allowlisted words (``initial`` states
         # the initial position, alignment, size,
@@ -9596,7 +10027,9 @@ def _parse_css_rules(text: str, order: int) -> list:
                 ("image-rendering",
                  normalize_image_rendering),
                 ("object-fit",
-                 normalize_object_fit)):
+                 normalize_object_fit),
+                ("object-position",
+                 normalize_object_position)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
@@ -11628,6 +12061,34 @@ def _object_fit(
     return _cascaded_decoration(
         style, "object-fit",
         normalize_object_fit, rules, tag,
+        class_attr, element_id)
+
+
+def _object_position(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``object-position``, reduced to
+    its canonical form or "" when it
+    states none this reader honours,
+    under the same cascade as
+    alignment. ``50% 50%`` (and
+    ``initial``, the same value) is
+    stated, not absent: it is the
+    explicit reset, replacing a value
+    an enclosing element stated,
+    though ``object-position`` does
+    not inherit — the carried value
+    rides only inside the element
+    stating it, as ``float`` does;
+    ``inherit``/``unset`` state
+    nothing, so the enclosing value
+    is kept."""
+    return _cascaded_decoration(
+        style, "object-position",
+        normalize_object_position, rules, tag,
         class_attr, element_id)
 
 
@@ -14762,6 +15223,9 @@ def _inline_flow(
         object_fit=_object_fit(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        object_position=_object_position(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -14786,16 +15250,22 @@ def _inline_flow(
         elif tag in ("img", "image"):
             image = (None if _element_hidden(child, rules)
                      or not child_visible
-                     else _stamp_object_fit(
-                         _stamp_image_rendering(
-                             _raw_image(child), emphasis,
-                             _image_rendering(
-                                 child.get("style"),
-                                 rules, tag,
+                     else _stamp_object_position(
+                         _stamp_object_fit(
+                             _stamp_image_rendering(
+                                 _raw_image(child), emphasis,
+                                 _image_rendering(
+                                     child.get("style"),
+                                     rules, tag,
+                                     child.get("class"),
+                                     child.get("id"))),
+                             emphasis,
+                             _object_fit(
+                                 child.get("style"), rules, tag,
                                  child.get("class"),
                                  child.get("id"))),
                          emphasis,
-                         _object_fit(
+                         _object_position(
                              child.get("style"), rules, tag,
                              child.get("class"),
                              child.get("id"))))
@@ -14804,16 +15274,22 @@ def _inline_flow(
         elif tag == "svg":
             image = (None if _element_hidden(child, rules)
                      or not child_visible
-                     else _stamp_object_fit(
-                         _stamp_image_rendering(
-                             _raw_inline_svg(child), emphasis,
-                             _image_rendering(
-                                 child.get("style"),
-                                 rules, tag,
+                     else _stamp_object_position(
+                         _stamp_object_fit(
+                             _stamp_image_rendering(
+                                 _raw_inline_svg(child), emphasis,
+                                 _image_rendering(
+                                     child.get("style"),
+                                     rules, tag,
+                                     child.get("class"),
+                                     child.get("id"))),
+                             emphasis,
+                             _object_fit(
+                                 child.get("style"), rules, tag,
                                  child.get("class"),
                                  child.get("id"))),
                          emphasis,
-                         _object_fit(
+                         _object_position(
                              child.get("style"), rules, tag,
                              child.get("class"),
                              child.get("id"))))
@@ -15015,6 +15491,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             object_fit=_object_fit(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            object_position=_object_position(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -15039,16 +15518,22 @@ def _cell_runs(element, images: list, href: str | None = None,
             elif tag in ("img", "image"):
                 image = (None if _element_hidden(child, rules)
                          or not child_visible
-                         else _stamp_object_fit(
-                             _stamp_image_rendering(
-                                 _raw_image(child), emphasis,
-                                 _image_rendering(
-                                     child.get("style"),
-                                     rules, tag,
-                                     child.get("class"),
+                         else _stamp_object_position(
+                             _stamp_object_fit(
+                                 _stamp_image_rendering(
+                                     _raw_image(child), emphasis,
+                                     _image_rendering(
+                                         child.get("style"),
+                                         rules, tag,
+                                         child.get("class"),
+                                         child.get("id"))),
+                                 emphasis,
+                                 _object_fit(
+                                     child.get("style"), rules,
+                                     tag, child.get("class"),
                                      child.get("id"))),
                              emphasis,
-                             _object_fit(
+                             _object_position(
                                  child.get("style"), rules,
                                  tag, child.get("class"),
                                  child.get("id"))))
@@ -15057,17 +15542,23 @@ def _cell_runs(element, images: list, href: str | None = None,
             elif tag == "svg":
                 image = (None if _element_hidden(child, rules)
                          or not child_visible
-                         else _stamp_object_fit(
-                             _stamp_image_rendering(
-                                 _raw_inline_svg(child),
+                         else _stamp_object_position(
+                             _stamp_object_fit(
+                                 _stamp_image_rendering(
+                                     _raw_inline_svg(child),
+                                     emphasis,
+                                     _image_rendering(
+                                         child.get("style"),
+                                         rules, tag,
+                                         child.get("class"),
+                                         child.get("id"))),
                                  emphasis,
-                                 _image_rendering(
-                                     child.get("style"),
-                                     rules, tag,
-                                     child.get("class"),
+                                 _object_fit(
+                                     child.get("style"), rules,
+                                     tag, child.get("class"),
                                      child.get("id"))),
                              emphasis,
-                             _object_fit(
+                             _object_position(
                                  child.get("style"), rules,
                                  tag, child.get("class"),
                                  child.get("id"))))
@@ -15150,8 +15641,9 @@ def _row_cells_xml(tr, images: list,
     # text-spacing-trim setting, a stated
     # text-autospace setting, a stated
     # unicode-bidi setting, a stated
-    # image-rendering setting, and a stated
-    # object-fit setting likewise.
+    # image-rendering setting, a stated
+    # object-fit setting, and a stated
+    # object-position setting likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -15256,6 +15748,10 @@ def _row_cells_xml(tr, images: list,
         emphasis, _object_fit(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
+    emphasis = _with_object_position(
+        emphasis, _object_position(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
         _with_writing_mode(
             _with_language(
@@ -15333,15 +15829,20 @@ def _row_cells_xml(tr, images: list,
         elif tag in _SKIP_TAGS:
             pass
         elif tag in ("img", "image"):
-            image = (_stamp_object_fit(
-                _stamp_image_rendering(
-                    _raw_image(child), emphasis,
-                    _image_rendering(
+            image = (_stamp_object_position(
+                _stamp_object_fit(
+                    _stamp_image_rendering(
+                        _raw_image(child), emphasis,
+                        _image_rendering(
+                            child.get("style"), rules, tag,
+                            child.get("class"),
+                            child.get("id"))),
+                    emphasis,
+                    _object_fit(
                         child.get("style"), rules, tag,
-                        child.get("class"),
-                        child.get("id"))),
+                        child.get("class"), child.get("id"))),
                 emphasis,
-                _object_fit(
+                _object_position(
                     child.get("style"), rules, tag,
                     child.get("class"), child.get("id")))
                 if _effective_visible(
@@ -15350,15 +15851,20 @@ def _row_cells_xml(tr, images: list,
             if image is not None:
                 images.append(image)
         elif tag == "svg":
-            image = (_stamp_object_fit(
-                _stamp_image_rendering(
-                    _raw_inline_svg(child), emphasis,
-                    _image_rendering(
+            image = (_stamp_object_position(
+                _stamp_object_fit(
+                    _stamp_image_rendering(
+                        _raw_inline_svg(child), emphasis,
+                        _image_rendering(
+                            child.get("style"), rules, tag,
+                            child.get("class"),
+                            child.get("id"))),
+                    emphasis,
+                    _object_fit(
                         child.get("style"), rules, tag,
-                        child.get("class"),
-                        child.get("id"))),
+                        child.get("class"), child.get("id"))),
                 emphasis,
-                _object_fit(
+                _object_position(
                     child.get("style"), rules, tag,
                     child.get("class"), child.get("id")))
                 if _effective_visible(
@@ -15443,8 +15949,9 @@ def _table_parts_xml(table,
         # text-spacing-trim setting,
         # text-autospace setting,
         # unicode-bidi setting,
-        # image-rendering setting, or
-        # object-fit setting)
+        # image-rendering setting,
+        # object-fit setting, or
+        # object-position setting)
         # on the
         # table, a section, or a wrapper is inherited
         # by the rows and cells inside it, as in a
@@ -15453,7 +15960,9 @@ def _table_parts_xml(table,
         # element stating it, though the property
         # does not inherit, as with ``float``, and
         # a stated text-overflow setting likewise,
-        # and a stated object-fit setting likewise.
+        # and a stated object-fit setting likewise,
+        # and a stated object-position setting
+        # likewise.
         tag = _local_name(element.tag)
         current = _with_text_color(current, _text_color(
             element.get("style"), rules, tag,
@@ -15561,6 +16070,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_object_fit(
             current, _object_fit(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_object_position(
+            current, _object_position(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -16160,6 +16673,9 @@ def _blocks_from_xml(root: ElementTree.Element,
             object_fit=_object_fit(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
+            object_position=_object_position(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
@@ -16505,17 +17021,24 @@ def _blocks_from_xml(root: ElementTree.Element,
                              or not _effective_visible(
                                  _element_visibility(child, rules),
                                  visible)
-                             else _stamp_object_fit(
-                                 _stamp_image_rendering(
-                                     _raw_image(child),
+                             else _stamp_object_position(
+                                 _stamp_object_fit(
+                                     _stamp_image_rendering(
+                                         _raw_image(child),
+                                         emphasis,
+                                         _image_rendering(
+                                             child.get("style"),
+                                             rules, child_tag,
+                                             child.get("class"),
+                                             child.get("id"))),
                                      emphasis,
-                                     _image_rendering(
+                                     _object_fit(
                                          child.get("style"),
                                          rules, child_tag,
                                          child.get("class"),
                                          child.get("id"))),
                                  emphasis,
-                                 _object_fit(
+                                 _object_position(
                                      child.get("style"),
                                      rules, child_tag,
                                      child.get("class"),
@@ -16529,17 +17052,23 @@ def _blocks_from_xml(root: ElementTree.Element,
                             visible)):
                     pass
                 elif child_tag == "svg":
-                    image = _stamp_object_fit(
-                        _stamp_image_rendering(
-                            _raw_inline_svg(child),
+                    image = _stamp_object_position(
+                        _stamp_object_fit(
+                            _stamp_image_rendering(
+                                _raw_inline_svg(child),
+                                emphasis,
+                                _image_rendering(
+                                    child.get("style"), rules,
+                                    child_tag,
+                                    child.get("class"),
+                                    child.get("id"))),
                             emphasis,
-                            _image_rendering(
+                            _object_fit(
                                 child.get("style"), rules,
-                                child_tag,
-                                child.get("class"),
+                                child_tag, child.get("class"),
                                 child.get("id"))),
                         emphasis,
-                        _object_fit(
+                        _object_position(
                             child.get("style"), rules,
                             child_tag, child.get("class"),
                             child.get("id")))
@@ -16842,16 +17371,23 @@ def _blocks_from_xml(root: ElementTree.Element,
                          or not _effective_visible(
                              _element_visibility(child, rules),
                              visible)
-                         else _stamp_object_fit(
-                             _stamp_image_rendering(
-                                 _raw_image(child), emphasis,
-                                 _image_rendering(
-                                     child.get("style"),
-                                     rules, child_tag,
+                         else _stamp_object_position(
+                             _stamp_object_fit(
+                                 _stamp_image_rendering(
+                                     _raw_image(child), emphasis,
+                                     _image_rendering(
+                                         child.get("style"),
+                                         rules, child_tag,
+                                         child.get("class"),
+                                         child.get("id"))),
+                                 emphasis,
+                                 _object_fit(
+                                     child.get("style"), rules,
+                                     child_tag,
                                      child.get("class"),
                                      child.get("id"))),
                              emphasis,
-                             _object_fit(
+                             _object_position(
                                  child.get("style"), rules,
                                  child_tag,
                                  child.get("class"),
@@ -16864,15 +17400,21 @@ def _blocks_from_xml(root: ElementTree.Element,
                         _element_visibility(child, rules), visible)):
                 pass
             elif child_tag == "svg":
-                image = _stamp_object_fit(
-                    _stamp_image_rendering(
-                        _raw_inline_svg(child), emphasis,
-                        _image_rendering(
+                image = _stamp_object_position(
+                    _stamp_object_fit(
+                        _stamp_image_rendering(
+                            _raw_inline_svg(child), emphasis,
+                            _image_rendering(
+                                child.get("style"), rules,
+                                child_tag, child.get("class"),
+                                child.get("id"))),
+                        emphasis,
+                        _object_fit(
                             child.get("style"), rules,
                             child_tag, child.get("class"),
                             child.get("id"))),
                     emphasis,
-                    _object_fit(
+                    _object_position(
                         child.get("style"), rules,
                         child_tag, child.get("class"),
                         child.get("id")))
@@ -18000,7 +18542,11 @@ class _TextHTMLParser(HTMLParser):
         imagerendering-auto the reset), a
         stated object-fit likewise
         (objectfit-<value>,
-        objectfit-fill the reset),
+        objectfit-fill the reset), a
+        stated object-position likewise
+        (objectposition-<value>,
+        objectposition-50% 50% the
+        reset),
         and a stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -18138,6 +18684,10 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("objectfit-"):
                 result = _with_object_fit(
                     result, kind[10:])
+            elif kind.startswith(
+                    "objectposition-"):
+                result = _with_object_position(
+                    result, kind[15:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -18471,6 +19021,14 @@ class _TextHTMLParser(HTMLParser):
                 (tag,
                  "objectfit-"
                  f"{object_fit}"))
+        object_position = _object_position(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if object_position:
+            self._emphasis_stack.append(
+                (tag,
+                 "objectposition-"
+                 f"{object_position}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),
@@ -19357,21 +19915,28 @@ class _TextHTMLParser(HTMLParser):
         if discard or refused or not self._svg_visible:
             return
         # The drawing (or the raster a cover shape
-        # wraps) shows with the image-rendering
-        # and object-fit stated on it, on the
-        # ``<svg>`` around it, or carried from the
-        # passage around that, as in the XML path.
+        # wraps) shows with the image-rendering,
+        # object-fit, and object-position stated
+        # on it, on the ``<svg>`` around it, or
+        # carried from the passage around that,
+        # as in the XML path.
         svg_own = _image_rendering(
             root.get("style"), self._css_rules, "svg",
             root.get("class"), root.get("id"))
         svg_fit = _object_fit(
             root.get("style"), self._css_rules, "svg",
             root.get("class"), root.get("id"))
-        image = _stamp_object_fit(
-            _stamp_image_rendering(
-                _raw_inline_svg(root),
-                self._current_emphasis(), svg_own),
-            self._current_emphasis(), svg_fit)
+        svg_position = _object_position(
+            root.get("style"), self._css_rules, "svg",
+            root.get("class"), root.get("id"))
+        image = _stamp_object_position(
+            _stamp_object_fit(
+                _stamp_image_rendering(
+                    _raw_inline_svg(root),
+                    self._current_emphasis(), svg_own),
+                self._current_emphasis(), svg_fit),
+            self._current_emphasis(),
+            svg_position)
         if image is not None:
             self._emit_image(image)
             return
@@ -19379,20 +19944,28 @@ class _TextHTMLParser(HTMLParser):
         # points at is the picture, as in the XML path.
         for descendant in root.iter():
             if _svg_local(descendant.tag) == "image":
-                raster = _stamp_object_fit(
-                    _stamp_image_rendering(
-                        _raw_image(descendant),
-                        _with_image_rendering(
-                            self._current_emphasis(),
-                            svg_own),
-                        _image_rendering(
+                raster = _stamp_object_position(
+                    _stamp_object_fit(
+                        _stamp_image_rendering(
+                            _raw_image(descendant),
+                            _with_image_rendering(
+                                self._current_emphasis(),
+                                svg_own),
+                            _image_rendering(
+                                descendant.get("style"),
+                                self._css_rules, "image",
+                                descendant.get("class"),
+                                descendant.get("id"))),
+                        _with_object_fit(
+                            self._current_emphasis(), svg_fit),
+                        _object_fit(
                             descendant.get("style"),
                             self._css_rules, "image",
                             descendant.get("class"),
                             descendant.get("id"))),
-                    _with_object_fit(
-                        self._current_emphasis(), svg_fit),
-                    _object_fit(
+                    _with_object_position(
+                        self._current_emphasis(), svg_position),
+                    _object_position(
                         descendant.get("style"),
                         self._css_rules, "image",
                         descendant.get("class"),
@@ -19879,20 +20452,27 @@ class _TextHTMLParser(HTMLParser):
                    or values.get("xlink:href") or "")
             if src:
                 alt = values.get("alt") or values.get("title") or ""
-                self._emit_image(_stamp_object_fit(
-                    _stamp_image_rendering(
-                        EpubImage(
-                            -1, src,
-                            _clean_text(alt)[
-                                :MAX_IMAGE_ALT]),
+                self._emit_image(_stamp_object_position(
+                    _stamp_object_fit(
+                        _stamp_image_rendering(
+                            EpubImage(
+                                -1, src,
+                                _clean_text(alt)[
+                                    :MAX_IMAGE_ALT]),
+                            self._current_emphasis(),
+                            _image_rendering(
+                                values.get("style"),
+                                self._css_rules, tag,
+                                values.get("class"),
+                                values.get("id"))),
                         self._current_emphasis(),
-                        _image_rendering(
+                        _object_fit(
                             values.get("style"),
                             self._css_rules, tag,
                             values.get("class"),
                             values.get("id"))),
                     self._current_emphasis(),
-                    _object_fit(
+                    _object_position(
                         values.get("style"),
                         self._css_rules, tag,
                         values.get("class"),
@@ -21067,7 +21647,9 @@ def extract_epub_text(data: bytes) -> EpubText:
                         image.inline_svg,
                         getattr(image, "columns", ""),
                         getattr(image, "image_rendering", ""),
-                        getattr(image, "object_fit", ""))
+                        getattr(image, "object_fit", ""),
+                        getattr(image,
+                                "object_position", ""))
                     vetted.append(vetted_image)
                     vetted_by_raw[id(image)] = vetted_image
                     image_count += 1
@@ -21088,7 +21670,9 @@ def extract_epub_text(data: bytes) -> EpubText:
                     image_rendering=getattr(
                         image, "image_rendering", ""),
                     object_fit=getattr(
-                        image, "object_fit", ""))
+                        image, "object_fit", ""),
+                    object_position=getattr(
+                        image, "object_position", ""))
                 vetted.append(vetted_image)
                 vetted_by_raw[id(image)] = vetted_image
                 image_count += 1

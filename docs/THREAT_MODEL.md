@@ -511,6 +511,7 @@ says plainly which is which.
   ``font-size-adjust``/``text-spacing-trim``/
   ``text-autospace``/``unicode-bidi``/
   ``image-rendering``/``object-fit``/
+  ``object-position``/
   ``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
@@ -588,6 +589,7 @@ says plainly which is which.
   ``unicode-bidi:<value>``,
   ``image-rendering:<value>``,
   ``object-fit:<value>``,
+  ``object-position:<value>``,
   ``lang:<tag>``}
   parsed
   out of
@@ -1399,6 +1401,50 @@ says plainly which is which.
   image's own size and shape, and in
   a browser without support for the
   property, it changes nothing shown),
+  and ``object-position`` declarations
+  reduced to their canonical form — one
+  or two tokens, each
+  ``left``/``center``/``right``/``top``/``bottom``
+  or a percentage from ``0%`` to
+  ``100%`` with bounded decimals — where
+  inside its box the browser places the
+  book's images, however the book cased
+  or ordered them (``50% 50%`` — the
+  initial value, a stated ``initial``
+  stating the same — riding as stated as
+  the explicit reset over a carried
+  value, though the property does not
+  inherit and the carried value rides
+  only inside the element stating it,
+  ``inherit``/``unset`` stating nothing
+  and keeping the enclosing value;
+  lengths, the three- and four-token
+  offset forms, a keyword twice or
+  beside its opposite on the same axis,
+  ``revert``, quoted and functional
+  values, and vendor-prefixed spellings
+  not read, an unread value stating
+  nothing while the images beside it
+  still show, and no shorthand read as
+  resetting it; the value is stamped on
+  each image inside the passage, the
+  image's own stated value winning, and
+  the reader re-validates it and emits
+  only the one fixed ``object-position``
+  declaration it names, on the run and
+  on the image it already renders, so a
+  forged marker value never reaches the
+  page; the value only governs where the
+  browser places images the reader
+  already renders inside their box — it
+  matters when ``object-fit`` crops or
+  letterboxes, and no image is invented
+  or cropped by the reader — so at an
+  image's natural size, where the box
+  follows the image's own size and
+  shape, and in a browser without
+  support for the property, it may
+  change nothing shown),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and

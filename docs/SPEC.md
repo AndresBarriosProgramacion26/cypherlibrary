@@ -1704,6 +1704,62 @@ box follows the image's own size and
 shape, and in a browser without
 support for the property, it changes
 nothing shown),
+and a stated CSS ``object-position``
+(inline or stylesheet class under the
+same cascade; where inside its box the
+browser places the book's images —
+only the canonical form, one or two
+tokens, each
+``left``/``center``/``right``/``top``/``bottom``
+or a percentage from ``0%`` to
+``100%`` with bounded decimals,
+lowercase however the book cased it, a
+keyword pair written horizontal first
+however the book ordered it, a single
+token carried as stated, and a
+percentage pair keeping its stated
+order, read — carried as
+``object-position:<value>`` on the
+run, links, table cells, and list
+items included, and stamped on each
+image inside the passage, the image's
+own stated value winning, shown as the
+one fixed ``object-position``
+declaration it names, on the run and
+on the image the reader already
+renders, no CSS text from the book
+kept; carried from a container around
+the prose until a nested element
+states its own and restored after it,
+a stated ``50% 50%`` — the initial
+value, a stated ``initial`` stating
+the same — riding as stated as the
+explicit reset, while
+``inherit``/``unset`` state nothing
+and keep the enclosing value, though
+the property does not inherit and the
+carried value rides only inside the
+element stating it; lengths, the
+three- and four-token offset forms, a
+keyword twice or beside its opposite
+on the same axis, ``revert``, quoted
+and functional values, and
+vendor-prefixed spellings are not read
+— an unread value states nothing while
+the images beside it still show with
+the value already carried, and no
+shorthand is read as resetting it; the
+value only governs where the browser
+places images the reader already
+renders inside their box — it matters
+when ``object-fit`` crops or
+letterboxes, and no image is invented
+or cropped by the reader — so at an
+image's natural size, where the box
+follows the image's own size and
+shape, and in a browser without
+support for the property, it may
+change nothing shown),
 and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over

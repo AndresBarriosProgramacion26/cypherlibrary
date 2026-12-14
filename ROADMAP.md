@@ -1416,7 +1416,55 @@ that a work they care about has enough copies. Those are the product.
   follows the image's own size and
   shape — and in a browser without
   support for the property — it
-  changes nothing shown. A
+  changes nothing shown. A stated CSS ``object-position``
+  (where inside its box the browser
+  places the book's images; only the
+  canonical form — one or two tokens,
+  each
+  ``left``/``center``/``right``/``top``/``bottom``
+  or a percentage from ``0%`` to
+  ``100%`` with bounded decimals,
+  lowercase however the book cased it, a
+  keyword pair written horizontal first
+  however the book ordered it, a single
+  token carried as stated, and a
+  percentage pair keeping its stated
+  order — read; inline or stylesheet
+  class, same cascade; ``50% 50%`` is
+  the initial value and rides as stated,
+  stating it — or ``initial`` —
+  resetting a carried value, though the
+  property does not inherit and the
+  carried value rides only inside the
+  element stating it, while
+  ``inherit``/``unset`` state nothing
+  and keep the enclosing value; lengths,
+  the three- and four-token offset
+  forms, a keyword twice or beside its
+  opposite on the same axis, ``revert``,
+  quoted and functional values, and
+  vendor-prefixed spellings not read,
+  and no shorthand read as resetting it)
+  is shown the same way, as one
+  ``object-position:<value>`` entry on
+  the run — the carried value, stamped
+  on each image inside the passage, the
+  image's own stated value winning — and
+  the one fixed ``object-position``
+  declaration it names, on the run and
+  on the image the reader already
+  renders — the value only governs where
+  the browser places images the reader
+  already renders inside their box, it
+  matters when ``object-fit`` crops or
+  letterboxes, no image invented or
+  cropped by the reader, so at an
+  image's natural size, where the box
+  follows the image's own size and shape
+  — and in a browser without support for
+  the property — it may change nothing
+  shown.
+  A
   stated CSS ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off
