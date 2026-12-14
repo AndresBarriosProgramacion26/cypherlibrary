@@ -294,10 +294,24 @@ class EpubImage:
     # as on the blocks around it so it flows in their
     # columns instead of splitting them.
     columns: str = ""
+    # The book's stated CSS ``image-rendering`` for
+    # this image — its own stated value, or the one
+    # inherited from the container, link, cell, or
+    # list item around it — reduced to one
+    # allowlisted keyword (see
+    # ``normalize_image_rendering``), or "" when
+    # none was stated. ``auto``, the initial value
+    # a stated ``initial`` also states, rides as
+    # stated, so an image stated back to ``auto``
+    # inside a container stated ``pixelated`` keeps
+    # its own scaling.
+    image_rendering: str = ""
 
     def __post_init__(self) -> None:
         if self.columns not in _COLUMN_KINDS:
             self.columns = ""
+        self.image_rendering = normalize_image_rendering(
+            self.image_rendering)
 
 
 @dataclass
@@ -678,7 +692,24 @@ class EpubEmphasis:
     initial value and rides unstated,
     stating it — or ``initial``/``unset``
     — only resetting a carried value, as
-    the property does not inherit),
+    the property does not inherit), one
+    ``image-rendering:<value>`` entry for a
+    stated CSS ``image-rendering`` (how the
+    browser scales the book's images when it
+    shows them larger or smaller than their
+    own size — pixel art kept crisp, a
+    photograph smoothed — kept only as that
+    one allowlisted keyword, ``auto``,
+    ``smooth``, ``high-quality``,
+    ``crisp-edges``, or ``pixelated``; the
+    entry rides the runs as the inherited
+    value an image inside the passage is
+    stamped with, and ``auto`` is the
+    initial value and rides as stated,
+    ``initial`` stating that same ``auto``
+    again, so an image stated back to
+    ``auto`` inside a container stated
+    ``pixelated`` keeps its own scaling),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -743,8 +774,9 @@ class EpubEmphasis:
     allowlisted text-spacing-trim setting,
     the one allowlisted
     text-autospace setting, and the one
-    allowlisted unicode-bidi setting
-    can ride
+    allowlisted unicode-bidi setting,
+    and the one allowlisted
+    image-rendering setting can ride
     here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -1492,6 +1524,47 @@ def _segment_text(segment) -> str:
 # changes nothing shown; the
 # ``<bdi>``/``<bdo>`` elements are
 # still not read (documented limit);
+# and a stated CSS ``image-rendering``
+# (how the browser scales the book's
+# images when it shows them larger or
+# smaller than their own size) as one
+# ``image-rendering:<value>`` entry
+# carrying only that one allowlisted
+# keyword, ``auto``, ``smooth``,
+# ``high-quality``, ``crisp-edges``, or
+# ``pixelated``, lowercase however the
+# book cased it (see
+# ``normalize_image_rendering``).
+# ``auto`` is the initial value and
+# rides as stated, a stated ``initial``
+# stating that same ``auto`` again, as
+# ``image-rendering`` inherits, so an
+# image stated back to ``auto`` inside
+# a container stated ``pixelated``
+# keeps its own scaling; the entry
+# rides the runs as the inherited value
+# and is stamped on each image inside
+# the passage, the image's own stated
+# value winning, so the reader can emit
+# it on the ``<img>`` it already shows.
+# ``inherit``/``unset`` state nothing
+# and keep the enclosing value, and a
+# keyword beside another, a keyword
+# twice, ``revert``, quoted or
+# functional values (``var()``,
+# ``calc()``, ``url()``), and
+# vendor-prefixed spellings are not
+# read: an unread value states nothing,
+# so the images beside it still show
+# with the value already carried. No
+# shorthand is read as resetting it.
+# The value only governs how the
+# browser scales images the reader
+# already renders — no image is
+# invented or upscaled by the reader —
+# so at an image's own size, and in a
+# browser without support for the
+# property, it changes nothing shown;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -3220,6 +3293,21 @@ def _clean_emphasis(emphasis) -> frozenset:
         cleaned = cleaned | {
             f"{_UNICODE_BIDI_PREFIX}"
             f"{unicode_bidi}"}
+    # At most one stated image-rendering
+    # setting rides a run, as its canonical
+    # ``image-rendering:<value>`` entry; a
+    # hand-built set carrying several or an
+    # unusable setting keeps only the first
+    # usable one, so nothing else can ride
+    # along. The initial ``auto`` rides as
+    # stated, like every other value.
+    image_rendering = (
+        _stated_image_rendering(
+            frozenset(emphasis)))
+    if image_rendering:
+        cleaned = cleaned | {
+            f"{_IMAGE_RENDERING_PREFIX}"
+            f"{image_rendering}"}
     return cleaned
 
 
@@ -3276,6 +3364,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   text_spacing_trim: str = "",
                   text_autospace: str = "",
                   unicode_bidi: str = "",
+                  image_rendering: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -3510,6 +3599,16 @@ def _emphasis_for(tag: str, current: frozenset,
     entry, as ``unicode-bidi`` does
     not inherit and rides only inside
     the element stating it), and a
+    stated CSS ``image-rendering`` the
+    same way (an allowlisted keyword
+    asks for that scaling of the book's
+    images as stated, replacing any
+    enclosing value; ``auto`` — the
+    initial value, ``initial`` stating
+    the same — rides as stated, the
+    explicit reset back to the
+    browser's own scaling, as
+    ``image-rendering`` inherits), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -3684,6 +3783,9 @@ def _emphasis_for(tag: str, current: frozenset,
     or one allowlisted keyword
     (``normal`` the stated reset,
     riding as no entry),
+    ``image_rendering`` is "" or one
+    allowlisted keyword (``auto`` the
+    stated reset, riding as stated),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -3839,6 +3941,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if unicode_bidi:
         result = _with_unicode_bidi(
             result, unicode_bidi)
+    if image_rendering:
+        result = _with_image_rendering(
+            result, image_rendering)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -5566,6 +5671,53 @@ _UNICODE_BIDI_VALUES = {
     "bidi-override", "isolate-override",
     "plaintext"}
 _UNICODE_BIDI_PREFIX = "unicode-bidi:"
+# The only image-rendering value a run may
+# carry: how the browser scales the book's
+# images when it shows them larger or
+# smaller than their own size, inline or
+# by class, on the image itself, a
+# container, a cell, or an inline span, a
+# nested passage stating its own the same
+# way, as ``image-rendering`` inherits.
+# Only ``auto``, ``smooth``,
+# ``high-quality``, ``crisp-edges``, and
+# ``pixelated`` are read — the values the
+# CSS images model states — lowercase
+# however the book cased them, so nothing
+# of the book's CSS text itself reaches
+# the page. ``auto`` is the initial value
+# and rides as stated, a stated
+# ``initial`` stating that same ``auto``
+# again, so an image stated back to
+# ``auto`` inside a container stated
+# ``pixelated`` keeps its own scaling.
+# The entry rides the runs as the
+# inherited value and is stamped on each
+# image inside the passage, the image's
+# own stated value winning. ``inherit``/
+# ``unset`` state nothing (the enclosing
+# value is kept, as the property
+# inherits), and a keyword beside
+# another, a keyword twice, ``revert``,
+# quoted or functional values (``var()``,
+# ``calc()``, ``url()``), and
+# vendor-prefixed spellings are not
+# read: an unread value states nothing,
+# so the images beside it still show
+# with the value already carried. No
+# shorthand is read as resetting it. The
+# value only governs how the browser
+# scales images the reader already
+# renders — no image is invented or
+# upscaled by the reader — so at an
+# image's own size, and in a browser
+# without support for the property, it
+# changes nothing shown (documented
+# limit).
+_IMAGE_RENDERING_VALUES = {
+    "auto", "smooth", "high-quality",
+    "crisp-edges", "pixelated"}
+_IMAGE_RENDERING_PREFIX = "image-rendering:"
 
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
@@ -6421,6 +6573,36 @@ def normalize_unicode_bidi(
         return (words[0]
                 if words[0]
                 in _UNICODE_BIDI_VALUES
+                else "")
+    return ""
+
+
+def normalize_image_rendering(
+        value: object) -> str:
+    """One stated image-rendering value
+    reduced to its canonical form —
+    ``auto`` (the initial value, which
+    a stated ``initial`` also states),
+    ``smooth``, ``high-quality``,
+    ``crisp-edges``, or ``pixelated``,
+    lowercase however the book cased
+    it — or "" when it states nothing
+    this reader honours (a keyword
+    beside another, a keyword twice,
+    and ``inherit``/``unset`` included).
+    The reader shares this re-check
+    before emitting a value, so a
+    hand-built run or image can only
+    ever produce an allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["initial"]:
+        return "auto"
+    if len(words) == 1:
+        return (words[0]
+                if words[0]
+                in _IMAGE_RENDERING_VALUES
                 else "")
     return ""
 
@@ -8092,6 +8274,75 @@ def _with_unicode_bidi(
     return result
 
 
+def _stated_image_rendering(
+        emphasis: frozenset) -> str:
+    """The image-rendering value an
+    emphasis set carries, or "".
+    Extraction states at most one; a
+    hand-built set carrying several or an
+    unusable value keeps only the first
+    usable one in sorted order, re-checked
+    here so only an allowlisted value can
+    ride. The initial ``auto`` rides as
+    stated, like every other value."""
+    values = sorted(
+        value for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(
+            _IMAGE_RENDERING_PREFIX)
+        for value in [
+            normalize_image_rendering(
+                entry[len(
+                    _IMAGE_RENDERING_PREFIX):])]
+        if value)
+    return values[0] if values else ""
+
+
+def _with_image_rendering(
+        emphasis: frozenset, value: str) -> frozenset:
+    """``emphasis`` with its
+    image-rendering value replaced by a
+    stated one ("" keeps the enclosing
+    value, until a nested element states
+    its own — ``auto``, the initial
+    value a stated ``initial`` also
+    states, and each other allowlisted
+    keyword riding as stated, so an
+    image stated back to ``auto``
+    inside a container stated
+    ``pixelated`` keeps its own
+    scaling)."""
+    reduced = normalize_image_rendering(value)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _IMAGE_RENDERING_PREFIX)))
+    return result | {
+        f"{_IMAGE_RENDERING_PREFIX}{reduced}"}
+
+
+def _stamp_image_rendering(image, emphasis: frozenset,
+                           own: str = ""):
+    """``image`` stamped with the
+    image-rendering value it shows with:
+    its own stated value when it states
+    one, else the value inherited from
+    the passage around it (the entry the
+    runs carry), else "". None passes
+    through, so a refused image stays
+    refused. The stamp is re-checked by
+    ``EpubImage`` itself and again by
+    the reader before it is emitted."""
+    if image is not None:
+        image.image_rendering = (
+            normalize_image_rendering(own)
+            or _stated_image_rendering(emphasis))
+    return image
+
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -8839,7 +9090,7 @@ class _CssAlignRule:
     ``text-overflow``, ``font-size-adjust``,
     ``text-spacing-trim``,
     ``text-autospace``, ``unicode-bidi``,
-    ``letter-spacing``,
+    ``image-rendering``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
     ``hyphens``, ``overflow-wrap`` (the legacy
@@ -9025,8 +9276,9 @@ def _parse_css_rules(text: str, order: int) -> list:
         # border-spacing, text-overflow,
         # font-size-adjust,
         # text-spacing-trim,
-        # text-autospace, and
-        # unicode-bidi longhands likewise:
+        # text-autospace,
+        # unicode-bidi, and
+        # image-rendering longhands likewise:
         # their values are not single
         # allowlisted words (``initial`` states
         # the initial position, alignment, size,
@@ -9083,7 +9335,9 @@ def _parse_css_rules(text: str, order: int) -> list:
                 ("text-autospace",
                  normalize_text_autospace),
                 ("unicode-bidi",
-                 normalize_unicode_bidi)):
+                 normalize_unicode_bidi),
+                ("image-rendering",
+                 normalize_image_rendering)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
@@ -11064,6 +11318,30 @@ def _unicode_bidi(
     return _cascaded_decoration(
         style, "unicode-bidi",
         normalize_unicode_bidi, rules, tag,
+        class_attr, element_id)
+
+
+def _image_rendering(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``image-rendering``, reduced to one
+    allowlisted keyword or "" when it
+    states none this reader honours,
+    under the same cascade as
+    alignment. ``auto`` (and
+    ``initial``, the same value) is
+    stated, not absent: it is the
+    explicit reset, replacing a value
+    an enclosing element stated, as
+    ``image-rendering`` inherits;
+    ``inherit``/``unset`` state nothing,
+    so the enclosing value is kept."""
+    return _cascaded_decoration(
+        style, "image-rendering",
+        normalize_image_rendering, rules, tag,
         class_attr, element_id)
 
 
@@ -14192,6 +14470,9 @@ def _inline_flow(
         unicode_bidi=_unicode_bidi(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        image_rendering=_image_rendering(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -14216,13 +14497,23 @@ def _inline_flow(
         elif tag in ("img", "image"):
             image = (None if _element_hidden(child, rules)
                      or not child_visible
-                     else _raw_image(child))
+                     else _stamp_image_rendering(
+                         _raw_image(child), emphasis,
+                         _image_rendering(
+                             child.get("style"), rules, tag,
+                             child.get("class"),
+                             child.get("id"))))
             if image is not None:
                 buffer.append(image)
         elif tag == "svg":
             image = (None if _element_hidden(child, rules)
                      or not child_visible
-                     else _raw_inline_svg(child))
+                     else _stamp_image_rendering(
+                         _raw_inline_svg(child), emphasis,
+                         _image_rendering(
+                             child.get("style"), rules, tag,
+                             child.get("class"),
+                             child.get("id"))))
             if image is not None:
                 buffer.append(image)
             elif any(_local_name(d.tag) == "image"
@@ -14415,6 +14706,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             unicode_bidi=_unicode_bidi(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            image_rendering=_image_rendering(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -14439,13 +14733,24 @@ def _cell_runs(element, images: list, href: str | None = None,
             elif tag in ("img", "image"):
                 image = (None if _element_hidden(child, rules)
                          or not child_visible
-                         else _raw_image(child))
+                         else _stamp_image_rendering(
+                             _raw_image(child), emphasis,
+                             _image_rendering(
+                                 child.get("style"), rules,
+                                 tag, child.get("class"),
+                                 child.get("id"))))
                 if image is not None:
                     images.append(image)
             elif tag == "svg":
                 image = (None if _element_hidden(child, rules)
                          or not child_visible
-                         else _raw_inline_svg(child))
+                         else _stamp_image_rendering(
+                             _raw_inline_svg(child),
+                             emphasis,
+                             _image_rendering(
+                                 child.get("style"), rules,
+                                 tag, child.get("class"),
+                                 child.get("id"))))
                 if image is not None:
                     images.append(image)
                 elif any(_local_name(d.tag) == "image"
@@ -14523,8 +14828,9 @@ def _row_cells_xml(tr, images: list,
     # text-overflow setting, a stated
     # font-size-adjust setting, a stated
     # text-spacing-trim setting, a stated
-    # text-autospace setting, and a stated
-    # unicode-bidi setting likewise.
+    # text-autospace setting, a stated
+    # unicode-bidi setting, and a stated
+    # image-rendering setting likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -14621,6 +14927,10 @@ def _row_cells_xml(tr, images: list,
         emphasis, _unicode_bidi(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
+    emphasis = _with_image_rendering(
+        emphasis, _image_rendering(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
         _with_writing_mode(
             _with_language(
@@ -14698,14 +15008,24 @@ def _row_cells_xml(tr, images: list,
         elif tag in _SKIP_TAGS:
             pass
         elif tag in ("img", "image"):
-            image = (_raw_image(child) if _effective_visible(
-                _element_visibility(child, rules), visible)
+            image = (_stamp_image_rendering(
+                _raw_image(child), emphasis,
+                _image_rendering(
+                    child.get("style"), rules, tag,
+                    child.get("class"), child.get("id")))
+                if _effective_visible(
+                    _element_visibility(child, rules), visible)
                 else None)
             if image is not None:
                 images.append(image)
         elif tag == "svg":
-            image = (_raw_inline_svg(child) if _effective_visible(
-                _element_visibility(child, rules), visible)
+            image = (_stamp_image_rendering(
+                _raw_inline_svg(child), emphasis,
+                _image_rendering(
+                    child.get("style"), rules, tag,
+                    child.get("class"), child.get("id")))
+                if _effective_visible(
+                    _element_visibility(child, rules), visible)
                 else None)
             if image is not None:
                 images.append(image)
@@ -14784,8 +15104,9 @@ def _table_parts_xml(table,
         # list-style-position setting,
         # font-size-adjust setting,
         # text-spacing-trim setting,
-        # text-autospace setting, or
-        # unicode-bidi setting)
+        # text-autospace setting,
+        # unicode-bidi setting, or
+        # image-rendering setting)
         # on the
         # table, a section, or a wrapper is inherited
         # by the rows and cells inside it, as in a
@@ -14892,6 +15213,11 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_unicode_bidi(
             current, _unicode_bidi(
+                element.get("style"), rules, tag,
+                element.get("class"),
+                element.get("id")))
+        current = _with_image_rendering(
+            current, _image_rendering(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -15485,6 +15811,9 @@ def _blocks_from_xml(root: ElementTree.Element,
             unicode_bidi=_unicode_bidi(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
+            image_rendering=_image_rendering(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
@@ -15830,7 +16159,13 @@ def _blocks_from_xml(root: ElementTree.Element,
                              or not _effective_visible(
                                  _element_visibility(child, rules),
                                  visible)
-                             else _raw_image(child))
+                             else _stamp_image_rendering(
+                                 _raw_image(child), emphasis,
+                                 _image_rendering(
+                                     child.get("style"), rules,
+                                     child_tag,
+                                     child.get("class"),
+                                     child.get("id"))))
                     if image is not None:
                         buffer.append(image)
                 elif child_tag == "svg" and (
@@ -15840,7 +16175,12 @@ def _blocks_from_xml(root: ElementTree.Element,
                             visible)):
                     pass
                 elif child_tag == "svg":
-                    image = _raw_inline_svg(child)
+                    image = _stamp_image_rendering(
+                        _raw_inline_svg(child), emphasis,
+                        _image_rendering(
+                            child.get("style"), rules,
+                            child_tag, child.get("class"),
+                            child.get("id")))
                     if image is not None:
                         buffer.append(image)
                     elif any(_local_name(d.tag) == "image"
@@ -16140,7 +16480,13 @@ def _blocks_from_xml(root: ElementTree.Element,
                          or not _effective_visible(
                              _element_visibility(child, rules),
                              visible)
-                         else _raw_image(child))
+                         else _stamp_image_rendering(
+                             _raw_image(child), emphasis,
+                             _image_rendering(
+                                 child.get("style"), rules,
+                                 child_tag,
+                                 child.get("class"),
+                                 child.get("id"))))
                 if image is not None:
                     buffer.append(image)
             elif child_tag == "svg" and (
@@ -16149,7 +16495,12 @@ def _blocks_from_xml(root: ElementTree.Element,
                         _element_visibility(child, rules), visible)):
                 pass
             elif child_tag == "svg":
-                image = _raw_inline_svg(child)
+                image = _stamp_image_rendering(
+                    _raw_inline_svg(child), emphasis,
+                    _image_rendering(
+                        child.get("style"), rules,
+                        child_tag, child.get("class"),
+                        child.get("id")))
                 if image is not None:
                     buffer.append(image)
                 elif any(_local_name(d.tag) == "image"
@@ -17268,7 +17619,10 @@ class _TextHTMLParser(HTMLParser):
         textautospace-normal the reset), a
         stated unicode-bidi likewise
         (unicodebidi-<value>,
-        unicodebidi-normal the reset),
+        unicodebidi-normal the reset), a
+        stated image-rendering likewise
+        (imagerendering-<value>,
+        imagerendering-auto the reset),
         and a stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -17400,6 +17754,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("unicodebidi-"):
                 result = _with_unicode_bidi(
                     result, kind[12:])
+            elif kind.startswith("imagerendering-"):
+                result = _with_image_rendering(
+                    result, kind[15:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -17717,6 +18074,14 @@ class _TextHTMLParser(HTMLParser):
                 (tag,
                  "unicodebidi-"
                  f"{unicode_bidi}"))
+        image_rendering = _image_rendering(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if image_rendering:
+            self._emphasis_stack.append(
+                (tag,
+                 "imagerendering-"
+                 f"{image_rendering}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),
@@ -18602,7 +18967,17 @@ class _TextHTMLParser(HTMLParser):
         self._svg_discard = self._svg_refused = False
         if discard or refused or not self._svg_visible:
             return
-        image = _raw_inline_svg(root)
+        # The drawing (or the raster a cover shape
+        # wraps) shows with the image-rendering
+        # stated on it, on the ``<svg>`` around it,
+        # or inherited from the passage around
+        # that, as in the XML path.
+        svg_own = _image_rendering(
+            root.get("style"), self._css_rules, "svg",
+            root.get("class"), root.get("id"))
+        image = _stamp_image_rendering(
+            _raw_inline_svg(root),
+            self._current_emphasis(), svg_own)
         if image is not None:
             self._emit_image(image)
             return
@@ -18610,7 +18985,15 @@ class _TextHTMLParser(HTMLParser):
         # points at is the picture, as in the XML path.
         for descendant in root.iter():
             if _svg_local(descendant.tag) == "image":
-                raster = _raw_image(descendant)
+                raster = _stamp_image_rendering(
+                    _raw_image(descendant),
+                    _with_image_rendering(
+                        self._current_emphasis(), svg_own),
+                    _image_rendering(
+                        descendant.get("style"),
+                        self._css_rules, "image",
+                        descendant.get("class"),
+                        descendant.get("id")))
                 if raster is not None:
                     self._emit_image(raster)
 
@@ -19093,8 +19476,16 @@ class _TextHTMLParser(HTMLParser):
                    or values.get("xlink:href") or "")
             if src:
                 alt = values.get("alt") or values.get("title") or ""
-                self._emit_image(EpubImage(
-                    -1, src, _clean_text(alt)[:MAX_IMAGE_ALT]))
+                self._emit_image(_stamp_image_rendering(
+                    EpubImage(
+                        -1, src,
+                        _clean_text(alt)[:MAX_IMAGE_ALT]),
+                    self._current_emphasis(),
+                    _image_rendering(
+                        values.get("style"),
+                        self._css_rules, tag,
+                        values.get("class"),
+                        values.get("id"))))
         elif tag == "link":
             # A linked stylesheet inside the archive, read only
             # for its alignment/position rules; the loader
@@ -20263,7 +20654,8 @@ def extract_epub_text(data: bytes) -> EpubText:
                     vetted_image = EpubImage(
                         image_count, "", image.alt, "image/svg+xml",
                         image.inline_svg,
-                        getattr(image, "columns", ""))
+                        getattr(image, "columns", ""),
+                        getattr(image, "image_rendering", ""))
                     vetted.append(vetted_image)
                     vetted_by_raw[id(image)] = vetted_image
                     image_count += 1
@@ -20280,7 +20672,9 @@ def extract_epub_text(data: bytes) -> EpubText:
                     continue
                 vetted_image = EpubImage(
                     image_count, target, image.alt, media_type,
-                    columns=getattr(image, "columns", ""))
+                    columns=getattr(image, "columns", ""),
+                    image_rendering=getattr(
+                        image, "image_rendering", ""))
                 vetted.append(vetted_image)
                 vetted_by_raw[id(image)] = vetted_image
                 image_count += 1

@@ -1343,7 +1343,43 @@ that a work they care about has enough copies. Those are the product.
   single-direction text it changes
   nothing shown, and the
   ``<bdi>``/``<bdo>`` elements are
-  still not read. A
+  still not read. A stated CSS
+  ``image-rendering`` (how the browser
+  scales the book's images when it
+  shows them larger or smaller than
+  their own size; only ``auto``,
+  ``smooth``, ``high-quality``,
+  ``crisp-edges``, or ``pixelated``,
+  lowercase however the book cased it
+  — read; inline or stylesheet class,
+  same cascade; ``auto`` is the
+  initial value and rides as stated,
+  stating it — or ``initial`` —
+  resetting an inherited value, as the
+  property inherits, while
+  ``inherit``/``unset`` state nothing
+  and keep the enclosing value; a
+  keyword beside another, a keyword
+  twice, ``revert``, quoted and
+  functional values, and
+  vendor-prefixed spellings not read,
+  and no shorthand read as resetting
+  it) is shown the same way, as one
+  ``image-rendering:<value>`` entry on
+  the run — the inherited value,
+  stamped on each image inside the
+  passage, the image's own stated
+  value winning — and the one fixed
+  ``image-rendering`` declaration it
+  names, on the run and on the image
+  the reader already renders — the
+  value only governs how the browser
+  scales images the reader already
+  renders, no image invented or
+  upscaled by the reader, so at an
+  image's own size — and in a browser
+  without support for the property —
+  it changes nothing shown. A
   stated CSS ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off

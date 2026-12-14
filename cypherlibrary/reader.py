@@ -102,6 +102,7 @@ from .epub_text import (
     normalize_text_spacing_trim,
     normalize_text_autospace,
     normalize_unicode_bidi,
+    normalize_image_rendering,
     normalize_tab_size,
     normalize_text_color,
     normalize_text_justify,
@@ -368,6 +369,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     whose value re-validates as
     allowlisted, and at most one
     ``unicode-bidi:<value>`` entry
+    whose value re-validates as
+    allowlisted, and at most
+    one ``image-rendering:<value>`` entry
     whose value re-validates as
     allowlisted;
     this checks again so the tags
@@ -1782,6 +1786,53 @@ def _emphasized_html(escaped: str, emphasis: object,
             '<span style="unicode-bidi: '
             f'{unicode_bidi_settings[0]}">'
             f'{escaped}</span>')
+    # A stated image-rendering value is
+    # shown the same way, as the one fixed
+    # ``image-rendering`` declaration it
+    # names, composing with every other
+    # stated setting as the book stated
+    # them. Extraction states at most one;
+    # a hand-built run carrying several gets
+    # the first usable one in sorted order,
+    # re-validated here to one allowlisted
+    # keyword, lowercase however it was
+    # cased or padded — a keyword beside
+    # another, a keyword twice, and a
+    # hostile kind are never emitted,
+    # while each allowlisted value is
+    # emitted as stated, ``auto`` — the
+    # initial value a stated ``initial``
+    # also states — included, and no CSS
+    # text from the book reaches the
+    # page. The declaration on the run
+    # carries the inherited value; where
+    # it takes effect is the image
+    # itself, stamped at extraction and
+    # emitted on the ``<img>`` (see
+    # ``_image_style``). It only governs
+    # how the browser scales images the
+    # reader already renders — no image
+    # is invented or upscaled here — so
+    # at an image's own size it changes
+    # nothing shown.
+    image_rendering_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("image-rendering:")
+        for setting in [
+            normalize_image_rendering(
+                entry[len("image-rendering:"):])]
+        if setting)
+    if image_rendering_settings:
+        escaped = (
+            '<span style="image-rendering: '
+            f'{image_rendering_settings[0]}">'
+            f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.
@@ -2118,6 +2169,35 @@ def _segments_html(segments: list, _depth: int = 0,
         else:
             parts.append(_esc(segment))
     return "".join(parts)
+
+
+def _image_style(image: object) -> str:
+    """The ``style`` attribute for one EPUB image
+    the reader already renders: the reader's own
+    ``max-width:100%``, plus the one fixed
+    ``image-rendering`` declaration the book
+    stated for the image (its own stated value,
+    or the one inherited from the passage around
+    it, stamped at extraction) when that value
+    re-validates here as allowlisted — ``auto``,
+    the initial value a stated ``initial`` also
+    states, included, so an image stated back to
+    ``auto`` inside a container stated
+    ``pixelated`` keeps its own scaling. A
+    hand-built or mutated image carrying a
+    keyword beside another, a keyword twice, or
+    a hostile value emits no declaration, and no
+    CSS text from the book reaches the page. The
+    value only governs how the browser scales
+    this image when it shows it larger or
+    smaller than its own size; no image is
+    invented or upscaled here."""
+    setting = normalize_image_rendering(
+        getattr(image, "image_rendering", ""))
+    if setting:
+        return (f' style="max-width:100%;'
+                f'image-rendering: {setting}"')
+    return ' style="max-width:100%"'
 
 
 def _paragraph_html(paragraph: EpubParagraph) -> str:
@@ -3353,7 +3433,7 @@ class Reader:
                 pieces.append(
                     f'<img src="/image/{quote(work_id)}/'
                     f'{block.index}" alt="{_esc(block.alt)}" '
-                    f'loading="lazy" style="max-width:100%">')
+                    f'loading="lazy"{_image_style(block)}>')
         return " ".join(piece for piece in pieces if piece)
 
     def _details_html(self, block: EpubDetails, work_id: str,
@@ -3764,7 +3844,7 @@ class Reader:
                 img = (
                     f'<img src="/image/{quote(work_id)}/'
                     f'{image.index}" alt="{_esc(image.alt)}" '
-                    f'loading="lazy" style="max-width:100%">')
+                    f'loading="lazy"{_image_style(image)}>')
                 if in_figure:
                     # The book's own caption stands beside
                     # it; the alternative text is not shown
