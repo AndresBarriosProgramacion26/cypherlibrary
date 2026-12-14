@@ -473,7 +473,7 @@ says plainly which is which.
   ``text-decoration-thickness``/``text-transform``/``font-variant``/``font-variant-caps``/
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
-  ``font-stretch``/``hyphens``/``writing-mode``/
+  ``font-stretch``/``hyphens``/``overflow-wrap``/``word-wrap``/``word-break``/``writing-mode``/
   ``text-orientation``/``text-combine-upright``/
   ``float``/``clear``/``break-before``/``break-after``/
   ``break-inside``/``page-break-before``/
@@ -497,6 +497,9 @@ says plainly which is which.
   ``word-spaced``, ``large``, ``mono``, ``rtl``, ``ltr``,
   ``float-left``, ``float-right``, ``condensed``,
   ``expanded``, ``hyphens-auto``, ``hyphens-none``,
+  ``overflow-wrap-break-word``,
+  ``overflow-wrap-anywhere``, ``word-break-all``,
+  ``word-break-keep-all``,
   ``decoration-double``, ``decoration-dotted``,
   ``decoration-dashed``, ``decoration-wavy``,
   ``decoration-thickness-004``,
@@ -557,7 +560,16 @@ says plainly which is which.
   percentage never kept), and ``hyphens`` declarations
   reduced to auto or none (``manual`` switching an
   inherited hyphenation off; unknown and vendor-prefixed
-  values not read), and ``writing-mode`` declarations
+  values not read), and ``overflow-wrap``/``word-wrap``/
+  ``word-break`` declarations reduced to the allowlisted
+  breaking words (``normal`` switching an inherited
+  breaking off, the deprecated ``word-break: break-word``
+  read only as ``word-break: normal`` with
+  ``overflow-wrap: anywhere``; unknown, expression, and
+  vendor-prefixed values not read, so a book cannot
+  smuggle a declaration through a breaking token, and
+  the reader emits only the one fixed declaration each
+  word names), and ``writing-mode`` declarations
   reduced to vertical-rl, vertical-lr, or
   horizontal-tb (the last switching an inherited
   vertical mode off; ``sideways-rl``/``sideways-lr``,

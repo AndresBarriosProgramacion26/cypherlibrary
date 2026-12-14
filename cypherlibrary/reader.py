@@ -137,6 +137,8 @@ def _emphasized_html(escaped: str, emphasis: object,
     "word-spaced", "large", "mono", "rtl", "ltr",
     "float-left", "float-right", "condensed",
     "expanded", "hyphens-auto", "hyphens-none",
+    "overflow-wrap-break-word", "overflow-wrap-anywhere",
+    "word-break-all", "word-break-keep-all",
     "decoration-double", "decoration-dotted",
     "decoration-dashed", "decoration-wavy",
     "decoration-thickness-004", "decoration-thickness-006",
@@ -166,6 +168,10 @@ def _emphasized_html(escaped: str, emphasis: object,
                               "float-left", "float-right",
                               "condensed", "expanded",
                               "hyphens-auto", "hyphens-none",
+                              "overflow-wrap-break-word",
+                              "overflow-wrap-anywhere",
+                              "word-break-all",
+                              "word-break-keep-all",
                               "decoration-double",
                               "decoration-dotted",
                               "decoration-dashed",
@@ -340,6 +346,33 @@ def _emphasized_html(escaped: str, emphasis: object,
         if word in kinds:
             escaped = (f'<span style="hyphens: {shown}">'
                        f"{escaped}</span>")
+            break
+    # A stated word breaking is shown as the one fixed
+    # declaration each property names, so a long URL or
+    # identifier the book set to break stays inside the
+    # line on a narrow screen and text it set to keep
+    # whole is not broken between characters; no CSS
+    # text from the book reaches the page. Extraction
+    # states at most one value of each property; a
+    # hand-built run carrying both gets the first here.
+    # The reader's own prose states no breaking of its
+    # own (only ``pre`` breaks long words, in its base
+    # style), so an unstated run keeps the usual
+    # breaking and a stated ``normal`` needed no word.
+    for word, shown in (
+            ("overflow-wrap-break-word", "break-word"),
+            ("overflow-wrap-anywhere", "anywhere")):
+        if word in kinds:
+            escaped = (
+                f'<span style="overflow-wrap: {shown}">'
+                f"{escaped}</span>")
+            break
+    for word, shown in (("word-break-all", "break-all"),
+                        ("word-break-keep-all", "keep-all")):
+        if word in kinds:
+            escaped = (
+                f'<span style="word-break: {shown}">'
+                f"{escaped}</span>")
             break
     if "sub" in kinds:
         escaped = f"<sub>{escaped}</sub>"

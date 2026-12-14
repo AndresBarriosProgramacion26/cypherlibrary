@@ -751,6 +751,26 @@ percentage never kept; ``normal`` or a percentage at
 normal width stated, not absent, returning words an
 enclosing element set condensed or expanded to the
 normal width; unitless and zero values are not read),
+a stated CSS ``overflow-wrap``/``word-break`` (inline or
+stylesheet class under the same cascade;
+``break-word``/``anywhere`` carried as
+``overflow-wrap-break-word``/``overflow-wrap-anywhere`` and
+``break-all``/``keep-all`` as
+``word-break-all``/``word-break-keep-all``, shown as the one
+fixed declaration each names, no CSS text from the book
+kept; the legacy ``word-wrap`` name is the same property as
+``overflow-wrap`` and is read as it in declaration order,
+and the deprecated ``word-break: break-word`` is read as the
+pair a browser computes for it — ``word-break: normal`` with
+``overflow-wrap: anywhere`` — at its place in declaration
+order; the initial ``normal`` of either property stated, not
+absent, returning words an enclosing element set to break or
+never break to the usual breaking, as both properties
+inherit from a container around the prose; unknown and
+vendor-prefixed values are not read, and the reader's own
+prose states no breaking of its own (only ``pre`` breaks
+long words in its base style), so an unstated passage keeps
+the usual breaking),
 a stated CSS ``hyphens`` (inline or stylesheet class
 under the same cascade; ``auto`` carried as
 ``hyphens-auto`` and ``none`` as ``hyphens-none``, shown

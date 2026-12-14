@@ -39,7 +39,7 @@ curator page no longer scans the whole catalog, and sync ingest
 that counts chunk references once instead of rescanning every
 chunk on the shelf per work, and EPUB
 float/clear/page-break/break-inside/orphans/widows/
-columns/font-stretch/hyphens/
+columns/font-stretch/hyphens/overflow-wrap/word-break/
 text-decoration-style/text-decoration-thickness/language/
 writing-mode/text-orientation/text-combine-upright
 reading
@@ -57,7 +57,17 @@ balancing even across a spanner; the initial
 set condensed or expanded at that width, and
 justified prose hyphenating where the book states
 ``hyphens: auto`` while a heading or URL it states
-``hyphens: none`` for never breaks, a stated
+``hyphens: none`` for never breaks, a long URL or
+identifier breaking inside the line where the book
+states ``overflow-wrap: break-word``/``anywhere``
+(the legacy ``word-wrap`` name read as the same
+property) and CJK or identifier text breaking
+between any characters or kept whole where it
+states ``word-break: break-all``/``keep-all`` (the
+initial ``normal`` of either unstated but resetting
+an inherited breaking, the deprecated ``word-break:
+break-word`` read as ``word-break: normal`` with
+``overflow-wrap: anywhere``), a stated
 ``text-decoration-style: wavy`` (or ``double``/``dotted``/
 ``dashed``, or the style word in the ``text-decoration``
 shorthand) keeping the book's lines drawn as stated while

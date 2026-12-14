@@ -547,7 +547,22 @@ def _segment_text(segment) -> str:
 # run stays combined instead of stacking digit over
 # digit; the vendor-prefixed ``-webkit-text-combine``/
 # ``-epub-text-combine`` spellings are not read
-# (documented limit); and a
+# (documented limit); and a stated CSS
+# ``overflow-wrap`` — ``break-word``/``anywhere`` where a
+# long URL or identifier must break rather than overflow
+# a narrow screen — as
+# ``overflow-wrap-break-word``/``overflow-wrap-anywhere``
+# (the legacy ``word-wrap`` name is the same property
+# and is read as it), and a stated CSS ``word-break`` —
+# ``break-all`` where CJK or identifier text may break
+# between any characters, ``keep-all`` where it must
+# not — as ``word-break-all``/``word-break-keep-all``;
+# the initial ``normal`` of either rides unstated but
+# stating it resets an inherited breaking, as both
+# properties inherit, and the deprecated
+# ``word-break: break-word`` is read as the setting it
+# names in a browser — ``word-break: normal`` with
+# ``overflow-wrap: anywhere``; and a
 # stated language — ``lang``/``xml:lang`` on the chapter, a
 # block, or a foreign passage inside one — as one
 # ``lang:<tag>`` entry carrying only the normalized tag
@@ -570,7 +585,10 @@ _EMPHASIS_KINDS = frozenset(
      "capitalize", "small-caps", "all-small-caps", "spaced",
      "word-spaced", "large", "mono", "rtl", "ltr", "ruby", "rt",
      "float-left", "float-right", "condensed", "expanded",
-     "hyphens-auto", "hyphens-none", "decoration-double",
+     "hyphens-auto", "hyphens-none",
+     "overflow-wrap-break-word", "overflow-wrap-anywhere",
+     "word-break-all", "word-break-keep-all",
+     "decoration-double",
      "decoration-dotted", "decoration-dashed",
      "decoration-wavy", "decoration-thickness-004",
      "decoration-thickness-006", "decoration-thickness-009",
@@ -582,6 +600,53 @@ _EMPHASIS_KINDS = frozenset(
      "orientation-sideways", "combine-all", "combine-none",
      "combine-digits-2", "combine-digits-3",
      "combine-digits-4"})
+
+# The only word-breaking settings a run may carry. A book
+# states ``overflow-wrap: break-word``/``anywhere`` (the
+# legacy ``word-wrap`` name is the same property) where a
+# long URL or identifier must break instead of overflowing
+# the line, and ``word-break: break-all``/``keep-all``
+# where CJK or identifier text may or must not break
+# between characters, inline or by class, on the chapter,
+# a container, a paragraph, or an inline span; either way
+# only these words survive, so nothing of the book's CSS
+# text itself reaches the page. The initial ``normal`` of
+# either property rides as no word at all — it is read
+# only as the reset that takes an enclosing breaking
+# away, as both properties inherit. The deprecated
+# ``word-break: break-word`` states the pair a browser
+# computes for it: ``word-break: normal`` with
+# ``overflow-wrap: anywhere``.
+_OVERFLOW_WRAP_VALUES = {"normal", "break-word", "anywhere"}
+_WORD_BREAK_VALUES = {"normal", "break-all", "keep-all"}
+_OVERFLOW_WRAP_KINDS = frozenset(
+    {"overflow-wrap-break-word", "overflow-wrap-anywhere"})
+_WORD_BREAK_KINDS = frozenset(
+    {"word-break-all", "word-break-keep-all"})
+
+
+def _with_word_breaking(emphasis: frozenset,
+                        overflow_wrap: str = "",
+                        word_break: str = "") -> frozenset:
+    """``emphasis`` with its word breaking replaced by a
+    stated one ("" keeps the carried setting, as both
+    properties inherit until a nested element states its
+    own — ``normal`` the stated reset back to the usual
+    breaking, riding as no word)."""
+    if overflow_wrap in _OVERFLOW_WRAP_VALUES:
+        emphasis = emphasis - _OVERFLOW_WRAP_KINDS
+        if overflow_wrap != "normal":
+            emphasis = emphasis | {
+                f"overflow-wrap-{overflow_wrap}"}
+    if word_break in _WORD_BREAK_VALUES:
+        emphasis = emphasis - _WORD_BREAK_KINDS
+        if word_break != "normal":
+            emphasis = emphasis | {
+                {"break-all": "word-break-all",
+                 "keep-all": "word-break-keep-all"}[
+                     word_break]}
+    return emphasis
+
 
 # The only writing modes a block, cell, or run may carry.
 # A vertical book states ``writing-mode: vertical-rl``
@@ -889,6 +954,17 @@ def _clean_emphasis(emphasis) -> frozenset:
     if text_combine:
         cleaned = (cleaned - _COMBINE_KINDS) | {
             _COMBINE_KIND_BY_VALUE[text_combine]}
+    # At most one stated overflow wrap and one stated
+    # word break ride a run, the same way.
+    for kinds, order in (
+            (_OVERFLOW_WRAP_KINDS,
+             ("overflow-wrap-break-word",
+              "overflow-wrap-anywhere")),
+            (_WORD_BREAK_KINDS,
+             ("word-break-all", "word-break-keep-all"))):
+        stated = [kind for kind in order if kind in cleaned]
+        if stated:
+            cleaned = (cleaned - kinds) | {stated[0]}
     # At most one stated decoration style rides a run,
     # the same way.
     decoration_style = _stated_decoration_style(cleaned)
@@ -916,6 +992,8 @@ def _emphasis_for(tag: str, current: frozenset,
                   float_side: str = "",
                   font_stretch: str = "",
                   hyphens: str = "",
+                  overflow_wrap: str = "",
+                  word_break: str = "",
                   decoration_style: str = "",
                   decoration_thickness: str = "",
                   writing_mode: str = "",
@@ -959,6 +1037,12 @@ def _emphasis_for(tag: str, current: frozenset,
     (``auto``/``none`` replace any inherited hyphenation;
     ``manual`` returns the words to the default, breaking
     only where the text itself offers a break), and a
+    stated CSS ``overflow-wrap``/``word-break`` the same
+    way (``break-word``/``anywhere`` let a long unbroken
+    word break rather than overflow, ``break-all`` lets
+    text break between any characters and ``keep-all``
+    forbids it; ``normal`` returns either to the usual
+    breaking), and a
     stated CSS ``text-decoration-style`` the same way
     (``double``/``dotted``/``dashed``/``wavy`` draw the
     run's lines as stated, replacing any enclosing style;
@@ -1048,6 +1132,9 @@ def _emphasis_for(tag: str, current: frozenset,
         result = result - {"hyphens-auto", "hyphens-none"}
         if hyphens in ("auto", "none"):
             result = result | {f"hyphens-{hyphens}"}
+    if overflow_wrap or word_break:
+        result = _with_word_breaking(
+            result, overflow_wrap, word_break)
     if decoration_style:
         result = _with_decoration_style(
             result, decoration_style)
@@ -2322,7 +2409,12 @@ class _CssAlignRule:
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
-    ``hyphens``, ``writing-mode``, ``text-orientation``,
+    ``hyphens``, ``overflow-wrap`` (the legacy
+    ``word-wrap`` name read as the same property),
+    ``word-break`` (its deprecated ``break-word`` value
+    read as ``word-break: normal`` with
+    ``overflow-wrap: anywhere``), ``writing-mode``,
+    ``text-orientation``,
     ``text-combine-upright``, ``line-height``,
     ``background-color``, ``border``, ``float``,
     ``clear``, ``break-before``, ``break-after``,
@@ -2533,6 +2625,15 @@ def _parse_css_rules(text: str, order: int) -> list:
         value, important = _hyphens_declaration(declarations)
         if value:
             stated.append(("hyphens", value, important))
+        # Word breaking likewise: the ``word-wrap`` alias
+        # and the deprecated ``word-break: break-word``
+        # pair are read in declaration order and stored
+        # under the modern longhand names; the rule keeps
+        # only the reduced words.
+        for prop, (value, important) in (
+                _word_breaking_declaration(
+                    declarations).items()):
+            stated.append((prop, value, important))
         # opacity likewise: the rule keeps only the reduced
         # "gone"/"shown".
         value, important = _opacity_declaration(declarations)
@@ -3903,6 +4004,71 @@ def _hyphens(style: str | None,
     if sheet and sheet_important:
         return sheet
     return inline or sheet
+
+
+def _word_breaking_declaration(declarations: str) -> dict:
+    """The word breaking a declaration block states, as
+    {"overflow-wrap": (value, important),
+    "word-break": (value, important)} with either entry
+    absent when unstated: ``overflow-wrap`` reduced to
+    "normal"/"break-word"/"anywhere" (the legacy
+    ``word-wrap`` name is the same property, read in
+    declaration order under either name), ``word-break``
+    to "normal"/"break-all"/"keep-all", and the
+    deprecated ``word-break: break-word`` read as the
+    pair a browser computes for it — ``word-break:
+    normal`` with ``overflow-wrap: anywhere`` — at its
+    place in declaration order, so a later stated
+    ``overflow-wrap`` wins over it and an earlier one
+    loses to it. The last valid declaration wins within
+    one importance, as in a browser. Any other value —
+    an expression, a vendor-prefixed spelling — states
+    nothing and resets nothing."""
+    found: dict = {}
+    for declaration in declarations[:8192].split(";"):
+        name, sep, value = declaration.partition(":")
+        if not sep:
+            continue
+        name = name.strip().lower()
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        stated = []
+        if name in ("overflow-wrap", "word-wrap"):
+            if value in _OVERFLOW_WRAP_VALUES:
+                stated = [("overflow-wrap", value)]
+        elif name == "word-break":
+            if value in _WORD_BREAK_VALUES:
+                stated = [("word-break", value)]
+            elif value == "break-word":
+                stated = [("word-break", "normal"),
+                          ("overflow-wrap", "anywhere")]
+        for prop, reduced in stated:
+            if important or not found.get(
+                    prop, ("", False))[1]:
+                found[prop] = (reduced, important)
+    return found
+
+
+def _word_breaking(style: str | None,
+                   rules: list | None = None,
+                   tag: str = "",
+                   class_attr: str | None = None,
+                   element_id: str | None = None) -> tuple:
+    """An element's stated word breaking, as the
+    (``overflow-wrap``, ``word-break``) pair reduced to
+    the allowlisted words or "" for either when it
+    states none this reader honours, under the same
+    cascade as alignment. "normal" is stated, not
+    absent: it returns words an enclosing element set
+    to break (or never break) to the usual breaking, as
+    both properties inherit."""
+    inline = _word_breaking_declaration(style or "")
+    return tuple(
+        _cascaded_reduced(prop, inline, rules, tag,
+                          class_attr, element_id)
+        for prop in ("overflow-wrap", "word-break"))
 
 
 def _decoration_style(style: str | None,
@@ -6381,6 +6547,9 @@ def _inline_flow(
                       element.get("id")),
         _hyphens(element.get("style"), rules, tag,
                  element.get("class"), element.get("id")),
+        *_word_breaking(element.get("style"), rules, tag,
+                        element.get("class"),
+                        element.get("id")),
         decoration_style=_decoration_style(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -6501,6 +6670,9 @@ def _cell_runs(element, images: list, href: str | None = None,
                           node.get("id")),
             _hyphens(node.get("style"), rules, node_tag,
                      node.get("class"), node.get("id")),
+            *_word_breaking(node.get("style"), rules,
+                            node_tag, node.get("class"),
+                            node.get("id")),
             decoration_style=_decoration_style(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -7156,6 +7328,9 @@ def _blocks_from_xml(root: ElementTree.Element,
             # path; hyphens is, as books state it on the
             # body/div around the prose, and re-applying it
             # on the block element itself changes nothing.
+            # Word breaking is wired the same way, as
+            # books state it on the container around a
+            # long URL or CJK passage.
             # writing-mode is wired the same way: a
             # vertical chapter states it on the body/div
             # around the prose, and text-orientation and
@@ -7163,6 +7338,14 @@ def _blocks_from_xml(root: ElementTree.Element,
             hyphens=_hyphens(element.get("style"), rules, tag,
                              element.get("class"),
                              element.get("id")),
+            overflow_wrap=_word_breaking(
+                element.get("style"), rules, tag,
+                element.get("class"),
+                element.get("id"))[0],
+            word_break=_word_breaking(
+                element.get("style"), rules, tag,
+                element.get("class"),
+                element.get("id"))[1],
             decoration_style=_decoration_style(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
@@ -8824,6 +9007,12 @@ class _TextHTMLParser(HTMLParser):
                                    "hyphens-none"}
                 if kind != "hyph-manual":
                     result = result | {f"hyphens-{kind[5:]}"}
+            elif kind.startswith("ow-"):
+                result = _with_word_breaking(
+                    result, overflow_wrap=kind[3:])
+            elif kind.startswith("wb-"):
+                result = _with_word_breaking(
+                    result, word_break=kind[3:])
             elif kind.startswith("deco-"):
                 result = _with_decoration_style(
                     result, kind[5:])
@@ -8927,6 +9116,15 @@ class _TextHTMLParser(HTMLParser):
         if hyphens:
             self._emphasis_stack.append(
                 (tag, f"hyph-{hyphens}"))
+        overflow_wrap, word_break = _word_breaking(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if overflow_wrap:
+            self._emphasis_stack.append(
+                (tag, f"ow-{overflow_wrap}"))
+        if word_break:
+            self._emphasis_stack.append(
+                (tag, f"wb-{word_break}"))
         decoration_style = _decoration_style(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))
