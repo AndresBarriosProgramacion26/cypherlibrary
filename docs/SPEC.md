@@ -920,7 +920,30 @@ not read — an unread value states nothing while the
 words beside it still show with the setting already
 carried; the setting only spreads space a justified
 line already has, so on a run the reader does not
-justify it changes nothing shown), and
+justify it changes nothing shown), and a stated CSS
+``line-break`` (inline or stylesheet class under
+the same cascade; ``loose``/``normal``/``strict``/
+``anywhere`` only, how strictly the book breaks
+its CJK lines — loosely, by the usual rules,
+strictly, or around any character — carried as
+``line-break:<setting>`` on the run, links and
+table cells included, shown as the one fixed
+declaration it names, no CSS text from the book
+kept; carried from a container around the prose
+until a nested element states its own and restored
+after it, a stated ``auto`` — the initial setting,
+which a stated ``initial`` also states — returning
+the words to the usual breaking, while
+``inherit``/``unset`` state nothing and keep the
+enclosing setting; a multiple keyword, ``auto``
+beside another keyword, ``revert``, quoted and
+functional values, and vendor-prefixed spellings
+are not read — an unread value states nothing
+while the words beside it still show with the
+setting already carried; the setting only governs
+where a line may break, so on a run the browser
+does not break by CJK rules it may change nothing
+shown), and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
 inheritance; a unitless nonzero value is not read; shown at

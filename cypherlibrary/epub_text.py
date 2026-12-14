@@ -457,7 +457,14 @@ class EpubEmphasis:
     between characters, or not at all — kept only
     as that one allowlisted keyword; a stated
     ``auto``, the initial setting, is the usual
-    spreading again and rides as no word),
+    spreading again and rides as no word), one
+    ``line-break:<setting>`` entry for a stated
+    CSS ``line-break`` (how strictly the book
+    breaks its CJK lines — loosely, by the usual
+    rules, strictly, or around any character —
+    kept only as that one allowlisted keyword; a
+    stated ``auto``, the initial setting, is the
+    usual breaking again and rides as no word),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -496,8 +503,9 @@ class EpubEmphasis:
     one allowlisted variant position, the
     one allowlisted east-asian setting, the
     one allowlisted alternates setting, the
-    one allowlisted kerning setting, and the
-    one allowlisted text-justify setting
+    one allowlisted kerning setting, the
+    one allowlisted text-justify setting, and the
+    one allowlisted line-break setting
     can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -665,7 +673,18 @@ def _segment_text(segment) -> str:
 # ``initial``) returns the words to the usual
 # spreading and rides as no word, while
 # ``inherit``/``unset`` state nothing and keep the
-# enclosing setting, as ``text-justify`` inherits;
+# enclosing setting, as ``text-justify`` inherits,
+# and a stated CSS ``line-break`` (the CJK passage
+# breaking its lines loosely or strictly, the
+# passage a break may fall around any character
+# of) as one ``line-break:<setting>`` entry
+# carrying only ``loose``, ``normal``, ``strict``,
+# or ``anywhere`` (see ``normalize_line_break``) —
+# ``auto`` is the initial setting, so a stated
+# ``auto`` (or ``initial``) returns the words to
+# the usual breaking and rides as no word, while
+# ``inherit``/``unset`` state nothing and keep the
+# enclosing setting, as ``line-break`` inherits;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -2129,6 +2148,16 @@ def _clean_emphasis(emphasis) -> frozenset:
     if justify:
         cleaned = cleaned | {
             f"{_TEXT_JUSTIFY_PREFIX}{justify}"}
+    # At most one stated line-break setting rides
+    # a run, as its canonical
+    # ``line-break:<setting>`` entry; a hand-built
+    # set carrying several or an unusable setting
+    # keeps only the first usable one, so nothing
+    # else can ride along.
+    breaking = _stated_line_break(frozenset(emphasis))
+    if breaking:
+        cleaned = cleaned | {
+            f"{_LINE_BREAK_PREFIX}{breaking}"}
     return cleaned
 
 
@@ -2164,6 +2193,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   alternates: str = "",
                   kerning: str = "",
                   text_justify: str = "",
+                  line_break: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -2229,7 +2259,13 @@ def _emphasis_for(tag: str, current: frozenset,
     as stated, replacing any enclosing setting;
     ``auto`` — the initial setting, ``initial``
     stating the same — returns the words to the
-    usual spreading), and a
+    usual spreading), and a stated CSS
+    ``line-break`` the same way (``loose``/
+    ``normal``/``strict``/``anywhere`` break the
+    run's CJK lines as stated, replacing any
+    enclosing setting; ``auto`` — the initial
+    setting, ``initial`` stating the same —
+    returns the words to the usual breaking), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -2339,7 +2375,9 @@ def _emphasis_for(tag: str, current: frozenset,
     ``kerning`` is "", "auto", "normal", or
     "none", ``text_justify`` is "", "auto",
     "initial", "inter-word", "inter-character", or
-    "none",
+    "none", ``line_break`` is "", "auto",
+    "initial", "loose", "normal", "strict", or
+    "anywhere",
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -2434,6 +2472,8 @@ def _emphasis_for(tag: str, current: frozenset,
         result = _with_font_kerning(result, kerning)
     if text_justify:
         result = _with_text_justify(result, text_justify)
+    if line_break:
+        result = _with_line_break(result, line_break)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -3331,6 +3371,34 @@ _TEXT_JUSTIFY_VALUES = {"auto", "inter-word",
                         "inter-character", "none",
                         "initial"}
 _TEXT_JUSTIFY_PREFIX = "text-justify:"
+# The only line-break setting a run may carry:
+# ``loose``/``normal``/``strict``/``anywhere`` — how
+# strictly a CJK line may break, loosely, by the
+# usual rules, strictly, or around any character —
+# inline or by class, on a container, a paragraph,
+# or an inline span, a nested passage stating its
+# own the same way, as ``line-break`` inherits.
+# Only the one allowlisted keyword survives, so
+# nothing of the book's CSS text itself reaches the
+# page. ``auto`` is the initial setting every run
+# starts in, so it rides as no word at all — it is
+# read only as the reset that takes an enclosing
+# setting away, and ``initial`` states that same
+# reset. ``inherit``/``unset`` state nothing (the
+# enclosing setting is kept, as the property
+# inherits), and a keyword beside another, a
+# keyword twice, ``revert``, quoted or functional
+# values (``var()``, ``calc()``, ``url()``), and
+# vendor-prefixed spellings are not read: an unread
+# value states nothing, so the words beside it
+# still show with the setting already carried. The
+# setting only governs where a line may break, so
+# on a run the browser does not break by CJK rules
+# it may change nothing shown (documented limit).
+_LINE_BREAK_VALUES = {"auto", "loose", "normal",
+                      "strict", "anywhere",
+                      "initial"}
+_LINE_BREAK_PREFIX = "line-break:"
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
 # leading hyphen, then a letter or underscore, then
@@ -3565,6 +3633,27 @@ def normalize_text_justify(value: object) -> str:
     if words[0] == "initial":
         return "auto"
     return words[0] if words[0] in _TEXT_JUSTIFY_VALUES else ""
+
+
+def normalize_line_break(value: object) -> str:
+    """One stated line-break setting reduced to
+    its canonical form — ``auto`` (the reset, which
+    a stated ``initial`` also states, ``auto`` being
+    the initial setting), ``loose``, ``normal``,
+    ``strict``, or ``anywhere``, lowercase however
+    the book stated it — or "" when it states
+    nothing this reader honours. The reader shares
+    this re-check before emitting a setting, so a
+    hand-built run can only ever produce an
+    allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if len(words) != 1:
+        return ""
+    if words[0] == "initial":
+        return "auto"
+    return words[0] if words[0] in _LINE_BREAK_VALUES else ""
 
 
 def _font_variant_shorthand_sextuple(value: str) -> tuple:
@@ -4014,6 +4103,49 @@ def _with_text_justify(emphasis: frozenset,
     if reduced != "auto":
         result = result | {
             f"{_TEXT_JUSTIFY_PREFIX}{reduced}"}
+    return result
+
+
+def _stated_line_break(emphasis: frozenset) -> str:
+    """The line-break setting an emphasis set
+    carries, or "". Extraction states at most one;
+    a hand-built set carrying several or an
+    unusable setting keeps only the first usable
+    one in sorted order, re-checked here so only an
+    allowlisted setting can ride — ``normal`` among
+    them, since the usual rules stated against an
+    enclosing loose or strict passage are a showing
+    of their own."""
+    settings = sorted(
+        setting for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(_LINE_BREAK_PREFIX)
+        for setting in [normalize_line_break(
+            entry[len(_LINE_BREAK_PREFIX):])]
+        if setting and setting != "auto")
+    return settings[0] if settings else ""
+
+
+def _with_line_break(emphasis: frozenset,
+                     breaking: str) -> frozenset:
+    """``emphasis`` with its line-break setting
+    replaced by a stated one ("" keeps the carried
+    setting, until a nested element states its own
+    — ``auto`` (or ``initial``) the stated reset
+    back to the usual breaking, riding as no word;
+    ``loose``/``normal``/``strict``/``anywhere``
+    riding as stated)."""
+    reduced = normalize_line_break(breaking)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _LINE_BREAK_PREFIX)))
+    if reduced != "auto":
+        result = result | {
+            f"{_LINE_BREAK_PREFIX}{reduced}"}
     return result
 
 
@@ -4747,7 +4879,7 @@ class _CssAlignRule:
     (the ``font-variant`` shorthand expanded to the
     six longhands it resets together),
     ``font-kerning``, ``text-justify``,
-    ``letter-spacing``,
+    ``line-break``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
     ``hyphens``, ``overflow-wrap`` (the legacy
@@ -4861,6 +4993,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                                _FONT_KERNING_VALUES),
                               ("text-justify",
                                _TEXT_JUSTIFY_VALUES),
+                              ("line-break",
+                               _LINE_BREAK_VALUES),
                               ("float", _FLOATS),
                               ("clear", _CLEARS),
                               ("display", _DISPLAYS),
@@ -6351,6 +6485,24 @@ def _text_justify(style: str | None,
     enclosing setting is kept."""
     return _cascaded(style, "text-justify",
                      _TEXT_JUSTIFY_VALUES, rules, tag,
+                     class_attr, element_id)
+
+
+def _line_break(style: str | None,
+                rules: list | None = None, tag: str = "",
+                class_attr: str | None = None,
+                element_id: str | None = None) -> str:
+    """An element's stated CSS ``line-break``, one
+    of ``_LINE_BREAK_VALUES`` or "" when it states
+    none this reader honours, under the same cascade
+    as alignment. ``auto`` (and ``initial``, the same
+    reset) is stated, not absent: it switches off a
+    line-break setting an enclosing element stated,
+    as ``line-break`` inherits; ``inherit``/``unset``
+    state nothing, so the enclosing setting is
+    kept."""
+    return _cascaded(style, "line-break",
+                     _LINE_BREAK_VALUES, rules, tag,
                      class_attr, element_id)
 
 
@@ -9406,6 +9558,9 @@ def _inline_flow(
         text_justify=_text_justify(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        line_break=_line_break(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -9566,6 +9721,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             text_justify=_text_justify(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            line_break=_line_break(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -9654,8 +9812,9 @@ def _row_cells_xml(tr, images: list,
     # same way, and a stated font variant (small caps,
     # numeric setting, ligature setting, position,
     # east-asian setting, and alternates setting
-    # together), a stated kerning setting, and a
-    # stated text-justify setting likewise.
+    # together), a stated kerning setting, a
+    # stated text-justify setting, and a stated
+    # line-break setting likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -9667,6 +9826,9 @@ def _row_cells_xml(tr, images: list,
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
     emphasis = _with_text_justify(emphasis, _text_justify(
+        tr.get("style"), rules, "tr", tr.get("class"),
+        tr.get("id")))
+    emphasis = _with_line_break(emphasis, _line_break(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -9818,8 +9980,9 @@ def _table_parts_xml(table,
             _element_visibility(element, rules), visible)
         # A stated direction (or writing mode, text
         # orientation, text combine, text colour,
-        # font variant, kerning setting, or
-        # text-justify setting) on the
+        # font variant, kerning setting,
+        # text-justify setting, or line-break
+        # setting) on the
         # table, a section, or a wrapper is inherited
         # by the rows and cells inside it, as in a
         # browser.
@@ -9837,6 +10000,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_text_justify(
             current, _text_justify(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_line_break(
+            current, _line_break(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -10365,6 +10532,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             text_justify=_text_justify(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            line_break=_line_break(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -12085,7 +12255,10 @@ class _TextHTMLParser(HTMLParser):
         (fk-normal/fk-none, fk-auto the reset), a
         stated text-justify setting likewise
         (tj-inter-word/tj-inter-character/tj-none,
-        tj-auto/tj-initial the reset), and a
+        tj-auto/tj-initial the reset), a stated
+        line-break setting likewise
+        (lb-loose/lb-normal/lb-strict/lb-anywhere,
+        lb-auto/lb-initial the reset), and a
         stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -12137,6 +12310,9 @@ class _TextHTMLParser(HTMLParser):
                     result, kind[3:])
             elif kind.startswith("tj-"):
                 result = _with_text_justify(
+                    result, kind[3:])
+            elif kind.startswith("lb-"):
+                result = _with_line_break(
                     result, kind[3:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
@@ -12312,6 +12488,12 @@ class _TextHTMLParser(HTMLParser):
         if justify:
             self._emphasis_stack.append(
                 (tag, f"tj-{justify}"))
+        breaking = _line_break(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if breaking:
+            self._emphasis_stack.append(
+                (tag, f"lb-{breaking}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

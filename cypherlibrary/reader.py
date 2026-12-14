@@ -84,6 +84,7 @@ from .epub_text import (
     normalize_font_variant_position,
     normalize_font_kerning,
     normalize_language_tag,
+    normalize_line_break,
     normalize_text_color,
     normalize_text_justify,
     normalize_underline_offset,
@@ -294,6 +295,8 @@ def _emphasized_html(escaped: str, emphasis: object,
     ``kerning:<setting>`` entry whose setting
     re-validates as allowlisted, and at most one
     ``text-justify:<setting>`` entry whose setting
+    re-validates as allowlisted, and at most one
+    ``line-break:<setting>`` entry whose setting
     re-validates as allowlisted; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
@@ -873,6 +876,39 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="text-justify: '
             f'{justify_settings[0]}">{escaped}</span>')
+    # A stated line-break setting is shown the
+    # same way, as the one fixed ``line-break``
+    # declaration it names, and the small caps, the
+    # figures, the letter joining, the position, the
+    # East Asian forms, the alternate forms, the
+    # letter-pair spacing, the justified-line
+    # spreading, and the CJK line breaking compose
+    # as the book stated them. Extraction states at
+    # most one; a hand-built run carrying several
+    # gets the first usable one in sorted order,
+    # re-validated here to the allowlisted keyword
+    # — a multiple, hostile, or reset kind is never
+    # emitted, while ``normal`` (the usual rules
+    # stated against an enclosing loose or strict
+    # passage) is emitted as stated, so no CSS text
+    # from the book reaches the page.
+    breaking_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("line-break:")
+        for setting in [
+            normalize_line_break(
+                entry[len("line-break:"):])]
+        if setting and setting != "auto")
+    if breaking_settings:
+        escaped = (
+            '<span style="line-break: '
+            f'{breaking_settings[0]}">{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.

@@ -866,6 +866,20 @@ that a work they care about has enough copies. Those are the product.
   only spreads space a justified line already has,
   so on a run the reader does not justify it
   changes nothing shown. A stated CSS
+  ``line-break`` (the CJK passage breaking its
+  lines loosely or strictly, the passage a break
+  may fall around any character of; ``loose``/
+  ``normal``/``strict``/``anywhere`` only; inline
+  or stylesheet class, same cascade; ``auto`` —
+  the initial setting, which ``initial`` also
+  states — switches it off over inheritance,
+  while ``inherit``/``unset`` state nothing and
+  keep the enclosing setting; a multiple, quoted,
+  or functional value not read) is shown the same
+  way, as one ``line-break:<setting>`` entry — the
+  setting only governs where a line may break, so
+  on a run the browser does not break by CJK
+  rules it may change nothing shown. A stated CSS
   ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off
