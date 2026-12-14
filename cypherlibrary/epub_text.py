@@ -483,7 +483,16 @@ class EpubEmphasis:
     only as those keywords in canonical order; a
     stated ``weight style``, the initial setting,
     is the usual faking again and rides as no
-    word),
+    word), one ``text-wrap:<setting>`` entry for a
+    stated CSS ``text-wrap`` (how the book breaks
+    its lines — ``nowrap`` keeping a heading or
+    label on one line, ``balance`` evening a
+    heading's lines out, ``pretty`` choosing
+    kinder breaks in a paragraph, ``stable``
+    keeping the breaks put as content changes —
+    kept only as that one allowlisted keyword; a
+    stated ``wrap``, the initial setting, is the
+    usual wrapping again and rides as no word),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -526,7 +535,8 @@ class EpubEmphasis:
     one allowlisted text-justify setting, the
     one allowlisted line-break setting, the
     one allowlisted hanging-punctuation setting,
-    and the one allowlisted font-synthesis setting
+    the one allowlisted font-synthesis setting,
+    and the one allowlisted text-wrap setting
     can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -733,7 +743,23 @@ def _segment_text(segment) -> str:
 # and keep the enclosing setting, as
 # ``font-synthesis`` inherits; the ``font``
 # shorthand is not read, so its resetting of
-# synthesis is not modelled;
+# synthesis is not modelled, and a stated CSS
+# ``text-wrap`` (the heading whose lines are
+# balanced, the label kept on one line, the
+# paragraph broken prettily) as one
+# ``text-wrap:<setting>`` entry carrying only
+# ``nowrap``, ``balance``, ``pretty``, or
+# ``stable`` (see ``normalize_text_wrap``) —
+# ``wrap`` is the initial setting, so a stated
+# ``wrap`` (or ``initial``) returns the words to
+# the usual wrapping and rides as no word, while
+# ``inherit``/``unset`` state nothing and keep
+# the enclosing setting, as ``text-wrap``
+# inherits; the ``text-wrap-mode``/
+# ``text-wrap-style`` longhands and a combined
+# two-keyword statement are not read, and the
+# ``white-space`` shorthand's resetting of the
+# wrap mode is not modelled;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -2229,6 +2255,16 @@ def _clean_emphasis(emphasis) -> frozenset:
     if synthesis:
         cleaned = cleaned | {
             f"{_FONT_SYNTHESIS_PREFIX}{synthesis}"}
+    # At most one stated text-wrap setting rides
+    # a run, as its canonical
+    # ``text-wrap:<setting>`` entry; a hand-built
+    # set carrying several or an unusable setting
+    # keeps only the first usable one, so nothing
+    # else can ride along.
+    wrapping = _stated_text_wrap(frozenset(emphasis))
+    if wrapping:
+        cleaned = cleaned | {
+            f"{_TEXT_WRAP_PREFIX}{wrapping}"}
     return cleaned
 
 
@@ -2267,6 +2303,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   line_break: str = "",
                   hanging_punctuation: str = "",
                   font_synthesis: str = "",
+                  text_wrap: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -2353,7 +2390,13 @@ def _emphasis_for(tag: str, current: frozenset,
     replacing any enclosing setting; ``weight
     style`` — the initial setting, ``initial``
     stating the same — returns the words to the
-    usual faking), and a
+    usual faking), and a stated CSS ``text-wrap``
+    the same way (``nowrap``/``balance``/
+    ``pretty``/``stable`` break the lines as
+    stated, replacing any enclosing setting;
+    ``wrap`` — the initial setting, ``initial``
+    stating the same — returns the words to the
+    usual wrapping), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -2470,7 +2513,9 @@ def _emphasis_for(tag: str, current: frozenset,
     hanging-punctuation combination,
     ``font_synthesis`` is "", "initial", or a
     canonical allowlisted font-synthesis
-    combination,
+    combination, ``text_wrap`` is "", "wrap",
+    "initial", or an allowlisted text-wrap
+    setting,
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -2573,6 +2618,8 @@ def _emphasis_for(tag: str, current: frozenset,
     if font_synthesis:
         result = _with_font_synthesis(
             result, font_synthesis)
+    if text_wrap:
+        result = _with_text_wrap(result, text_wrap)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -3561,6 +3608,42 @@ _HANGING_PUNCTUATION_PREFIX = "hanging-punctuation:"
 _FONT_SYNTHESIS_TOKENS = ("weight", "style",
                           "small-caps")
 _FONT_SYNTHESIS_PREFIX = "font-synthesis:"
+# The only text-wrap setting a run may carry:
+# ``nowrap`` (the heading or label kept on one
+# line), ``balance`` (a heading's lines evened
+# out), ``pretty`` (kinder breaks in a paragraph,
+# no lone short last line), or ``stable`` (the
+# breaks kept put as content changes) — inline or
+# by class, on a container, a paragraph, or an
+# inline span, a nested passage stating its own
+# the same way, as ``text-wrap`` inherits. Only
+# the one allowlisted keyword survives, so
+# nothing of the book's CSS text itself reaches
+# the page. ``wrap`` is the initial setting every
+# run starts in, so it rides as no word at all —
+# it is read only as the reset that takes an
+# enclosing setting away, and ``initial`` states
+# that same reset. ``inherit``/``unset`` state
+# nothing (the enclosing setting is kept, as the
+# property inherits), and a keyword beside
+# another (a combined mode-and-style statement
+# such as ``wrap balance``), a keyword twice,
+# ``revert``, quoted or functional values
+# (``var()``, ``calc()``, ``url()``), and
+# vendor-prefixed spellings are not read: an
+# unread value states nothing, so the words
+# beside it still show with the setting already
+# carried. The ``text-wrap-mode``/
+# ``text-wrap-style`` longhands are not read, and
+# the ``white-space`` shorthand's resetting of
+# the wrap mode is not modelled. The setting
+# only chooses where lines break, so
+# ``balance``/``pretty``/``stable`` change
+# nothing shown in a browser without support for
+# them (documented limit).
+_TEXT_WRAP_VALUES = {"wrap", "nowrap", "balance",
+                     "pretty", "stable", "initial"}
+_TEXT_WRAP_PREFIX = "text-wrap:"
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
 # leading hyphen, then a letter or underscore, then
@@ -3881,6 +3964,28 @@ def normalize_font_synthesis(value: object) -> str:
     return " ".join(
         word for word in _FONT_SYNTHESIS_TOKENS
         if word in words)
+
+
+def normalize_text_wrap(value: object) -> str:
+    """One stated text-wrap setting reduced to
+    its canonical form — ``wrap`` (the reset,
+    which a stated ``initial`` also states,
+    ``wrap`` being the initial setting),
+    ``nowrap``, ``balance``, ``pretty``, or
+    ``stable``, lowercase however the book stated
+    it — or "" when it states nothing this reader
+    honours. The reader shares this re-check
+    before emitting a setting, so a hand-built
+    run can only ever produce an allowlisted
+    one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if len(words) != 1:
+        return ""
+    if words[0] == "initial":
+        return "wrap"
+    return words[0] if words[0] in _TEXT_WRAP_VALUES else ""
 
 
 def _font_variant_shorthand_sextuple(value: str) -> tuple:
@@ -4458,6 +4563,46 @@ def _with_font_synthesis(
     if reduced != "weight style":
         result = result | {
             f"{_FONT_SYNTHESIS_PREFIX}{reduced}"}
+    return result
+
+
+def _stated_text_wrap(emphasis: frozenset) -> str:
+    """The text-wrap setting an emphasis set
+    carries, or "". Extraction states at most
+    one; a hand-built set carrying several or an
+    unusable setting keeps only the first usable
+    one in sorted order, re-checked here so only
+    an allowlisted setting can ride."""
+    settings = sorted(
+        setting for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(_TEXT_WRAP_PREFIX)
+        for setting in [normalize_text_wrap(
+            entry[len(_TEXT_WRAP_PREFIX):])]
+        if setting and setting != "wrap")
+    return settings[0] if settings else ""
+
+
+def _with_text_wrap(
+        emphasis: frozenset, wrapping: str) -> frozenset:
+    """``emphasis`` with its text-wrap setting
+    replaced by a stated one ("" keeps the
+    carried setting, until a nested element
+    states its own — ``wrap`` (or ``initial``)
+    the stated reset back to the usual wrapping,
+    riding as no word; ``nowrap``/``balance``/
+    ``pretty``/``stable`` riding as stated)."""
+    reduced = normalize_text_wrap(wrapping)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _TEXT_WRAP_PREFIX)))
+    if reduced != "wrap":
+        result = result | {
+            f"{_TEXT_WRAP_PREFIX}{reduced}"}
     return result
 
 
@@ -5151,7 +5296,8 @@ def _background_declaration(declarations: str) -> tuple[str, bool]:
 # ``break-spaces`` shows as ``pre-wrap``. Only the allowlisted
 # word survives, on the block; a ``white-space`` stated on an
 # inline element or a table cell is not read, and neither are
-# the ``white-space-collapse``/``text-wrap`` longhands. A
+# the ``white-space-collapse``/``text-wrap-mode``/
+# ``text-wrap-style`` longhands. A
 # ``<pre>`` block preserves its breaks the same way even when
 # no CSS states it, as a browser's own stylesheet states
 # ``pre`` for it; a stated ``normal``/``nowrap`` on the block
@@ -5192,7 +5338,7 @@ class _CssAlignRule:
     six longhands it resets together),
     ``font-kerning``, ``text-justify``,
     ``line-break``, ``hanging-punctuation``,
-    ``font-synthesis``,
+    ``font-synthesis``, ``text-wrap``,
     ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -5309,6 +5455,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                                _TEXT_JUSTIFY_VALUES),
                               ("line-break",
                                _LINE_BREAK_VALUES),
+                              ("text-wrap",
+                               _TEXT_WRAP_VALUES),
                               ("float", _FLOATS),
                               ("clear", _CLEARS),
                               ("display", _DISPLAYS),
@@ -6894,6 +7042,24 @@ def _font_synthesis(
         style, "font-synthesis",
         normalize_font_synthesis, rules, tag,
         class_attr, element_id)
+
+
+def _text_wrap(style: str | None,
+               rules: list | None = None, tag: str = "",
+               class_attr: str | None = None,
+               element_id: str | None = None) -> str:
+    """An element's stated CSS ``text-wrap``,
+    one of ``_TEXT_WRAP_VALUES`` or "" when it
+    states none this reader honours, under the
+    same cascade as alignment. ``wrap`` (and
+    ``initial``, the same reset) is stated, not
+    absent: it switches off a text-wrap setting
+    an enclosing element stated, as ``text-wrap``
+    inherits; ``inherit``/``unset`` state
+    nothing, so the enclosing setting is kept."""
+    return _cascaded(style, "text-wrap",
+                     _TEXT_WRAP_VALUES, rules, tag,
+                     class_attr, element_id)
 
 
 def _stated_spacing(prop: str, style: str | None,
@@ -9957,6 +10123,9 @@ def _inline_flow(
         font_synthesis=_font_synthesis(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        text_wrap=_text_wrap(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -10126,6 +10295,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             font_synthesis=_font_synthesis(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            text_wrap=_text_wrap(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -10217,8 +10389,9 @@ def _row_cells_xml(tr, images: list,
     # together), a stated kerning setting, a
     # stated text-justify setting, a stated
     # line-break setting, a stated
-    # hanging-punctuation setting, and a stated
-    # font-synthesis setting likewise.
+    # hanging-punctuation setting, a stated
+    # font-synthesis setting, and a stated
+    # text-wrap setting likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -10241,6 +10414,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_font_synthesis(
         emphasis, _font_synthesis(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_text_wrap(
+        emphasis, _text_wrap(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -10394,8 +10571,9 @@ def _table_parts_xml(table,
         # orientation, text combine, text colour,
         # font variant, kerning setting,
         # text-justify setting, line-break setting,
-        # hanging-punctuation setting, or
-        # font-synthesis setting) on the
+        # hanging-punctuation setting,
+        # font-synthesis setting, or text-wrap
+        # setting) on the
         # table, a section, or a wrapper is inherited
         # by the rows and cells inside it, as in a
         # browser.
@@ -10425,6 +10603,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_font_synthesis(
             current, _font_synthesis(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_text_wrap(
+            current, _text_wrap(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -10962,6 +11144,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             font_synthesis=_font_synthesis(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            text_wrap=_text_wrap(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -12691,8 +12876,10 @@ class _TextHTMLParser(HTMLParser):
         hp-none/hp-initial the reset), a stated
         font-synthesis setting likewise
         (fsyn-<tokens> in canonical combination,
-        fsyn-weight style/fsyn-initial the reset),
-        and a
+        fsyn-weight style/fsyn-initial the reset), a
+        stated text-wrap setting likewise
+        (tw-<setting>, tw-wrap/tw-initial the
+        reset), and a
         stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -12754,6 +12941,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("fsyn-"):
                 result = _with_font_synthesis(
                     result, kind[5:])
+            elif kind.startswith("tw-"):
+                result = _with_text_wrap(
+                    result, kind[3:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -12946,6 +13136,12 @@ class _TextHTMLParser(HTMLParser):
         if synthesis:
             self._emphasis_stack.append(
                 (tag, f"fsyn-{synthesis}"))
+        wrapping = _text_wrap(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if wrapping:
+            self._emphasis_stack.append(
+                (tag, f"tw-{wrapping}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

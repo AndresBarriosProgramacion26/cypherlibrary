@@ -911,7 +911,23 @@ that a work they care about has enough copies. Those are the product.
   ``font-synthesis:<tokens>`` entry — the setting
   only governs faces the reader's font lacks, so
   where the real face exists it changes nothing
-  shown. A stated CSS
+  shown. A stated CSS ``text-wrap`` (the heading
+  whose lines are balanced, the label kept on one
+  line, the paragraph broken prettily;
+  ``nowrap``/``balance``/``pretty``/``stable``
+  only; inline or stylesheet class, same cascade;
+  ``wrap`` — the initial setting, which ``initial``
+  also states — switches it off over inheritance,
+  while ``inherit``/``unset`` state nothing and
+  keep the enclosing setting; a combined,
+  duplicated, quoted, or functional value not
+  read, and neither are the ``text-wrap-mode``/
+  ``text-wrap-style`` longhands) is shown the same
+  way, as one ``text-wrap:<setting>`` entry — the
+  setting only chooses where lines break, so
+  ``balance``/``pretty``/``stable`` change nothing
+  shown in a browser without support for them. A
+  stated CSS
   ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off
@@ -1209,8 +1225,8 @@ that a work they care about has enough copies. Those are the product.
   lines at a preserved block's edges are dropped and at most
   one empty line stands in a row inside it. A ``white-space``
   on an inline element or a table cell and the
-  ``white-space-collapse``/``text-wrap`` longhands are not
-  read. A line break stated with ``<br>`` (verse, addresses,
+  ``white-space-collapse``/``text-wrap-mode``/
+  ``text-wrap-style`` longhands are not read. A line break stated with ``<br>`` (verse, addresses,
   and signatures marked with ``<br/>`` and no CSS) is the
   author's own break inside the block: each line cleaned as
   flowing prose while a source-formatting newline still

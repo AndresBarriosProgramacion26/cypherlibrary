@@ -89,6 +89,7 @@ from .epub_text import (
     normalize_line_break,
     normalize_text_color,
     normalize_text_justify,
+    normalize_text_wrap,
     normalize_underline_offset,
     normalize_underline_position,
 )
@@ -303,6 +304,8 @@ def _emphasized_html(escaped: str, emphasis: object,
     ``hanging-punctuation:<tokens>`` entry whose
     setting re-validates as allowlisted, and at most
     one ``font-synthesis:<tokens>`` entry whose
+    setting re-validates as allowlisted, and at
+    most one ``text-wrap:<setting>`` entry whose
     setting re-validates as allowlisted; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
@@ -982,6 +985,40 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="font-synthesis: '
             f'{synthesis_settings[0]}">{escaped}</span>')
+    # A stated text-wrap setting is shown the
+    # same way, as the one fixed ``text-wrap``
+    # declaration it names, and the small caps,
+    # the figures, the letter joining, the
+    # position, the East Asian forms, the
+    # alternate forms, the letter-pair spacing,
+    # the justified-line spreading, the CJK line
+    # breaking, the hanging punctuation, the
+    # faked-face permission, and the line wrapping
+    # compose as the book stated them. Extraction
+    # states at most one; a hand-built run
+    # carrying several gets the first usable one
+    # in sorted order, re-validated here to the
+    # one allowlisted keyword — a combined,
+    # duplicated, hostile, or reset kind is never
+    # emitted, so no CSS text from the book
+    # reaches the page.
+    wrap_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("text-wrap:")
+        for setting in [
+            normalize_text_wrap(
+                entry[len("text-wrap:"):])]
+        if setting and setting != "wrap")
+    if wrap_settings:
+        escaped = (
+            '<span style="text-wrap: '
+            f'{wrap_settings[0]}">{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.
