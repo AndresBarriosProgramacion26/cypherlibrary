@@ -1276,6 +1276,40 @@ that a work they care about has enough copies. Those are the product.
   names — the value only governs CJK
   fullwidth punctuation, so elsewhere — and
   in a browser without support for the
+  property — it changes nothing shown. A stated CSS
+  ``text-autospace`` (whether the
+  browser puts a small automatic space
+  between CJK ideographs and
+  neighbouring Latin letters, digits, or
+  punctuation; only ``no-autospace``, or
+  the allowlisted tokens
+  ``ideograph-alpha``,
+  ``ideograph-numeric``, and
+  ``punctuation`` in that canonical
+  order, each at most once, however the
+  book ordered or cased them — read;
+  inline or stylesheet class, same
+  cascade; ``normal`` is the initial
+  value and rides unstated, stating it
+  — or ``initial`` — resetting an
+  inherited value, while
+  ``inherit``/``unset`` state nothing
+  and keep the enclosing value, as the
+  property inherits; a token twice,
+  ``normal`` or ``no-autospace`` beside
+  another token, ``revert``, quoted and
+  functional values, and
+  vendor-prefixed spellings not read,
+  and no shorthand read as resetting
+  it) is shown the same way, as one
+  ``text-autospace:<value>`` entry on
+  the run and the one fixed
+  ``text-autospace`` declaration it
+  names — the value only governs the
+  spacing between CJK ideographs and
+  neighbouring Latin letters, digits,
+  or punctuation, so elsewhere — and
+  in a browser without support for the
   property — it changes nothing shown. A
   stated CSS ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same

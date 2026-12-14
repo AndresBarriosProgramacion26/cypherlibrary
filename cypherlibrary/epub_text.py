@@ -651,7 +651,22 @@ class EpubEmphasis:
     stating that same ``normal`` again, so
     a passage stated back to ``normal``
     inside one stated ``trim-all`` keeps
-    its own showing),
+    its own showing), one
+    ``text-autospace:<value>`` entry for a
+    stated CSS ``text-autospace`` (whether
+    the browser puts a small automatic
+    space between CJK ideographs and
+    neighbouring Latin letters, digits, or
+    punctuation — kept only as
+    ``no-autospace``, or the allowlisted
+    tokens ``ideograph-alpha``,
+    ``ideograph-numeric``, and
+    ``punctuation`` in that canonical
+    order, each at most once, however the
+    book ordered or cased them; ``normal``
+    is the initial value and rides
+    unstated, stating it — or ``initial``
+    — only resetting an inherited value),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -712,8 +727,10 @@ class EpubEmphasis:
     list-style-position setting, the one
     allowlisted text-overflow setting, the
     one canonical bounded
-    font-size-adjust setting, and the one
-    allowlisted text-spacing-trim setting
+    font-size-adjust setting, the one
+    allowlisted text-spacing-trim setting,
+    and the one allowlisted
+    text-autospace setting
     can ride
     here — the book's
     markup itself never reaches the reader, which rebuilds them
@@ -1377,6 +1394,45 @@ def _segment_text(segment) -> str:
 # shorthand is read as resetting it. The
 # value only governs the spacing around
 # CJK fullwidth punctuation, so
+# elsewhere — and in a browser without
+# support for the property — it changes
+# nothing shown;
+# and a stated CSS ``text-autospace``
+# (whether the browser puts a small
+# automatic space between CJK ideographs
+# and neighbouring Latin letters, digits,
+# or punctuation) as one
+# ``text-autospace:<value>`` entry
+# carrying only ``no-autospace``, or the
+# allowlisted tokens
+# ``ideograph-alpha``,
+# ``ideograph-numeric``, and
+# ``punctuation`` in that canonical
+# order, each at most once, however the
+# book ordered or cased them (see
+# ``normalize_text_autospace``).
+# ``normal`` is the initial value and
+# rides unstated, a stated ``initial``
+# stating that same ``normal`` again, as
+# ``text-autospace`` inherits, so a
+# passage stated back to ``normal``
+# inside one stated ``no-autospace``
+# keeps its own showing by stating
+# nothing; ``inherit``/``unset`` state
+# nothing and keep the enclosing value,
+# and a token twice, ``normal`` or
+# ``no-autospace`` beside another token,
+# ``revert``, quoted or functional
+# values (``var()``, ``calc()``,
+# ``url()``), and vendor-prefixed
+# spellings are not read: an unread
+# value states nothing, so the words
+# beside it still show with the value
+# already carried. No shorthand is read
+# as resetting it. The value only
+# governs the spacing between CJK
+# ideographs and neighbouring Latin
+# letters, digits, or punctuation, so
 # elsewhere — and in a browser without
 # support for the property — it changes
 # nothing shown;
@@ -3078,6 +3134,21 @@ def _clean_emphasis(emphasis) -> frozenset:
         cleaned = cleaned | {
             f"{_TEXT_SPACING_TRIM_PREFIX}"
             f"{text_spacing_trim}"}
+    # At most one stated text-autospace
+    # setting rides a run, as its canonical
+    # ``text-autospace:<value>`` entry; a
+    # hand-built set carrying several or an
+    # unusable setting keeps only the first
+    # usable one, so nothing else can ride
+    # along. The initial ``normal`` rides
+    # as no entry at all.
+    text_autospace = (
+        _stated_text_autospace(
+            frozenset(emphasis)))
+    if text_autospace:
+        cleaned = cleaned | {
+            f"{_TEXT_AUTOSPACE_PREFIX}"
+            f"{text_autospace}"}
     return cleaned
 
 
@@ -3132,6 +3203,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   text_overflow: str = "",
                   font_size_adjust: str = "",
                   text_spacing_trim: str = "",
+                  text_autospace: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -3340,6 +3412,19 @@ def _emphasis_for(tag: str, current: frozenset,
     as stated, the explicit reset back to
     the browser's own trimming, as
     ``text-spacing-trim`` inherits), and a
+    stated CSS ``text-autospace`` the
+    same way (``no-autospace``, or the
+    allowlisted tokens in canonical
+    order, asks for that automatic
+    spacing between CJK ideographs and
+    neighbouring Latin letters, digits,
+    or punctuation as stated, replacing
+    any enclosing value; ``normal`` —
+    the initial value, ``initial``
+    stating the same — asks for the
+    browser's own spacing again, riding
+    as no entry, as ``text-autospace``
+    inherits), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -3505,6 +3590,11 @@ def _emphasis_for(tag: str, current: frozenset,
     ``text_spacing_trim`` is "" or one
     allowlisted keyword (``normal`` the
     stated reset, riding as stated),
+    ``text_autospace`` is "",
+    ``normal``, ``no-autospace``, or the
+    allowlisted tokens in canonical
+    order (``normal`` the stated reset,
+    riding as no entry),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -3654,6 +3744,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if text_spacing_trim:
         result = _with_text_spacing_trim(
             result, text_spacing_trim)
+    if text_autospace:
+        result = _with_text_autospace(
+            result, text_autospace)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -5279,6 +5372,52 @@ _TEXT_SPACING_TRIM_VALUES = {
     "normal", "space-all", "space-first",
     "trim-start", "trim-both", "trim-all"}
 _TEXT_SPACING_TRIM_PREFIX = "text-spacing-trim:"
+# The only text-autospace value a run may
+# carry: whether the browser puts a small
+# automatic space between CJK ideographs
+# and neighbouring Latin letters, digits,
+# or punctuation, inline or by class, on
+# a container, a cell, or an inline span,
+# a nested passage stating its own the
+# same way, as ``text-autospace``
+# inherits. Only ``no-autospace`` alone,
+# or the allowlisted tokens
+# ``ideograph-alpha``,
+# ``ideograph-numeric``, and
+# ``punctuation`` — each at most once, in
+# that canonical order however the book
+# ordered them, lowercase however the
+# book cased them — survives, so nothing
+# of the book's CSS text itself reaches
+# the page. ``normal`` is the initial
+# value and rides unstated, a stated
+# ``initial`` stating that same
+# ``normal`` again, so a passage stated
+# back to ``normal`` inside one stated
+# ``no-autospace`` keeps its own showing
+# by stating nothing. ``inherit``/
+# ``unset`` state nothing (the enclosing
+# value is kept, as the property
+# inherits), and a token twice,
+# ``normal`` or ``no-autospace`` beside
+# another token, ``revert``, quoted or
+# functional values (``var()``,
+# ``calc()``, ``url()``), and
+# vendor-prefixed spellings are not
+# read: an unread value states nothing,
+# so the words beside it still show with
+# the value already carried. No
+# shorthand is read as resetting it. The
+# value only governs the spacing between
+# CJK ideographs and neighbouring Latin
+# letters, digits, or punctuation, so
+# elsewhere — and in a browser without
+# support for the property — it changes
+# nothing shown (documented limit).
+_TEXT_AUTOSPACE_TOKENS = (
+    "ideograph-alpha", "ideograph-numeric",
+    "punctuation")
+_TEXT_AUTOSPACE_PREFIX = "text-autospace:"
 
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
@@ -6064,6 +6203,45 @@ def normalize_text_spacing_trim(
             if words[0]
             in _TEXT_SPACING_TRIM_VALUES
             else "")
+
+
+def normalize_text_autospace(
+        value: object) -> str:
+    """One stated text-autospace value
+    reduced to its canonical form —
+    ``normal`` (the initial value, which
+    a stated ``initial`` also states),
+    ``no-autospace``, or the allowlisted
+    tokens ``ideograph-alpha``,
+    ``ideograph-numeric``, and
+    ``punctuation`` in that canonical
+    order, each at most once, however
+    the book ordered, cased, or padded
+    them — or "" when it states nothing
+    this reader honours (a token twice,
+    ``normal`` or ``no-autospace``
+    beside another token, and
+    ``inherit``/``unset`` included).
+    The reader shares this re-check
+    before emitting a value, so a
+    hand-built run can only ever
+    produce an allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words in (["normal"], ["initial"]):
+        return "normal"
+    if words == ["no-autospace"]:
+        return "no-autospace"
+    if (not words
+            or len(set(words)) != len(words)
+            or any(word not in
+                   _TEXT_AUTOSPACE_TOKENS
+                   for word in words)):
+        return ""
+    return " ".join(
+        token for token in _TEXT_AUTOSPACE_TOKENS
+        if token in words)
 
 
 def _list_style_shorthand_pair(value: str) -> tuple:
@@ -7631,6 +7809,57 @@ def _with_text_spacing_trim(
         f"{_TEXT_SPACING_TRIM_PREFIX}{reduced}"}
 
 
+def _stated_text_autospace(
+        emphasis: frozenset) -> str:
+    """The text-autospace value an
+    emphasis set carries, or "".
+    Extraction states at most one; a
+    hand-built set carrying several or an
+    unusable value keeps only the first
+    usable one in sorted order, re-checked
+    here so only an allowlisted value can
+    ride. The initial ``normal`` rides as
+    no entry at all."""
+    values = sorted(
+        value for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(
+            _TEXT_AUTOSPACE_PREFIX)
+        for value in [
+            normalize_text_autospace(
+                entry[len(
+                    _TEXT_AUTOSPACE_PREFIX):])]
+        if value and value != "normal")
+    return values[0] if values else ""
+
+
+def _with_text_autospace(
+        emphasis: frozenset, value: str) -> frozenset:
+    """``emphasis`` with its
+    text-autospace value replaced by a
+    stated one ("" keeps the enclosing
+    value, until a nested element states
+    its own — ``normal``, the initial
+    value a stated ``initial`` also
+    states, riding as no entry, so a
+    passage stated back to ``normal``
+    inside a container stated
+    ``no-autospace`` keeps its own
+    showing by stating nothing)."""
+    reduced = normalize_text_autospace(value)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _TEXT_AUTOSPACE_PREFIX)))
+    if reduced != "normal":
+        result = result | {
+            f"{_TEXT_AUTOSPACE_PREFIX}{reduced}"}
+    return result
+
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -8376,7 +8605,8 @@ class _CssAlignRule:
     ``empty-cells``, ``border-collapse``,
     ``table-layout``, ``border-spacing``,
     ``text-overflow``, ``font-size-adjust``,
-    ``text-spacing-trim``, ``letter-spacing``,
+    ``text-spacing-trim``,
+    ``text-autospace``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
     ``hyphens``, ``overflow-wrap`` (the legacy
@@ -8560,8 +8790,9 @@ def _parse_css_rules(text: str, order: int) -> list:
         # caption-side, empty-cells,
         # border-collapse, table-layout,
         # border-spacing, text-overflow,
-        # font-size-adjust, and
-        # text-spacing-trim longhands likewise:
+        # font-size-adjust,
+        # text-spacing-trim, and
+        # text-autospace longhands likewise:
         # their values are not single
         # allowlisted words (``initial`` states
         # the initial position, alignment, size,
@@ -8614,7 +8845,9 @@ def _parse_css_rules(text: str, order: int) -> list:
                 ("font-size-adjust",
                  normalize_font_size_adjust),
                 ("text-spacing-trim",
-                 normalize_text_spacing_trim)):
+                 normalize_text_spacing_trim),
+                ("text-autospace",
+                 normalize_text_autospace)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
@@ -10544,6 +10777,31 @@ def _text_spacing_trim(
         style, "text-spacing-trim",
         normalize_text_spacing_trim, rules, tag,
         class_attr, element_id)
+
+def _text_autospace(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``text-autospace``, reduced to
+    ``no-autospace``, the allowlisted
+    tokens in canonical order, or ""
+    when it states none this reader
+    honours, under the same cascade as
+    alignment. ``normal`` (and
+    ``initial``, the same value) is
+    stated, not absent: it is the
+    explicit reset, replacing a value
+    an enclosing element stated, as
+    ``text-autospace`` inherits;
+    ``inherit``/``unset`` state nothing,
+    so the enclosing value is kept."""
+    return _cascaded_decoration(
+        style, "text-autospace",
+        normalize_text_autospace, rules, tag,
+        class_attr, element_id)
+
 
 def _stated_spacing(prop: str, style: str | None,
                     rules: list | None = None, tag: str = "",
@@ -13662,6 +13920,9 @@ def _inline_flow(
         text_spacing_trim=_text_spacing_trim(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        text_autospace=_text_autospace(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -13879,6 +14140,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             text_spacing_trim=_text_spacing_trim(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            text_autospace=_text_autospace(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -13985,8 +14249,9 @@ def _row_cells_xml(tr, images: list,
     # border-spacing setting, a stated
     # list-style-position setting, a stated
     # text-overflow setting, a stated
-    # font-size-adjust setting, and a stated
-    # text-spacing-trim setting likewise.
+    # font-size-adjust setting, a stated
+    # text-spacing-trim setting, and a stated
+    # text-autospace setting likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -14073,6 +14338,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_spacing_trim(
         emphasis, _text_spacing_trim(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_text_autospace(
+        emphasis, _text_autospace(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -14236,8 +14505,9 @@ def _table_parts_xml(table,
         # empty-cells setting, border-collapse
         # setting, border-spacing setting,
         # list-style-position setting,
-        # font-size-adjust setting, or
-        # text-spacing-trim setting)
+        # font-size-adjust setting,
+        # text-spacing-trim setting, or
+        # text-autospace setting)
         # on the
         # table, a section, or a wrapper is inherited
         # by the rows and cells inside it, as in a
@@ -14336,6 +14606,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_text_spacing_trim(
             current, _text_spacing_trim(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_text_autospace(
+            current, _text_autospace(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -14921,6 +15195,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             text_spacing_trim=_text_spacing_trim(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            text_autospace=_text_autospace(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -16700,7 +16977,10 @@ class _TextHTMLParser(HTMLParser):
         fontsizeadjust-none the reset), a
         stated text-spacing-trim likewise
         (textspacingtrim-<value>,
-        textspacingtrim-normal the reset),
+        textspacingtrim-normal the reset), a
+        stated text-autospace likewise
+        (textautospace-<value>,
+        textautospace-normal the reset),
         and a stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -16826,6 +17106,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("textspacingtrim-"):
                 result = _with_text_spacing_trim(
                     result, kind[16:])
+            elif kind.startswith("textautospace-"):
+                result = _with_text_autospace(
+                    result, kind[14:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -17127,6 +17410,14 @@ class _TextHTMLParser(HTMLParser):
                 (tag,
                  "textspacingtrim-"
                  f"{text_spacing_trim}"))
+        text_autospace = _text_autospace(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if text_autospace:
+            self._emphasis_stack.append(
+                (tag,
+                 "textautospace-"
+                 f"{text_autospace}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

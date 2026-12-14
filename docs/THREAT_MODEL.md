@@ -509,7 +509,7 @@ says plainly which is which.
   ``table-layout``/``border-spacing``/
   ``list-style-position``/``text-overflow``/
   ``font-size-adjust``/``text-spacing-trim``/
-  ``letter-spacing``/
+  ``text-autospace``/``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
   ``font-family``/
@@ -582,6 +582,7 @@ says plainly which is which.
   ``text-overflow:<value>``,
   ``font-size-adjust:<value>``,
   ``text-spacing-trim:<value>``,
+  ``text-autospace:<value>``,
   ``lang:<tag>``}
   parsed
   out of
@@ -1244,6 +1245,44 @@ says plainly which is which.
   elsewhere — and in a browser without
   support for the property — it changes
   nothing shown),
+  and ``text-autospace`` declarations
+  reduced to ``no-autospace``, or the
+  allowlisted tokens
+  ``ideograph-alpha``,
+  ``ideograph-numeric``, and
+  ``punctuation`` in that canonical
+  order, each at most once — whether
+  the browser puts a small automatic
+  space between CJK ideographs and
+  neighbouring Latin letters, digits,
+  or punctuation, however the book
+  ordered or cased them (``normal`` —
+  the initial value, a stated
+  ``initial`` stating the same —
+  riding unstated as the explicit
+  reset over inheritance, ``inherit``/
+  ``unset`` stating nothing and
+  keeping the enclosing value; a token
+  twice, ``normal`` or
+  ``no-autospace`` beside another
+  token, ``revert``, quoted and
+  functional values, and
+  vendor-prefixed spellings not read,
+  an unread value stating nothing
+  while the words beside it still
+  show, and no shorthand read as
+  resetting it; the reader
+  re-validates the value and emits
+  only the one fixed
+  ``text-autospace`` declaration it
+  names, so a forged marker value
+  never reaches the page; the value
+  only governs the spacing between CJK
+  ideographs and neighbouring Latin
+  letters, digits, or punctuation, so
+  elsewhere — and in a browser without
+  support for the property — it
+  changes nothing shown),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and

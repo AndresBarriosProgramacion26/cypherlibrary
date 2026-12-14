@@ -1536,6 +1536,47 @@ resetting it; the value only governs CJK
 fullwidth punctuation, so elsewhere — and
 in a browser without support for the
 property — it changes nothing shown),
+and a stated CSS ``text-autospace``
+(inline or stylesheet class under the
+same cascade; whether the browser puts
+a small automatic space between CJK
+ideographs and neighbouring Latin
+letters, digits, or punctuation — only
+``no-autospace``, or the allowlisted
+tokens ``ideograph-alpha``,
+``ideograph-numeric``, and
+``punctuation`` in that canonical
+order, each at most once, however the
+book ordered or cased them, read —
+carried as ``text-autospace:<value>``
+on the run, links, table cells, and
+list items included, shown as the one
+fixed ``text-autospace`` declaration
+it names, no CSS text from the book
+kept; inherited from a container
+around the prose until a nested
+element states its own and restored
+after it, a stated ``normal`` — the
+initial value, a stated ``initial``
+stating the same — riding unstated as
+the explicit reset, while
+``inherit``/``unset`` state nothing
+and keep the enclosing value, as the
+property inherits; a token twice,
+``normal`` or ``no-autospace`` beside
+another token, ``revert``, quoted and
+functional values, and
+vendor-prefixed spellings are not
+read — an unread value states nothing
+while the words beside it still show
+with the value already carried, and
+no shorthand is read as resetting it;
+the value only governs the spacing
+between CJK ideographs and
+neighbouring Latin letters, digits,
+or punctuation, so elsewhere — and in
+a browser without support for the
+property — it changes nothing shown),
 and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over

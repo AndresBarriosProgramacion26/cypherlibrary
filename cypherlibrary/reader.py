@@ -100,6 +100,7 @@ from .epub_text import (
     normalize_text_overflow,
     normalize_font_size_adjust,
     normalize_text_spacing_trim,
+    normalize_text_autospace,
     normalize_tab_size,
     normalize_text_color,
     normalize_text_justify,
@@ -360,6 +361,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     value re-validates as canonical and
     bounded, and at most one
     ``text-spacing-trim:<value>`` entry
+    whose value re-validates as
+    allowlisted, and at most one
+    ``text-autospace:<value>`` entry
     whose value re-validates as
     allowlisted;
     this checks again so the tags
@@ -1684,6 +1688,52 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="text-spacing-trim: '
             f'{text_spacing_trim_settings[0]}">'
+            f'{escaped}</span>')
+    # A stated text-autospace value is
+    # shown the same way, as the one fixed
+    # ``text-autospace`` declaration it
+    # names, composing with every other
+    # stated setting as the book stated
+    # them. Extraction states at most one;
+    # a hand-built run carrying several gets
+    # the first usable one in sorted order,
+    # re-validated here to ``no-autospace``
+    # or the allowlisted tokens in
+    # canonical order, lowercase however
+    # they were ordered, cased, or padded
+    # — a token twice, ``normal`` or
+    # ``no-autospace`` beside another
+    # token, and a hostile kind are never
+    # emitted, while each allowlisted
+    # value is emitted as stated;
+    # ``normal`` is the initial value and
+    # needs no declaration, so a forged
+    # ``normal``/``initial`` marker emits
+    # nothing either, and no CSS text from
+    # the book reaches the page. It only
+    # governs the spacing between CJK
+    # ideographs and neighbouring Latin
+    # letters, digits, or punctuation, so
+    # elsewhere — and in a browser without
+    # support for the property — it
+    # changes nothing shown.
+    text_autospace_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("text-autospace:")
+        for setting in [
+            normalize_text_autospace(
+                entry[len("text-autospace:"):])]
+        if setting and setting != "normal")
+    if text_autospace_settings:
+        escaped = (
+            '<span style="text-autospace: '
+            f'{text_autospace_settings[0]}">'
             f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
