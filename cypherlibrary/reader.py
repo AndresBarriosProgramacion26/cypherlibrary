@@ -83,6 +83,7 @@ from .epub_text import (
     normalize_font_variant_east_asian,
     normalize_font_variant_position,
     normalize_font_kerning,
+    normalize_hanging_punctuation,
     normalize_language_tag,
     normalize_line_break,
     normalize_text_color,
@@ -297,7 +298,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     ``text-justify:<setting>`` entry whose setting
     re-validates as allowlisted, and at most one
     ``line-break:<setting>`` entry whose setting
-    re-validates as allowlisted; this
+    re-validates as allowlisted, and at most one
+    ``hanging-punctuation:<tokens>`` entry whose
+    setting re-validates as allowlisted; this
     checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -909,6 +912,39 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="line-break: '
             f'{breaking_settings[0]}">{escaped}</span>')
+    # A stated hanging-punctuation setting is shown
+    # the same way, as the one fixed
+    # ``hanging-punctuation`` declaration it names,
+    # and the small caps, the figures, the letter
+    # joining, the position, the East Asian forms,
+    # the alternate forms, the letter-pair spacing,
+    # the justified-line spreading, the CJK line
+    # breaking, and the hanging punctuation compose
+    # as the book stated them. Extraction states at
+    # most one; a hand-built run carrying several
+    # gets the first usable one in sorted order,
+    # re-validated here to the allowlisted
+    # combination in canonical order — a conflicting,
+    # duplicated, hostile, or reset kind is never
+    # emitted, so no CSS text from the book reaches
+    # the page.
+    hanging_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("hanging-punctuation:")
+        for setting in [
+            normalize_hanging_punctuation(
+                entry[len("hanging-punctuation:"):])]
+        if setting and setting != "none")
+    if hanging_settings:
+        escaped = (
+            '<span style="hanging-punctuation: '
+            f'{hanging_settings[0]}">{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.

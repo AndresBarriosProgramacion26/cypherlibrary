@@ -880,6 +880,23 @@ that a work they care about has enough copies. Those are the product.
   setting only governs where a line may break, so
   on a run the browser does not break by CJK
   rules it may change nothing shown. A stated CSS
+  ``hanging-punctuation`` (the passage whose
+  opening quote hangs outside the margin, whose
+  closing stop hangs at the line's end;
+  ``first``/``allow-end``/``force-end``/``last``
+  in canonical combination only, at most one of
+  ``allow-end``/``force-end``; inline or
+  stylesheet class, same cascade; ``none`` —
+  the initial setting, which ``initial`` also
+  states — switches it off over inheritance,
+  while ``inherit``/``unset`` state nothing and
+  keep the enclosing setting; a conflicting,
+  duplicated, quoted, or functional value not
+  read) is shown the same way, as one
+  ``hanging-punctuation:<tokens>`` entry — the
+  setting only moves punctuation at a line's
+  edge, so in a browser without support for it
+  the words keep the usual margins. A stated CSS
   ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
   cascade; ``normal`` or a non-positive length switches it off

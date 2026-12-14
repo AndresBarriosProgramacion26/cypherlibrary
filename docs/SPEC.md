@@ -943,7 +943,34 @@ while the words beside it still show with the
 setting already carried; the setting only governs
 where a line may break, so on a run the browser
 does not break by CJK rules it may change nothing
-shown), and
+shown), and a stated CSS
+``hanging-punctuation`` (inline or stylesheet
+class under the same cascade;
+``first``/``allow-end``/``force-end``/``last``
+in canonical combination only, at most one of
+``allow-end``/``force-end``, whether punctuation
+hangs outside the margin — an opening mark at a
+line's start, a closing mark at its end, a stop
+or comma at its end when it fits or always —
+carried as ``hanging-punctuation:<tokens>`` on
+the run, links and table cells included, shown
+as the one fixed declaration it names, no CSS
+text from the book kept; carried from a
+container around the prose until a nested
+element states its own and restored after it, a
+stated ``none`` — the initial setting, which a
+stated ``initial`` also states — returning the
+words to the usual margins, while
+``inherit``/``unset`` state nothing and keep the
+enclosing setting; a conflicting or duplicated
+keyword, ``none`` beside another keyword,
+``revert``, quoted and functional values, and
+vendor-prefixed spellings are not read — an
+unread value states nothing while the words
+beside it still show with the setting already
+carried; the setting only moves punctuation at
+a line's edge, so in a browser without support
+for it the words keep the usual margins), and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
 inheritance; a unitless nonzero value is not read; shown at

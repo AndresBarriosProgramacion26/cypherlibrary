@@ -498,8 +498,10 @@ says plainly which is which.
   ``font-variant-position``/
   ``font-variant-east-asian``/
   ``font-variant-alternates``/``font-kerning``/
-  ``text-justify``/``line-break``/``letter-spacing``/``word-spacing``/``direction``/
-  ``text-indent``/``white-space``/``font-size``/``font-family``/
+  ``text-justify``/``line-break``/
+  ``hanging-punctuation``/``letter-spacing``/``word-spacing``/
+  ``direction``/``text-indent``/``white-space``/``font-size``/
+  ``font-family``/
   ``font-stretch``/``hyphens``/``overflow-wrap``/``word-wrap``/``word-break``/``writing-mode``/
   ``text-orientation``/``text-combine-upright``/
   ``float``/``clear``/``break-before``/``break-after``/
@@ -550,7 +552,8 @@ says plainly which is which.
   ``variant-position:<position>``,
   ``kerning:<setting>``,
   ``text-justify:<setting>``,
-  ``line-break:<setting>``, ``lang:<tag>``}
+  ``line-break:<setting>``,
+  ``hanging-punctuation:<tokens>``, ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -797,6 +800,23 @@ says plainly which is which.
   and emits only the one fixed declaration it
   names, so a forged marker value never reaches
   the page),
+  and ``hanging-punctuation`` declarations
+  reduced to the allowlisted ``first``,
+  ``allow-end``/``force-end``, and ``last``
+  keywords in canonical combination (``none`` —
+  the initial setting, which ``initial`` also
+  states — switching an inherited setting back
+  to the usual margins, ``inherit``/``unset``
+  stating nothing and keeping the enclosing
+  setting; the conflicting pair, a keyword
+  twice, ``none`` beside another keyword,
+  ``revert``, quoted and functional values, and
+  vendor-prefixed spellings not read, an unread
+  value stating nothing while the words beside
+  it still show; the reader re-validates the
+  setting and emits only the one fixed
+  declaration it names, so a forged marker value
+  never reaches the page),
   and
   ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
