@@ -678,21 +678,39 @@ prose until a nested element states its own and
 restored after it, ``none`` stated, not absent,
 returning words an enclosing element set with
 emphasis marks to no marks; the style tokens of
-the ``text-emphasis`` shorthand state it too, the
-longhand winning over the shorthand, its colour
-token checked against the same bounded subset the
-decoration colour is read in and never kept, a
-shorthand naming only a colour stating nothing
-about the style; the string form,
-``inherit``/``unset``/``initial``, functional
-values (``var()``/``calc()``/``url()`` and the
-rest), a fill or shape named twice, ``none``
-beside another keyword, and vendor-prefixed
-spellings are not read — an unread value states
-nothing while the words beside it still show;
-where the marks sit (``text-emphasis-position``)
-and their colour (``text-emphasis-color``) are not
-read), and a
+the ``text-emphasis`` shorthand state it too), a
+stated CSS ``text-emphasis-color`` (inline or
+stylesheet class under the same cascade; kept only
+as a canonical allowlisted named colour,
+``transparent``, or a ``#rrggbb`` hex value, a
+stated ``#rgb`` expanding to it, in the same
+bounded subset the decoration colour is read in;
+carried as ``emphasis-color:<colour>`` on the run,
+links and table cells included, shown as the one
+fixed declaration it names, no CSS text from the
+book kept; carried from a container around the
+prose until a nested element states its own and
+restored after it, ``currentcolor``/``initial``
+stated, not absent, returning marks an enclosing
+element drew in a stated colour to the usual
+colour; the colour token of the ``text-emphasis``
+shorthand states it too, the shorthand resetting
+the style and colour longhands together — an
+omitted style stating ``none``, an omitted colour
+stating ``currentcolor`` — so declaration order
+decides between a shorthand and a longhand beside
+it, inline and in a stylesheet block alike, an
+``!important`` declaration winning wherever it
+sits; the string form, ``inherit``/``unset``/
+``initial`` (the shorthand whole), functional
+values (``rgb()``/``hsl()``/``var()``/``url()``
+and the rest), alpha hex forms, system colours, a
+fill or shape named twice, ``none`` beside another
+keyword, and vendor-prefixed spellings are not
+read — an unread value states nothing while the
+words beside it still show, and a shorthand naming
+one states nothing at all; where the marks sit
+(``text-emphasis-position``) is not read), and a
 stated CSS
 ``vertical-align`` of ``super``/``sub``/``baseline`` (inline or
 stylesheet class, same cascade as alignment; lengths,

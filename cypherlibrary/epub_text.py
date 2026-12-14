@@ -373,7 +373,13 @@ class EpubEmphasis:
     emphasis states it — kept only as an allowlisted
     keyword or keyword pair in canonical form; a
     stated ``none`` is no marks again and rides as no
-    word),
+    word), one ``emphasis-color:<colour>`` entry for a
+    stated CSS ``text-emphasis-color`` (the colour the
+    book draws its emphasis marks in, kept only as a
+    canonical allowlisted named colour,
+    ``transparent``, or a ``#rrggbb`` hex value; a
+    stated ``currentcolor`` is the usual colour again
+    and rides as no word),
     ``upper``/``lower``/
     ``capitalize`` for a stated CSS ``text-transform``, and
     ``small-caps``/``all-small-caps`` for a stated CSS
@@ -1326,18 +1332,48 @@ def _with_underline_position(emphasis: frozenset,
 # beside it still show with the marks already
 # carried. The ``text-emphasis`` shorthand names the
 # style beside an optional colour
-# (``text-emphasis: open circle red``); only its
-# style tokens are read, the colour never kept, and
-# a shorthand naming an unread form — a string, a
-# functional colour, a keyword twice — states
-# nothing, as a ``text-decoration`` shorthand naming
-# an unread colour does. A shorthand naming only a
-# colour states nothing about the style either: the
-# shorthand's reset of the longhands it omits is not
-# modelled, as with the decoration style. Where the
-# marks sit (``text-emphasis-position``) and their
-# colour (``text-emphasis-color``) are not read.
+# (``text-emphasis: open circle red``); both are
+# read, and a shorthand naming an unread form — a
+# string, a functional colour, a keyword twice —
+# states nothing, as a ``text-decoration``
+# shorthand naming an unread colour does. The
+# shorthand resets the two longhands together, as
+# CSS states it: a shorthand naming only a colour
+# states ``none`` for the style, and one naming
+# only a style states ``currentcolor`` for the
+# colour, so a later shorthand overrides an earlier
+# longhand and a later longhand overrides the
+# shorthand's component beside it (see
+# ``_emphasis_declarations``). Where the marks sit
+# (``text-emphasis-position``) is not read.
+#
+# The marks' colour is the companion longhand: a
+# book states ``text-emphasis-color: red`` beside
+# its marks, inline or by class, on a container, a
+# paragraph, or an inline span, and a nested
+# passage states its own the same way. It is read
+# in the same bounded subset as the decoration
+# colour — an allowlisted named colour,
+# ``transparent``, or a ``#rgb`` / ``#rrggbb`` hex
+# value re-emitted as lowercase ``#rrggbb`` — so no
+# CSS text from the book itself reaches the page,
+# only the canonical colour it names.
+# ``currentcolor`` is the colour every mark starts
+# in (and ``initial`` states the same), so it rides
+# as no word at all — it is read only as the reset
+# that takes an enclosing colour away, as with the
+# decoration colour. Functional colours (``rgb()``,
+# ``hsl()``, ``var()``, ``url()``, and the rest),
+# alpha hex forms, system colours, and
+# ``inherit``/``unset`` are not read: an unread
+# longhand value states nothing, so the marks
+# beside it still show in the colour already
+# carried, and a shorthand naming one states
+# nothing at all. The colour only shows where
+# marks are drawn, but it is carried wherever
+# stated, as the style is.
 _EMPHASIS_STYLE_PREFIX = "emphasis-style:"
+_EMPHASIS_COLOR_PREFIX = "emphasis-color:"
 _EMPHASIS_STYLE_FILLS = {"filled", "open"}
 _EMPHASIS_STYLE_SHAPES = {
     "dot", "circle", "double-circle", "triangle",
@@ -1369,16 +1405,31 @@ def normalize_emphasis_style(value: object) -> str:
     return " ".join(fills + shapes)
 
 
-def _text_emphasis_shorthand_value(value: str) -> str:
+def normalize_emphasis_color(value: object) -> str:
+    """One stated emphasis-mark colour reduced to its
+    canonical form — an allowlisted named colour,
+    ``transparent``, ``currentcolor`` (the reset,
+    also stated as ``initial``), or lowercase
+    ``#rrggbb`` — or "" when it states nothing this
+    reader honours, in the same bounded subset as
+    the decoration colour. The reader shares this
+    re-check before emitting a colour, so a
+    hand-built run can only ever produce a canonical
+    colour."""
+    return normalize_decoration_color(value)
+
+
+def _text_emphasis_shorthand_pair(value: str) -> tuple:
     """One ``text-emphasis`` shorthand value reduced to
-    the emphasis-mark style it states, or "" when it
-    states nothing this reader honours. The optional
-    colour token is checked against the same bounded
-    subset the decoration colour is read in and then
-    dropped — the marks' colour is never kept — so a
-    shorthand naming an unread colour, a string, or a
-    keyword twice states nothing, and one naming only
-    a colour states nothing about the style."""
+    the (style, colour) pair it states, or ("", "")
+    when it states nothing this reader honours. The
+    shorthand resets the two longhands together, so
+    an omitted style states ``none`` and an omitted
+    colour states ``currentcolor``; a shorthand
+    naming an unread colour, a string, or a keyword
+    twice states nothing at all. ``inherit``/
+    ``unset``/``initial`` as the whole shorthand are
+    not read either, as with the style longhand."""
     style_words = []
     color = ""
     for word in value.split():
@@ -1387,13 +1438,75 @@ def _text_emphasis_shorthand_value(value: str) -> str:
                 or word == "none":
             style_words.append(word)
             continue
-        reduced = normalize_decoration_color(word)
+        if word == "initial":
+            return ("", "")
+        reduced = normalize_emphasis_color(word)
         if not reduced or color:
-            return ""
+            return ("", "")
         color = reduced
-    if not style_words:
-        return ""
-    return normalize_emphasis_style(" ".join(style_words))
+    if not style_words and not color:
+        return ("", "")
+    style = (normalize_emphasis_style(
+        " ".join(style_words)) if style_words else "none")
+    if not style:
+        return ("", "")
+    return (style, color or "currentcolor")
+
+
+def _emphasis_declarations(declarations: str) -> list:
+    """The emphasis-mark declarations one declaration
+    block states, as [(longhand, value, important)]
+    with at most one entry per longhand — the
+    ``text-emphasis`` shorthand expanded to the two
+    longhands it resets together, read in declaration
+    order, so a later shorthand overrides an earlier
+    longhand and a later longhand overrides the
+    shorthand's component beside it, an
+    ``!important`` declaration winning wherever it
+    sits and an unread value stating nothing. The
+    same reading serves an inline style and a
+    stylesheet rule's block, so the cascade between
+    shorthand and longhands is the browser's in
+    both."""
+    winners: dict = {}
+    for position, declaration in enumerate(
+            declarations[:8192].split(";")):
+        name, sep, value = declaration.partition(":")
+        if not sep:
+            continue
+        name = name.strip().lower()
+        if name not in ("text-emphasis",
+                        "text-emphasis-style",
+                        "text-emphasis-color"):
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        if name == "text-emphasis":
+            style, color = _text_emphasis_shorthand_pair(
+                value)
+            stated = (("text-emphasis-style", style),
+                      ("text-emphasis-color", color)) \
+                if style else ()
+        elif name == "text-emphasis-style":
+            stated = ((name, normalize_emphasis_style(
+                value)),)
+        else:
+            stated = ((name, normalize_emphasis_color(
+                value)),)
+        for prop, reduced in stated:
+            if not reduced:
+                continue
+            held = winners.get(prop)
+            if held is None or (important, position) > \
+                    (held[1], held[2]):
+                winners[prop] = (reduced, important,
+                                 position)
+    return [(prop, value, important)
+            for prop, (value, important, _position) in
+            sorted(winners.items(),
+                   key=lambda item: item[1][2])]
 
 
 def _stated_emphasis_style(emphasis: frozenset) -> str:
@@ -1431,6 +1544,44 @@ def _with_emphasis_style(emphasis: frozenset,
     if reduced != "none":
         result = result | {
             f"{_EMPHASIS_STYLE_PREFIX}{reduced}"}
+    return result
+
+
+def _stated_emphasis_color(emphasis: frozenset) -> str:
+    """The emphasis-mark colour an emphasis set
+    carries, or "". Extraction states at most one;
+    a hand-built set carrying several or an unusable
+    colour keeps only the first usable one in sorted
+    order, re-checked here so only a canonical
+    colour can ride."""
+    colors = sorted(
+        color for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(_EMPHASIS_COLOR_PREFIX)
+        for color in [normalize_emphasis_color(
+            entry[len(_EMPHASIS_COLOR_PREFIX):])]
+        if color and color != "currentcolor")
+    return colors[0] if colors else ""
+
+
+def _with_emphasis_color(emphasis: frozenset,
+                         color: str) -> frozenset:
+    """``emphasis`` with its emphasis-mark colour
+    replaced by a stated one ("" keeps the carried
+    colour, until a nested element states its own —
+    ``currentcolor`` the stated reset back to the
+    usual colour, riding as no word)."""
+    reduced = normalize_emphasis_color(color)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _EMPHASIS_COLOR_PREFIX)))
+    if reduced != "currentcolor":
+        result = result | {
+            f"{_EMPHASIS_COLOR_PREFIX}{reduced}"}
     return result
 
 
@@ -1536,6 +1687,13 @@ def _clean_emphasis(emphasis) -> frozenset:
     if emphasis_style:
         cleaned = cleaned | {
             f"{_EMPHASIS_STYLE_PREFIX}{emphasis_style}"}
+    # At most one stated emphasis-mark colour rides
+    # a run, the same way.
+    emphasis_color = _stated_emphasis_color(
+        frozenset(emphasis))
+    if emphasis_color:
+        cleaned = cleaned | {
+            f"{_EMPHASIS_COLOR_PREFIX}{emphasis_color}"}
     return cleaned
 
 
@@ -1561,6 +1719,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   underline_offset: str = "",
                   underline_position: str = "",
                   emphasis_style: str = "",
+                  emphasis_color: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -1638,7 +1797,11 @@ def _emphasis_for(tag: str, current: frozenset,
     (an allowlisted fill and/or shape keyword sets
     the run's emphasis marks as stated, replacing any
     enclosing marks; ``none`` returns the words to no
-    marks), and a
+    marks), and a stated CSS ``text-emphasis-color``
+    the same way (a canonical named/hex colour draws
+    the run's marks in that colour, replacing any
+    enclosing colour; ``currentcolor`` returns them
+    to the usual colour), and a
     stated CSS ``writing-mode`` the same way
     (``vertical-rl``/``vertical-lr`` set the words in
     vertical columns; ``horizontal-tb`` returns words an
@@ -1744,6 +1907,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if emphasis_style:
         result = _with_emphasis_style(
             result, emphasis_style)
+    if emphasis_color:
+        result = _with_emphasis_color(
+            result, emphasis_color)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -3053,8 +3219,9 @@ class _CssAlignRule:
     ``text-decoration-skip-ink``,
     ``text-underline-offset``,
     ``text-underline-position``,
-    ``text-emphasis-style`` (the ``text-emphasis``
-    shorthand read as its style tokens),
+    ``text-emphasis-style``/``text-emphasis-color``
+    (the ``text-emphasis`` shorthand expanded to the
+    two longhands it resets together),
     ``text-transform``,
     ``font-variant``, ``font-variant-caps``, ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
@@ -3228,16 +3395,19 @@ def _parse_css_rules(text: str, order: int) -> list:
                     reducer(declarations).items()):
                 stated.append((prop, value, important))
         # The text-decoration shorthand and the thickness,
-        # colour, underline-offset, underline-position,
-        # and emphasis-style longhands likewise (the
-        # text-emphasis shorthand read as its style
-        # tokens): their values are not single
+        # colour, underline-offset, and underline-position
+        # longhands likewise: their values are not single
         # allowlisted words, so they are read beside the
         # loop above; the rule keeps only the reduced
         # lines/style/thickness/colour markers, the
         # bucketed thickness step, the canonical colour,
-        # the canonical offset, the canonical position,
-        # or the canonical emphasis-mark style.
+        # the canonical offset, or the canonical position.
+        # The emphasis-mark longhands and shorthand are
+        # read in declaration order below, the shorthand
+        # expanded to the two longhands it resets
+        # together, so a later shorthand overrides an
+        # earlier longhand in the same block and a later
+        # longhand overrides the shorthand beside it.
         for prop, reducer in (
                 ("text-decoration", _text_decoration_value),
                 ("text-decoration-thickness",
@@ -3247,15 +3417,12 @@ def _parse_css_rules(text: str, order: int) -> list:
                 ("text-underline-offset",
                  normalize_underline_offset),
                 ("text-underline-position",
-                 normalize_underline_position),
-                ("text-emphasis-style",
-                 normalize_emphasis_style),
-                ("text-emphasis",
-                 _text_emphasis_shorthand_value)):
+                 normalize_underline_position)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
                 stated.append((prop, value, important))
+        stated.extend(_emphasis_declarations(declarations))
         # letter-spacing/word-spacing values are lengths, not
         # allowlisted words, so they are read beside the loop
         # above; the rule keeps only the reduced
@@ -4960,37 +5127,66 @@ def _underline_position(style: str | None,
         class_attr, element_id)
 
 
+def _emphasis_pair(style: str | None,
+                   rules: list | None = None,
+                   tag: str = "",
+                   class_attr: str | None = None,
+                   element_id: str | None = None) -> tuple:
+    """An element's stated CSS emphasis marks as the
+    (``text-emphasis-style``, ``text-emphasis-color``)
+    pair it states — each "" when it states none this
+    reader honours, ``none``/``currentcolor`` the
+    stated resets — under the same cascade as
+    alignment. The ``text-emphasis`` shorthand states
+    both longhands together and resets the one it
+    omits, so declaration order decides between a
+    shorthand and a longhand beside it, inline and
+    in a stylesheet block alike (see
+    ``_emphasis_declarations``); across the inline
+    style and the sheets, inline ``!important`` beats
+    sheet ``!important`` beats inline beats sheet,
+    per longhand. "none"/"currentcolor" are stated,
+    not absent: they return words an enclosing
+    element set with coloured marks to no marks in
+    the usual colour."""
+    inline = {prop: (value, important)
+              for prop, value, important in
+              _emphasis_declarations(style or "")}
+    pair = []
+    for prop in ("text-emphasis-style",
+                 "text-emphasis-color"):
+        inline_value, inline_important = inline.get(
+            prop, ("", False))
+        sheet, sheet_important = _sheet_value(
+            rules or [], prop, tag, class_attr,
+            element_id)
+        if inline_value and inline_important:
+            pair.append(inline_value)
+        elif sheet and sheet_important:
+            pair.append(sheet)
+        else:
+            pair.append(inline_value or sheet)
+    return tuple(pair)
+
+
 def _emphasis_style(style: str | None,
                     rules: list | None = None,
                     tag: str = "",
                     class_attr: str | None = None,
                     element_id: str | None = None) -> str:
-    """An element's stated CSS
-    ``text-emphasis-style``, reduced to "none", an
-    allowlisted fill and/or shape keyword in
-    canonical form, or "" when it states none this
-    reader honours, under the same cascade as
-    alignment. The style tokens in a stated
-    ``text-emphasis`` shorthand (``open circle red``)
-    state it too, its colour token checked and
-    dropped; the longhand, when stated, wins over
-    the shorthand, as ``text-decoration-style`` does.
-    "none" is stated, not absent: it returns words an
-    enclosing element set with emphasis marks to no
-    marks. A shorthand naming only a colour states
-    nothing about the style — the shorthand's reset
-    of the longhands it omits is not modelled, as
-    with the decoration style."""
-    stated = _cascaded_decoration(
-        style, "text-emphasis-style",
-        normalize_emphasis_style, rules, tag,
-        class_attr, element_id)
-    if stated:
-        return stated
-    return _cascaded_decoration(
-        style, "text-emphasis",
-        _text_emphasis_shorthand_value, rules, tag,
-        class_attr, element_id)
+    """The style half of ``_emphasis_pair``."""
+    return _emphasis_pair(
+        style, rules, tag, class_attr, element_id)[0]
+
+
+def _emphasis_color(style: str | None,
+                    rules: list | None = None,
+                    tag: str = "",
+                    class_attr: str | None = None,
+                    element_id: str | None = None) -> str:
+    """The colour half of ``_emphasis_pair``."""
+    return _emphasis_pair(
+        style, rules, tag, class_attr, element_id)[1]
 
 
 def _writing_mode(style: str | None,
@@ -7485,6 +7681,9 @@ def _inline_flow(
         emphasis_style=_emphasis_style(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        emphasis_color=_emphasis_color(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -7621,6 +7820,9 @@ def _cell_runs(element, images: list, href: str | None = None,
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
             emphasis_style=_emphasis_style(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
+            emphasis_color=_emphasis_color(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
@@ -8363,6 +8565,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             emphasis_style=_emphasis_style(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            emphasis_color=_emphasis_color(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -10090,6 +10295,8 @@ class _TextHTMLParser(HTMLParser):
         (decup-<position>, auto the reset), and a
         stated emphasis-mark style likewise
         (emphst-<style>, none the reset), and a
+        stated emphasis-mark colour likewise
+        (emphc-<colour>, currentcolor the reset), and a
         stated relative font-size
         likewise (fs-large/fs-small/fs-medium), and a stated
         float likewise (fl-float-left/fl-float-right/fl-none),
@@ -10178,6 +10385,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("emphst-"):
                 result = _with_emphasis_style(
                     result, kind[7:])
+            elif kind.startswith("emphc-"):
+                result = _with_emphasis_color(
+                    result, kind[6:])
             elif kind == "ff-mono":
                 result = result | {"mono"}
             elif kind == "ff-other":
@@ -10320,12 +10530,15 @@ class _TextHTMLParser(HTMLParser):
         if underline_position:
             self._emphasis_stack.append(
                 (tag, f"decup-{underline_position}"))
-        emphasis_style = _emphasis_style(
+        emphasis_style, emphasis_color = _emphasis_pair(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))
         if emphasis_style:
             self._emphasis_stack.append(
                 (tag, f"emphst-{emphasis_style}"))
+        if emphasis_color:
+            self._emphasis_stack.append(
+                (tag, f"emphc-{emphasis_color}"))
         writing_mode = _writing_mode(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))

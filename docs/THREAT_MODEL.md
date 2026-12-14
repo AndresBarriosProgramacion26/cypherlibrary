@@ -491,7 +491,7 @@ says plainly which is which.
   ``text-decoration-color``/
   ``text-decoration-skip-ink``/``text-underline-offset``/
   ``text-underline-position``/``text-emphasis-style``/
-  ``text-emphasis``/
+  ``text-emphasis-color``/``text-emphasis``/
   ``text-transform``/``font-variant``/``font-variant-caps``/
   ``letter-spacing``/``word-spacing``/``direction``/
   ``text-indent``/``white-space``/``font-size``/``font-family``/
@@ -622,23 +622,31 @@ says plainly which is which.
   declaration it names, on the element carrying the
   line, so no CSS text from the book reaches the
   page),
-  ``text-emphasis-style`` declarations (and the
-  style tokens of the ``text-emphasis`` shorthand,
-  its colour token checked against the same bounded
-  subset and never kept) reduced to one allowlisted
+  ``text-emphasis-style``/``text-emphasis-color``
+  declarations (and the ``text-emphasis``
+  shorthand, expanded to the two longhands it
+  resets together in declaration order) reduced to
+  one allowlisted
   fill and/or shape keyword in canonical
   single-spaced lowercase form (``filled``/``open``
   and/or ``dot``/``circle``/``double-circle``/
   ``triangle``/``sesame``; ``none`` switching
-  enclosing marks back off; the string form,
-  ``inherit``/``unset``/``initial``, functional
-  values, a fill or shape named twice, ``none``
-  beside another keyword, and vendor-prefixed
-  spellings not read, an unread value stating
-  nothing while the words beside it still show; the
-  reader re-validates the style against the
-  allowlist and emits only the one fixed
-  declaration it names, so no CSS text from the
+  enclosing marks back off) and one canonical
+  bounded colour (an allowlisted named colour,
+  ``transparent``, or a ``#rrggbb`` hex value;
+  ``currentcolor``/``initial`` switching an
+  enclosing colour back off; the string form,
+  ``inherit``/``unset``/``initial`` as the whole
+  shorthand, functional values, alpha hex forms,
+  system colours, a fill or shape named twice,
+  ``none`` beside another keyword, and
+  vendor-prefixed spellings not read, an unread
+  value stating nothing while the words beside it
+  still show and a shorthand naming one stating
+  nothing at all; the reader re-validates the style
+  against the allowlist and the colour to its
+  canonical form and emits only the fixed
+  declarations they name, so no CSS text from the
   book reaches the page),
   ``font-style``/``font-weight`` declarations reduced to
   on/off states, ``text-transform`` declarations reduced

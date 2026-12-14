@@ -48,17 +48,20 @@ def test_inline_shown_not_kept_and_composes():
     assert ("EpubEmphasis", "título",
             frozenset({"u", "decoration-wavy",
                        style("sesame")})) in shapes(block)
-    # The shorthand's style tokens state the marks;
-    # its colour is checked and never kept.
+    # The shorthand's style tokens state the marks
+    # and its colour token their colour.
     assert ("EpubEmphasis", "preço",
-            frozenset({style("open triangle")})
+            frozenset({style("open triangle"),
+                       "emphasis-color:red"})
             ) in shapes(block)
     html = _segments_html(block.segments)
     assert ('<span style="text-emphasis-style: filled dot">'
             "termo</span>") in html
     assert ('<span style="text-emphasis-style: open circle">'
             "nome</span>") in html
-    assert "red" not in html
+    assert ('<span style="text-emphasis-style: '
+            'open triangle; text-emphasis-color: red">'
+            "preço</span>") in html
 
 
 def test_stylesheet_container_links_cells_and_lists():
@@ -92,7 +95,7 @@ def test_stylesheet_container_links_cells_and_lists():
             ) in shapes(item)
 
 
-def test_none_resets_replaces_and_longhand_wins():
+def test_none_resets_replaces_and_order_wins():
     book = linked(
         '<p>a <span class="marked">1<span class="plain">2'
         "</span>3</span> b "
@@ -113,11 +116,14 @@ def test_none_resets_replaces_and_longhand_wins():
     # the marked passage, and the words after it (3)
     # return to the enclosing marks; a stated style
     # (4) replaces the enclosing one. A shorthand
-    # naming only a colour (5) states nothing about
-    # the style, so the enclosing marks hold. A
-    # stated none with nothing around it (6) is no
-    # marks and rides as no word. The longhand wins
-    # over the shorthand beside it (7).
+    # naming only a colour (5) resets the style to
+    # none beside the colour it states, as CSS
+    # states the shorthand, so the enclosing marks
+    # go and only the colour rides. A stated none
+    # with nothing around it (6) is no marks and
+    # rides as no word. A longhand after the
+    # shorthand (7) overrides the shorthand's style
+    # component beside it.
     assert [shape for shape in shapes(block)
             if shape[0] == "EpubEmphasis"] == [
         ("EpubEmphasis", "1",
@@ -127,7 +133,7 @@ def test_none_resets_replaces_and_longhand_wins():
         ("EpubEmphasis", "4",
          frozenset({style("open circle")})),
         ("EpubEmphasis", "5",
-         frozenset({style("filled dot")})),
+         frozenset({"emphasis-color:red"})),
         ("EpubEmphasis", "7",
          frozenset({style("open sesame")})),
     ]
@@ -241,14 +247,20 @@ def test_shorthand_unread_forms_state_nothing():
     # colour, a shape twice, a colour twice, or
     # inherit states nothing (1-5 plain words); a
     # hex colour beside a bare fill states the fill
-    # (6), its colour never kept; none beside a
-    # colour is the reset and rides as no word (7).
+    # and the canonical colour (6); none beside a
+    # colour is the style reset, the colour still
+    # carried (7).
     assert [shape for shape in shapes(block)
             if shape[0] == "EpubEmphasis"] == [
-        ("EpubEmphasis", "6", frozenset({style("open")})),
+        ("EpubEmphasis", "6",
+         frozenset({style("open"),
+                    "emphasis-color:#cc0000"})),
+        ("EpubEmphasis", "7",
+         frozenset({"emphasis-color:red"})),
     ]
     html = _segments_html(block.segments)
-    assert "rgb(" not in html and "#c00" not in html
+    assert "rgb(" not in html and "#c00;" not in html
+    assert "text-emphasis-color: #cc0000" in html
 
 
 def test_html_fallback_and_reader_recheck():
