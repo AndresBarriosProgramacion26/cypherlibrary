@@ -1280,7 +1280,39 @@ cells the book itself states, no cell is
 invented, and an empty cell carries no run
 of words for it to ride on, so the carried
 value does not hide any cell's borders or
-background in the current layout), and
+background in the current layout), and a
+stated CSS ``border-collapse`` (inline or
+stylesheet class under the same cascade;
+whether adjoining table cell borders are
+merged into one — only
+``separate``/``collapse`` read, the values
+the CSS table model states — carried as
+``border-collapse:<value>`` on the run,
+links and table cells included, shown as
+the one fixed declaration it names, no CSS
+text from the book kept; carried from a
+container around the prose until a nested
+element states its own and restored after
+it, a stated ``separate`` — the initial
+value, a stated ``initial`` stating the
+same — riding unstated as the reset back
+to kept apart and ``collapse`` riding as
+stated over inheritance, while
+``inherit``/``unset`` state nothing and
+keep the enclosing value; a keyword beside
+another, a keyword twice, ``revert``,
+quoted and functional values, and
+vendor-prefixed spellings are not read — an
+unread value states nothing while the words
+beside it still show with the value already
+carried; the value only governs table cell
+borders the book itself states, no border
+is invented, and this reader's own table
+layout collapses borders by default, the
+carried value riding on the run's span, so
+a stated ``separate`` does not separate
+the table's borders in the current
+layout), and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
 inheritance; a unitless nonzero value is not read; shown at

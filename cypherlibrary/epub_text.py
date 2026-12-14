@@ -574,7 +574,16 @@ class EpubEmphasis:
     ``show`` shown — kept only as that one
     allowlisted keyword; ``show`` is the
     initial value and rides unstated, stating
-    it only resetting an inherited value),
+    it only resetting an inherited value), one
+    ``border-collapse:<value>`` entry for a
+    stated CSS ``border-collapse`` (whether
+    adjoining table cell borders are merged
+    into one — ``collapse`` merged,
+    ``separate`` kept apart — kept only as
+    that one allowlisted keyword; ``separate``
+    is the initial value and rides unstated,
+    stating it only resetting an inherited
+    value),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -626,8 +635,10 @@ class EpubEmphasis:
     allowlisted ruby-position setting, the one
     allowlisted ruby-align setting, the one
     canonical bounded tab-size setting, the one
-    allowlisted caption-side setting, and the
-    one allowlisted empty-cells setting can ride
+    allowlisted caption-side setting, the one
+    allowlisted empty-cells setting, and the
+    one allowlisted border-collapse setting
+    can ride
     here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -1052,6 +1063,33 @@ def _segment_text(segment) -> str:
 # on, so the carried value does not hide any
 # cell's borders or background in the current
 # layout; elsewhere it changes nothing shown;
+# and a stated CSS ``border-collapse``
+# (whether adjoining table cell borders are
+# merged into one) as one
+# ``border-collapse:<value>`` entry carrying
+# only the allowlisted keyword ``collapse`` —
+# ``separate`` is the initial value, so it
+# rides as no entry at all and is read only
+# as the reset that takes an enclosing value
+# away, a stated ``initial`` stating that
+# same ``separate`` again, as
+# ``border-collapse`` inherits;
+# ``inherit``/``unset`` state nothing and
+# keep the enclosing value, and a keyword
+# beside another, a keyword twice,
+# ``revert``, quoted or functional values
+# (``var()``, ``calc()``, ``url()``), and
+# vendor-prefixed spellings are not read: an
+# unread value states nothing, so the words
+# beside it still show with the value already
+# carried. The value only governs table cell
+# borders the book itself states — no border
+# is invented — and this reader's own table
+# layout collapses borders by default, the
+# carried value riding on the run's span, so
+# a stated ``separate`` does not separate the
+# table's borders in the current layout;
+# elsewhere it changes nothing shown;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -2650,6 +2688,20 @@ def _clean_emphasis(emphasis) -> frozenset:
     if empty_cells:
         cleaned = cleaned | {
             f"{_EMPTY_CELLS_PREFIX}{empty_cells}"}
+    # At most one stated border-collapse
+    # setting rides a run, as its canonical
+    # ``border-collapse:<value>`` entry; a
+    # hand-built set carrying several or an
+    # unusable setting keeps only the first
+    # usable one, so nothing else can ride
+    # along. The initial ``separate`` rides as
+    # no entry at all.
+    border_collapse = _stated_border_collapse(
+        frozenset(emphasis))
+    if border_collapse:
+        cleaned = cleaned | {
+            f"{_BORDER_COLLAPSE_PREFIX}"
+            f"{border_collapse}"}
     return cleaned
 
 
@@ -2697,6 +2749,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   tab_size: str = "",
                   caption_side: str = "",
                   empty_cells: str = "",
+                  border_collapse: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -2844,7 +2897,13 @@ def _emphasis_for(tag: str, current: frozenset,
     background unshown as stated, replacing
     any enclosing value; ``show`` — the initial
     value, ``initial`` stating the same —
-    returns them to shown), and a
+    returns them to shown), and a stated CSS
+    ``border-collapse`` the same way
+    (``collapse`` merges adjoining table cell
+    borders into one as stated, replacing any
+    enclosing value; ``separate`` — the
+    initial value, ``initial`` stating the
+    same — keeps them apart again), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -2989,6 +3048,9 @@ def _emphasis_for(tag: str, current: frozenset,
     reset, riding as no entry), ``empty_cells``
     is "", "show", or "hide" (``show`` the
     stated reset, riding as no entry),
+    ``border_collapse`` is "", "separate", or
+    "collapse" (``separate`` the stated reset,
+    riding as no entry),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -3117,6 +3179,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if empty_cells:
         result = _with_empty_cells(
             result, empty_cells)
+    if border_collapse:
+        result = _with_border_collapse(
+            result, border_collapse)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -4460,6 +4525,37 @@ _CAPTION_SIDE_PREFIX = "caption-side:"
 # limit).
 _EMPTY_CELLS_VALUES = {"show", "hide"}
 _EMPTY_CELLS_PREFIX = "empty-cells:"
+# The only border-collapse value a run may
+# carry: whether adjoining table cell borders
+# are merged into one, inline or by class, on
+# the table, a cell, a container, or an inline
+# span, a nested passage stating its own the
+# same way, as ``border-collapse`` inherits.
+# Only ``separate`` and ``collapse`` are read
+# — the values the CSS table model states.
+# ``separate`` is the initial value, so it
+# rides as no entry at all — it is read only
+# as the reset that takes an enclosing value
+# away, a stated ``initial`` stating that
+# same ``separate`` again. ``inherit``/
+# ``unset`` state nothing (the enclosing
+# value is kept, as the property inherits),
+# and a keyword beside another, a keyword
+# twice, ``revert``, quoted or functional
+# values (``var()``, ``calc()``, ``url()``),
+# and vendor-prefixed spellings are not read:
+# an unread value states nothing, so the
+# words beside it still show with the value
+# already carried. The value only governs
+# table cell borders the book itself states
+# — no border is invented — and this reader's
+# own table layout collapses borders by
+# default, the carried value riding on the
+# run's span, so a stated ``separate`` does
+# not separate the table's borders in the
+# current layout (documented limit).
+_BORDER_COLLAPSE_VALUES = {"separate", "collapse"}
+_BORDER_COLLAPSE_PREFIX = "border-collapse:"
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
 # leading hyphen, then a letter or underscore, then
@@ -5015,6 +5111,30 @@ def normalize_empty_cells(value: object) -> str:
     if len(words) == 1:
         return (words[0]
                 if words[0] in _EMPTY_CELLS_VALUES
+                else "")
+    return ""
+
+
+def normalize_border_collapse(value: object) -> str:
+    """One stated border-collapse value
+    reduced to its canonical form —
+    ``separate`` (the initial value, which a
+    stated ``initial`` also states) or
+    ``collapse``, lowercase however the book
+    cased it — or "" when it states nothing
+    this reader honours (``inherit``/
+    ``unset`` included). The reader shares
+    this re-check before emitting a value, so
+    a hand-built run can only ever produce an
+    allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["initial"]:
+        return "separate"
+    if len(words) == 1:
+        return (words[0]
+                if words[0] in _BORDER_COLLAPSE_VALUES
                 else "")
     return ""
 
@@ -6116,6 +6236,55 @@ def _with_empty_cells(
             f"{_EMPTY_CELLS_PREFIX}{reduced}"}
     return result
 
+
+def _stated_border_collapse(
+        emphasis: frozenset) -> str:
+    """The border-collapse value an emphasis
+    set carries, or "". Extraction states at
+    most one; a hand-built set carrying
+    several or an unusable value keeps only
+    the first usable one in sorted order,
+    re-checked here so only an allowlisted
+    value can ride. The initial ``separate``
+    is no value at all here: it rides
+    unstated."""
+    values = sorted(
+        value for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(
+            _BORDER_COLLAPSE_PREFIX)
+        for value in [normalize_border_collapse(
+            entry[len(_BORDER_COLLAPSE_PREFIX):])]
+        if value and value != "separate")
+    return values[0] if values else ""
+
+
+def _with_border_collapse(
+        emphasis: frozenset, value: str) -> frozenset:
+    """``emphasis`` with its border-collapse
+    value replaced by a stated one (""
+    keeps the carried value, until a nested
+    element states its own — ``separate``,
+    the initial value a stated ``initial``
+    also states, the stated reset back to
+    kept apart, riding as no entry, and
+    ``collapse`` riding as stated, so a cell
+    stated back to ``separate`` inside a
+    table stated ``collapse`` keeps its own
+    apartness)."""
+    reduced = normalize_border_collapse(value)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _BORDER_COLLAPSE_PREFIX)))
+    if reduced != "separate":
+        result = result | {
+            f"{_BORDER_COLLAPSE_PREFIX}{reduced}"}
+    return result
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -6855,7 +7024,8 @@ class _CssAlignRule:
     ``font-variant-emoji``, ``text-rendering``,
     ``ruby-position``, ``ruby-align``,
     ``tab-size``, ``caption-side``,
-    ``empty-cells``, ``letter-spacing``,
+    ``empty-cells``, ``border-collapse``,
+    ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
     ``hyphens``, ``overflow-wrap`` (the legacy
@@ -7037,8 +7207,9 @@ def _parse_css_rules(text: str, order: int) -> list:
         # The text-decoration shorthand and the thickness,
         # colour, underline-offset, underline-position,
         # ruby-position, ruby-align, tab-size,
-        # caption-side, and empty-cells longhands
-        # likewise: their values are not single
+        # caption-side, empty-cells, and
+        # border-collapse longhands likewise:
+        # their values are not single
         # allowlisted words (``initial`` states
         # the initial position, alignment, size,
         # side, or value
@@ -7077,7 +7248,9 @@ def _parse_css_rules(text: str, order: int) -> list:
                 ("caption-side",
                  normalize_caption_side),
                 ("empty-cells",
-                 normalize_empty_cells)):
+                 normalize_empty_cells),
+                ("border-collapse",
+                 normalize_border_collapse)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
@@ -8812,6 +8985,29 @@ def _empty_cells(
     return _cascaded_decoration(
         style, "empty-cells",
         normalize_empty_cells, rules, tag,
+        class_attr, element_id)
+
+
+def _border_collapse(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``border-collapse``, reduced to
+    "separate", "collapse", or "" when it
+    states none this reader honours, under
+    the same cascade as alignment.
+    ``separate`` (and ``initial``, the same
+    value) is stated, not absent: it is the
+    reset, replacing a ``collapse`` an
+    enclosing element stated, as
+    ``border-collapse`` inherits;
+    ``inherit``/``unset`` state nothing, so
+    the enclosing value is kept."""
+    return _cascaded_decoration(
+        style, "border-collapse",
+        normalize_border_collapse, rules, tag,
         class_attr, element_id)
 
 def _stated_spacing(prop: str, style: str | None,
@@ -11902,6 +12098,9 @@ def _inline_flow(
         empty_cells=_empty_cells(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        border_collapse=_border_collapse(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -12098,6 +12297,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             empty_cells=_empty_cells(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            border_collapse=_border_collapse(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -12197,8 +12399,9 @@ def _row_cells_xml(tr, images: list,
     # text-rendering setting, a stated
     # ruby-position setting, a stated
     # ruby-align setting, a stated tab-size
-    # setting, a stated caption-side setting, and
-    # a stated empty-cells setting likewise.
+    # setting, a stated caption-side setting, a
+    # stated empty-cells setting, and a stated
+    # border-collapse setting likewise.
     emphasis = _with_text_color(emphasis, _text_color(
         tr.get("style"), rules, "tr", tr.get("class"),
         tr.get("id")))
@@ -12257,6 +12460,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_empty_cells(
         emphasis, _empty_cells(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_border_collapse(
+        emphasis, _border_collapse(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -12416,8 +12623,9 @@ def _table_parts_xml(table,
         # font-variant-emoji setting,
         # text-rendering setting, ruby-position
         # setting, ruby-align setting, tab-size
-        # setting, caption-side setting, or
-        # empty-cells setting) on the
+        # setting, caption-side setting,
+        # empty-cells setting, or border-collapse
+        # setting) on the
         # table, a section, or a wrapper is inherited
         # by the rows and cells inside it, as in a
         # browser.
@@ -12483,6 +12691,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_empty_cells(
             current, _empty_cells(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_border_collapse(
+            current, _border_collapse(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -13047,6 +13259,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             empty_cells=_empty_cells(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            border_collapse=_border_collapse(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -14805,7 +15020,10 @@ class _TextHTMLParser(HTMLParser):
         caption-side likewise (captside-<side>,
         captside-top the reset), a stated
         empty-cells likewise (emptycells-<value>,
-        emptycells-show the reset), and a
+        emptycells-show the reset), a stated
+        border-collapse likewise
+        (bordercollapse-<value>,
+        bordercollapse-separate the reset), and a
         stated
         letter-spacing does the same (ls-normal switches spacing
         off) and a stated word-spacing likewise (ws-normal),
@@ -14897,6 +15115,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("emptycells-"):
                 result = _with_empty_cells(
                     result, kind[11:])
+            elif kind.startswith("bordercollapse-"):
+                result = _with_border_collapse(
+                    result, kind[15:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -15146,6 +15367,13 @@ class _TextHTMLParser(HTMLParser):
         if empty_cells:
             self._emphasis_stack.append(
                 (tag, f"emptycells-{empty_cells}"))
+        border_collapse = _border_collapse(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if border_collapse:
+            self._emphasis_stack.append(
+                (tag,
+                 f"bordercollapse-{border_collapse}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

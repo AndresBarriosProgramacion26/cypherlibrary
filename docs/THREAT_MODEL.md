@@ -504,7 +504,8 @@ says plainly which is which.
   ``font-variant-emoji``/``text-rendering``/
   ``ruby-position``/``ruby-align``/
   ``tab-size``/``caption-side``/
-  ``empty-cells``/``letter-spacing``/
+  ``empty-cells``/``border-collapse``/
+  ``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
   ``font-family``/
@@ -569,7 +570,8 @@ says plainly which is which.
   ``ruby-align:<alignment>``,
   ``tab-size:<size>``,
   ``caption-side:<side>``,
-  ``empty-cells:<value>``, ``lang:<tag>``}
+  ``empty-cells:<value>``,
+  ``border-collapse:<value>``, ``lang:<tag>``}
   parsed
   out of
   ``<em>``/``<i>``/``<strong>``/``<b>``/``<sub>``/``<sup>``/
@@ -1028,8 +1030,33 @@ says plainly which is which.
   governs empty table cells the book states,
   an empty cell carrying no run of words for
   it to ride on, so the carried value does
-  not hide any cell's borders or background
+  hide any cell's borders or background
   in the current layout),
+  and ``border-collapse`` declarations
+  reduced to the one allowlisted value —
+  ``separate`` or ``collapse``, the values
+  the CSS table model states — however the
+  book cased it (``separate`` — the initial
+  value, a stated ``initial`` stating the
+  same — riding unstated as the reset and
+  ``collapse`` riding as stated over
+  inheritance, ``inherit``/``unset`` stating
+  nothing and keeping the enclosing value;
+  a keyword beside another, a keyword
+  twice, ``revert``, quoted and functional
+  values, and vendor-prefixed spellings not
+  read, an unread value stating nothing
+  while the words beside it still show; the
+  reader re-validates the value and emits
+  only the one fixed declaration it names,
+  so a forged marker value never reaches
+  the page, and the value only governs
+  table cell borders the book states, this
+  reader's own table layout collapsing
+  borders by default and the carried value
+  riding on the run's span, so a stated
+  ``separate`` does not separate the
+  table's borders in the current layout),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and
