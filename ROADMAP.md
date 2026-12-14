@@ -28,7 +28,9 @@ images, parallel chunk fetching, and speed-aware chunk
 scheduling, linear-time CCITT two-dimensional fax
 decoding, linear, budget-capped PDF object parsing, and
 record grouping linear in catalog size for the health report,
-full-text search, edition linking, and commons packaging).
+full-text search, edition linking, and commons packaging, and
+indexed single-work/edition lookups so a reader page no longer
+scans the whole catalog).
 
 ## v0.1 — The seed (done; ~20% of the way to software v1.0)
 

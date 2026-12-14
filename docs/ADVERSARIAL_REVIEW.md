@@ -812,3 +812,24 @@ audit — that remains a v1.0 roadmap item.
   8,000-record report now costs ~0.07 s. Remaining: a single-work
   lookup (`records_for`, reader work pages) still scans the
   catalog once per page — linear per page, not per work listed.
+
+- **Single-work lookups scanned the catalog per reader page
+  (records-for index hardening, 2026-12-14).** The remaining item
+  above: `records_for` is asked several times per reader work page
+  and `editions_of` grouped the whole catalog, so 200 lookups
+  over 50,000 records cost ~1.8 s — a large shelf's reader slowed
+  with every record replicated, though the page shows one work.
+  Fix: the catalog dict maintains work/edition indexes on every
+  mutation route (assignment, deletion, `pop`, `clear`, `update`,
+  `setdefault`, `|=`) — bundle import and the starter shelf write
+  `node.records` directly — keeping first-insertion order so
+  answers match the naive scans exactly, duplicates included; a
+  plain dict swapped in wholesale is scanned, never trusted
+  stale. Differential tests pin both lookups to the naive scans
+  under randomized mutations, with a timing regression
+  (`tests/test_records_for_index_hardening.py`). Same 200 lookups
+  now cost ~0.001 s. Remaining: mutating a stored record's
+  `work_id`/`edition_of` in place is not tracked (nothing in the
+  codebase does that — records are replaced, not edited), and
+  whole-catalog operations (search, health) remain linear in
+  catalog size by design.

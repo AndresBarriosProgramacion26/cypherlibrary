@@ -455,6 +455,141 @@ class _RateLimitGate:
         with self._lock:
             yield
 
+class _RecordsByWork(dict):
+    """The catalog dict, keeping work/edition indexes current.
+
+    ``records_for`` and ``editions_of`` are asked on every reader
+    work page; scanning the whole catalog for each made a page cost
+    linear time in catalog size (200 single-work lookups over
+    50,000 records took ~1.8 s), so a large shelf's reader slowed
+    with every record it replicated even though the page shows one
+    work. The indexes are maintained on every mutation route the
+    codebase uses -- assignment, deletion, ``pop``, ``clear``,
+    ``update``, ``setdefault``, ``|=`` -- because bundle import and
+    the starter shelf write ``node.records`` directly, not through
+    a Node method. Each record keeps the sequence number of its
+    first insertion, so a record replaced in place (same ID,
+    another work) still lists in catalog order, exactly as the
+    naive scan listed it. If ``node.records`` is ever replaced
+    wholesale with a plain dict, the Node falls back to scanning
+    rather than trusting a stale index. Mutating a stored record's
+    ``work_id``/``edition_of`` in place is not tracked; nothing in
+    the codebase does that -- records are replaced, not edited.
+    """
+
+    def __init__(self, *args, **kwargs):
+        self._by_work: dict[str, dict[str, CatalogRecord]] = {}
+        self._by_edition: dict[str, dict[str, CatalogRecord]] = {}
+        self._sequence: dict[str, int] = {}
+        self._next_sequence = 0
+        super().__init__()
+        if args or kwargs:
+            self.update(*args, **kwargs)
+
+    @staticmethod
+    def _drop(index, key, record_id):
+        group = index.get(key)
+        if group is not None:
+            group.pop(record_id, None)
+            if not group:
+                del index[key]
+
+    def _index(self, record_id, record):
+        if record_id not in self._sequence:
+            self._sequence[record_id] = self._next_sequence
+            self._next_sequence += 1
+        self._by_work.setdefault(record.work_id, {})[record_id] = record
+        edition_of = getattr(record, "edition_of", "")
+        if edition_of:
+            self._by_edition.setdefault(edition_of, {})[record_id] = record
+
+    def _unindex(self, record_id, record):
+        self._drop(self._by_work, record.work_id, record_id)
+        edition_of = getattr(record, "edition_of", "")
+        if edition_of:
+            self._drop(self._by_edition, edition_of, record_id)
+        self._sequence.pop(record_id, None)
+
+    def __setitem__(self, record_id, record):
+        old = self.get(record_id)
+        if old is not None:
+            if old.work_id != record.work_id:
+                self._drop(self._by_work, old.work_id, record_id)
+            old_edition = getattr(old, "edition_of", "")
+            if old_edition and old_edition != getattr(
+                    record, "edition_of", ""):
+                self._drop(self._by_edition, old_edition, record_id)
+        super().__setitem__(record_id, record)
+        self._index(record_id, record)
+
+    def __delitem__(self, record_id):
+        record = self[record_id]
+        super().__delitem__(record_id)
+        self._unindex(record_id, record)
+
+    def pop(self, record_id, *default):
+        if record_id not in self:
+            if default:
+                return default[0]
+            raise KeyError(record_id)
+        record = self[record_id]
+        del self[record_id]
+        return record
+
+    def popitem(self):
+        record_id, record = super().popitem()
+        self._unindex(record_id, record)
+        return record_id, record
+
+    def clear(self):
+        super().clear()
+        self._by_work.clear()
+        self._by_edition.clear()
+        self._sequence.clear()
+
+    def setdefault(self, record_id, default=None):
+        if record_id in self:
+            return self[record_id]
+        self[record_id] = default
+        return default
+
+    def update(self, *args, **kwargs):
+        for record_id, record in dict(*args, **kwargs).items():
+            self[record_id] = record
+
+    def __ior__(self, other):
+        self.update(other)
+        return self
+
+    def _in_catalog_order(self, group):
+        return [record for _id, record in sorted(
+            group.items(), key=lambda item: self._sequence[item[0]])]
+
+    def for_work(self, work_id):
+        group = self._by_work.get(work_id)
+        return self._in_catalog_order(group) if group else []
+
+    def editions(self, work_id):
+        """``Node.editions_of`` from the indexes, in the naive
+        scan's exact order: walking the catalog, a record naming
+        this work as its edition lists itself, and a record of
+        this work naming another edition lists that work's
+        records at its own position (duplicates included, as the
+        scan produced them)."""
+        events = []  # (catalog position, records listed there)
+        for record_id, record in self._by_edition.get(work_id, {}).items():
+            events.append((self._sequence[record_id], [record]))
+        for record_id, record in self._by_work.get(work_id, {}).items():
+            edition_of = getattr(record, "edition_of", "")
+            if edition_of and edition_of != work_id:
+                events.append((self._sequence[record_id],
+                               self.for_work(edition_of)))
+        linked = []
+        for _position, records in sorted(events, key=lambda e: e[0]):
+            linked.extend(records)
+        return linked
+
+
 class Node:
     """One volunteer's shelf.
 
@@ -518,7 +653,7 @@ class Node:
         self.trust_list = trust_list if trust_list is not None else TrustList()
         self.max_storage_bytes = max_storage_bytes
         self.max_pending_bytes = max_pending_bytes
-        self.records: dict[str, CatalogRecord] = {}
+        self.records: dict[str, CatalogRecord] = _RecordsByWork()
         self.collections: dict[str, Collection] = {}
         self.manifests: dict[str, Manifest] = {}
         # Incomplete works: manifest kept, some chunks held, never
@@ -1897,6 +2032,13 @@ class Node:
         return assemble_work(manifest, self.chunks)
 
     def records_for(self, work_id: str) -> list[CatalogRecord]:
+        """This work's records in catalog order, from the index the
+        catalog dict maintains -- one reader page asks several
+        times, and each answer used to scan every record the shelf
+        had replicated. A plain dict swapped in wholesale has no
+        index, so it is scanned, never trusted stale."""
+        if isinstance(self.records, _RecordsByWork):
+            return self.records.for_work(work_id)
         return [r for r in self.records.values() if r.work_id == work_id]
 
     def records_by_work(self) -> dict[str, list[CatalogRecord]]:
@@ -1915,6 +2057,8 @@ class Node:
 
     def editions_of(self, work_id: str) -> list[CatalogRecord]:
         """Records linked to this work as another edition, either way."""
+        if isinstance(self.records, _RecordsByWork):
+            return self.records.editions(work_id)
         by_work = self.records_by_work()
         linked = []
         for record in self.records.values():
