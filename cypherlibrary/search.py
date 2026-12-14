@@ -40,6 +40,12 @@ MAX_FILTER_LENGTH = 200
 def _fold(text: str) -> str:
     """Lowercase and strip accents, so 'biblioteca' finds 'Biblioteca'
     and 'acao' finds 'ação'."""
+    if text.isascii():
+        # Exact fast path: NFKD leaves ASCII unchanged and ASCII has
+        # no combining marks, so folding it is just lowercasing.
+        # Full-text search folds word by word over millions of words;
+        # most of them take this path.
+        return text.lower()
     decomposed = unicodedata.normalize("NFKD", text.lower())
     return "".join(c for c in decomposed if not unicodedata.combining(c))
 

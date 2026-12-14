@@ -50,6 +50,7 @@ from .fulltext import (
     FullTextReport,
     extract_segments,
     match_segments,
+    truncate_segments,
 )
 from .health import prune_holdings, record_observation, sanitize_holdings
 from .holders import HolderStatement
@@ -1965,6 +1966,17 @@ class Node:
                     continue
                 self.fulltext_index.put(work_id, fmt, segments)
             report.scanned += 1
+            # The character budget binds inside one work too: a
+            # single TXT may carry far more text than the whole
+            # scan budget, and checking the budget only between
+            # works let that one work be searched entire (and,
+            # past the index cap, re-extracted and re-searched on
+            # every query). Search what the budget allows and say
+            # the scan stopped early.
+            segments, cut = truncate_segments(
+                segments, MAX_TOTAL_TEXT_CHARS - total_chars)
+            if cut:
+                report.truncated = True
             total_chars += sum(len(text) for _, text in segments)
             matched = match_segments(segments, query)
             if matched:

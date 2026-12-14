@@ -457,6 +457,21 @@ audit — that remains a v1.0 roadmap item.
   read the key and forge entries, as they can replace any state
   file — the MAC stops an index arriving without this shelf's key
   from attributing words to its books.
+- **One oversized TXT outran the full-text scan budget (scan
+  hardening, 2026-12-13).** The 20M-character budget was checked
+  only between works, so a single TXT inside the 64 MiB per-work
+  cap was searched entire — and past the index cap it is never
+  cached, so every search paid again. Reproduced: 32 MiB of small
+  repeated words cost ~23 seconds per search, folding every word
+  in Python. Fix: the budget truncates inside a work and the
+  report says the scan stopped early; matching walks bounded
+  whitespace-cut chunks, skips ASCII chunks containing no query
+  token by substring scan, and counts distinct words per chunk
+  with a bounded fold cache. The same work now searches in well
+  under a second. Remaining: a work past the budget is searched
+  only up to it (reported, never silent), and text of many
+  distinct accented words still costs seconds inside the budget —
+  bounded and proportional, not free.
 - **The remaining operator state files failed open or unbounded
   (operator-state slice, 2026-12-13).** Reviewing the load paths of
   `peers.json`, `trust.json`, `policy.json`, `pledges.json`,

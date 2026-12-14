@@ -388,9 +388,15 @@ query token must appear in some word, matching is accent-insensitive,
 and a hit carries a snippet plus chapter/page location when known.
 Catalog-only works are never fetched to search them, a work whose
 bytes do not parse as their claimed format (or fail verification) is
-skipped and counted, and snippets are single printable lines. There
+skipped and counted, and snippets are single printable lines. The
 scan is bounded (500 works, 64 MiB per work, 20M characters) and
-reports when it stopped early. Extracted segments are cached in a
+reports when it stopped early; the character budget binds inside
+one oversized work too, not only between works, so a single TXT
+carrying more text than the whole budget is searched up to the
+budget and reported truncated. Matching walks each segment in
+whitespace-bounded chunks and counts distinct words per chunk, so
+a work of small repeated words does not cost a Python fold per
+word on every search. Extracted segments are cached in a
 persistent local index (`fulltext_index.json`, format
 `cypherlibrary-fulltext-index/1`: work ID, claimed format,
 location/text segments, and an HMAC over all three under a random

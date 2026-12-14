@@ -892,7 +892,12 @@ that a work they care about has enough copies. Those are the product.
   skipped and counted; snippets are single printable lines, escaped
   in the reader. The scan is bounded (500 works, 64 MiB per work,
   20M characters) and says when it stopped early; scanned PDFs have
-  no text to find. Faceted catalog search done (2026-12-12):
+  no text to find. Scan hardening (2026-12-13): the character
+  budget now binds inside one oversized work (a 32 MiB TXT of small
+  repeated words previously cost ~23s on every search, past the
+  budget and never cached), and matching counts distinct words per
+  bounded chunk instead of folding every word in Python. Faceted
+  catalog search done (2026-12-12):
   `search --language/--format/--tag/--author/--year-from/--year-to/
   --curator/--held-only` and the reader's filter fields narrow the
   ranked results (any value within a facet, every facet across;

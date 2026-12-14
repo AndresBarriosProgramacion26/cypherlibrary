@@ -40,6 +40,7 @@ books it never read.
 
 from __future__ import annotations
 
+from collections import Counter
 import hashlib
 import hmac
 import json
@@ -136,28 +137,128 @@ def extract_segments(fmt: str, data: bytes) -> list[tuple[str, str]]:
     raise ValueError(f"format {fmt!r} has no extractable text here")
 
 
+# Matching walks a segment in bounded chunks (split at whitespace,
+# never inside a word) and counts each chunk's distinct words with
+# Counter, whose counting loop runs in C. The naive shape — folding
+# every word in Python — made a work inside every stated cap (a
+# 32 MiB TXT of small repeated words) cost ~23 seconds per search,
+# and a work past the index character cap is never cached, so every
+# search paid it again. Per chunk the Python work is proportional
+# to the chunk's *distinct* words, and an ASCII chunk containing no
+# query token at all is skipped by a C substring scan before any
+# splitting. A bounded fold cache covers words repeated across
+# chunks; it stops growing at the cap rather than letting a hostile
+# vocabulary turn it into a second copy of the book.
+_MATCH_CHUNK_CHARS = 1_000_000
+_MAX_FOLD_CACHE = 16_384
+_MAX_CACHED_WORD_CHARS = 64
+# Every character str.split() treats as whitespace, mapped to a
+# plain space so a chunk boundary can be found with one rfind.
+_WHITESPACE_TABLE = {
+    code: " " for code in (
+        0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x1C, 0x1D, 0x1E, 0x1F, 0x20,
+        0x85, 0xA0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004,
+        0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200A, 0x2028,
+        0x2029, 0x202F, 0x205F, 0x3000,
+    )
+}
+
+
+def _match_chunks(text: str):
+    """(offset, chunk) pieces of at most _MATCH_CHUNK_CHARS, cut only
+    at whitespace so no word is ever split across chunks. A single
+    word longer than the chunk size is yielded whole: it is one
+    word however long, and splitting it would invent words."""
+    start = 0
+    length = len(text)
+    while start < length:
+        end = min(length, start + _MATCH_CHUNK_CHARS)
+        if end < length:
+            window = text[start:end].translate(_WHITESPACE_TABLE)
+            cut = window.rfind(" ")
+            if cut > 0:
+                end = start + cut + 1
+            else:
+                # No whitespace in the window: one word runs past
+                # it. Extend to that word's end (a C regex scan).
+                boundary = re.search(r"\s", text[end:])
+                end = length if boundary is None \
+                    else end + boundary.start()
+        yield start, text[start:end]
+        start = end
+
+
+def truncate_segments(
+    segments: list[tuple[str, str]], budget: int
+) -> tuple[list[tuple[str, str]], bool]:
+    """Segments cut to at most ``budget`` characters in total, and
+    whether anything was cut. The scan budget is a bound on work
+    done, so it must bind inside one oversized work too, not only
+    between works: a single TXT may carry 64 MiB of text against a
+    20M-character scan budget. The cut may land inside a word; the
+    partial word is searched as the word it starts, which can only
+    match a token fully inside the searched part."""
+    kept: list[tuple[str, str]] = []
+    remaining = budget
+    for location, text in segments:
+        if remaining <= 0:
+            return kept, True
+        if len(text) > remaining:
+            kept.append((location, text[:remaining]))
+            return kept, True
+        kept.append((location, text))
+        remaining -= len(text)
+    return kept, False
+
+
 def match_segments(
     segments: list[tuple[str, str]], query: str
 ) -> tuple[str, str, int] | None:
     """(snippet, location, occurrences) when every query token appears
     in some word of the text, else None. The snippet is centred on
     the first matching word, in the work's own words."""
-    query_tokens = _tokens(query)[:MAX_QUERY_TOKENS]
+    query_tokens = set(_tokens(query)[:MAX_QUERY_TOKENS])
     if not query_tokens:
         return None
     found: set[str] = set()
     occurrences = 0
     first: tuple[str, str, int, int] | None = None  # location, text, start, end
+    fold_cache: dict[str, str] = {}
     for location, text in segments:
-        for word in _WORD.finditer(text):
-            folded = _fold(word.group())
-            matched = [t for t in query_tokens if t in folded]
-            if matched:
-                occurrences += 1
-                found.update(matched)
-                if first is None:
-                    first = (location, text, word.start(), word.end())
-    if len(found) < len(set(query_tokens)) or first is None:
+        for offset, chunk in _match_chunks(text):
+            if chunk.isascii():
+                # Folding ASCII is lowercasing, so a token absent
+                # from the lowered chunk is absent from every word
+                # in it — skip the chunk without splitting it. A
+                # non-ASCII token likewise cannot occur in an ASCII
+                # word, so it simply never passes this scan.
+                lowered = chunk.lower()
+                if not any(token in lowered for token in query_tokens):
+                    continue
+            matching_words: set[str] = set()
+            for word, count in Counter(chunk.split()).items():
+                folded = fold_cache.get(word)
+                if folded is None:
+                    folded = _fold(word)
+                    if len(word) <= _MAX_CACHED_WORD_CHARS \
+                            and len(fold_cache) < _MAX_FOLD_CACHE:
+                        fold_cache[word] = folded
+                matched = [t for t in query_tokens if t in folded]
+                if matched:
+                    occurrences += count
+                    found.update(matched)
+                    matching_words.add(word)
+            if matching_words and first is None:
+                # Locate the earliest matching word for the snippet.
+                # This scan runs once, over one bounded chunk (or one
+                # oversized word), never over the whole work.
+                for word in _WORD.finditer(chunk):
+                    if word.group() in matching_words:
+                        first = (location, text,
+                                 offset + word.start(),
+                                 offset + word.end())
+                        break
+    if len(found) < len(query_tokens) or first is None:
         return None
     location, text, start, end = first
     half = MAX_SNIPPET_CHARS // 2
