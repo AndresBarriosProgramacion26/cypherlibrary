@@ -6,7 +6,7 @@ shelf and a reader needs to read, built and tested. A *living
 network* — many independent volunteers, an independent security
 review, a starter commons preserved by enough shelves — is the
 post-1.0 goal below; software alone cannot produce it, so it no
-longer sets the percentage. Current estimate: **~75%** (seed,
+longer sets the percentage. Current estimate: **~77%** (seed,
 adversarial ingest hardening, discovery with peer directory files,
 reader with local progress/bookmarks, resumable multi-peer fetching,
 catalog bundles, operator policy, EPUB/PDF metadata prefill, bulk
@@ -452,9 +452,17 @@ that a work they care about has enough copies. Those are the product.
   cross-checked against the native library, malleable signatures
   refused) covers a bare interpreter; the native library is still
   preferred whenever installed, because the fallback is slower and
-  not constant-time. Still missing: a signed native installer for
-  someone without Python, and auto-update (a new version is a new
-  file). EPUB raster images
+  not constant-time. Native Linux package done (2026-12-15):
+  `scripts/build_deb.py` builds a deterministic, standard-library-only
+  `.deb` (`cypherlibrary/debpackage.py`: `ar` + `control.tar.gz` +
+  `data.tar.gz`, fixed timestamps/ordering, checksum file beside it,
+  hostile-input `verify`) installing the single-file app, a
+  `cypherlibrary` command, a `cypherlibrary-reader` launcher on a
+  per-user shelf, and a desktop entry — clickable, no maintainer
+  scripts. Still missing: signing that package (pending the
+  maintainer's certificate decision), native packages for other
+  platforms, an installer for someone without Python, and
+  auto-update (a new version is a new file). EPUB raster images
   done (2026-12-12): the PNG/JPEG/GIF/WebP images a chapter embeds
   show where the chapter places them in reading order (an image
   inside a paragraph splits it there; figure/div/SVG-cover shapes

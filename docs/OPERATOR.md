@@ -11,7 +11,15 @@ needs no install and nothing beyond Python 3.10+ (build it with
 `scripts/build_zipapp.py`; it is not a signed native installer and
 has no auto-update, and its fallback signing is slower and not
 constant-time, so a shelf that publishes regularly is better served
-by the installed package).
+by the installed package). On Debian-style Linux,
+`scripts/build_deb.py build . dist` builds a native `.deb` package
+installing the `cypherlibrary` command, a clickable
+`cypherlibrary-reader` entry (per-user shelf under the XDG data
+directory), and the single-file app they run; it is unsigned for now
+(signing pending a maintainer certificate decision), declares
+`python3 (>= 3.10)` as a dependency, and has no maintainer scripts.
+Verify a downloaded package before installing it:
+`scripts/build_deb.py verify <package.deb> <package.deb.sha256>`.
 
 ## Start a shelf
 

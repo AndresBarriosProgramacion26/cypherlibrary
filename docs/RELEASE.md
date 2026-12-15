@@ -1,8 +1,10 @@
 # Building and verifying a release
 
 There is no signed installer or package-index release yet, and Python
-3.10+ is still required. What exists is a reproducible source archive
-and a reproducible single-file app (`cypherlibrary.pyz`): the same
+3.10+ is still required. What exists is a reproducible source archive,
+a reproducible single-file app (`cypherlibrary.pyz`), and a
+reproducible native package for Debian-style Linux (`.deb`, unsigned):
+the same
 tree always builds byte-identical output, so anyone can check that a
 downloaded archive or app file is exactly what a checkout produces.
 
@@ -66,6 +68,37 @@ SHA-256, so a downloaded `.pyz` is checked by rebuilding it from the
 same tree and comparing. It is still not a signed native installer:
 Python 3.10+ must already be present, and there is no auto-update.
 
+## Native package (Debian-style Linux, unsigned)
+
+```bash
+.venv/bin/python scripts/build_deb.py build . dist
+.venv/bin/python scripts/build_deb.py verify \
+    dist/cypherlibrary-<version>_all.deb \
+    dist/cypherlibrary-<version>_all.deb.sha256
+sudo dpkg -i dist/cypherlibrary-<version>_all.deb
+```
+
+The `.deb` is constructed in pure standard-library Python
+(`cypherlibrary/debpackage.py`): an `ar` archive holding
+`debian-binary`, `control.tar.gz`, and `data.tar.gz`, with sorted
+entries, zeroed timestamps and ownership, and a checksum file beside
+it, so the same tree builds byte-identical output. It installs the
+single-file app under `/usr/lib/cypherlibrary/`, a `cypherlibrary`
+command and a `cypherlibrary-reader` launcher (reader on a per-user
+shelf under the XDG data directory) under `/usr/bin/`, and a desktop
+entry under `/usr/share/applications/`, so the reader is clickable.
+There are deliberately no maintainer scripts: installing runs no
+project code as root. `python3 (>= 3.10)` is a declared dependency,
+not bundled. Verification treats the package as hostile input —
+exactly the three `ar` members, capped tar members, no traversal,
+duplicate, or unexpected installed files, exact launcher/desktop
+templates, the installed app checked as a deterministic zipapp, and
+every installed file matched against `md5sums` — and installs
+nothing. The package is **unsigned**: no repository or package
+signature is created, and signing (certificates, accounts, cost, per
+platform) is a maintainer decision that has not been made yet.
+Verification proves structure and integrity, not who built it.
+
 ## Signing (operator step, not automated)
 
 An unsigned checksum proves the archive matches its manifest, not who
@@ -77,6 +110,7 @@ so a compromised checkout cannot mint a "signed" release.
 
 ## Still missing
 
-A signed installer a non-technical person can use without Python, and
-a package-index release. This document and tooling are the verifiable
-step before those, not a substitute for them.
+Signing the native package (and native packages for other
+platforms), a signed installer a non-technical person can use without
+Python, and a package-index release. This document and tooling are
+the verifiable step before those, not a substitute for them.
