@@ -752,6 +752,7 @@ says plainly which is which.
   ``print-color-adjust``/
   ``accent-color``/
   ``color-scheme``/
+  ``caret-color``/
   ``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
@@ -839,6 +840,7 @@ says plainly which is which.
   ``print-color-adjust:<value>``,
   ``accent-color:<value>``,
   ``color-scheme:<value>``,
+  ``caret-color:<value>``,
   ``lang:<tag>``}
   parsed
   out of
@@ -2096,6 +2098,47 @@ says plainly which is which.
   holds no such part, and in a browser
   without support for the property, it
   changes nothing shown),
+  and ``caret-color`` declarations
+  reduced to ``auto`` or one
+  allowlisted colour, an allowlisted
+  named colour, ``currentcolor``, or
+  lowercase ``#rrggbb``, the same
+  bounded subset the text and
+  decoration colours are read in,
+  lowercase however the book cased it
+  — the colour the book states for the
+  text cursor inside a passage
+  (``auto`` — the initial value, a
+  stated ``initial`` stating the same
+  — riding as stated as the explicit
+  reset over a carried colour,
+  ``inherit``/``unset`` stating
+  nothing and keeping the enclosing
+  value, as the property inherits; a
+  colour beside another word or twice,
+  ``transparent``, ``revert``, quoted
+  and functional values, alpha hex
+  forms, system colours, and
+  vendor-prefixed spellings not read,
+  an unread value stating nothing
+  while the words beside it still
+  show, and no shorthand read as
+  resetting it; the reader
+  re-validates it and emits only the
+  one fixed ``caret-color``
+  declaration the value names, so a
+  forged marker value never reaches
+  the page; the value only colours
+  the text cursor in editable fields
+  rendered inside the passage — no
+  colour is invented by the reader
+  beyond what the book states, and the
+  reader's own fields outside the
+  passage are unaffected — so where
+  the passage holds no editable field,
+  and in a browser without support for
+  the property, it changes nothing
+  shown),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and

@@ -1009,7 +1009,24 @@ class EpubEmphasis:
     a passage stated back to
     ``normal`` inside one stated
     ``dark`` keeps its own
-    showing),
+    showing), one
+    ``caret-color:<value>`` entry
+    for a stated CSS
+    ``caret-color`` (the colour
+    the book states for the text
+    cursor inside the passage —
+    the blinking insertion point
+    in a workbook answer field
+    or a form the book carries:
+    ``auto`` leaves the choice to
+    the browser, a colour states
+    that colour; ``auto`` is the
+    initial value and rides as
+    stated, ``initial`` stating
+    that same ``auto`` again, so a
+    passage stated back to
+    ``auto`` inside one stated a
+    colour keeps its own showing),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -1094,6 +1111,8 @@ class EpubEmphasis:
     allowlisted accent-color
     setting, and the one
     allowlisted color-scheme
+    setting, and the one
+    allowlisted caret-color
     setting can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -2464,6 +2483,67 @@ def _segment_text(segment) -> str:
 # passage are unaffected — so
 # where the passage holds no
 # such part, and in a browser
+# without support for the
+# property, it changes nothing
+# shown;
+# and a stated CSS
+# ``caret-color`` (the colour
+# the book states for the text
+# cursor inside the passage —
+# the blinking insertion point
+# in a workbook answer field
+# or a form the book carries)
+# as one ``caret-color:<value>``
+# entry carrying only ``auto``
+# or one allowlisted colour, an
+# allowlisted named colour,
+# ``currentcolor``, or a
+# ``#rgb`` / ``#rrggbb`` hex
+# value re-emitted as lowercase
+# ``#rrggbb``, the same bounded
+# subset the text and decoration
+# colours are read in, lowercase
+# however the book cased it (see
+# ``normalize_caret_color``).
+# ``auto`` is the initial value
+# and rides as stated, a stated
+# ``initial`` stating that same
+# ``auto`` again, so a passage
+# stated back to ``auto`` inside
+# one stated a colour keeps its
+# own showing; the entry rides
+# the runs inside the element
+# stating it until that element
+# closes, ``inherit`` and
+# ``unset`` state nothing and
+# keep the carried (enclosing)
+# value, as the property
+# inherits, and a colour beside
+# another word, a colour twice,
+# ``transparent`` (a stated
+# cursor must not be made
+# invisible), ``revert``,
+# quoted or functional values
+# (``rgb()``, ``hsl()``,
+# ``var()``, ``url()``), alpha
+# hex forms, system colours,
+# and vendor-prefixed spellings
+# are not read: an unread value
+# states nothing, so the words
+# beside it still show with the
+# value already carried. No
+# shorthand is read as resetting
+# it. The value only colours
+# the text cursor in editable
+# fields the reader renders
+# inside the passage — no
+# colour is invented by the
+# reader beyond what the book
+# states, and the reader's own
+# fields outside the passage
+# are unaffected — so where
+# the passage holds no editable
+# field, and in a browser
 # without support for the
 # property, it changes nothing
 # shown;
@@ -4397,6 +4477,25 @@ def _clean_emphasis(emphasis) -> frozenset:
         cleaned = cleaned | {
             f"{_COLOR_SCHEME_PREFIX}"
             f"{color_scheme}"}
+    # At most one stated
+    # caret-color setting rides a
+    # run, as its canonical
+    # ``caret-color:<value>``
+    # entry; a hand-built set
+    # carrying several or an
+    # unusable setting keeps only
+    # the first usable one, so
+    # nothing else can ride along.
+    # The initial ``auto`` rides as
+    # stated, like every other
+    # value.
+    caret_color = (
+        _stated_caret_color(
+            frozenset(emphasis)))
+    if caret_color:
+        cleaned = cleaned | {
+            f"{_CARET_COLOR_PREFIX}"
+            f"{caret_color}"}
     return cleaned
 
 
@@ -4465,6 +4564,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   print_color_adjust: str = "",
                   accent_color: str = "",
                   color_scheme: str = "",
+                  caret_color: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -4861,6 +4961,23 @@ def _emphasis_for(tag: str, current: frozenset,
     as the property inherits, and
     the value rides only inside
     the element stating it), and a
+    stated CSS ``caret-color`` the
+    same way (``auto`` or one
+    allowlisted colour asks for
+    that cursor colour in the
+    editable fields inside the
+    passage as stated, replacing
+    any enclosing value; ``auto``
+    — the initial value,
+    ``initial`` stating the same
+    — rides as stated, the
+    explicit reset back to the
+    browser's own choice,
+    ``inherit``/``unset`` keeping
+    the enclosing value, as the
+    property inherits, and the
+    value rides only inside the
+    element stating it), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -5080,6 +5197,10 @@ def _emphasis_for(tag: str, current: frozenset,
     allowlisted value (``normal``
     the stated reset, riding as
     stated),
+    ``caret_color`` is "" or
+    ``auto`` or one allowlisted
+    colour (``auto`` the stated
+    reset, riding as stated),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -5271,6 +5392,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if color_scheme:
         result = _with_color_scheme(
             result, color_scheme)
+    if caret_color:
+        result = _with_caret_color(
+            result, caret_color)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -7708,6 +7832,76 @@ _COLOR_SCHEME_VALUES = {
     "only light", "only dark"}
 _COLOR_SCHEME_PREFIX = (
     "color-scheme:")
+# The only caret-color value a
+# run may carry: the colour the
+# book states for the text
+# cursor inside a passage — the
+# blinking insertion point in a
+# workbook answer field or a
+# form the book carries —
+# inline or by class, on a
+# container, a cell, or an
+# inline span, a nested passage
+# stating its own the same way.
+# ``caret-color`` inherits, so
+# the value rides the runs
+# inside the element stating it
+# until that element closes.
+# Only ``auto`` or one
+# allowlisted colour is read —
+# an allowlisted named colour,
+# ``currentcolor``, or a
+# ``#rgb`` / ``#rrggbb`` hex
+# value re-emitted as lowercase
+# ``#rrggbb``, the same bounded
+# subset the text and decoration
+# colours are read in (see
+# ``normalize_caret_color``) —
+# lowercase however the book
+# cased it, so nothing of the
+# book's CSS text itself reaches
+# the page. ``auto`` is the
+# initial value and rides as
+# stated, a stated ``initial``
+# stating that same ``auto``
+# again, so a passage stated
+# back to ``auto`` inside one
+# stated a colour keeps its own
+# showing. ``inherit`` and
+# ``unset`` state nothing (the
+# carried enclosing value is
+# kept, as the property
+# inherits), and a colour beside
+# another word, a colour twice,
+# ``transparent`` (a stated
+# cursor must not be made
+# invisible), ``revert``,
+# quoted or functional values
+# (``rgb()``, ``hsl()``,
+# ``var()``, ``url()``), alpha
+# hex forms, system colours,
+# and vendor-prefixed spellings
+# are not read: an unread value
+# states nothing, so the words
+# beside it still show with the
+# value already carried. No
+# shorthand is read as resetting
+# it. The value only colours
+# the text cursor in editable
+# fields the reader renders
+# inside the passage — no
+# colour is invented by the
+# reader beyond what the book
+# states, and the reader's own
+# fields outside the passage
+# are unaffected — so where
+# the passage holds no editable
+# field, and in a browser
+# without support for the
+# property, it changes nothing
+# shown (documented limit).
+_CARET_COLOR_PREFIX = (
+    "caret-color:")
 
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
@@ -9449,6 +9643,81 @@ def _color_scheme_value(
     unread value, which state
     nothing at all."""
     reduced = normalize_color_scheme(
+        value)
+    if reduced:
+        return reduced
+    if isinstance(value, str) and (
+            value.strip().lower()
+            in ("inherit", "unset")):
+        return "inherit"
+    return ""
+
+
+def normalize_caret_color(
+        value: object) -> str:
+    """One stated caret-color value
+    reduced to its canonical form
+    — ``auto`` (the initial value,
+    which a stated ``initial``
+    also states) or one
+    allowlisted colour, an
+    allowlisted named colour,
+    ``currentcolor``, or lowercase
+    ``#rrggbb``, the same bounded
+    subset the text and decoration
+    colours are read in — or ""
+    when it states nothing this
+    reader honours (``transparent``,
+    a colour beside another word,
+    a colour twice, and
+    ``inherit``/``unset``
+    included). The reader shares
+    this re-check before emitting
+    a value, so a hand-built run
+    can only ever produce an
+    allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    value = value.strip().lower()
+    if value in ("auto", "initial"):
+        return "auto"
+    if value in ("transparent", "inherit",
+                 "unset", "revert"):
+        return ""
+    return normalize_decoration_color(value)
+
+
+def _caret_color_value(
+        value: object) -> str:
+    """One stated ``caret-color``
+    declaration reduced for the
+    cascade:
+    ``normalize_caret_color`` for
+    a stated value (``initial``
+    stating ``auto`` again, so a
+    passage stated back to it
+    inside a container stated a
+    colour keeps its own
+    showing), the marker
+    ``inherit`` for a stated
+    ``inherit``/``unset`` — the
+    property inherits, so both
+    keep the enclosing value, and
+    the marker lets that stated
+    choice win the cascade over a
+    competing declaration it beats
+    while still stating no value
+    of its own — or "" for
+    ``revert``, ``transparent``, a
+    colour beside another word or
+    twice, quoted or functional
+    values (``rgb()``, ``hsl()``,
+    ``var()``, ``url()``), alpha
+    hex forms, system colours,
+    vendor-prefixed spellings, and
+    every other unread value,
+    which state nothing at all."""
+    reduced = normalize_caret_color(
         value)
     if reduced:
         return reduced
@@ -11944,6 +12213,61 @@ def _with_color_scheme(
         f"{_COLOR_SCHEME_PREFIX}{reduced}"}
 
 
+def _stated_caret_color(
+        emphasis: frozenset) -> str:
+    """The caret-color value an
+    emphasis set carries, or "".
+    Extraction states at most one;
+    a hand-built set carrying
+    several or an unusable value
+    keeps only the first usable
+    one in sorted order,
+    re-checked here so only an
+    allowlisted value can ride.
+    The initial ``auto`` rides as
+    stated, like every other
+    value."""
+    values = sorted(
+        value for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(
+            _CARET_COLOR_PREFIX)
+        for value in [
+            normalize_caret_color(
+                entry[len(
+                    _CARET_COLOR_PREFIX):])]
+        if value)
+    return values[0] if values else ""
+
+
+def _with_caret_color(
+        emphasis: frozenset, value: str) -> frozenset:
+    """``emphasis`` with its
+    caret-color value replaced
+    by a stated one ("" keeps the
+    carried value, until a nested
+    element states its own —
+    ``auto``, the initial value a
+    stated ``initial`` also
+    states, and an allowlisted
+    colour riding as stated, so a
+    passage stated back to
+    ``auto`` inside a container
+    stated a colour keeps its own
+    showing)."""
+    reduced = normalize_caret_color(
+        value)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _CARET_COLOR_PREFIX)))
+    return result | {
+        f"{_CARET_COLOR_PREFIX}{reduced}"}
+
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -12699,6 +13023,7 @@ class _CssAlignRule:
     ``print-color-adjust``,
     ``accent-color``,
     ``color-scheme``,
+    ``caret-color``,
     ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -12893,7 +13218,7 @@ def _parse_css_rules(text: str, order: int) -> list:
         # quotes, forced-color-adjust,
         # print-color-adjust,
         # accent-color, color-scheme,
-        # and direction
+        # caret-color, and direction
         # longhands
         # likewise:
         # their values are not single
@@ -12977,6 +13302,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                  _accent_color_value),
                 ("color-scheme",
                  _color_scheme_value),
+                ("caret-color",
+                 _caret_color_value),
                 ("direction",
                  _direction_value)):
             value, important = _decoration_declaration(
@@ -15349,6 +15676,47 @@ def _color_scheme(
     stated = _cascaded_decoration(
         style, "color-scheme",
         _color_scheme_value, rules, tag,
+        class_attr, element_id)
+    if stated == "inherit":
+        # A stated ``inherit``/``unset``
+        # keeps the carried enclosing
+        # value (the property
+        # inherits), so it states no
+        # value of its own here.
+        return ""
+    return stated
+
+
+def _caret_color(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``caret-color``, reduced to
+    ``auto`` or one allowlisted
+    colour or "" when it states
+    none this reader honours,
+    under the same cascade as
+    alignment. ``auto`` (and
+    ``initial``, the same value)
+    is stated, not absent: it is
+    the explicit reset, replacing
+    a value an enclosing element
+    stated, as ``caret-color``
+    inherits — the carried value
+    rides inside the element
+    stating it until that element
+    closes; ``inherit``/``unset``
+    state no value of their own,
+    so the carried enclosing
+    value is kept, and that stated
+    choice still wins the cascade
+    over a competing declaration
+    it beats."""
+    stated = _cascaded_decoration(
+        style, "caret-color",
+        _caret_color_value, rules, tag,
         class_attr, element_id)
     if stated == "inherit":
         # A stated ``inherit``/``unset``
@@ -18540,6 +18908,9 @@ def _inline_flow(
         color_scheme=_color_scheme(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        caret_color=_caret_color(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -18846,6 +19217,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             color_scheme=_color_scheme(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            caret_color=_caret_color(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -19146,6 +19520,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_color_scheme(
         emphasis, _color_scheme(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_caret_color(
+        emphasis, _caret_color(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -19512,6 +19890,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_color_scheme(
             current, _color_scheme(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_caret_color(
+            current, _caret_color(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -20136,6 +20518,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             color_scheme=_color_scheme(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            caret_color=_caret_color(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -22215,6 +22600,10 @@ class _TextHTMLParser(HTMLParser):
                     "colorscheme-"):
                 result = _with_color_scheme(
                     result, kind[12:])
+            elif kind.startswith(
+                    "caretcolor-"):
+                result = _with_caret_color(
+                    result, kind[11:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -22626,6 +23015,14 @@ class _TextHTMLParser(HTMLParser):
                 (tag,
                  "colorscheme-"
                  f"{color_scheme}"))
+        caret_color = _caret_color(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if caret_color:
+            self._emphasis_stack.append(
+                (tag,
+                 "caretcolor-"
+                 f"{caret_color}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),
