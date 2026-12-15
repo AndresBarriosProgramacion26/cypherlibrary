@@ -102,6 +102,7 @@ from .epub_text import (
     normalize_transform,
     normalize_mix_blend_mode,
     normalize_background_blend_mode,
+    normalize_isolation,
     normalize_outline,
     normalize_outline_offset,
     normalize_list_style_position,
@@ -273,7 +274,8 @@ body.text-extra-large{font-size:15pt}
 box-shadow:none!important;text-shadow:none!important;
 filter:none!important;transform:none!important;
 mix-blend-mode:normal!important;
-background-blend-mode:normal!important}
+background-blend-mode:normal!important;
+isolation:auto!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -3421,6 +3423,30 @@ def _background_blend_mode_declarations(
     return []
 
 
+def _isolation_declarations(block: object) -> list:
+    """The block's stated isolation as one fixed
+    style declaration: a blended note box keeps
+    the stacking group the book wrapped it in, so
+    its descendants blend only with each other
+    instead of with the reader's page. Extraction
+    already reduces the isolation to the one
+    canonical keyword (the nearest container's
+    isolation already stamped on the blocks inside
+    it); this re-checks it with the shared
+    normalizer so the declaration is uninjectable
+    by construction, whatever a hand-built block
+    carries, and a stated auto/reset rides as
+    nothing, leaving the words plain. The print
+    stylesheet's ``isolation:auto!important``
+    still wins over this declaration, so paper
+    stays ungrouped."""
+    stated = normalize_isolation(
+        getattr(block, "isolation", ""))
+    if stated:
+        return [f"isolation:{stated}"]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -3863,6 +3889,8 @@ def _align_attr(block: object) -> str:
         _mix_blend_mode_declarations(block))
     declarations.extend(
         _background_blend_mode_declarations(block))
+    declarations.extend(
+        _isolation_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -5333,6 +5361,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _background_blend_mode_declarations(
+                                block))
+                        declarations.extend(
+                            _isolation_declarations(
                                 block))
                         declarations.extend(
                             _outline_declarations(

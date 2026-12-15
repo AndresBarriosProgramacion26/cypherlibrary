@@ -2508,6 +2508,16 @@ says plainly which is which.
   value state nothing and fetch nothing, one invalid layer
   invalidating the whole declaration; printing resets it),
   and
+  ``isolation`` declarations reduced to the one canonical
+  keyword ``isolate`` (no ``url()``, ``var()``, or
+  ``calc()``; the reader re-validates the keyword with the
+  shared normalizer before emitting it, so a book cannot
+  make the reader fetch a group definition or smuggle a
+  declaration through an isolation token; a container's
+  isolation stamps each block inside it with the nearest
+  stated isolation winning whole, and ``none`` and any
+  other value state nothing and fetch nothing; printing
+  resets it), and
   ``display`` declarations reduced to hidden or shown (only
   ``none`` and the common one-word values are read, so a
   book cannot smuggle layout through it; hidden subtrees are

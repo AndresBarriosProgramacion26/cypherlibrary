@@ -2559,6 +2559,23 @@ that a work they care about has enough copies. Those are the product.
   invalidating the whole declaration; the blend only shows
   where the book also states layered backgrounds the reader
   carries, and printing stays unblended.
+  A stated ``isolation`` rides beside them: the one
+  canonical keyword ``isolate`` (the only visible stated
+  value, the stacking group a book wraps around a blended
+  note box so its descendants blend only with each other)
+  read inline and from stylesheets under the same cascade,
+  a container's isolation stamped on each block inside it
+  with the nearest stated isolation winning whole — the
+  isolation riding at block level as the blend modes do —
+  a stated ``auto``/``initial``/``unset`` resetting it away
+  and ``inherit`` taking the container's; ``none`` is not a
+  value of this property, so it states nothing, and
+  ``url()``, ``var()``, ``calc()``, any other value, and an
+  isolation on the page frame, an inline element, an image,
+  a table, or a cell state nothing either; the group only
+  shows where descendants blend or stack against each
+  other, so an isolation on a plain block changes nothing
+  visible, and printing stays ungrouped.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute
