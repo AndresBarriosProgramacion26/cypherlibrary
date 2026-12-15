@@ -1626,14 +1626,30 @@ class Node:
             self._save()
         return record
 
-    def add_record(self, record: CatalogRecord, save: bool = True) -> bool:
+    def add_record(self, record: CatalogRecord, save: bool = True,
+                   _preverified: bool = False) -> bool:
         """Accept a catalog record if its signature verifies, its
         curator is not on this shelf's blocklist, and no key statement
-        (revocation, or rotation dated before the record) refuses it."""
+        (revocation, or rotation dated before the record) refuses it.
+
+        An exact duplicate of a record already held -- every field,
+        signature included -- is not verified again: the copy held
+        here was verified when it was accepted, and re-checking the
+        same bytes on every sync made re-syncing a large catalog
+        cost two signature verifications per record already on the
+        shelf. A record that merely shares the held record's ID
+        (the ID does not cover the signature) is verified as usual.
+        ``_preverified`` is for the sync ingest path, which has just
+        verified this record itself; blocked/statement checks still
+        run here."""
         if self.trust_list.is_blocked(record.curator):
             return False
-        if not record.verify():
-            return False
+        if not _preverified:
+            if record.validate() and \
+                    self.records.get(record.record_id) == record:
+                return False  # exact duplicate: already held, verified
+            if not record.verify():
+                return False
         if not self._statement_accepts(record.curator, record.created_at):
             return False
         is_new = record.record_id not in self.records
@@ -1642,11 +1658,17 @@ class Node:
             self._save()
         return is_new
 
-    def add_collection(self, collection: Collection, save: bool = True) -> bool:
+    def add_collection(self, collection: Collection, save: bool = True,
+                       _preverified: bool = False) -> bool:
         if self.trust_list.is_blocked(collection.curator):
             return False
-        if not collection.verify():
-            return False
+        if not _preverified:
+            if collection.validate() and \
+                    self.collections.get(collection.collection_id) \
+                    == collection:
+                return False  # exact duplicate, as in add_record
+            if not collection.verify():
+                return False
         if not self._statement_accepts(collection.curator, collection.created_at):
             return False
         is_new = collection.collection_id not in self.collections
@@ -2352,10 +2374,16 @@ class Node:
                   "bytes_freed": 0}
         if not isinstance(statement, KeyStatement):
             return report
-        if not statement.verify() or not statement.is_timely(now):
+        if not statement.validate() or not statement.is_timely(now):
             return report
         held = self.key_statements.get(statement.curator)
         if not supersedes(statement, held):
+            # A replay or stale statement is refused either way, so
+            # refuse it before paying for signature verification:
+            # gossip re-offers the statements a shelf already holds
+            # on every sync.
+            return report
+        if not statement.verify():
             return report
         if held is None and len(self.key_statements) >= MAX_KNOWN_KEY_STATEMENTS:
             # From the curator indexes when present: at the cap,
@@ -2403,10 +2431,15 @@ class Node:
         cap (announcements are cheap to mint; storage is not)."""
         if not isinstance(announcement, PeerAnnouncement):
             return False
-        if not announcement.verify() or not announcement.is_fresh(now):
+        if not announcement.validate() or not announcement.is_fresh(now):
             return False
         held = self.peers.get(announcement.node_key)
         if held is not None and announcement.created_at <= held.created_at:
+            # Duplicate or stale replay: refused either way, so
+            # refuse before signature verification (see
+            # add_key_statement).
+            return False
+        if not announcement.verify():
             return False
         if held is None and len(self.peers) >= MAX_KNOWN_PEERS:
             return False
@@ -2453,10 +2486,14 @@ class Node:
         raises ``known_copies``."""
         if not isinstance(statement, HolderStatement):
             return False
-        if not statement.verify() or not statement.is_fresh(now):
+        if not statement.validate() or not statement.is_fresh(now):
             return False
         held = self.holder_statements.get(statement.node_key)
         if held is not None and statement.created_at <= held.created_at:
+            # Duplicate or stale replay: refused before signature
+            # verification (see add_key_statement).
+            return False
+        if not statement.verify():
             return False
         if held is None and len(self.holder_statements) >= MAX_KNOWN_HOLDER_STATEMENTS:
             # Expired statements must not hold their slots forever.
@@ -3128,7 +3165,8 @@ class Node:
                 continue
             if not admit(collection.curator):
                 continue
-            if self.add_collection(collection, save=False):
+            if self.add_collection(collection, save=False,
+                                   _preverified=True):
                 report["collections"] += 1
         wanted: dict[str, list[CatalogRecord]] = {}
         # Collections from this sync are in; resolve the policy's
@@ -3143,7 +3181,15 @@ class Node:
                 # still can.
                 report["rejected"] += 1
                 continue
-            if not record.verify():
+            # An exact duplicate of a held record was verified when
+            # first accepted; verifying it again on every sync (and
+            # again inside add_record) made a re-sync of a large
+            # catalog cost two verifications per record already
+            # here. It still counts as wanted below, so a pending
+            # work can complete from this sync's chunks.
+            exact_duplicate = record.validate() and \
+                self.records.get(record.record_id) == record
+            if not exact_duplicate and not record.verify():
                 report["rejected"] += 1
                 continue
             if not self._statement_accepts(record.curator, record.created_at):
@@ -3158,7 +3204,7 @@ class Node:
                 # fetching or pinning either. Another curator's
                 # admitted record for the same work still can.
                 continue
-            if self.add_record(record, save=False):
+            if self.add_record(record, save=False, _preverified=True):
                 report["records"] += 1
             if self._accepts(record, selected_works, pledged_works):
                 wanted.setdefault(record.work_id, []).append(record)

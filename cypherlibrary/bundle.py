@@ -158,8 +158,9 @@ def import_bundle(node: "Node", data: bytes, *, now: int | None = None) -> dict:
             report["rejected"] += 1
             continue
         held = node.key_statement_for(statement.curator)
-        if held is not None and held.statement_id == statement.statement_id \
-                and statement.verify():
+        if held is not None and held == statement:
+            # Exact duplicate (signature included): verified when
+            # first accepted, not verified again on re-import.
             report["duplicates"] += 1
         elif node.add_key_statement(statement, now=now, save=False)["accepted"]:
             report["key_statements"] += 1
@@ -177,8 +178,16 @@ def import_bundle(node: "Node", data: bytes, *, now: int | None = None) -> dict:
         except TypeError:
             report["rejected"] += 1
             continue
-        if not record.verify() or node.trust_list.is_blocked(record.curator) \
+        if not record.validate() \
+                or node.trust_list.is_blocked(record.curator) \
                 or not node._statement_accepts(record.curator, record.created_at):
+            report["rejected"] += 1
+        elif node.records.get(record.record_id) == record:
+            # Exact duplicate: no second verification (see
+            # Node.add_record). A same-ID record with a different
+            # signature falls through to verification below.
+            report["duplicates"] += 1
+        elif not record.verify():
             report["rejected"] += 1
         elif record.record_id in node.records:
             report["duplicates"] += 1
@@ -195,11 +204,15 @@ def import_bundle(node: "Node", data: bytes, *, now: int | None = None) -> dict:
         except TypeError:
             report["rejected"] += 1
             continue
-        if not collection.verify() or node.trust_list.is_blocked(
+        if not collection.validate() or node.trust_list.is_blocked(
             collection.curator
         ) or not node._statement_accepts(
             collection.curator, collection.created_at
         ):
+            report["rejected"] += 1
+        elif node.collections.get(collection.collection_id) == collection:
+            report["duplicates"] += 1
+        elif not collection.verify():
             report["rejected"] += 1
         elif collection.collection_id in node.collections:
             report["duplicates"] += 1
@@ -253,7 +266,10 @@ def import_bundle(node: "Node", data: bytes, *, now: int | None = None) -> dict:
             continue
         held = node.peers.get(announcement.node_key) \
             if isinstance(announcement.node_key, str) else None
-        if held is not None and announcement.created_at == held.created_at \
+        if held is not None and held == announcement:
+            report["duplicates"] += 1
+        elif held is not None \
+                and announcement.created_at == held.created_at \
                 and announcement.verify():
             report["duplicates"] += 1
         elif node.add_peer_announcement(announcement, now=now, save=False):
@@ -276,7 +292,10 @@ def import_bundle(node: "Node", data: bytes, *, now: int | None = None) -> dict:
             continue
         held = node.holder_statements.get(statement.node_key) \
             if isinstance(statement.node_key, str) else None
-        if held is not None and statement.created_at == held.created_at \
+        if held is not None and held == statement:
+            report["duplicates"] += 1
+        elif held is not None \
+                and statement.created_at == held.created_at \
                 and statement.verify():
             report["duplicates"] += 1
         elif node.add_holder_statement(statement, now=now, save=False):

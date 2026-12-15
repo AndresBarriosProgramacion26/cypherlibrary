@@ -162,7 +162,17 @@ says plainly which is which.
   works may still proceed, and successive syncs fetch the next
   slice. A single work larger than the budget waits for the
   operator to raise it; the cumulative bound remains the disk
-  budget (`--max-storage-mb`).
+  budget (`--max-storage-mb`). Re-offering material a shelf
+  already holds is not a way around any of this or a CPU drain of
+  its own: exact duplicates of held signed records, collections,
+  key statements, peer announcements, and holder statements are
+  recognised without re-verifying their signatures (the held copy
+  was verified when first accepted; a same-ID record with a
+  different signature is still verified and rejected), stale
+  replays are refused before verification, and new material is
+  verified once per sync, not twice. Forged *new* material still
+  costs one verification each, bounded by the per-sync ingest
+  caps.
 - **Collection rollback and fork.** Updates are signed versions in
   a series; the highest version a shelf has seen is current, so a
   peer replaying an old version cannot roll a followed list back,

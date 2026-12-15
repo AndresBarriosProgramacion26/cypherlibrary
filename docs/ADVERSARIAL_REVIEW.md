@@ -1044,3 +1044,30 @@ independent review itself; v1.0 is complete software).
   is not tracked (nothing does that -- they are replaced, not
   edited), and whole-catalog operations (search, health) remain
   linear in catalog size by design.
+
+- **Already-held signed material was re-verified on every sync
+  (duplicate-verify hardening, 2026-12-14).** Every sync re-offers
+  the peer's whole catalog, and ingest verified each record twice
+  -- once in the sync loop and again inside `add_record` --
+  including records the shelf already held; collections, key
+  statements, peer announcements, and holder statements were
+  likewise re-verified on replay, and bundle re-import verified
+  every duplicate. Reproduced: re-syncing 50 already-held records
+  cost 100 signature verifications (~4.3 s under the pure-Python
+  fallback at ~28 ms per verification), so re-syncing a
+  100,000-record catalog was hours of CPU for zero new material,
+  payable again on every round a hostile peer chose to offer it.
+  Fix: an exact duplicate -- every field, signature included --
+  of material already held is recognised without verification
+  (the held copy was verified when first accepted), stale replays
+  of statements/announcements are refused before verification
+  since they are refused either way, and sync ingest passes its
+  own verification to `add_record`/`add_collection` so new
+  material is verified exactly once. A same-ID record with a
+  different signature is not a duplicate: it is verified and
+  rejected, and the held record is untouched. Tests count
+  verifications (`tests/test_duplicate_verify_hardening.py`).
+  Remaining: forged *new* material still costs one verification
+  each, bounded by the per-sync ingest caps; loading a shelf from
+  disk still verifies its catalog, since the disk copy is not
+  trusted the way an in-memory accepted copy is.
