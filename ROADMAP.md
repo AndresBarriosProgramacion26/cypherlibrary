@@ -2329,14 +2329,22 @@ that a work they care about has enough copies. Those are the product.
   `--max-new-curators-per-sync` /
   `--max-new-curator-items-per-sync`, 0 = known curators only,
   -1 = no limit); known curators (held material, pinning policy,
-  follow/pledge, named successor) are never budgeted, duplicates
-  and forgeries consume nothing, and excess is deferred — counted
-  in the sync report, not stored, never fetched — so a starter
-  commons still bootstraps in one round and a larger catalog over
-  the next syncs. Honest limit: a first-contact rate limit, not a
-  cumulative cap or ban; re-syncing blindly admits the flood in
-  slices, and bundle import (an explicit operator act) is not
-  budgeted. Local peer reputation done (2026-12-12): per-address
+  follow/pledge, named successor) are exempt from that budget,
+  duplicates and forgeries consume nothing, and excess is
+  deferred — counted in the sync report, not stored, never
+  fetched — so a starter commons still bootstraps in one round
+  and a larger catalog over the next syncs. Per-curator item
+  budget done (2026-12-14): every curator key, known or not, may
+  add at most 10,000 newly accepted records/collections combined
+  per sync (CLI `--max-items-per-curator-per-sync`, 0 = no new
+  items from any curator, -1 = no limit), closing the hole where
+  one known or once-admitted key could add up to the
+  100,000-record per-sync cap in a single round; excess defers
+  the same way, counted once across both budgets
+  (`deferred_curator_items` / `deferred_curators`). Honest limit:
+  per-sync rate limits, not cumulative caps or bans; re-syncing
+  blindly admits the flood in slices, and bundle import (an
+  explicit operator act) is not budgeted. Local peer reputation done (2026-12-12): per-address
   catalog/chunk outcomes this shelf itself observed
   (`reputation.json`, derived state) order `sync-known` (better
   peers first, each at its best-known address) and chunk

@@ -3,9 +3,11 @@
 Blocking is per-key and local, so it cannot help against a peer
 minting unlimited fresh curator keys and offering up to 100,000
 records in one sync. These tests pin down the budget: known
-curators are never budgeted, duplicates and forgeries consume
-nothing, excess is deferred (counted in the report, not stored,
-never fetched) rather than rejected, and a legitimate large
+curators are exempt from it (the per-curator budget in
+test_curator_item_budget.py still caps every key), duplicates and
+forgeries consume nothing, excess is deferred (counted in the
+report, not stored, never fetched) rather than rejected, and a
+legitimate large
 catalog still bootstraps — the next sync admits the next slice,
 because what was accepted made its curators known.
 """

@@ -63,6 +63,7 @@ from .keystatements import (
 )
 from .metadata import MetadataError, extract_epub_metadata, extract_pdf_metadata
 from .node import (
+    DEFAULT_MAX_ITEMS_PER_CURATOR_PER_SYNC,
     DEFAULT_MAX_NEW_CURATOR_ITEMS_PER_SYNC,
     DEFAULT_MAX_NEW_CURATORS_PER_SYNC,
     Node,
@@ -294,6 +295,16 @@ def _print_deferred_hint(report: dict) -> None:
             "--max-new-curators-per-sync / "
             "--max-new-curator-items-per-sync, or block keys you "
             "do not want with 'trust block'.")
+    deferred = report.get("deferred_curator_items", 0)
+    if deferred:
+        print(
+            f"{deferred} record(s)/collection(s) were deferred by "
+            "the per-curator budget: one curator key may add only "
+            "so many new items in a single sync, known or not "
+            "(not stored, not fetched). Sync again to admit the "
+            "next slice of a catalog you trust, raise "
+            "--max-items-per-curator-per-sync, or block a curator "
+            "you do not want with 'trust block'.")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -312,8 +323,10 @@ def main(argv: list[str] | None = None) -> int:
         help="fresh-key flood budget: most curator keys this shelf "
         "has never seen that one sync may admit (default 256; "
         "0 = known curators only; -1 = no limit). Known curators "
-        "are never budgeted; excess is deferred and counted in "
-        "the sync report, and a later sync can still bring it",
+        "are exempt from this budget (the per-curator budget "
+        "below still applies to them); excess is deferred and "
+        "counted in the sync report, and a later sync can still "
+        "bring it",
     )
     parser.add_argument(
         "--max-new-curator-items-per-sync", type=int, default=None,
@@ -321,6 +334,16 @@ def main(argv: list[str] | None = None) -> int:
         help="fresh-key flood budget: most newly accepted records "
         "and collections from never-seen curator keys that one "
         "sync may admit (default 10000; 0 = none; -1 = no limit)",
+    )
+    parser.add_argument(
+        "--max-items-per-curator-per-sync", type=int, default=None,
+        metavar="N",
+        help="per-curator budget: most newly accepted records and "
+        "collections any one curator key, known or not, may add "
+        "in one sync (default 10000; 0 = no new items from any "
+        "curator; -1 = no limit). Excess is deferred and counted "
+        "in the sync report, so a larger catalog continues over "
+        "successive syncs",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -1087,6 +1110,8 @@ def main(argv: list[str] | None = None) -> int:
         ("--max-new-curators-per-sync", args.max_new_curators_per_sync),
         ("--max-new-curator-items-per-sync",
          args.max_new_curator_items_per_sync),
+        ("--max-items-per-curator-per-sync",
+         args.max_items_per_curator_per_sync),
     ):
         if value is not None and value < -1:
             print(f"{flag} must be 0 or more, or -1 for no limit",
@@ -1326,6 +1351,9 @@ def main(argv: list[str] | None = None) -> int:
             max_new_curator_items_per_sync=_budget(
                 args.max_new_curator_items_per_sync,
                 DEFAULT_MAX_NEW_CURATOR_ITEMS_PER_SYNC),
+            max_items_per_curator_per_sync=_budget(
+                args.max_items_per_curator_per_sync,
+                DEFAULT_MAX_ITEMS_PER_CURATOR_PER_SYNC),
         )
     except ValueError as error:
         print(str(error), file=sys.stderr)

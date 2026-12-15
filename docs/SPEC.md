@@ -2879,19 +2879,36 @@ names their key, a followed or pledged follow ID names it, or a
 known curator's key statement names it as successor; the known set
 is snapshotted when the sync's ingest begins (after its key
 statements land), so a key admitted mid-sync stays new for that
-sync. Known curators are never budgeted, and duplicates and
-forgeries consume no budget. Excess material is deferred, not
-rejected: counted in the sync report
-(`new_curators`, `deferred_new_curator_items`,
-`deferred_new_curators`), not stored, and never wanted for
-fetching or pinning. The defaults fit a starter commons in one
-round — a fresh shelf sees every curator as new — and a larger
-catalog continues on the next sync, because admitted curators
-become known. It is a first-contact rate limit, not a cumulative
-cap: re-syncing admits more, by design, and the report is where
-the operator decides to block keys, pin by curator, or lower the
-budget instead. Catalog-bundle import is not budgeted; importing
-a file is an explicit operator act.
+sync. Known curators are exempt from that budget, and duplicates
+and forgeries consume no budget. The fresh-key budget alone would
+still let one known (or once-admitted) curator add up to the
+100,000-record per-sync cap in a single round, so a second,
+per-curator budget applies to every curator key, known or not:
+per sync, each key may add at most 10,000 newly accepted records
+and collections combined (`--max-items-per-curator-per-sync`;
+0 admits no new item from any curator — already-held material
+still completes fetching — and -1 disables it). The default
+matches the fresh-key item budget, so no single key moves the
+catalog by more in one round than all never-seen keys together
+may. There is no exemption for policy-named or pledged curators:
+deferral is not refusal, and a larger legitimate catalog simply
+continues in slices over successive syncs. Both budgets are
+checked before either is consumed, so an item one budget defers
+spends neither, and it is counted once — under
+`deferred_new_curator_items` when the fresh-key budget defers it,
+else under `deferred_curator_items`, with `deferred_new_curators`
+/ `deferred_curators` the distinct keys behind each; the two item
+counts sum to the total deferred. Excess material is deferred,
+not rejected: counted in the sync report (`new_curators` and the
+deferral fields above; `sync-known` aggregates the item counts
+across peers), not stored, and never wanted for fetching or
+pinning. The defaults fit a starter commons in one round — a
+fresh shelf sees every curator as new — and a larger catalog
+continues over the next syncs. These are per-sync rate limits,
+not cumulative caps or bans: re-syncing admits more, by design,
+and the report is where the operator decides to block keys, pin
+by curator, or lower a budget instead. Catalog-bundle import is
+not budgeted; importing a file is an explicit operator act.
 
 ## 14. Serving rate limits (local protection, not protocol)
 

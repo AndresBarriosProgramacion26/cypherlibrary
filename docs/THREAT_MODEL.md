@@ -127,15 +127,22 @@ says plainly which is which.
   (`--max-new-curators-per-sync` /
   `--max-new-curator-items-per-sync`; 0 = known curators only,
   -1 = no limit), with known curators — held material, policy,
-  follow/pledge, named successor — never budgeted. Excess is
+  follow/pledge, named successor — exempt from that budget. A
+  known or once-admitted curator is still not uncapped: every
+  curator key, known or not, may add at most 10,000 newly
+  accepted records/collections in one sync
+  (`--max-items-per-curator-per-sync`; 0 = no new items from any
+  curator, -1 = no limit), so one leaked, rogue, or
+  first-slice-admitted key cannot dump 100,000 records on a shelf
+  in a single round either. Excess from either budget is
   deferred and counted in the sync report, not stored and never
-  fetched, so one hostile peer cannot dump 100,000 fresh-key
-  records on a shelf in a single round, while a fresh shelf can
-  still bootstrap a starter commons in one sync and a larger
-  catalog over the next ones. But it is a rate limit, not a ban:
-  keys admitted in one sync are known in the next, so re-syncing
-  blindly takes the flood in slices — read the deferral counts
-  and block, pin by curator, or lower the budget first.
+  fetched, while a fresh shelf can still bootstrap a starter
+  commons in one sync and a larger catalog over the next ones.
+  But these are per-sync rate limits, not bans or cumulative
+  caps: re-syncing blindly takes the flood in slices — read the
+  deferral counts and block, pin by curator, or lower a budget
+  first. Catalog-bundle import remains unbudgeted; importing a
+  file is an explicit operator act.
 - **Collection rollback and fork.** Updates are signed versions in
   a series; the highest version a shelf has seen is current, so a
   peer replaying an old version cannot roll a followed list back,

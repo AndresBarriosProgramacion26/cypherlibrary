@@ -114,6 +114,27 @@ MAX_COLLECTIONS_PER_SYNC = 10_000
 # None = no budget).
 DEFAULT_MAX_NEW_CURATORS_PER_SYNC = 256
 DEFAULT_MAX_NEW_CURATOR_ITEMS_PER_SYNC = 10_000
+# Per-curator item budget: the fresh-key budget alone leaves every
+# curator uncapped once known (or once admitted), so one key —
+# a spammer who got a first slice in, a leaked key, a curator gone
+# rogue — could still add up to MAX_RECORDS_PER_SYNC new records in
+# a single sync and have them all stored and pinned. Per sync, each
+# curator key may therefore add at most this many newly accepted
+# records+collections combined, known or not; there is no exemption
+# for policy-named or pledged curators either, because deferral is
+# not refusal — a legitimate catalog larger than the budget simply
+# continues in slices over successive syncs, each slice visible in
+# the report. The default matches the fresh-key item budget: no
+# single key can move this shelf's catalog by more in one round
+# than all never-seen keys together may, and 10,000 new items from
+# one curator in one sync is already a very large catalog update.
+# Duplicates, forgeries, and blocked/revoked material consume
+# nothing. Same honest limit as the fresh-key budget: a per-sync
+# rate limit, not a cumulative cap or a ban — blind re-syncing
+# admits the flood in slices, so the deferral counts are the
+# operator's decision point (0 = no new items from any curator
+# this sync, a catalog-intake freeze; None = no budget).
+DEFAULT_MAX_ITEMS_PER_CURATOR_PER_SYNC = 10_000
 MAX_PEERS_PER_SYNC = 1_000
 MAX_KNOWN_PEERS = 1_000
 # Holder statements are cheap to mint for fresh keys and each lists
@@ -769,10 +790,25 @@ class Node:
     ``max_new_curator_items_per_sync``: the fresh-key flood budget
     (see ``DEFAULT_MAX_NEW_CURATORS_PER_SYNC``). Per sync, newly
     accepted records/collections from curator keys this shelf has
-    never seen are capped; known curators are never budgeted and
-    excess is deferred — counted in the sync report, not stored —
-    so a later sync can still bring it. ``0`` admits no new curator
-    at all; ``None`` disables that half of the budget.
+    never seen are capped; known curators are exempt from this
+    budget and excess is deferred — counted in the sync report,
+    not stored — so a later sync can still bring it. ``0`` admits
+    no new curator at all; ``None`` disables that half of the
+    budget.
+    ``max_items_per_curator_per_sync``: the per-curator item budget
+    (see ``DEFAULT_MAX_ITEMS_PER_CURATOR_PER_SYNC``). Per sync, each
+    curator key — known, policy-named, pledged, or fresh — may add
+    at most this many newly accepted records/collections combined;
+    excess is deferred the same way, so a larger legitimate catalog
+    continues over successive syncs. ``0`` admits no new item from
+    any curator (already-held material still completes fetching);
+    ``None`` disables the budget. Both budgets apply together: an
+    item either budget defers consumes neither, and is counted
+    once in the report — under ``deferred_new_curator_items`` when
+    the fresh-key budget defers it, else under
+    ``deferred_curator_items`` — so the two counts sum to the total
+    deferred, with ``deferred_new_curators`` / ``deferred_curators``
+    the distinct keys behind each.
 
     The node also keeps the operator's preservation pledges
     (pledges.py), persisted as ``pledges.json``: an active pledge to
@@ -802,11 +838,15 @@ class Node:
             DEFAULT_MAX_NEW_CURATORS_PER_SYNC),
         max_new_curator_items_per_sync: int | None = (
             DEFAULT_MAX_NEW_CURATOR_ITEMS_PER_SYNC),
+        max_items_per_curator_per_sync: int | None = (
+            DEFAULT_MAX_ITEMS_PER_CURATOR_PER_SYNC),
     ) -> None:
         for label, budget in (
             ("max_new_curators_per_sync", max_new_curators_per_sync),
             ("max_new_curator_items_per_sync",
              max_new_curator_items_per_sync),
+            ("max_items_per_curator_per_sync",
+             max_items_per_curator_per_sync),
         ):
             if budget is not None and (
                 not isinstance(budget, int)
@@ -825,6 +865,8 @@ class Node:
         self.max_new_curators_per_sync = max_new_curators_per_sync
         self.max_new_curator_items_per_sync = (
             max_new_curator_items_per_sync)
+        self.max_items_per_curator_per_sync = (
+            max_items_per_curator_per_sync)
         self.records: dict[str, CatalogRecord] = _RecordsByWork()
         self.collections: dict[str, Collection] = {}
         self.manifests: dict[str, Manifest] = {}
@@ -2234,7 +2276,8 @@ class Node:
         report = {"peers_tried": 0, "peers_synced": 0, "peers_failed": 0,
                   "peers_skipped_private": 0, "peers_skipped_backoff": 0,
                   "records": 0, "works": 0,
-                  "deferred_new_curator_items": 0}
+                  "deferred_new_curator_items": 0,
+                  "deferred_curator_items": 0}
         now = int(time.time())
         candidates = []
         for peer in self.known_peers():
@@ -2271,8 +2314,13 @@ class Node:
             report["peers_synced"] += 1
             report["records"] += result["records"]
             report["works"] += result["works"]
+            # Item deferrals sum across peers; the distinct-key
+            # counts do not (one curator deferred by two peers is
+            # still one curator), so only items aggregate here.
             report["deferred_new_curator_items"] += result.get(
                 "deferred_new_curator_items", 0)
+            report["deferred_curator_items"] += result.get(
+                "deferred_curator_items", 0)
         return report
 
     # -- reading ---------------------------------------------------------
@@ -2687,7 +2735,9 @@ class Node:
                   "chunks": 0, "pending": 0, "rejected": 0, "skipped": 0,
                   "key_statements": 0, "new_curators": 0,
                   "deferred_new_curator_items": 0,
-                  "deferred_new_curators": 0}
+                  "deferred_new_curators": 0,
+                  "deferred_curator_items": 0,
+                  "deferred_curators": 0}
         # Key statements first: a sync carrying both a revocation and
         # the revoked key's records must refuse the records, not
         # ingest them and purge a moment later (the purge would also
@@ -2695,42 +2745,65 @@ class Node:
         for statement in list(key_statements)[:MAX_KEY_STATEMENTS_PER_SYNC]:
             if self.add_key_statement(statement, save=False)["accepted"]:
                 report["key_statements"] += 1
-        # Fresh-key flood budget (see the DEFAULT_MAX_NEW_CURATOR_*
-        # constants). The known set is snapshotted after key
-        # statements land — a revocation purging a curator's
-        # material must not leave them "known", and a rotation's
-        # successor named in this same sync is not a stranger.
-        # ``admit`` is asked only about material that verified and
-        # is not already held, so forged or duplicate items consume
-        # no budget; a refusal defers the item (counted, not stored,
-        # never wanted for fetching) rather than rejecting it — a
-        # later sync, once earlier slices made their curators known,
-        # can still bring it.
+        # Sync budgets (see the DEFAULT_MAX_NEW_CURATOR_* and
+        # DEFAULT_MAX_ITEMS_PER_CURATOR_PER_SYNC constants): the
+        # fresh-key flood budget caps never-seen curators in
+        # aggregate, and the per-curator budget caps every single
+        # curator key — known or not — so one key cannot add a
+        # whole catalog in one round. The known set is snapshotted
+        # after key statements land — a revocation purging a
+        # curator's material must not leave them "known", and a
+        # rotation's successor named in this same sync is not a
+        # stranger. ``admit`` is asked only about material that
+        # verified and is not already held, so forged, blocked, or
+        # duplicate items consume no budget; a refusal defers the
+        # item (counted, not stored, never wanted for fetching)
+        # rather than rejecting it — a later sync can still bring
+        # the next slice. Both budgets are checked before either is
+        # consumed, so an item one budget defers never spends the
+        # other; and it is counted once, under the fresh-key fields
+        # when that budget defers it (its long-standing meaning),
+        # else under the per-curator fields — the two item counts
+        # sum to the total deferred, never double-counting.
         known_curators = self._known_curators()
         admitted_new: set[str] = set()
         deferred_keys: set[str] = set()
+        deferred_curator_keys: set[str] = set()
+        curator_items: dict[str, int] = {}
         new_items = 0
 
         def admit(curator: str) -> bool:
             nonlocal new_items
             key = curator.lower()
-            if key in known_curators:
-                return True
-            if (
-                self.max_new_curator_items_per_sync is not None
-                and new_items >= self.max_new_curator_items_per_sync
-            ) or (
-                key not in admitted_new
-                and self.max_new_curators_per_sync is not None
-                and len(admitted_new) >= self.max_new_curators_per_sync
+            fresh = key not in known_curators
+            if fresh and (
+                (
+                    self.max_new_curator_items_per_sync is not None
+                    and new_items >= self.max_new_curator_items_per_sync
+                ) or (
+                    key not in admitted_new
+                    and self.max_new_curators_per_sync is not None
+                    and len(admitted_new)
+                    >= self.max_new_curators_per_sync
+                )
             ):
                 report["deferred_new_curator_items"] += 1
                 deferred_keys.add(key)
                 return False
-            if key not in admitted_new:
-                admitted_new.add(key)
-                report["new_curators"] += 1
-            new_items += 1
+            if (
+                self.max_items_per_curator_per_sync is not None
+                and curator_items.get(key, 0)
+                >= self.max_items_per_curator_per_sync
+            ):
+                report["deferred_curator_items"] += 1
+                deferred_curator_keys.add(key)
+                return False
+            if fresh:
+                if key not in admitted_new:
+                    admitted_new.add(key)
+                    report["new_curators"] += 1
+                new_items += 1
+            curator_items[key] = curator_items.get(key, 0) + 1
             return True
 
         for collection in list(collections)[:MAX_COLLECTIONS_PER_SYNC]:
@@ -2769,7 +2842,7 @@ class Node:
                 continue
             if record.record_id not in self.records \
                     and not admit(record.curator):
-                # Deferred by the fresh-key budget: not stored and
+                # Deferred by a sync budget: not stored and
                 # never wanted, so a deferred record cannot drive
                 # fetching or pinning either. Another curator's
                 # admitted record for the same work still can.
@@ -2779,6 +2852,7 @@ class Node:
             if self._accepts(record, selected_works, pledged_works):
                 wanted.setdefault(record.work_id, []).append(record)
         report["deferred_new_curators"] = len(deferred_keys)
+        report["deferred_curators"] = len(deferred_curator_keys)
         stored_bytes = sum(len(c) for c in self.chunks.values())
         # Reference counts for the pending cap and pruning, built
         # once here and followed through every change below: asking

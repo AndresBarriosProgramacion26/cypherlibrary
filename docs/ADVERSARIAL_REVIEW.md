@@ -69,22 +69,35 @@ independent review itself; v1.0 is complete software).
   `--max-new-curator-items-per-sync`, 0 = known curators only,
   -1 = no limit). Known curators — material held, named in the
   pinning policy, followed/pledged by follow ID, or named successor
-  of a known curator — are never budgeted, and duplicates/forgeries
-  consume nothing. Excess is deferred, not rejected: counted in
-  the sync report (`deferred_new_curator_items`,
-  `deferred_new_curators`, `new_curators`), not stored, and never
-  wanted for fetching, so a deferred record cannot drive pinning.
-  The defaults are sized for bootstrap — a fresh shelf syncing a
-  real starter commons sees every curator as new, and a commons
-  fits in one round; a larger catalog continues on the next sync
-  because admitted curators become known. Honest limit: this is a
-  first-contact rate limit, not a cumulative cap or a ban. A second
-  sync admits the remainder of keys admitted in the first (they are
-  known now) plus a fresh slice of new keys, so an operator who
-  re-syncs blindly still takes the flood in slices; the report is
-  the decision point — block keys, pin by curator, or set the
-  budget to 0 first. Bundle import is not budgeted: importing a
-  file is an explicit operator act, unlike answering a peer.
+  of a known curator — are exempt from that budget, and
+  duplicates/forgeries consume nothing. Per-curator item budget
+  added (2026-12-14, `tests/test_curator_item_budget.py`): the
+  fresh-key budget left every known or once-admitted curator
+  uncapped up to the 100,000-record per-sync cap, so now each
+  curator key, known or not, may add at most 10,000 newly accepted
+  records/collections combined per sync
+  (`--max-items-per-curator-per-sync`, 0 = no new items from any
+  curator, -1 = no limit; no exemption for policy-named or pledged
+  curators, because deferral is not refusal). Both budgets are
+  checked before either is consumed, and a deferred item is
+  counted once — fresh-key fields when that budget defers it, else
+  `deferred_curator_items` / `deferred_curators` — so the counts
+  sum to the total deferred. Excess is deferred, not rejected:
+  counted in the sync report (`deferred_new_curator_items`,
+  `deferred_new_curators`, `new_curators`,
+  `deferred_curator_items`, `deferred_curators`), not stored, and
+  never wanted for fetching, so a deferred record cannot drive
+  pinning. The defaults are sized for bootstrap — a fresh shelf
+  syncing a real starter commons sees every curator as new, and a
+  commons fits in one round; a larger catalog continues over the
+  next syncs in slices. Honest limit: these are per-sync rate
+  limits, not cumulative caps or bans. A second sync admits the
+  next slice from every curator plus a fresh slice of new keys,
+  so an operator who re-syncs blindly still takes the flood in
+  slices; the report is the decision point — block keys, pin by
+  curator, or set a budget to 0 first. Bundle import is not
+  budgeted: importing a file is an explicit operator act, unlike
+  answering a peer.
 - **Chunk withholding / replication health.** Fetching is now
   resumable and multi-peer (2026-12-12, `tests/test_fetch.py`): one
   peer withholding a chunk no longer blocks a work other peers can

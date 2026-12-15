@@ -602,14 +602,21 @@ will keep saying *incomplete* until it does.
   (`--max-new-curators-per-sync` /
   `--max-new-curator-items-per-sync` before the command; 0 = known
   curators only, -1 = no limit). Curators you already hold
-  material from, name in the policy, or follow/pledge are never
-  budgeted. Excess is deferred and counted in the sync report
-  (`deferred_new_curator_items`) — not stored, not fetched. If a
-  sync defers material you expected (a large catalog you trust),
-  sync again to admit the next slice or raise the budget; if it
-  defers material you did not expect, do not just re-sync — keys
-  admitted once are known next time, so block or lower the budget
-  first.
+  material from, name in the policy, or follow/pledge are exempt
+  from that budget, but no curator is uncapped: every key, known
+  or not, may add at most 10,000 newly accepted
+  records/collections in one sync
+  (`--max-items-per-curator-per-sync`; 0 = no new items from any
+  curator, -1 = no limit), so one known key cannot dump a whole
+  catalog on your shelf in a single round. Excess from either
+  budget is deferred and counted in the sync report
+  (`deferred_new_curator_items`, `deferred_curator_items`) — not
+  stored, not fetched. If a sync defers material you expected (a
+  large catalog you trust), sync again to admit the next slice or
+  raise the budget; if it defers material you did not expect, do
+  not just re-sync — each sync admits another slice, so block or
+  lower the budget first. Importing a catalog bundle is not
+  budgeted: that is your explicit act, not a peer answering.
 - `sync-known` orders peers by local reputation: what this shelf
   itself observed at each address (catalog ok/failed, verified
   and corrupt chunks). Better peers are dialed first, each peer
