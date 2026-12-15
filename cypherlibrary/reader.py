@@ -3455,9 +3455,12 @@ def _overflow_declarations(block: object) -> list:
     scrolling panel keeps the bounds the book gave
     it instead of spilling into the reader's plain
     column. Extraction already reduces the
-    overflow to the canonical keyword or pair (the
-    nearest container's overflow already stamped
-    on the blocks inside it); this re-checks it
+    overflow — the shorthand and its
+    ``overflow-x``/``overflow-y`` longhands
+    resolved axis by axis — to the canonical
+    keyword or pair (the nearest container's
+    overflow already stamped on the blocks inside
+    it); this re-checks it
     with the shared normalizer so the declaration
     is uninjectable by construction, whatever a
     hand-built block carries, and a stated

@@ -2518,16 +2518,19 @@ says plainly which is which.
   stated isolation winning whole, and ``none`` and any
   other value state nothing and fetch nothing; printing
   resets it), and
-  ``overflow`` declarations reduced to one canonical
-  keyword, or two — the horizontal and vertical keywords
-  (no ``url()``, ``var()``, or ``calc()``; the reader
+  ``overflow`` declarations and their
+  ``overflow-x``/``overflow-y`` longhands reduced to one
+  canonical keyword, or two — the horizontal and vertical
+  keywords, the shorthand and the longhands cascading as
+  one property family, each axis on its own (no ``url()``,
+  ``var()``, or ``calc()``; the reader
   re-validates the keywords with the shared normalizer
   before emitting them, so a book cannot make the reader
   fetch an overflow definition or smuggle a declaration
   through an overflow token; a container's overflow
   stamps each block inside it with the nearest stated
   overflow winning whole, and ``none``, more than two
-  keywords, the ``overflow-x``/``overflow-y`` longhands,
+  keywords in the shorthand, more than one in a longhand,
   and any other value state nothing and fetch nothing; a
   stated ``hidden`` or ``clip`` can hide text visually
   where the box bounds it, but the words stay in the page

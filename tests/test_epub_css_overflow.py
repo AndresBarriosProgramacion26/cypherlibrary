@@ -17,7 +17,8 @@ not a value of this property in CSS, so a stated
 part in the cascade, and ``url()``, ``var()``,
 ``calc()``, more than two keywords, and any other
 value likewise state nothing; the ``overflow-x``
-and ``overflow-y`` longhands are not read. In a
+and ``overflow-y`` longhands are read as the
+same family (see the longhands tests). In a
 browser the property does not inherit and applies
 to inline elements and images too; this reader
 carries it at block level all the same, as it
@@ -281,10 +282,11 @@ def test_hostile_and_unread_values_state_nothing():
         ("variável", ""),
         ("calculado", ""),
         ("prefixo", ""),
-        # The overflow-x/overflow-y longhands are
-        # not read.
-        ("eixo x", ""),
-        ("eixo y", ""),
+        # The overflow-x/overflow-y longhands state
+        # their one axis, the other keeping its
+        # initial visible.
+        ("eixo x", "hidden visible"),
+        ("eixo y", "visible auto"),
         ("vazio", ""),
         ("desconhecido", ""),
         # An overflow on an inline element alone,

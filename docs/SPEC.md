@@ -3334,35 +3334,50 @@ changes nothing visible; the reader re-validates the
 canonical keyword before emitting it, and the print
 stylesheet's reset still wins over the emitted
 declaration), a stated overflow
-(``overflow``, read inline and from stylesheets under the
-same cascade as the isolation, reduced to one canonical
-keyword, or two — the horizontal and vertical keywords,
-each ``visible``/``hidden``/``clip``/``scroll``/``auto``,
-two equal keywords riding as the one they name); in a
+(``overflow`` and its ``overflow-x``/``overflow-y``
+longhands, read inline and from stylesheets under the
+same cascade as the isolation as one property family —
+the shorthand stating both axes, a longhand its one
+axis, the other keeping its initial ``visible`` where
+nothing states it, declaration order within a block,
+specificity and source order across rules, and
+``!important`` deciding each axis under either name, so
+a later longhand overrides the shorthand's axis beside
+it and a later shorthand overrides both axes — reduced
+to one canonical keyword, or two — the horizontal and
+vertical keywords, each
+``visible``/``hidden``/``clip``/``scroll``/``auto``, two
+equal keywords riding as the one they name); in a
 browser the property does not inherit and applies to
 inline elements and images too, but this reader carries
 it at block level as it carries the isolation, so a
 container's overflow is stamped on each text block
 inside it, the nearest stated overflow winning whole over
 a container's, a stated all-``visible``/``initial``/
-``unset`` resetting it away while winning its cascade and
-``inherit`` taking the enclosing container's stamped
-overflow, neither undoing an overflowed container, and an
-overflow stated on an inline element or an image alone
-not read; ``none`` is not a value of this property, so it
-states nothing and takes no part in the cascade, and
-``url()``, ``var()``, ``calc()``, more than two keywords,
-any other value, the ``overflow-x``/``overflow-y``
-longhands, and an overflow stated on the html/body page
-frame, an inline element, an image, a table, or a table
-cell state nothing either; a stated ``hidden`` or
-``clip`` can hide text visually where the box bounds it,
-but the words stay in the page and in search, as with the
-opacity and visibility already carried, and the overflow
-only shows where the contents exceed the box the reader
-gives the block, so an overflow on a plain block may
-change nothing visible; the reader re-validates the
-canonical keywords before emitting them, and the print
+``unset`` resetting it away while winning its cascade, a
+longhand reset winning its axis beside the other axis's
+keyword, and ``inherit`` taking the enclosing
+container's stamped overflow, a longhand ``inherit``
+only its axis of it, neither undoing an overflowed
+container, and an overflow stated on an inline element
+or an image alone not read; ``none`` is not a value of
+this property, so it states nothing and takes no part in
+the cascade, and ``url()``, ``var()``, ``calc()``, more
+than two keywords in the shorthand, more than one in a
+longhand, any other value, and an overflow stated on the
+html/body page frame, an inline element, an image, a
+table, or a table cell state nothing either; a stated
+``hidden`` or ``clip`` can hide text visually where the
+box bounds it, but the words stay in the page and in
+search, as with the opacity and visibility already
+carried, and the overflow only shows where the contents
+exceed the box the reader gives the block, so an overflow
+on a plain block may change nothing visible; a stated
+``visible`` axis beside a stated other axis rides as
+stated, the browser's computed-value adjustment of such
+a pair not modeled in the carried value; the reader
+re-validates the canonical keywords before emitting
+them, and the print
 stylesheet's reset still wins over the emitted
 declaration), and hidden
 content (a

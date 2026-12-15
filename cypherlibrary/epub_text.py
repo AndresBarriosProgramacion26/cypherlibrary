@@ -6265,7 +6265,8 @@ _ISOLATION_TAGS = _BOX_SHADOW_TAGS
 # isolation: a stated CSS ``overflow`` (the
 # clipped note box a book bounds so its contents
 # do not spill, the scrolling panel it lets the
-# reader move through), reduced by
+# reader move through) and its ``overflow-x``/
+# ``overflow-y`` longhands, reduced by
 # ``normalize_overflow`` to one canonical keyword,
 # or two — the horizontal and vertical keywords —
 # never the book's CSS text. Each keyword is one
@@ -6274,13 +6275,24 @@ _ISOLATION_TAGS = _BOX_SHADOW_TAGS
 # alone, or ``visible`` on both axes, is the
 # initial value and clips nothing, so it rides as
 # the reset it is, and two equal keywords ride as
-# the one they name. ``none`` is not a value of
-# this property in CSS, so a stated ``none`` is
-# an invalid declaration and takes no part in the
-# cascade, and ``url()``, ``var()``, ``calc()``,
-# more than two keywords, and any other value
-# likewise state nothing; the ``overflow-x`` and
-# ``overflow-y`` longhands are not read. In a
+# the one they name. The shorthand and the
+# longhands are one property family, as in a
+# browser: the shorthand states both axes (one
+# keyword naming both, two naming the horizontal
+# then the vertical), a longhand states its one
+# axis — the other axis keeping its initial
+# ``visible`` where nothing states it — and they
+# cascade together in declaration order, inline
+# and stylesheet alike, each axis on its own, so
+# a later longhand overrides the shorthand's axis
+# beside it and a later shorthand overrides both
+# axes a longhand stated. ``none`` is not a value
+# of this property in CSS, so a stated ``none``
+# is an invalid declaration and takes no part in
+# the cascade, and ``url()``, ``var()``,
+# ``calc()``, more than two keywords in the
+# shorthand, more than one in a longhand, and any
+# other value likewise state nothing. In a
 # browser ``overflow`` does not inherit and
 # applies to inline elements and images too; this
 # reader carries it at block level all the same,
@@ -6298,21 +6310,29 @@ _ISOLATION_TAGS = _BOX_SHADOW_TAGS
 # all-``visible`` value, ``initial``, or
 # ``unset`` resets the overflow away, winning its
 # cascade but stating no overflow of its own, and
+# a longhand reset (``visible``, ``initial``, or
+# ``unset`` on one axis) wins its axis the same
+# way beside the other axis's stated keyword;
 # ``inherit`` takes the enclosing container's
-# overflow where that is stamped the same way;
-# neither undoes an overflowed container around
-# the block, as with the isolation. A stated
-# ``hidden`` or ``clip`` can hide text visually
-# where the box bounds it, but the words stay in
-# the page and in search, and printing resets the
-# overflow, as with the opacity and visibility
-# already carried; the overflow only shows where
-# the contents exceed the box the reader gives
-# the block, so an overflow on a plain block may
-# change nothing visible; and an overflow on the
-# html/body page frame, an inline element, an
-# image, a scene break, a table, or a cell states
-# nothing.
+# overflow where that is stamped the same way,
+# a longhand ``inherit`` taking only its axis of
+# it; neither undoes an overflowed container
+# around the block, as with the isolation. A
+# stated ``hidden`` or ``clip`` can hide text
+# visually where the box bounds it, but the words
+# stay in the page and in search, and printing
+# resets the overflow, as with the opacity and
+# visibility already carried; the overflow only
+# shows where the contents exceed the box the
+# reader gives the block, so an overflow on a
+# plain block may change nothing visible; a
+# stated ``visible`` axis beside a stated other
+# axis rides as stated, the browser's own
+# computed-value adjustment of such a pair not
+# modeled in the carried value; and an overflow
+# on the html/body page frame, an inline element,
+# an image, a scene break, a table, or a cell
+# states nothing.
 _OVERFLOW_TAGS = _BOX_SHADOW_TAGS
 
 # The only page breaks a block may carry: a stated CSS
@@ -11901,11 +11921,13 @@ _OVERFLOW_VALUES = frozenset({
 
 
 def normalize_overflow(value: object) -> str:
-    """One stated ``overflow`` value reduced to
-    its canonical form — one keyword, or the
-    horizontal and vertical keywords with a
-    single space between them, lowercased, two
-    equal keywords riding as the one they name —
+    """One stated ``overflow`` value (the
+    shorthand's, or the pair its longhands
+    resolve to) reduced to its canonical form —
+    one keyword, or the horizontal and vertical
+    keywords with a single space between them,
+    lowercased, two equal keywords riding as the
+    one they name —
     or "" when it states nothing this reader
     honours (an all-``visible`` value,
     ``initial``, ``unset``, and ``inherit``
@@ -11936,30 +11958,117 @@ def normalize_overflow(value: object) -> str:
     return " ".join(keywords)
 
 
-def _overflow_value(value: str) -> str:
-    """One ``overflow`` declaration's value reduced
-    for the cascade: the canonical keyword or
-    pair, or the reset marker ``visible`` for a
-    stated all-``visible`` value, ``initial``, or
-    ``unset`` (each winning its cascade while
-    stating no overflow), or the marker
-    ``inherit``, or "" when the value states
-    nothing this reader honours — ``none``
-    included, as it is not a value of this
-    property, and more than two keywords likewise
-    — and so takes no part in the cascade at
-    all."""
-    value = value.strip().lower()
-    if value in ("initial", "unset"):
-        return "visible"
+# The overflow longhands in shorthand order: the
+# horizontal axis, then the vertical.
+_OVERFLOW_AXES = ("overflow-x", "overflow-y")
+
+
+def _overflow_axis_value(value: str):
+    """One ``overflow-x``/``overflow-y`` longhand's
+    value reduced to its canonical keyword, the
+    reset ``visible`` for a stated ``initial`` or
+    ``unset`` (the overflow properties do not
+    inherit, so ``unset`` states the same, each
+    winning its axis's cascade while stating no
+    overflow on it), or the marker ``inherit``, or
+    None when it states nothing this reader
+    honours — ``none`` included, as it is not a
+    value of this property, and more than one
+    keyword likewise — and so takes no part in
+    the cascade at all."""
     if value == "inherit":
         return "inherit"
-    keywords = value.split()
-    if 1 <= len(keywords) <= 2 and all(
-            keyword == "visible"
-            for keyword in keywords):
+    if value in ("initial", "unset"):
         return "visible"
-    return normalize_overflow(value)
+    if value in _OVERFLOW_VALUES:
+        return value
+    return None
+
+
+def _overflow_shorthand_axes(value: str):
+    """One ``overflow`` shorthand value reduced to
+    its (horizontal, vertical) keywords, or None
+    when it states nothing this reader honours:
+    one keyword naming both axes, two naming the
+    horizontal then the vertical, a stated
+    ``initial``/``unset`` resetting both axes to
+    ``visible`` and a stated ``inherit`` taking
+    both from the container, each winning its
+    cascade. ``none``, more than two keywords,
+    and a global keyword beside another state
+    nothing, as one invalid component invalidates
+    the whole declaration in CSS."""
+    if value == "inherit":
+        return ("inherit", "inherit")
+    if value in ("initial", "unset"):
+        return ("visible", "visible")
+    keywords = value.split()
+    if not 1 <= len(keywords) <= 2 or any(
+            keyword not in _OVERFLOW_VALUES
+            for keyword in keywords):
+        return None
+    if len(keywords) == 1:
+        return (keywords[0], keywords[0])
+    return (keywords[0], keywords[1])
+
+
+def _overflow_declarations(declarations: str) -> list:
+    """The overflow declarations one declaration
+    block states, as [(longhand, value,
+    important)] with at most one entry per axis,
+    in the order their winning declarations were
+    stated — the ``overflow`` shorthand expanded
+    to the ``overflow-x``/``overflow-y`` longhands
+    it states together, read in declaration order
+    beside the longhands, so a later shorthand
+    overrides an earlier longhand on both axes
+    and a later longhand overrides the shorthand's
+    axis beside it, an ``!important`` declaration
+    winning its axis wherever it sits and an
+    unread value stating nothing. Each axis's
+    value is its canonical keyword, the reset
+    ``visible``, or the marker ``inherit``. The
+    same reading serves an inline style and a
+    stylesheet rule's block, so the cascade
+    between shorthand and longhands is the
+    browser's in both."""
+    winners: dict = {}
+
+    def state(prop: str, value: str, important: bool,
+              position: int) -> None:
+        held = winners.get(prop)
+        if held is None or important or not held[1]:
+            winners[prop] = (value, important, position)
+
+    for position, declaration in enumerate(
+            declarations[:8192].split(";")):
+        name, sep, value = declaration.partition(":")
+        if not sep:
+            continue
+        name = name.strip().lower()
+        if name != "overflow" \
+                and name not in _OVERFLOW_AXES:
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        if name == "overflow":
+            axes = _overflow_shorthand_axes(value)
+            if axes is None:
+                continue
+            for prop, reduced in zip(
+                    _OVERFLOW_AXES, axes):
+                state(prop, reduced, important, position)
+        else:
+            reduced = _overflow_axis_value(value)
+            if reduced is None:
+                continue
+            state(name, reduced, important, position)
+    return [(prop, value, important)
+            for prop, (value, important, _position) in
+            sorted(winners.items(),
+                   key=lambda item: item[1][2])]
 
 
 # The bounds a stated outline is clamped to, so no
@@ -16371,6 +16480,40 @@ def _stamp_isolation(blocks: list,
                 block.ordered_blocks, stated)
 
 
+def _overflow_axes(stated: str):
+    """One carried overflow — the canonical keyword
+    or pair, or an internal form still naming an
+    ``inherit`` axis (``inherit`` alone for both
+    axes, or ``inherit`` beside the other axis's
+    keyword) — as its (horizontal, vertical)
+    keywords, or None when it states none this
+    reader honours."""
+    keywords = stated.split()
+    if len(keywords) == 1:
+        keywords = keywords * 2
+    if len(keywords) != 2 or any(
+            keyword not in _OVERFLOW_VALUES
+            and keyword != "inherit"
+            for keyword in keywords):
+        return None
+    return tuple(keywords)
+
+
+def _assemble_overflow(axes) -> str:
+    """(Horizontal, vertical) keywords rebuilt as
+    one carried overflow: the canonical keyword
+    or pair where both axes are stated keywords
+    (all-``visible`` riding as none, as the reset
+    it is), or the internal form naming an
+    ``inherit`` axis still to take from the
+    enclosing container's stamp."""
+    if "inherit" in axes:
+        if axes == ("inherit", "inherit"):
+            return "inherit"
+        return " ".join(axes)
+    return normalize_overflow(" ".join(axes))
+
+
 def _overflow(style: str | None,
               rules: list | None = None,
               tag: str = "",
@@ -16379,34 +16522,46 @@ def _overflow(style: str | None,
     """An element's own stated overflow as the
     canonical keyword or pair, or "" when it
     states none this reader honours, under the
-    same cascade as the isolation: a normal
-    inline style beats normal rules, a stylesheet
-    ``!important`` beats a normal inline style, an
-    inline ``!important`` beats everything, and
-    within one declaration block the last valid
-    statement wins unless an ``!important`` one
-    stands. A stated all-``visible`` value,
-    ``initial``, or ``unset`` is no overflow here
-    — it has already won its cascade over a
-    competing declaration — and a stated
-    ``inherit`` is no overflow the same way: the
-    enclosing container's overflow reaches the
-    block by stamping, where the block states
-    none of its own."""
-    inline, inline_important = _decoration_declaration(
-        style or "", "overflow", _overflow_value)
-    sheet, sheet_important = _sheet_value(
-        rules or [], "overflow", tag, class_attr,
-        element_id)
-    if inline and inline_important:
-        value = inline
-    elif sheet and sheet_important:
-        value = sheet
-    else:
-        value = inline or sheet
-    if value in ("", "visible", "inherit"):
+    same cascade as the isolation, each axis on
+    its own: the shorthand already expanded to
+    its longhands in declaration order, inline
+    and stylesheet alike, a normal inline style
+    beating normal rules, a stylesheet
+    ``!important`` beating a normal inline style,
+    and an inline ``!important`` beating
+    everything. An axis nothing states keeps its
+    initial ``visible`` beside the other axis's
+    stated keyword. A stated all-``visible``
+    value, ``initial``, or ``unset`` is no
+    overflow here — it has already won its
+    cascade over a competing declaration, a
+    longhand reset winning its axis the same way
+    beside the other axis's keyword — and a
+    stated ``inherit`` axis rides in the internal
+    form naming it, to take that axis of the
+    enclosing container's overflow by stamping,
+    where the block states none of its own."""
+    inline = {prop: (value, important)
+              for prop, value, important
+              in _overflow_declarations(style or "")}
+    axes = []
+    for prop in _OVERFLOW_AXES:
+        inline_value, inline_important = inline.get(
+            prop, ("", False))
+        sheet, sheet_important = _sheet_value(
+            rules or [], prop, tag, class_attr,
+            element_id)
+        if inline_value and inline_important:
+            value = inline_value
+        elif sheet and sheet_important:
+            value = sheet
+        else:
+            value = inline_value or sheet
+        axes.append(value)
+    if not any(axes):
         return ""
-    return normalize_overflow(value)
+    return _assemble_overflow(
+        tuple(axis or "visible" for axis in axes))
 
 
 def _stamp_overflow(blocks: list,
@@ -16417,12 +16572,21 @@ def _stamp_overflow(blocks: list,
     the overflow at block level, so a container's
     overflow rides the blocks inside it, as its
     isolation does, and the nearest stated
-    overflow wins whole where containers nest.
-    Scene breaks and table rows carry none, and a
-    section's or figure's inner blocks are stamped
-    through the group, whose own element the reader
-    rebuilds bare."""
-    if not stated:
+    overflow wins whole where containers nest. A
+    block still naming an ``inherit`` axis takes
+    that axis of the stamp, the other axis
+    keeping its own stated keyword, and a stamp
+    still naming ``inherit`` leaves that axis to
+    the next container out; a resolution landing
+    all-``visible`` rides as the internal
+    ``visible visible`` until the chapter settles
+    it, so no outer container stamps over the
+    nearest one's answer. Scene breaks and table
+    rows carry none, and a section's or figure's
+    inner blocks are stamped through the group,
+    whose own element the reader rebuilds bare."""
+    stated_axes = _overflow_axes(stated)
+    if stated_axes is None:
         return
     for block in blocks:
         if isinstance(block, EpubParagraph):
@@ -16430,6 +16594,17 @@ def _stamp_overflow(blocks: list,
                 continue
             if not block.overflow:
                 block.overflow = stated
+            elif "inherit" in block.overflow.split():
+                axes = _overflow_axes(block.overflow)
+                if axes is None:
+                    continue
+                resolved = tuple(
+                    stated_axes[index]
+                    if axis == "inherit" else axis
+                    for index, axis in enumerate(axes))
+                block.overflow = (
+                    _assemble_overflow(resolved)
+                    or "visible visible")
         elif isinstance(block, EpubDetails):
             _stamp_overflow(
                 [*block.summary_blocks, *block.blocks],
@@ -16437,6 +16612,32 @@ def _stamp_overflow(blocks: list,
         elif isinstance(block, EpubFigure):
             _stamp_overflow(
                 block.ordered_blocks, stated)
+
+
+def _settle_overflow(blocks: list) -> None:
+    """Settle each block's carried overflow once
+    the chapter is whole: an ``inherit`` axis no
+    container's stamp answered takes the initial
+    ``visible`` (there is no enclosing overflow
+    to take), and the internal all-``visible``
+    form rides as none, so only the canonical
+    keyword or pair — or nothing — ever leaves
+    extraction."""
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            axes = _overflow_axes(block.overflow)
+            if axes is None:
+                block.overflow = ""
+            else:
+                block.overflow = normalize_overflow(
+                    " ".join(
+                        "visible" if axis == "inherit"
+                        else axis for axis in axes))
+        elif isinstance(block, EpubDetails):
+            _settle_overflow(
+                [*block.summary_blocks, *block.blocks])
+        elif isinstance(block, EpubFigure):
+            _settle_overflow(block.ordered_blocks)
 
 
 def _outline(style: str | None,
@@ -16827,7 +17028,10 @@ class _CssAlignRule:
     and direction resolve them), ``box-shadow``,
     ``text-shadow``, ``filter``, ``transform``,
     ``mix-blend-mode``, ``background-blend-mode``,
-    ``isolation``, ``overflow``,
+    ``isolation``,
+    the ``overflow-x``/``overflow-y`` longhands
+    (the ``overflow`` shorthand expanded to the
+    two longhands it states together),
     the ``outline-width``/
     ``outline-style``/``outline-color``/
     ``outline-offset`` longhands (the ``outline``
@@ -17312,12 +17516,11 @@ def _parse_css_rules(text: str, order: int) -> list:
         if value:
             stated.append(("isolation", value, important))
         # Overflow likewise: the rule keeps only
-        # the canonical keyword or pair, or reset
-        # marker.
-        value, important = _decoration_declaration(
-            declarations, "overflow", _overflow_value)
-        if value:
-            stated.append(("overflow", value, important))
+        # each axis's canonical keyword or reset
+        # marker, the shorthand already expanded to
+        # the two longhands, all in declaration
+        # order.
+        stated.extend(_overflow_declarations(declarations))
         # Outline likewise: the rule keeps only each
         # component's bounded canonical value or reset
         # marker, the shorthand already expanded to
@@ -21396,8 +21599,10 @@ class EpubParagraph(str):
         paragraph.isolation = normalize_isolation(
             isolation)
         # Likewise the overflow the book states for
-        # this block (``overflow``, its own or the
-        # nearest container's stamped on it), the
+        # this block (``overflow`` and its
+        # ``overflow-x``/``overflow-y`` longhands,
+        # its own or the nearest container's stamped
+        # on it), the
         # canonical keyword or pair only, so a
         # clipped note box or a scrolling panel
         # keeps the bounds it was given instead of
@@ -27092,20 +27297,38 @@ class _TextHTMLParser(HTMLParser):
         # header/footer/main containers this fallback
         # reads as inline lend no overflow here, as
         # they lend no isolation. The html/body page
-        # frame is not read.
-        best_depth = -1
-        stated = ""
+        # frame is not read. A stated ``inherit``
+        # axis takes that axis of the next stated
+        # overflow out, as the XML path's stamping
+        # resolves it container by container.
+        candidates = []
         for ctx in self._list_stack:
-            if len(ctx) > 31 and ctx[31] \
-                    and ctx[15] + 1 >= best_depth:
-                best_depth = ctx[15] + 1
-                stated = ctx[31]
+            if len(ctx) > 31 and ctx[31]:
+                candidates.append(
+                    (ctx[15] + 1, len(candidates),
+                     ctx[31]))
         for depth, entry in enumerate(self._block_stack):
-            if len(entry) > 30 and entry[30] \
-                    and depth + 1 >= best_depth:
-                best_depth = depth + 1
-                stated = entry[30]
-        return stated
+            if len(entry) > 30 and entry[30]:
+                candidates.append(
+                    (depth + 1, len(candidates),
+                     entry[30]))
+        if not candidates:
+            return ""
+        candidates.sort(reverse=True)
+        axes = _overflow_axes(candidates[0][2])
+        if axes is None:
+            return ""
+        for _depth, _order, stated in candidates[1:]:
+            if "inherit" not in axes:
+                break
+            outer = _overflow_axes(stated)
+            if outer is None:
+                continue
+            axes = tuple(
+                outer[index] if axis == "inherit"
+                else axis
+                for index, axis in enumerate(axes))
+        return _assemble_overflow(axes)
 
     def _stated_outline(self, tag: str,
                         values: dict) -> tuple:
@@ -30532,6 +30755,7 @@ def _chapter_from_bytes(data: bytes, fallback_title: str,
         blocks = _normalize_scene_breaks(
             _drop_title_heading(title, parser.blocks),
             chapter_edge=True)
+        _settle_overflow(blocks)
         return EpubChapter(
             title=title or fallback_title,
             paragraphs=[b for b in blocks if isinstance(b, str)],
@@ -30560,6 +30784,7 @@ def _chapter_from_bytes(data: bytes, fallback_title: str,
     blocks = _normalize_scene_breaks(_drop_title_heading(
         title,
         _blocks_from_xml(root, rules)), chapter_edge=True)
+    _settle_overflow(blocks)
     return EpubChapter(
         title=title or fallback_title,
         paragraphs=[b for b in blocks if isinstance(b, str)],
