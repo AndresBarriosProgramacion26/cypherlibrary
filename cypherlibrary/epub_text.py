@@ -5801,6 +5801,43 @@ _WIDTH_TAGS = (_BLOCK_TAGS - {"tr", "caption"}) | {
 # are not read.
 _HEIGHT_TAGS = _WIDTH_TAGS
 
+# The vertical spacing a block may carry, beside its
+# inline inset: a stated CSS ``margin-top``/
+# ``margin-bottom`` (the gap a book sets before a section
+# heading or after a verse stanza) and ``padding-top``/
+# ``padding-bottom`` (the breathing room inside a boxed
+# aside), with the logical ``margin-block-start``/
+# ``margin-block-end`` and ``padding-block-start``/
+# ``padding-block-end`` spellings read as the top and
+# bottom they name in horizontal writing, and the
+# ``margin``/``padding`` and ``margin-block``/
+# ``padding-block`` shorthands expanded in declaration
+# order beside the inline sides. Each side is reduced to
+# one bounded canonical length in em or one bounded
+# percentage by ``normalize_margin_top`` and kin — never
+# the book's CSS text, and clamped so a hostile book
+# cannot push a block a screenful away. None of them
+# inherits, and the reader has no container box, so a
+# container's top spacing is stamped on the first text
+# block inside it and its bottom spacing on the last —
+# not on every block, which would space the whole
+# container out — combined with that block's own (the
+# larger margin, as adjoining margins collapse in a
+# browser; padding summed, capped). A stated zero,
+# ``auto`` (a vertical margin, which computes to zero),
+# ``initial``, or ``unset`` resets its side to the
+# reader's own spacing, winning its cascade but stating
+# no spacing of its own, and ``inherit`` takes the
+# enclosing container's spacing where that is stamped
+# the same way. A negative margin states no pull-up
+# here — it resets its side like a zero — and a negative
+# padding is not a CSS value. A value on an inline
+# element, an image, a scene break, or inside a table
+# is not read, as with width; the html/body spacing
+# lands only before the first and after the last block,
+# the page's own margins staying the reader's.
+_VERTICAL_SPACING_TAGS = _WIDTH_TAGS
+
 # The only page breaks a block may carry: a stated CSS
 # ``break-before``/``break-after`` (or the legacy
 # ``page-break-before``/``page-break-after`` aliases) of
@@ -10269,6 +10306,65 @@ def _logical_min_value(value: object) -> str:
     return ""
 
 
+# The bounds a stated vertical margin/padding is
+# clamped to, so no book can break the reader's layout:
+# a margin is never more than 6em or a fifth of the
+# column's width (a percentage margin reckons against
+# the containing width, as in CSS), a padding never
+# more than 4em or 15%. A stated zero asks for no
+# spacing beyond the reader's own and rides as "".
+_MARGIN_VERTICAL_EM = (0.0, 6.0)
+_MARGIN_VERTICAL_PERCENT = (0.0, 20.0)
+_PADDING_VERTICAL_EM = (0.0, 4.0)
+_PADDING_VERTICAL_PERCENT = (0.0, 15.0)
+
+
+def normalize_margin_top(value: object) -> str:
+    """One stated ``margin-top`` value reduced to its
+    bounded canonical form — a length in em clamped to
+    0–6em or a percentage clamped to 0–20% — or ""
+    when it states nothing this reader honours (a
+    stated zero, ``auto``, ``initial``, ``unset``, and
+    ``inherit`` included: each resets the side to the
+    reader's own spacing or takes the enclosing
+    container's, stamped there). The reader shares this
+    re-check before emitting a value, so a hand-built
+    block can only ever produce a bounded canonical
+    one, however hostile the value it carries."""
+    reduced = _canonical_width(
+        value, _MARGIN_VERTICAL_EM,
+        _MARGIN_VERTICAL_PERCENT)
+    return "" if reduced in ("0em", "0%") else reduced
+
+
+def normalize_margin_bottom(value: object) -> str:
+    """One stated ``margin-bottom`` value, bounded as
+    ``normalize_margin_top``."""
+    return normalize_margin_top(value)
+
+
+def normalize_padding_top(value: object) -> str:
+    """One stated ``padding-top`` value reduced to its
+    bounded canonical form — a length in em clamped to
+    0–4em or a percentage clamped to 0–15% — or ""
+    when it states nothing this reader honours (a
+    stated zero, ``initial``, ``unset``, and
+    ``inherit`` included; ``auto`` is not a padding
+    value). The reader shares this re-check before
+    emitting a value, so a hand-built block can only
+    ever produce a bounded canonical one."""
+    reduced = _canonical_width(
+        value, _PADDING_VERTICAL_EM,
+        _PADDING_VERTICAL_PERCENT)
+    return "" if reduced in ("0em", "0%") else reduced
+
+
+def normalize_padding_bottom(value: object) -> str:
+    """One stated ``padding-bottom`` value, bounded as
+    ``normalize_padding_top``."""
+    return normalize_padding_top(value)
+
+
 # Every size property a declaration block may state,
 # physical and logical, with the reducer a stylesheet
 # rule keeps it under: the physical spellings under
@@ -13227,47 +13323,101 @@ def _indent_declaration(
 # margin shifts everything inside it, so blocks carry the
 # union of their own and their containers' insets; a stated
 # zero on a block inside an inset container therefore does not
-# pull it back to the margin, as in a browser. Vertical
-# margins/padding, a stated ``width``/``max-width``, and an
-# inset stated on an inline element, a table, or a table cell
-# are not read.
+# pull it back to the margin, as in a browser. The vertical
+# sides of the same declarations ride beside the inset (see
+# _VERTICAL_SPACING_TAGS): the ``margin``/``padding`` shorthand
+# states all four sides at once, so one expansion in
+# declaration order keeps the inline inset and the vertical
+# spacing from ever disagreeing about what a shorthand said.
+# An inset stated on an inline element, a table, or a table
+# cell is not read.
 _INSETS = {"left", "right", "both"}
 _INSET_LONGHANDS = {
     "margin-left", "margin-right", "margin-inline-start",
     "margin-inline-end", "padding-left", "padding-right",
     "padding-inline-start", "padding-inline-end",
 }
+# The vertical longhands, each mapped to the physical side
+# it states: the logical block-start/block-end spellings
+# name the top and bottom in horizontal writing, and are
+# read as those sides here (in vertical writing they name
+# the inline sides, which this reader does not remap, as
+# with the inline inset). Mapping them onto the physical
+# name at expansion makes the two spellings of one side
+# cascade together in declaration order, as in a browser.
+_VERTICAL_LONGHANDS = {
+    "margin-top": "margin-top",
+    "margin-bottom": "margin-bottom",
+    "margin-block-start": "margin-top",
+    "margin-block-end": "margin-bottom",
+    "padding-top": "padding-top",
+    "padding-bottom": "padding-bottom",
+    "padding-block-start": "padding-top",
+    "padding-block-end": "padding-bottom",
+}
 
 
-def _inset_component(value: str, family: str) -> str | None:
-    """One margin/padding component reduced to "inset" (a stated
-    positive length or percentage), "none" (a stated zero, or a
-    negative margin), "" when it states nothing this reader
-    honours (``auto``), or None when it is not a component this
-    family carries and the whole declaration is invalid."""
+def _spacing_component(value: str, family: str):
+    """One margin/padding component reduced to the pair
+    (inset, vertical): "inset"/"none"/"" for an inline
+    side, as the inset always read it, and the bounded
+    canonical length, the reset marker "0em" (a stated
+    zero, a negative margin, or a vertical ``auto``), or
+    "" (a viewport unit, whose vertical spacing this
+    reader does not read) for a vertical side — or None
+    when it is not a component this family carries (a
+    negative or ``auto`` padding, a unitless nonzero
+    value, a functional value) and the whole
+    declaration is invalid."""
     if value == "auto":
-        return "" if family == "margin" else None
+        return ("", "0em") if family == "margin" else None
     match = _SPACING_LENGTH.match(value)
     if match is None:
         return None
     amount = float(match.group(1))
-    if amount != 0 and not match.group(2):
+    unit = match.group(2)
+    if amount != 0 and not unit:
         return None
-    if amount > 0:
-        return "inset"
     if amount < 0 and family == "padding":
         return None
-    return "none"
+    inset = "inset" if amount > 0 else "none"
+    if amount <= 0:
+        return (inset, "0em")
+    if unit in ("vw", "vh", "vmin", "vmax"):
+        return (inset, "")
+    if family == "margin":
+        vertical = _canonical_width(
+            value, _MARGIN_VERTICAL_EM,
+            _MARGIN_VERTICAL_PERCENT)
+    else:
+        vertical = _canonical_width(
+            value, _PADDING_VERTICAL_EM,
+            _PADDING_VERTICAL_PERCENT)
+    return (inset, vertical or "0em")
+
+
+def _inset_component(value: str, family: str) -> str | None:
+    """One margin/padding component's inline reading, as
+    ``_spacing_component`` states it."""
+    reduced = _spacing_component(value, family)
+    return None if reduced is None else reduced[0]
 
 
 def _inset_declarations(declarations: str) -> dict:
-    """The inset longhands one declaration block states, as
-    {prop: (value, important)} with each value reduced to
-    "inset"/"none" by ``_inset_component``. Declarations are
-    read in order and the shorthands expand to their longhands
-    where they sit, so within one importance the last statement
-    of a side wins and an ``!important`` statement beats a
-    normal one wherever it sits, as in a browser."""
+    """The margin/padding longhands one declaration block
+    states, as {prop: (value, important)}: the inline
+    sides reduced to "inset"/"none" and the vertical
+    sides to their bounded canonical length or reset
+    marker, the logical block spellings already mapped
+    onto the physical top/bottom they name. Declarations
+    are read in order and the shorthands expand to their
+    longhands where they sit, so within one importance
+    the last statement of a side wins and an
+    ``!important`` statement beats a normal one wherever
+    it sits, as in a browser. A CSS-wide keyword stated
+    alone in a shorthand or a vertical longhand resets
+    (``initial``/``unset``) or inherits (``inherit``)
+    the sides it names, as in a browser."""
     found: dict = {}
 
     def state(prop: str, value: str, important: bool) -> None:
@@ -13290,32 +13440,78 @@ def _inset_declarations(declarations: str) -> dict:
         if important:
             value = value[:-len("!important")].strip()
         parts = value.split()
+        wide = parts[0] if len(parts) == 1 else ""
+        if wide not in ("inherit", "initial", "unset"):
+            wide = ""
         if name in _INSET_LONGHANDS:
-            if len(parts) != 1:
+            if len(parts) != 1 or wide:
                 continue
             reduced = _inset_component(parts[0], family)
             if reduced is not None:
                 state(name, reduced, important)
+        elif name in _VERTICAL_LONGHANDS:
+            if len(parts) != 1:
+                continue
+            if wide:
+                state(_VERTICAL_LONGHANDS[name],
+                      "inherit" if wide == "inherit"
+                      else "0em", important)
+                continue
+            reduced = _spacing_component(parts[0], family)
+            if reduced is not None:
+                state(_VERTICAL_LONGHANDS[name],
+                      reduced[1], important)
         elif name in ("margin", "padding"):
+            if wide:
+                if wide != "inherit":
+                    state(f"{family}-left", "none",
+                          important)
+                    state(f"{family}-right", "none",
+                          important)
+                marker = ("inherit" if wide == "inherit"
+                          else "0em")
+                state(f"{family}-top", marker, important)
+                state(f"{family}-bottom", marker, important)
+                continue
             if not 1 <= len(parts) <= 4:
                 continue
-            reduced = [_inset_component(part, family)
+            reduced = [_spacing_component(part, family)
                        for part in parts]
             if None in reduced:
                 continue
-            # top, right, bottom, left — only the sides ride.
+            # top, right, bottom, left.
             if len(reduced) == 1:
-                right = left = reduced[0]
+                top = right = bottom = left = reduced[0]
             elif len(reduced) == 2:
+                top = bottom = reduced[0]
                 right = left = reduced[1]
             elif len(reduced) == 3:
-                right = left = reduced[1]
+                top, right, bottom = reduced
+                left = right
             else:
-                right, left = reduced[1], reduced[3]
-            state(f"{family}-left", left, important)
-            state(f"{family}-right", right, important)
-        elif name in ("margin-inline", "padding-inline"):
+                top, right, bottom, left = reduced
+            state(f"{family}-left", left[0], important)
+            state(f"{family}-right", right[0], important)
+            state(f"{family}-top", top[1], important)
+            state(f"{family}-bottom", bottom[1], important)
+        elif name in ("margin-block", "padding-block"):
+            if wide:
+                marker = ("inherit" if wide == "inherit"
+                          else "0em")
+                state(f"{family}-top", marker, important)
+                state(f"{family}-bottom", marker, important)
+                continue
             if not 1 <= len(parts) <= 2:
+                continue
+            reduced = [_spacing_component(part, family)
+                       for part in parts]
+            if None in reduced:
+                continue
+            state(f"{family}-top", reduced[0][1], important)
+            state(f"{family}-bottom", reduced[-1][1],
+                  important)
+        elif name in ("margin-inline", "padding-inline"):
+            if not 1 <= len(parts) <= 2 or wide:
                 continue
             reduced = [_inset_component(part, family)
                        for part in parts]
@@ -13554,6 +13750,167 @@ def _stamp_height(blocks: list, pair: tuple) -> None:
                 [*block.summary_blocks, *block.blocks], pair)
         elif isinstance(block, EpubFigure):
             _stamp_height(block.ordered_blocks, pair)
+
+
+def _vertical_spacing(style: str | None,
+                      rules: list | None = None,
+                      tag: str = "",
+                      class_attr: str | None = None,
+                      element_id: str | None = None) -> tuple:
+    """An element's own stated vertical spacing as
+    (margin_top, margin_bottom, padding_top,
+    padding_bottom), each a bounded canonical length or
+    "" when it states none this reader honours, under
+    the same cascade as the inline inset, each side
+    cascading on its own — the physical and logical
+    spellings of a side already mapped onto one name at
+    expansion, in inline styles and stylesheet rules
+    alike. A stated zero/``auto``/``initial``/``unset``
+    is "" here — it has already won its cascade over a
+    competing declaration, and it states no spacing
+    beyond the reader's own. A stated ``inherit`` is ""
+    the same way: the enclosing container's spacing
+    reaches the first/last block by stamping."""
+    inline = _inset_declarations(style or "")
+    values = []
+    for prop, normalize in (
+            ("margin-top", normalize_margin_top),
+            ("margin-bottom", normalize_margin_bottom),
+            ("padding-top", normalize_padding_top),
+            ("padding-bottom", normalize_padding_bottom)):
+        inline_value, inline_important = inline.get(
+            prop, ("", False))
+        sheet, sheet_important = _sheet_value(
+            rules or [], prop, tag, class_attr, element_id)
+        if inline_value and inline_important:
+            value = inline_value
+        elif sheet and sheet_important:
+            value = sheet
+        else:
+            value = inline_value or sheet
+        values.append(normalize(value))
+    return tuple(values)
+
+
+def _vertical_nominal_em(value: str) -> float:
+    """A canonical vertical spacing reckoned in em
+    against the reader's nominal 46em column — a
+    percentage margin/padding reckons against the
+    containing width, as in CSS — for comparing or
+    summing a container's spacing with a block's own.
+    Percentages are not compounded through nesting;
+    this nominal reckoning is the documented
+    approximation."""
+    if value.endswith("%"):
+        return float(value[:-1]) * 0.46
+    return float(value[:-2])
+
+
+def _combine_vertical_margin(first: str, second: str) -> str:
+    """Two vertical margins combined: the larger, as
+    adjoining margins collapse in a browser — a
+    container's top margin and its first block's own
+    state one gap between them, not two. "" states no
+    spacing and adds nothing; a length and a percentage
+    compare at the nominal column reckoning and the
+    winner rides in its own stated form."""
+    values = [value for value in (first, second) if value]
+    if not values:
+        return ""
+    return max(values, key=_vertical_nominal_em)
+
+
+def _combine_vertical_padding(first: str, second: str) -> str:
+    """Two vertical paddings combined: their sum,
+    capped at the padding bound — a container's top
+    padding and its first block's own both stand
+    between the container's edge and the words, as in a
+    browser. "" adds nothing; two percentages sum as a
+    percentage, a mixed pair sums at the nominal column
+    reckoning and rides as em."""
+    values = [value for value in (first, second) if value]
+    if not values:
+        return ""
+    if len(values) == 1:
+        return values[0]
+    if all(value.endswith("%") for value in values):
+        total = sum(float(value[:-1]) for value in values)
+        return normalize_padding_top(f"{total}%")
+    total = sum(_vertical_nominal_em(value)
+                for value in values)
+    return normalize_padding_top(f"{total}em")
+
+
+def _first_vertical_block(blocks: list):
+    """The first text block a container's top spacing
+    lands on, through a section's or figure's group,
+    or None — scene breaks and table rows carry none,
+    as with width."""
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            if block.kind not in ("hr", "tr"):
+                return block
+        elif isinstance(block, EpubDetails):
+            found = _first_vertical_block(
+                [*block.summary_blocks, *block.blocks])
+            if found is not None:
+                return found
+        elif isinstance(block, EpubFigure):
+            found = _first_vertical_block(
+                block.ordered_blocks)
+            if found is not None:
+                return found
+    return None
+
+
+def _last_vertical_block(blocks: list):
+    """The last text block a container's bottom spacing
+    lands on, as ``_first_vertical_block``."""
+    for block in reversed(blocks):
+        if isinstance(block, EpubParagraph):
+            if block.kind not in ("hr", "tr"):
+                return block
+        elif isinstance(block, EpubDetails):
+            found = _last_vertical_block(
+                [*block.summary_blocks, *block.blocks])
+            if found is not None:
+                return found
+        elif isinstance(block, EpubFigure):
+            found = _last_vertical_block(
+                block.ordered_blocks)
+            if found is not None:
+                return found
+    return None
+
+
+def _stamp_vertical_spacing(blocks: list,
+                            spacing: tuple) -> None:
+    """Stamp a container's (or the element's own)
+    vertical spacing on the text blocks it holds: the
+    top sides on the first block, the bottom sides on
+    the last — a container's margin stands before and
+    after the whole container, not between every block
+    inside it — combined with any spacing an inner
+    element already stamped there (the larger margin,
+    padding summed capped). The reader has no container
+    box, so the spacing rides the edge blocks, as a
+    container's width rides its blocks."""
+    if not any(spacing):
+        return
+    margin_top, margin_bottom, padding_top, \
+        padding_bottom = spacing
+    first = _first_vertical_block(blocks)
+    if first is not None:
+        first.margin_top = _combine_vertical_margin(
+            first.margin_top, margin_top)
+        first.padding_top = _combine_vertical_padding(
+            first.padding_top, padding_top)
+    last = _last_vertical_block(blocks)
+    if last is not None:
+        last.margin_bottom = _combine_vertical_margin(
+            last.margin_bottom, margin_bottom)
+        last.padding_bottom = _combine_vertical_padding(
+            last.padding_bottom, padding_bottom)
 
 
 # The only block shading a block may carry: a stated
@@ -14264,9 +14621,12 @@ def _parse_css_rules(text: str, order: int) -> list:
         value, important = _border_declaration(declarations)
         if value:
             stated.append(("border", value, important))
-        # Block inset likewise: the rule keeps only the
-        # reduced "inset"/"none" per margin/padding longhand,
-        # shorthands already expanded in declaration order.
+        # Block inset and vertical spacing likewise: the
+        # rule keeps only the reduced "inset"/"none" per
+        # inline margin/padding longhand and the bounded
+        # canonical length or reset marker per vertical
+        # one, shorthands already expanded in declaration
+        # order.
         for prop, (value, important) in (
                 _inset_declarations(declarations).items()):
             stated.append((prop, value, important))
@@ -17977,6 +18337,10 @@ class EpubParagraph(str):
     max_height: str
     min_height: str
     height: str
+    margin_top: str
+    margin_bottom: str
+    padding_top: str
+    padding_bottom: str
     list_kind: str
     list_value: int | None
     list_new: bool
@@ -18004,7 +18368,11 @@ class EpubParagraph(str):
                 width: str = "",
                 max_height: str = "",
                 min_height: str = "",
-                height: str = ""):
+                height: str = "",
+                margin_top: str = "",
+                margin_bottom: str = "",
+                padding_top: str = "",
+                padding_bottom: str = ""):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
@@ -18191,6 +18559,23 @@ class EpubParagraph(str):
         paragraph.max_height = normalize_max_height(max_height)
         paragraph.min_height = normalize_min_height(min_height)
         paragraph.height = normalize_height(height)
+        # Likewise the vertical spacing the book states
+        # for this block (``margin-top``/``margin-bottom``/
+        # ``padding-top``/``padding-bottom``, its own or a
+        # container's stamped on it as its first or last
+        # block), bounded canonical only, so a section set
+        # apart by a stated gap keeps it instead of
+        # flattening to the reader's own paragraph
+        # spacing; none carries words, so search and the
+        # text cap never see them.
+        paragraph.margin_top = normalize_margin_top(
+            margin_top)
+        paragraph.margin_bottom = normalize_margin_bottom(
+            margin_bottom)
+        paragraph.padding_top = normalize_padding_top(
+            padding_top)
+        paragraph.padding_bottom = normalize_padding_bottom(
+            padding_bottom)
         # A list item also carries which list it sits in and, for
         # an ordered list, the marker number the book counts it
         # as — steps and references lose their meaning flattened
@@ -21244,6 +21629,17 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id"),
                 writing_mode=size_writing_mode))
+        # A stated vertical spacing applies the same way
+        # (see _VERTICAL_SPACING_TAGS), its top sides on
+        # the first block the element produced and its
+        # bottom sides on the last.
+        if tag in _VERTICAL_SPACING_TAGS \
+                and not _element_hidden(element, rules):
+            _stamp_vertical_spacing(
+                blocks, _vertical_spacing(
+                    element.get("style"), rules, tag,
+                    element.get("class"),
+                    element.get("id")))
         if after:
             page_break_holder[0] = True
         return blocks
@@ -22506,6 +22902,12 @@ def _blocks_from_xml(root: ElementTree.Element,
             root.get("style"), rules, _local_name(root.tag),
             root.get("class"), root.get("id"),
             writing_mode=root_writing_mode))
+        # Vertical spacing stated on the html element
+        # lands before the first and after the last
+        # block, as the body's does inside collect.
+        _stamp_vertical_spacing(blocks, _vertical_spacing(
+            root.get("style"), rules, _local_name(root.tag),
+            root.get("class"), root.get("id")))
     return blocks
 
 
@@ -22717,6 +23119,13 @@ class _TextHTMLParser(HTMLParser):
         self._pending_page_break = False
         self._page_break_after_stack: list = []
         self._deferred_page_break_after = False
+        # Open elements stating vertical spacing, each
+        # with the first and last text block appended
+        # while it stood open: its top spacing lands on
+        # the first and its bottom on the last when it
+        # closes, as the XML path stamps a container's
+        # edge blocks (see _VERTICAL_SPACING_TAGS).
+        self._vertical_frames: list = []
 
     def _is_visible_now(self, stated: str = "") -> bool:
         """Whether words here show: the html/body stated
@@ -22739,7 +23148,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -22756,7 +23165,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -22782,7 +23191,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -22985,7 +23394,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -23015,7 +23424,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -23042,7 +23451,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -23356,6 +23765,76 @@ class _TextHTMLParser(HTMLParser):
                 pair = _combine_height_pair(pair, entry[19])
         return pair
 
+
+    def _stated_vertical(self, tag: str,
+                         values: dict) -> tuple:
+        # One element's own stated vertical spacing, or
+        # ("", "", "", "") for an element whose stated
+        # value is not read (inline, a table part, a
+        # scene break).
+        if tag not in _VERTICAL_SPACING_TAGS:
+            return ("", "", "", "")
+        return _vertical_spacing(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _close_vertical_frames(self,
+                               force: bool = False) -> None:
+        # Stamp and drop the frames whose element has
+        # closed (its entry no longer stands open), or
+        # every frame at the chapter's end: the top
+        # spacing on the first block it held, the bottom
+        # on the last, as the XML path stamps them.
+        open_entries = [*self._block_stack,
+                        *self._list_stack]
+        kept = []
+        for frame in self._vertical_frames:
+            if not force and any(
+                    frame["entry"] is entry
+                    for entry in open_entries):
+                kept.append(frame)
+                continue
+            spacing = frame["spacing"]
+            if frame["first"] is not None:
+                _stamp_vertical_spacing(
+                    [frame["first"]],
+                    (spacing[0], "", spacing[2], ""))
+            if frame["last"] is not None:
+                _stamp_vertical_spacing(
+                    [frame["last"]],
+                    ("", spacing[1], "", spacing[3]))
+        self._vertical_frames = kept
+
+    def _note_vertical_block(self, block) -> None:
+        # A block appended while elements stand open is
+        # inside each of them: it is the first (until
+        # another follows) and the last (until another
+        # follows) text block of every open element
+        # stating vertical spacing. Frames open lazily
+        # here, so an element holding no text block
+        # states no spacing, as in the XML path.
+        if _first_vertical_block([block]) is None:
+            return
+        self._close_vertical_frames()
+        entries = [(entry, entry[20])
+                   for entry in self._block_stack
+                   if len(entry) > 20]
+        entries.extend(
+            (ctx, ctx[21]) for ctx in self._list_stack
+            if len(ctx) > 21)
+        for entry, spacing in entries:
+            if not any(spacing):
+                continue
+            frame = next(
+                (held for held in self._vertical_frames
+                 if held["entry"] is entry), None)
+            if frame is None:
+                frame = {"entry": entry,
+                         "spacing": spacing,
+                         "first": block, "last": block}
+                self._vertical_frames.append(frame)
+            else:
+                frame["last"] = block
 
     def _stated_columns(self, tag: str, values: dict) -> str:
         # One element's own stated multi-column layout,
@@ -24415,6 +24894,7 @@ class _TextHTMLParser(HTMLParser):
     def _append_block(self, block, from_close: bool = False) -> None:
         if not from_close:
             self._close_orphaned_groups()
+        self._note_vertical_block(block)
         frame = self._group_target()
         if not from_close and not getattr(block, "columns", ""):
             # Stamp the innermost stated multi-column
@@ -24661,7 +25141,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_orphans_widows(tag, values),
             self._stated_align_last(tag, values),
             self._stated_width(tag, values),
-            self._stated_height(tag, values)))
+            self._stated_height(tag, values),
+            self._stated_vertical(tag, values)))
 
     def _flush(self, kind: str | None = None,
                direction: str | None = None,
@@ -24678,7 +25159,7 @@ class _TextHTMLParser(HTMLParser):
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -25981,7 +26462,8 @@ class _TextHTMLParser(HTMLParser):
                 self._stated_orphans_widows(tag, values),
                 self._stated_align_last(tag, values),
                 self._stated_width(tag, values),
-                self._stated_height(tag, values)))
+                self._stated_height(tag, values),
+                self._stated_vertical(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
                 and not self._tables:
@@ -26057,6 +26539,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_width(
                                              tag, values),
                                          self._stated_height(
+                                             tag, values),
+                                         self._stated_vertical(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -26116,6 +26600,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_width(
                                              tag, values),
                                          self._stated_height(
+                                             tag, values),
+                                         self._stated_vertical(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -26156,7 +26642,8 @@ class _TextHTMLParser(HTMLParser):
                 self._stated_orphans_widows(tag, values),
                 self._stated_align_last(tag, values),
                 self._stated_width(tag, values),
-                self._stated_height(tag, values)))
+                self._stated_height(tag, values),
+                self._stated_vertical(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
                      "dl"):
@@ -26509,6 +26996,17 @@ class _TextHTMLParser(HTMLParser):
         self._flush()
         while self._details_stack or self._figure_stack:
             self._close_top_group()
+        self._close_vertical_frames(force=True)
+        # Vertical spacing stated on the html or body
+        # element lands before the first and after the
+        # last block, both together combining as nested
+        # containers do, as in the XML path.
+        for tag, attrs in (("body", self._body_attrs),
+                           ("html", self._html_attrs)):
+            if attrs is not None:
+                _stamp_vertical_spacing(
+                    self.blocks,
+                    self._stated_vertical(tag, attrs))
 
 
 def _xml_stylesheet_rules(root, stylesheet_loader) -> list:

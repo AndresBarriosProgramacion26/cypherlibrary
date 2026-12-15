@@ -49,6 +49,7 @@ text-align-last/width/max-width/min-width/
 height/max-height/min-height/
 inline-size/max-inline-size/min-inline-size/
 block-size/max-block-size/min-block-size/
+margin-top/margin-bottom/padding-top/padding-bottom/
 columns/font-stretch/hyphens/
 overflow-wrap/word-break/
 text-decoration-style/text-decoration-thickness/
@@ -2330,6 +2331,36 @@ that a work they care about has enough copies. Those are the product.
   against a width this reader does not read), ``calc()``, a
   unitless nonzero value, a negative padding, and an inset
   on an inline element, a table, or a cell are not read.
+  The vertical sides of the same declarations are read
+  too: a stated ``margin-top``/``margin-bottom`` (the gap
+  before a section heading or after a verse stanza) and
+  ``padding-top``/``padding-bottom`` (the breathing room
+  inside a boxed aside), the logical
+  ``margin-block-start``/``margin-block-end`` and
+  ``padding-block-start``/``padding-block-end`` spellings
+  as the top/bottom they name, and the ``margin``/
+  ``padding`` and ``margin-block``/``padding-block``
+  shorthands expanded in declaration order beside the
+  inline sides, inline or stylesheet class, same
+  cascade, each side kept as one bounded canonical
+  length (a margin clamped to 0–6em or 0–20%, a padding
+  to 0–4em or 0–15%) and shown at that length, never the
+  book's CSS text. None of them inherits: a container's
+  top spacing is stamped on the first text block inside
+  it and its bottom spacing on the last — not on every
+  block — combined with that block's own (the larger
+  margin, as adjoining margins collapse; padding summed,
+  capped), and the html/body spacing lands only before
+  the first and after the last block. A stated zero,
+  ``auto``, ``initial``, or ``unset`` resets its side to
+  the reader's own spacing, winning its cascade, and
+  ``inherit`` takes the enclosing container's spacing
+  where that is stamped; a negative margin states no
+  pull-up and resets the same way, a negative padding,
+  ``calc()``/``var()``/``url()``, a viewport unit, a
+  unitless nonzero value, and a value on an inline
+  element, an image, a scene break, or inside a table
+  are not read.
   A stated block shading (a sidebar, pull quote, or warning
   box set apart by a wash of color by class,
   ``.sidebar { background: #eee; }``; a stated

@@ -2366,7 +2366,21 @@ says plainly which is which.
   are inset (only whether each side's stated length is
   positive is read, the length itself never kept, so a book
   cannot push words off the column or smuggle a declaration
-  through a shorthand component), and
+  through a shorthand component) and to one bounded
+  canonical vertical spacing per side (``margin-top``/
+  ``margin-bottom`` clamped to 0–6em or 0–20%,
+  ``padding-top``/``padding-bottom`` to 0–4em or 0–15%,
+  the logical block spellings and the ``margin``/
+  ``padding``/``margin-block``/``padding-block``
+  shorthands expanded in declaration order; the reader
+  re-validates each side with the shared normalizers
+  before emitting it, so a book cannot push a block a
+  screenful away, pull it over its neighbour with a
+  negative margin, or smuggle a declaration through a
+  spacing token; a container's spacing stamps only its
+  first/last text block, combined capped, and
+  functional, viewport-unit, and unitless values state
+  nothing and fetch nothing), and
   ``background``/``background-color`` declarations reduced
   to whether a wash that would show is stated (only that
   one bit is read, the stated color never kept, so a book

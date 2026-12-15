@@ -121,6 +121,10 @@ from .epub_text import (
     normalize_max_height,
     normalize_min_height,
     normalize_height,
+    normalize_margin_top,
+    normalize_margin_bottom,
+    normalize_padding_top,
+    normalize_padding_bottom,
     normalize_direction,
     normalize_tab_size,
     normalize_text_color,
@@ -3333,6 +3337,38 @@ def _height_declarations(block: object) -> list:
     return declarations
 
 
+def _vertical_spacing_declarations(block: object) -> list:
+    """The block's stated vertical spacing as fixed
+    style declarations: a section set apart by a stated
+    gap, a boxed aside's breathing room, keeps it
+    instead of flattening to the reader's own paragraph
+    spacing. Extraction already reduces each side to
+    one bounded canonical length (a margin clamped to
+    0–6em or 0–20%, a padding to 0–4em or 0–15%; the
+    logical block spellings already ride here as the
+    top/bottom they name, a container's spacing already
+    stamped on its first/last block); this re-checks
+    each with the shared normalizers so the
+    declarations are uninjectable by construction,
+    whatever a hand-built block carries, and a stated
+    zero/reset rides as nothing, leaving the reader's
+    own spacing in place. A stated page break's fixed
+    gap still stands over a stated top margin (it is
+    emitted after this), so a fresh page never starts
+    flush in the continuous column."""
+    declarations = []
+    for prop, normalize in (
+            ("margin-top", normalize_margin_top),
+            ("margin-bottom", normalize_margin_bottom),
+            ("padding-top", normalize_padding_top),
+            ("padding-bottom", normalize_padding_bottom)):
+        value = normalize(getattr(
+            block, prop.replace("-", "_"), ""))
+        if value:
+            declarations.append(f"{prop}:{value}")
+    return declarations
+
+
 def _page_break_declarations(block: object) -> list:
     """The block's stated page break as fixed style
     declarations: the part title the book starts on a
@@ -3599,6 +3635,8 @@ def _align_attr(block: object) -> str:
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
     declarations.extend(_height_declarations(block))
+    declarations.extend(
+        _vertical_spacing_declarations(block))
     declarations.extend(_page_break_declarations(block))
     declarations.extend(_break_inside_declarations(block))
     declarations.extend(_orphans_widows_declarations(block))
@@ -5049,6 +5087,9 @@ class Reader:
                             _width_declarations(block))
                         declarations.extend(
                             _height_declarations(block))
+                        declarations.extend(
+                            _vertical_spacing_declarations(
+                                block))
                         declarations.extend(
                             _page_break_declarations(block))
                         declarations.extend(

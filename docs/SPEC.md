@@ -2999,9 +2999,41 @@ inset container does not pull it back to the margin; a
 stated zero or negative margin is stated, not absent, and
 overrides a stylesheet inset under the cascade, while
 ``auto``, ``calc()``, a unitless nonzero value, a negative
-padding, a shorthand with an invalid component, vertical
-margins/padding, and an inset stated on an inline element,
-a table, or a table cell state nothing), and a stated block
+padding, a shorthand with an invalid component, and an
+inset stated on an inline element, a table, or a table
+cell state nothing), and a stated vertical spacing (the
+``margin-top``/``margin-bottom`` and ``padding-top``/
+``padding-bottom`` longhands, the logical
+``margin-block-start``/``margin-block-end`` and
+``padding-block-start``/``padding-block-end`` spellings
+read as the top/bottom they name in horizontal writing
+and mapped onto those sides at expansion so the two
+spellings of one side cascade together in declaration
+order, and the ``margin``/``padding`` and
+``margin-block``/``padding-block`` shorthands expanded
+in declaration order beside the inline sides — inline
+or stylesheet class under the same cascade, each side
+cascading on its own; carried as one bounded canonical
+length per side, a margin clamped to 0–6em or 0–20%
+and a padding to 0–4em or 0–15%, the reader
+re-validating each with the shared normalizers before
+emitting it and never keeping the book's CSS text;
+none of them inherits, a container's top spacing
+stamping the first text block inside it and its bottom
+spacing the last, combined with that block's own — the
+larger margin, as adjoining margins collapse, padding
+summed and capped — and the html/body spacing landing
+only before the first and after the last block; a
+stated zero, ``auto``, ``initial``, or ``unset`` resets
+its side to the reader's own spacing while winning its
+cascade, ``inherit`` takes the enclosing container's
+spacing where that is stamped, a negative margin
+states no pull-up and resets the same way, and a
+negative or ``auto`` padding, ``calc()``/``var()``/
+``url()``, a viewport unit, a unitless nonzero value, a
+shorthand with an invalid component, and a value on an
+inline element, an image, a scene break, or inside a
+table state nothing), and a stated block
 shading (a sidebar, pull quote, or warning box set apart by
 a wash of color by class; a stated ``background-color`` or
 a color/gradient in the ``background`` shorthand, the
