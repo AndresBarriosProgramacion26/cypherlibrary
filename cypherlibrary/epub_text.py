@@ -5838,6 +5838,41 @@ _HEIGHT_TAGS = _WIDTH_TAGS
 # the page's own margins staying the reader's.
 _VERTICAL_SPACING_TAGS = _WIDTH_TAGS
 
+# The corner radius a block may carry, beside its border:
+# a stated CSS ``border-radius`` (the rounded corners a
+# book gives a boxed aside or callout) and its four corner
+# longhands, each corner reduced to one bounded canonical
+# length or percentage per axis by
+# ``normalize_border_radius`` — never the book's CSS text,
+# and clamped so no book can round a block into a pill
+# that swallows its words. The shorthand's one-to-four
+# values expand to the corners as CSS states them, the
+# slash form and a longhand's second value state the
+# vertical axis of an elliptical corner, and the four
+# corners cascade on their own, shorthand and longhands
+# in declaration order. Radius does not inherit, and the
+# reader has no container box, so a container's radius is
+# stamped on each text block inside it — as its border
+# is, shown around each block — combined with the
+# block's own by the rounder corner on each axis, since
+# both boxes stand in a browser and the flattened block
+# shows one. A stated zero, ``initial``, or ``unset``
+# resets its corners square, winning its cascade but
+# stating no rounding of its own, and ``inherit`` takes
+# the enclosing container's radius where that is stamped
+# the same way; neither undoes a rounded container
+# around the block, as ``border: none`` does not undo a
+# bordered one. A negative, unitless nonzero, functional
+# (``calc()``/``var()``/``url()``), or viewport-unit
+# value, and a radius on the html/body page frame, an
+# inline element, an image, a scene break, a table, or a
+# cell, state nothing, as with the border itself. The
+# reader emits the radius whether or not a border or
+# shading rides with it: on a plain block it rounds
+# nothing visible, and on a bordered or shaded panel it
+# rounds the panel the book boxed.
+_BORDER_RADIUS_TAGS = _WIDTH_TAGS - {"html", "body"}
+
 # The only page breaks a block may carry: a stated CSS
 # ``break-before``/``break-after`` (or the legacy
 # ``page-break-before``/``page-break-after`` aliases) of
@@ -10365,6 +10400,202 @@ def normalize_padding_bottom(value: object) -> str:
     return normalize_padding_top(value)
 
 
+# The bounds a stated corner radius is clamped to, so no
+# book can break the reader's layout: a corner is never
+# rounder than 3em or half the box on either axis (past
+# half, CSS itself scales every corner down together).
+_BORDER_RADIUS_EM = (0.0, 3.0)
+_BORDER_RADIUS_PERCENT = (0.0, 50.0)
+
+# The corner longhands in shorthand order: top-left,
+# top-right, bottom-right, bottom-left.
+_BORDER_RADIUS_CORNERS = (
+    "border-top-left-radius",
+    "border-top-right-radius",
+    "border-bottom-right-radius",
+    "border-bottom-left-radius",
+)
+
+
+def _radius_component(token: str) -> str | None:
+    """One radius component reduced to its bounded
+    canonical length or percentage, or None when it is
+    not a component this reader honours (a negative or
+    unitless nonzero value, a viewport unit, a keyword,
+    a functional value). A stated zero is ``0em``
+    however written, as in CSS."""
+    reduced = _canonical_width(
+        token, _BORDER_RADIUS_EM, _BORDER_RADIUS_PERCENT)
+    if not reduced:
+        return None
+    return "0em" if reduced in ("0em", "0%") else reduced
+
+
+def _expand_corners(values: list) -> list:
+    """One to four stated values expanded to the four
+    corners (top-left, top-right, bottom-right,
+    bottom-left), as CSS expands the ``border-radius``
+    shorthand: one value rounds every corner, two round
+    opposite pairs, three leave the bottom-left to the
+    top-right's value."""
+    if len(values) == 1:
+        return values * 4
+    if len(values) == 2:
+        return [values[0], values[1], values[0], values[1]]
+    if len(values) == 3:
+        return [values[0], values[1], values[2], values[1]]
+    return list(values)
+
+
+def _collapse_corners(values: list) -> list:
+    """Four corner values written with as few as state
+    them, the shorthand's own economy."""
+    top_left, top_right, bottom_right, bottom_left = values
+    if len(set(values)) == 1:
+        return [top_left]
+    if top_left == bottom_right and top_right == bottom_left:
+        return [top_left, top_right]
+    if top_right == bottom_left:
+        return [top_left, top_right, bottom_right]
+    return list(values)
+
+
+def _radius_corners(value: str) -> tuple | None:
+    """One ``border-radius`` shorthand value reduced to
+    its four corners as (horizontal, vertical) canonical
+    pairs, or None when it states nothing this reader
+    honours: one to four components, optionally a slash
+    and one to four more for the vertical axes of
+    elliptical corners, every component a bounded
+    canonical length or percentage — one invalid
+    component invalidates the whole declaration, as in
+    CSS."""
+    sides = value.split("/")
+    if len(sides) > 2:
+        return None
+    axes = []
+    for side in sides:
+        tokens = side.split()
+        if not 1 <= len(tokens) <= 4:
+            return None
+        reduced = [_radius_component(token)
+                   for token in tokens]
+        if None in reduced:
+            return None
+        axes.append(_expand_corners(reduced))
+    horizontal = axes[0]
+    vertical = axes[1] if len(axes) == 2 else horizontal
+    return tuple(zip(horizontal, vertical))
+
+
+def _radius_from_corners(corners: tuple) -> str:
+    """Four (horizontal, vertical) corner pairs rebuilt
+    as one canonical ``border-radius`` value — the
+    slash form only when some corner is elliptical — or
+    "" when every corner is square, which states no
+    rounding the reader need show."""
+    if all(pair == ("0em", "0em") for pair in corners):
+        return ""
+    horizontal = _collapse_corners(
+        [pair[0] for pair in corners])
+    if all(pair[0] == pair[1] for pair in corners):
+        return " ".join(horizontal)
+    vertical = _collapse_corners(
+        [pair[1] for pair in corners])
+    return " ".join(horizontal) + " / " + " ".join(vertical)
+
+
+def normalize_border_radius(value: object) -> str:
+    """One stated ``border-radius`` value reduced to its
+    bounded canonical form — one to four corner lengths
+    clamped to 0–3em or 0–50% each, with the slash form
+    kept when a corner is elliptical — or "" when it
+    states nothing this reader honours (every corner
+    square, ``initial``, ``unset``, and ``inherit``
+    included: the initial radius is square, and an
+    inherited one is the enclosing container's, stamped
+    there). The reader shares this re-check before
+    emitting a value, so a hand-built block can only
+    ever produce a bounded canonical one, however
+    hostile the value it carries."""
+    if not isinstance(value, str):
+        return ""
+    value = value.strip().lower()
+    if len(value) > 128:
+        return ""
+    corners = _radius_corners(value)
+    if corners is None:
+        return ""
+    return _radius_from_corners(corners)
+
+
+def _radius_declarations(declarations: str) -> list:
+    """The corner-radius declarations one declaration
+    block states, as [(longhand, value, important)]
+    with at most one entry per corner — the
+    ``border-radius`` shorthand expanded to the four
+    corner longhands it resets together, read in
+    declaration order, so a later shorthand overrides
+    an earlier longhand and a later longhand overrides
+    the shorthand's corner beside it, an ``!important``
+    declaration winning wherever it sits and an unread
+    value stating nothing. Each corner's value is its
+    bounded canonical ``<horizontal> <vertical>`` pair,
+    the reset marker ``0em 0em`` for a stated zero,
+    ``initial``, or ``unset``, or the marker ``inherit``
+    for a stated ``inherit``. The same reading serves
+    an inline style and a stylesheet rule's block, so
+    the cascade between shorthand and longhands is the
+    browser's in both."""
+    winners: dict = {}
+
+    def state(prop: str, value: str, important: bool) -> None:
+        held = winners.get(prop)
+        if held is None or important or not held[1]:
+            winners[prop] = (value, important)
+
+    for declaration in declarations[:8192].split(";"):
+        name, sep, value = declaration.partition(":")
+        if not sep:
+            continue
+        name = name.strip().lower()
+        if name != "border-radius" \
+                and name not in _BORDER_RADIUS_CORNERS:
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        if value in ("inherit", "initial", "unset"):
+            marker = ("inherit" if value == "inherit"
+                      else "0em 0em")
+            targets = (_BORDER_RADIUS_CORNERS
+                       if name == "border-radius"
+                       else (name,))
+            for prop in targets:
+                state(prop, marker, important)
+            continue
+        if name == "border-radius":
+            corners = _radius_corners(value)
+            if corners is None:
+                continue
+            for prop, pair in zip(
+                    _BORDER_RADIUS_CORNERS, corners):
+                state(prop, f"{pair[0]} {pair[1]}", important)
+        else:
+            tokens = value.split()
+            if not 1 <= len(tokens) <= 2:
+                continue
+            reduced = [_radius_component(token)
+                       for token in tokens]
+            if None in reduced:
+                continue
+            state(name, f"{reduced[0]} {reduced[-1]}",
+                  important)
+    return [(prop, value, important)
+            for prop, (value, important) in winners.items()]
+
+
 # Every size property a declaration block may state,
 # physical and logical, with the reducer a stylesheet
 # rule keeps it under: the physical spellings under
@@ -13913,6 +14144,117 @@ def _stamp_vertical_spacing(blocks: list,
             last.padding_bottom, padding_bottom)
 
 
+def _border_radius(style: str | None,
+                   rules: list | None = None,
+                   tag: str = "",
+                   class_attr: str | None = None,
+                   element_id: str | None = None) -> str:
+    """An element's own stated corner radius as one
+    bounded canonical ``border-radius`` value or ""
+    when it states none this reader honours, under the
+    same cascade as the border, each corner cascading
+    on its own — the shorthand already expanded to its
+    longhands in declaration order, inline and
+    stylesheet alike. A stated zero/``initial``/
+    ``unset`` corner is square here — it has already
+    won its cascade over a competing declaration — and
+    a stated ``inherit`` is square the same way: the
+    enclosing container's radius reaches the block by
+    stamping, combined by the rounder corner."""
+    if not style and not rules:
+        return ""
+    inline = {prop: (value, important) for prop, value,
+              important in _radius_declarations(style or "")}
+    corners = []
+    for prop in _BORDER_RADIUS_CORNERS:
+        inline_value, inline_important = inline.get(
+            prop, ("", False))
+        sheet, sheet_important = _sheet_value(
+            rules or [], prop, tag, class_attr, element_id)
+        if inline_value and inline_important:
+            value = inline_value
+        elif sheet and sheet_important:
+            value = sheet
+        else:
+            value = inline_value or sheet
+        pair = value.split() if value \
+            and value != "inherit" else []
+        if len(pair) == 2 and all(
+                _radius_component(part) == part
+                for part in pair):
+            corners.append((pair[0], pair[1]))
+        else:
+            corners.append(("0em", "0em"))
+    return _radius_from_corners(tuple(corners))
+
+
+def _radius_nominal_em(value: str) -> float:
+    """A canonical radius component reckoned in em
+    against a nominal 20em box, for comparing a length
+    with a percentage when a container's corner and a
+    block's own combine. Percentages are not compounded
+    through nesting; this nominal reckoning is the
+    documented approximation."""
+    if value.endswith("%"):
+        return float(value[:-1]) * 0.2
+    return float(value[:-2])
+
+
+def _combine_border_radius(first: str, second: str) -> str:
+    """Two corner radii combined, corner by corner and
+    axis by axis by the rounder of the two — a
+    container's rounded box and its block's own both
+    stand in a browser, and the flattened block shows
+    one box, as a container's border shows around each
+    block inside it. "" states no rounding and adds
+    nothing; a length and a percentage compare at the
+    nominal box reckoning and the winner rides in its
+    own stated form."""
+    if not first:
+        return second
+    if not second:
+        return first
+    first_corners = _radius_corners(first)
+    second_corners = _radius_corners(second)
+    if first_corners is None:
+        return second
+    if second_corners is None:
+        return first
+    corners = tuple(
+        tuple(max((one, other), key=_radius_nominal_em)
+              for one, other in zip(pair, other_pair))
+        for pair, other_pair in zip(
+            first_corners, second_corners))
+    return _radius_from_corners(corners)
+
+
+def _stamp_border_radius(blocks: list, radius: str) -> None:
+    """Stamp a container's (or the element's own)
+    corner radius on each text block it holds,
+    combined with any radius an inner element already
+    stamped — the reader has no container box, so the
+    rounding rides the blocks inside it, as a
+    container's border does. Scene breaks and table
+    rows carry none, and a section's or figure's inner
+    blocks are stamped through the group, whose own
+    element the reader rebuilds bare."""
+    if not radius:
+        return
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            if block.kind in ("hr", "tr"):
+                continue
+            block.border_radius = _combine_border_radius(
+                block.border_radius, radius)
+        elif isinstance(block, EpubDetails):
+            _stamp_border_radius(
+                [*block.summary_blocks, *block.blocks],
+                radius)
+        elif isinstance(block, EpubFigure):
+            _stamp_border_radius(
+                block.ordered_blocks, radius)
+
+
 # The only block shading a block may carry: a stated
 # ``background-color`` (or a color stated in the ``background``
 # shorthand) that would actually show against the page — a
@@ -14208,7 +14550,10 @@ class _CssAlignRule:
     ``overflow-wrap: anywhere``), ``writing-mode``,
     ``text-orientation``,
     ``text-combine-upright``, ``line-height``,
-    ``background-color``, ``border``, ``float``,
+    ``background-color``, ``border``,
+    the four ``border-*-radius`` corner longhands
+    (the ``border-radius`` shorthand expanded to
+    the corners it resets together), ``float``,
     ``clear``, ``break-before``, ``break-after``,
     ``break-inside`` (the legacy ``page-break-*`` aliases
     read as the same properties), ``orphans``, ``widows``,
@@ -14630,6 +14975,11 @@ def _parse_css_rules(text: str, order: int) -> list:
         for prop, (value, important) in (
                 _inset_declarations(declarations).items()):
             stated.append((prop, value, important))
+        # Corner radius likewise: the rule keeps only
+        # each corner's bounded canonical pair or reset
+        # marker, the shorthand already expanded to the
+        # four longhands in declaration order.
+        stated.extend(_radius_declarations(declarations))
         position = closing + 1
         if not stated:
             continue
@@ -17672,7 +18022,9 @@ def _shaded(style: str | None,
 # side within one declaration block, so a later longhand
 # wins its side and ``!important`` beats a normal statement
 # wherever it sits. ``var()``, ``inherit``, border images,
-# radii, and an unrecognized token state nothing. A border
+# and an unrecognized token state nothing; the corner
+# radii beside the border are read on their own (see
+# ``_BORDER_RADIUS_TAGS``). A border
 # does not inherit, but a container's box encloses
 # everything inside it, so blocks carry their containers'
 # border as well as their own (shown around each block,
@@ -17802,7 +18154,7 @@ def _border_declaration(declarations: str) -> tuple[str, bool]:
                        [(parts[0], parts[1])])
             component = ""
         else:
-            continue  # radius, image, spacing: not read
+            continue  # radius (read apart), image, spacing
         tokens = _border_tokens(value)
         if not tokens:
             continue
@@ -18341,6 +18693,7 @@ class EpubParagraph(str):
     margin_bottom: str
     padding_top: str
     padding_bottom: str
+    border_radius: str
     list_kind: str
     list_value: int | None
     list_new: bool
@@ -18372,7 +18725,8 @@ class EpubParagraph(str):
                 margin_top: str = "",
                 margin_bottom: str = "",
                 padding_top: str = "",
-                padding_bottom: str = ""):
+                padding_bottom: str = "",
+                border_radius: str = ""):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
@@ -18576,6 +18930,15 @@ class EpubParagraph(str):
             padding_top)
         paragraph.padding_bottom = normalize_padding_bottom(
             padding_bottom)
+        # Likewise the corner radius the book states for
+        # this block (``border-radius`` and its corner
+        # longhands, its own or a container's stamped on
+        # it), bounded canonical only, so a boxed aside
+        # keeps its rounded corners instead of flattening
+        # to the reader's square panel; it carries no
+        # words, so search and the text cap never see it.
+        paragraph.border_radius = normalize_border_radius(
+            border_radius)
         # A list item also carries which list it sits in and, for
         # an ordered list, the marker number the book counts it
         # as — steps and references lose their meaning flattened
@@ -21640,6 +22003,15 @@ def _blocks_from_xml(root: ElementTree.Element,
                     element.get("style"), rules, tag,
                     element.get("class"),
                     element.get("id")))
+        # A stated corner radius applies the same way
+        # (see _BORDER_RADIUS_TAGS), stamped on each
+        # text block the element produced, as its border
+        # is shown around each.
+        if tag in _BORDER_RADIUS_TAGS \
+                and not _element_hidden(element, rules):
+            _stamp_border_radius(blocks, _border_radius(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
         if after:
             page_break_holder[0] = True
         return blocks
@@ -23148,7 +23520,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -23165,7 +23537,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -23191,7 +23563,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -23394,7 +23766,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -23424,7 +23796,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -23451,7 +23823,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -23777,6 +24149,39 @@ class _TextHTMLParser(HTMLParser):
         return _vertical_spacing(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))
+
+    def _stated_border_radius(self, tag: str,
+                              values: dict) -> str:
+        # One element's own stated corner radius, or ""
+        # for an element whose stated value is not read
+        # (inline, a table part, a scene break, the
+        # html/body page frame).
+        if tag not in _BORDER_RADIUS_TAGS:
+            return ""
+        return _border_radius(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _effective_border_radius(self) -> str:
+        # A corner radius does not inherit, but every
+        # open container's rounded box encloses the block
+        # inside it, so the block carries the combination
+        # of the open lists' and open blocks' radii by
+        # the rounder corner, as in the XML path. The
+        # aside/nav/header/footer/main containers this
+        # fallback reads as inline lend no radius here,
+        # as they lend no border. The html/body page
+        # frame is not read.
+        radius = ""
+        for ctx in self._list_stack:
+            if len(ctx) > 22:
+                radius = _combine_border_radius(
+                    radius, ctx[22])
+        for entry in self._block_stack:
+            if len(entry) > 21:
+                radius = _combine_border_radius(
+                    radius, entry[21])
+        return radius
 
     def _close_vertical_frames(self,
                                force: bool = False) -> None:
@@ -25142,7 +25547,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_align_last(tag, values),
             self._stated_width(tag, values),
             self._stated_height(tag, values),
-            self._stated_vertical(tag, values)))
+            self._stated_vertical(tag, values),
+            self._stated_border_radius(tag, values)))
 
     def _flush(self, kind: str | None = None,
                direction: str | None = None,
@@ -25159,7 +25565,7 @@ class _TextHTMLParser(HTMLParser):
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -25233,6 +25639,9 @@ class _TextHTMLParser(HTMLParser):
                          self._effective_width())
             _stamp_height([paragraph],
                           self._effective_height())
+            _stamp_border_radius(
+                [paragraph],
+                self._effective_border_radius())
         if paragraph is not None and pending is not None:
             pending[2] = True
         self._buffer = []
@@ -26463,7 +26872,8 @@ class _TextHTMLParser(HTMLParser):
                 self._stated_align_last(tag, values),
                 self._stated_width(tag, values),
                 self._stated_height(tag, values),
-                self._stated_vertical(tag, values)))
+                self._stated_vertical(tag, values),
+                self._stated_border_radius(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
                 and not self._tables:
@@ -26541,6 +26951,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_height(
                                              tag, values),
                                          self._stated_vertical(
+                                             tag, values),
+                                         self._stated_border_radius(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -26602,6 +27014,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_height(
                                              tag, values),
                                          self._stated_vertical(
+                                             tag, values),
+                                         self._stated_border_radius(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -26643,7 +27057,8 @@ class _TextHTMLParser(HTMLParser):
                 self._stated_align_last(tag, values),
                 self._stated_width(tag, values),
                 self._stated_height(tag, values),
-                self._stated_vertical(tag, values)))
+                self._stated_vertical(tag, values),
+                self._stated_border_radius(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
                      "dl"):

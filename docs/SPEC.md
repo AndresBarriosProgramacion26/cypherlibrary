@@ -3067,10 +3067,33 @@ not inherit, but a container's box encloses everything
 inside it, so the block carries its containers' border,
 shown around each block, and a stated ``border: none``
 inside a bordered container does not remove the
-container's rule; the html/body page frame, radii, images,
+container's rule; the html/body page frame, images,
 ``var()``, an unrecognized token, and a border stated on
 an inline element, a table, or a table cell state
-nothing), and hidden content (a
+nothing), a stated corner radius (``border-radius`` and
+its four corner longhands, read inline and from
+stylesheets under the same cascade as the border, each
+corner reduced to one bounded canonical length or
+percentage per axis — clamped to 0–3em or 0–50%, other
+units converted as the sibling lengths are — the
+shorthand's one-to-four values expanded to the corners
+and the slash form's or a longhand's second value
+stating an elliptical corner's vertical axis, corners
+cascading on their own in declaration order; radius
+does not inherit, so a container's radius is stamped on
+each text block inside it, as its border is, combined
+with the block's own by the rounder corner on each
+axis, a stated zero/``initial``/``unset`` resetting
+square while winning its cascade and ``inherit``
+taking the enclosing container's stamped radius,
+neither undoing a rounded container; a negative,
+unitless nonzero, functional, or viewport-unit value,
+a shorthand with an invalid component, and a radius
+stated on the html/body page frame, an inline element,
+a table, or a table cell state nothing; the reader
+re-validates the canonical value before emitting it,
+and on a block with no border or shading it rounds
+nothing visible), and hidden content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides
 the element and its whole subtree from the extracted text —

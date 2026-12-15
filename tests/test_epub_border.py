@@ -16,9 +16,11 @@ encloses everything inside it, so a block carries its
 containers' border and a stated ``border: none`` inside a
 bordered container does not remove the container's rule.
 The html/body page frame, an inline element's, a table's,
-or a cell's border, radii, images, ``var()``, and an
+or a cell's border, images, ``var()``, and an
 unrecognized token are not read, and no CSS text reaches
-the page."""
+the page. The corner radii beside the border are read on
+their own (see ``tests/test_epub_css_border_radius.py``):
+a radius alone states no border."""
 
 from cypherlibrary import extract_epub_text
 from cypherlibrary.epub_text import EpubParagraph

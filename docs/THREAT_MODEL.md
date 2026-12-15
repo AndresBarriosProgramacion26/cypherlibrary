@@ -2391,8 +2391,20 @@ says plainly which is which.
   would show is stated (only that one bit is read, the
   stated width, style, color, and side never kept, so a
   book cannot frame the reader's page or smuggle a
-  declaration through a border token; radii and border
-  images are not read and nothing is fetched for them), and
+  declaration through a border token; border images
+  are not read and nothing is fetched for them), and
+  ``border-radius`` declarations reduced to one bounded
+  canonical radius (each corner clamped to 0–3em or
+  0–50% per axis, the shorthand and corner longhands
+  expanded in declaration order; the reader
+  re-validates the value with the shared normalizer
+  before emitting it, so a book cannot round a block
+  into a pill that swallows its words or smuggle a
+  declaration through a radius token; a container's
+  radius stamps each block inside it combined by the
+  rounder corner, and negative, unitless, functional,
+  and viewport-unit values state nothing and fetch
+  nothing), and
   ``display`` declarations reduced to hidden or shown (only
   ``none`` and the common one-word values are read, so a
   book cannot smuggle layout through it; hidden subtrees are

@@ -50,6 +50,7 @@ height/max-height/min-height/
 inline-size/max-inline-size/min-inline-size/
 block-size/max-block-size/min-block-size/
 margin-top/margin-bottom/padding-top/padding-bottom/
+border-radius and its corner longhands/
 columns/font-stretch/hyphens/
 overflow-wrap/word-break/
 text-decoration-style/text-decoration-thickness/
@@ -2395,9 +2396,21 @@ that a work they care about has enough copies. Those are the product.
   reader having no container box to draw it on) and a
   stated ``border: none`` inside a bordered container does
   not remove the container's rule; the html/body page
-  frame, radii, images, ``var()``, an unrecognized token,
+  frame, images, ``var()``, an unrecognized token,
   and a border on an inline element, a table, or a cell
-  are not read.
+  are not read. A stated ``border-radius`` and its four
+  corner longhands ride beside the border: each corner
+  clamped to 0–3em or 0–50% per axis, the shorthand's
+  one-to-four values and the slash form's elliptical
+  corners expanded as CSS states them, corners
+  cascading on their own in declaration order, a
+  container's radius stamped on each block inside it
+  combined by the rounder corner, a stated
+  zero/``initial``/``unset`` resetting square and
+  ``inherit`` taking the container's; a negative,
+  unitless, functional, or viewport-unit value and a
+  radius on the page frame, an inline element, a
+  table, or a cell state nothing.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute
