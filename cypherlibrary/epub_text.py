@@ -895,8 +895,24 @@ class EpubEmphasis:
     ``content-box`` again, so an
     image stated back to it inside a
     container stated ``border-box``
-    keeps its own sizing),
-    ``spaced`` for a
+    keeps its own sizing), one
+    ``text-size-adjust:<value>`` entry
+    for a stated CSS
+    ``text-size-adjust`` (how much the
+    book asks a mobile browser to
+    inflate its text when it
+    autosizes it for a small screen —
+    kept only as ``none`` (never
+    inflate), ``auto`` (the browser's
+    own autosizing), or one canonical
+    bounded percentage from 0% to
+    1000%; ``auto`` is the initial
+    value and rides as stated,
+    ``initial`` stating that same
+    ``auto`` again, so a passage
+    stated back to ``auto`` inside one
+    stated ``none`` keeps its own
+    showing), ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
     a stated relative CSS ``font-size`` above the surrounding
@@ -968,8 +984,10 @@ class EpubEmphasis:
     setting, the one canonical
     aspect-ratio setting, the one
     allowlisted image-orientation
-    setting, and the one allowlisted
-    box-sizing setting can ride here — the book's
+    setting, the one allowlisted
+    box-sizing setting, and the one
+    canonical bounded text-size-adjust
+    setting can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
 
@@ -2026,6 +2044,53 @@ def _segment_text(segment) -> str:
 # border to count, and in a browser
 # without support for the property,
 # it may change nothing shown;
+# and a stated CSS
+# ``text-size-adjust`` (how much the
+# book asks a mobile browser to
+# inflate its text when it
+# autosizes it for a small screen —
+# the ``100%`` many books state so
+# their text is not inflated past
+# the size they set, or ``none`` to
+# forbid the inflation outright) as
+# one ``text-size-adjust:<value>``
+# entry carrying only ``none``,
+# ``auto``, or the canonical bounded
+# percentage — a plain non-negative
+# percentage from 0% to 1000%, a
+# leading ``+``/zeros and trailing
+# fraction zeros stripped (see
+# ``normalize_text_size_adjust``).
+# ``auto`` is the initial value and
+# rides as stated, a stated
+# ``initial`` stating that same
+# ``auto`` again, as
+# ``text-size-adjust`` inherits, so
+# a passage stated back to ``auto``
+# inside one stated ``none`` keeps
+# its own showing; ``inherit``/
+# ``unset`` state nothing and keep
+# the enclosing value, and a
+# negative or over-bound
+# percentage, a unit other than
+# ``%``, a bare number, an exponent
+# form, a value beside another, a
+# value twice, ``revert``, quoted
+# or functional values (``var()``,
+# ``calc()``, ``url()``), and
+# vendor-prefixed spellings are not
+# read: an unread value states
+# nothing, so the words beside it
+# still show with the value already
+# carried. No shorthand is read as
+# resetting it. The value only
+# governs mobile text autosizing —
+# no size is invented by the
+# reader — so on a desktop
+# browser, which may ignore the
+# property, and where no autosizing
+# happens, it changes nothing
+# shown;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -3851,6 +3916,23 @@ def _clean_emphasis(emphasis) -> frozenset:
         cleaned = cleaned | {
             f"{_BOX_SIZING_PREFIX}"
             f"{box_sizing}"}
+    # At most one stated text-size-adjust
+    # setting rides a run, as its
+    # canonical
+    # ``text-size-adjust:<value>``
+    # entry; a hand-built set carrying
+    # several or an unusable setting
+    # keeps only the first usable one,
+    # so nothing else can ride along.
+    # The initial ``auto`` rides as
+    # stated, like every other value.
+    text_size_adjust = (
+        _stated_text_size_adjust(
+            frozenset(emphasis)))
+    if text_size_adjust:
+        cleaned = cleaned | {
+            f"{_TEXT_SIZE_ADJUST_PREFIX}"
+            f"{text_size_adjust}"}
     return cleaned
 
 
@@ -3913,6 +3995,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   aspect_ratio: str = "",
                   image_orientation: str = "",
                   box_sizing: str = "",
+                  text_size_adjust: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -4225,6 +4308,19 @@ def _emphasis_for(tag: str, current: frozenset,
     ``box-sizing`` does not inherit
     and rides only inside the
     element stating it), and a
+    stated CSS ``text-size-adjust``
+    the same way (``none``, ``auto``,
+    or a canonical bounded percentage
+    from 0% to 1000% asks for that
+    much mobile text autosizing as
+    stated, replacing any enclosing
+    value; ``auto`` — the initial
+    value, ``initial`` stating the
+    same — rides as stated, the
+    explicit reset back to the
+    browser's own autosizing, as
+    ``text-size-adjust`` inherits),
+    and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -4419,6 +4515,11 @@ def _emphasis_for(tag: str, current: frozenset,
     allowlisted keyword
     (``content-box`` the stated
     reset, riding as stated),
+    ``text_size_adjust`` is "",
+    ``none``, ``auto``, or a
+    canonical bounded percentage
+    from 0% to 1000% (``auto`` the
+    stated reset, riding as stated),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -4592,6 +4693,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if box_sizing:
         result = _with_box_sizing(
             result, box_sizing)
+    if text_size_adjust:
+        result = _with_text_size_adjust(
+            result, text_size_adjust)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -6659,6 +6763,64 @@ _IMAGE_ORIENTATION_PREFIX = "image-orientation:"
 _BOX_SIZING_VALUES = {
     "content-box", "border-box"}
 _BOX_SIZING_PREFIX = "box-sizing:"
+# The only text-size-adjust value a run
+# may carry: how much the book asks a
+# mobile browser to inflate its text
+# when it autosizes it for a small
+# screen, inline or by class, on a
+# container, a cell, or an inline
+# span, a nested passage stating its
+# own the same way, as
+# ``text-size-adjust`` inherits. Only
+# a bounded safe subset is read,
+# reduced to one canonical value:
+# ``none`` (never inflate), ``auto``
+# (the browser's own autosizing), or
+# a plain non-negative percentage
+# from 0% to 1000% — a stated-value
+# bound, so a wider stated inflation
+# states nothing rather than asking
+# for text past recognition. The
+# canonical form strips a leading
+# ``+``/zeros and trailing fraction
+# zeros, so nothing of the book's
+# CSS text itself reaches the page.
+# ``auto`` is the initial value and
+# rides as stated, a stated
+# ``initial`` stating that same
+# ``auto`` again, so a passage
+# stated back to ``auto`` inside
+# one stated ``none`` keeps its own
+# showing. ``inherit``/``unset``
+# state nothing (the enclosing
+# value is kept, as the property
+# inherits), and a negative or
+# over-bound percentage, a unit
+# other than ``%``, a bare number,
+# an exponent form, a value beside
+# another, a value twice,
+# ``revert``, quoted or functional
+# values (``var()``, ``calc()``,
+# ``url()``), and vendor-prefixed
+# spellings are not read: an unread
+# value states nothing, so the
+# words beside it still show with
+# the value already carried. No
+# shorthand is read as resetting
+# it. The value only governs mobile
+# text autosizing — no size is
+# invented or kept — so on a
+# desktop browser, which may ignore
+# the property, and where no
+# autosizing happens, it changes
+# nothing shown (documented
+# limit).
+_TEXT_SIZE_ADJUST_VALUES = {
+    "none", "auto"}
+_TEXT_SIZE_ADJUST_PREFIX = "text-size-adjust:"
+_TEXT_SIZE_ADJUST_VALUE = re.compile(
+    r"^(\+?(?:\d+(?:\.\d+)?|\.\d+))%$")
+_TEXT_SIZE_ADJUST_MAX = 1000.0
 
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
@@ -7869,6 +8031,90 @@ def normalize_box_sizing(
                 if words[0]
                 in _BOX_SIZING_VALUES
                 else "")
+    return ""
+
+
+def normalize_text_size_adjust(
+        value: object) -> str:
+    """One stated text-size-adjust
+    value reduced to its canonical
+    form — ``none``, ``auto`` (the
+    initial value, which a stated
+    ``initial`` also states), or a
+    bounded plain percentage from 0%
+    to 1000% (``100%``, ``150%``,
+    ``0%``), a leading ``+``/zeros
+    and trailing fraction zeros
+    stripped however the book cased
+    or padded it — or "" when it
+    states nothing this reader
+    honours (a negative or
+    over-bound percentage, a unit
+    other than ``%``, a bare number,
+    an exponent form, a value beside
+    another, and ``inherit``/
+    ``unset`` included). The reader
+    shares this re-check before
+    emitting a value, so a
+    hand-built run can only ever
+    produce a canonical bounded
+    one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["initial"]:
+        return "auto"
+    if len(words) != 1:
+        return ""
+    if words[0] in _TEXT_SIZE_ADJUST_VALUES:
+        return words[0]
+    match = _TEXT_SIZE_ADJUST_VALUE.fullmatch(
+        words[0])
+    if match is None:
+        return ""
+    amount = float(match.group(1))
+    if not amount <= _TEXT_SIZE_ADJUST_MAX:
+        return ""
+    whole, _, fraction = (
+        match.group(1).lstrip("+").partition("."))
+    whole = whole.lstrip("0") or "0"
+    fraction = fraction.rstrip("0")
+    return (f"{whole}.{fraction}%"
+            if fraction else f"{whole}%")
+
+
+def _text_size_adjust_value(
+        value: object) -> str:
+    """One stated ``text-size-adjust``
+    declaration reduced for the
+    cascade: ``normalize_text_size_adjust``
+    for a stated value (``initial``
+    stating ``auto`` again, so a
+    passage stated back to it inside
+    a container stated ``none``
+    keeps its own showing), the
+    marker ``inherit`` for a stated
+    ``inherit``/``unset`` — the
+    property inherits, so both keep
+    the enclosing value, and the
+    marker lets that stated choice
+    win the cascade over a competing
+    declaration it beats while still
+    stating no value of its own — or
+    "" for ``revert``, a value beside
+    another or twice, quoted or
+    functional values (``var()``,
+    ``calc()``, ``url()``),
+    vendor-prefixed spellings, and
+    every other unread value, which
+    state nothing at all."""
+    reduced = normalize_text_size_adjust(value)
+    if reduced:
+        return reduced
+    if isinstance(value, str) and (
+            value.strip().lower()
+            in ("inherit", "unset")):
+        return "inherit"
     return ""
 
 
@@ -10032,6 +10278,59 @@ def _stamp_box_sizing(image, emphasis: frozenset,
     return image
 
 
+def _stated_text_size_adjust(
+        emphasis: frozenset) -> str:
+    """The text-size-adjust value an
+    emphasis set carries, or "".
+    Extraction states at most one; a
+    hand-built set carrying several
+    or an unusable value keeps only
+    the first usable one in sorted
+    order, re-checked here so only a
+    canonical bounded value can
+    ride. The initial ``auto`` rides
+    as stated, like every other
+    value."""
+    values = sorted(
+        value for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(
+            _TEXT_SIZE_ADJUST_PREFIX)
+        for value in [
+            normalize_text_size_adjust(
+                entry[len(
+                    _TEXT_SIZE_ADJUST_PREFIX):])]
+        if value)
+    return values[0] if values else ""
+
+
+def _with_text_size_adjust(
+        emphasis: frozenset, value: str) -> frozenset:
+    """``emphasis`` with its
+    text-size-adjust value replaced
+    by a stated one ("" keeps the
+    enclosing value, until a nested
+    element states its own —
+    ``auto``, the initial value a
+    stated ``initial`` also states,
+    ``none``, and each canonical
+    bounded percentage riding as
+    stated, so a passage stated back
+    to ``auto`` inside a container
+    stated ``none`` keeps its own
+    showing)."""
+    reduced = normalize_text_size_adjust(value)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _TEXT_SIZE_ADJUST_PREFIX)))
+    return result | {
+        f"{_TEXT_SIZE_ADJUST_PREFIX}{reduced}"}
+
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -10782,6 +11081,7 @@ class _CssAlignRule:
     ``image-rendering``, ``object-fit``,
     ``object-position``, ``aspect-ratio``,
     ``image-orientation``, ``box-sizing``,
+    ``text-size-adjust``,
     ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -10971,8 +11271,9 @@ def _parse_css_rules(text: str, order: int) -> list:
         # unicode-bidi,
         # image-rendering, object-fit,
         # object-position, aspect-ratio,
-        # image-orientation, and
-        # box-sizing, and direction
+        # image-orientation,
+        # box-sizing, text-size-adjust,
+        # and direction
         # longhands
         # likewise:
         # their values are not single
@@ -11044,6 +11345,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                  normalize_image_orientation),
                 ("box-sizing",
                  normalize_box_sizing),
+                ("text-size-adjust",
+                 _text_size_adjust_value),
                 ("direction",
                  _direction_value)):
             value, important = _decoration_declaration(
@@ -13190,6 +13493,44 @@ def _box_sizing(
         style, "box-sizing",
         normalize_box_sizing, rules, tag,
         class_attr, element_id)
+
+
+def _text_size_adjust(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``text-size-adjust``, reduced to
+    ``none``, ``auto``, a canonical
+    bounded percentage from 0% to
+    1000%, or "" when it states none
+    this reader honours, under the
+    same cascade as alignment.
+    ``auto`` (and ``initial``, the
+    same value) is stated, not
+    absent: it is the explicit
+    reset, replacing a value an
+    enclosing element stated, as
+    ``text-size-adjust`` inherits;
+    ``inherit``/``unset`` state no
+    value of their own, so the
+    enclosing value is kept, and
+    that stated choice still wins
+    the cascade over a competing
+    declaration it beats."""
+    stated = _cascaded_decoration(
+        style, "text-size-adjust",
+        _text_size_adjust_value, rules, tag,
+        class_attr, element_id)
+    if stated == "inherit":
+        # A stated ``inherit``/``unset``
+        # keeps the enclosing value (the
+        # property inherits), so it
+        # states no value of its own
+        # here.
+        return ""
+    return stated
 
 
 def _stated_spacing(prop: str, style: str | None,
@@ -16354,6 +16695,9 @@ def _inline_flow(
             element.get("class"), element.get("id")), box_sizing=_box_sizing(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        text_size_adjust=_text_size_adjust(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -16642,6 +16986,9 @@ def _cell_runs(element, images: list, href: str | None = None,
                 node.get("class"), node.get("id")), box_sizing=_box_sizing(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            text_size_adjust=_text_size_adjust(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -16918,6 +17265,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id"))), _image_orientation(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id"))), _box_sizing(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_text_size_adjust(
+        emphasis, _text_size_adjust(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -17260,6 +17611,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id"))), _image_orientation(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id"))), _box_sizing(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_text_size_adjust(
+            current, _text_size_adjust(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -17866,6 +18221,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("class"), element.get("id")), image_orientation=_image_orientation(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")), box_sizing=_box_sizing(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            text_size_adjust=_text_size_adjust(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -19922,6 +20280,10 @@ class _TextHTMLParser(HTMLParser):
                     "boxsizing-"):
                 result = _with_box_sizing(
                     result, kind[10:])
+            elif kind.startswith(
+                    "textsizeadjust-"):
+                result = _with_text_size_adjust(
+                    result, kind[15:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -20287,6 +20649,14 @@ class _TextHTMLParser(HTMLParser):
                 (tag,
                  "boxsizing-"
                  f"{box_sizing}"))
+        text_size_adjust = _text_size_adjust(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if text_size_adjust:
+            self._emphasis_stack.append(
+                (tag,
+                 "textsizeadjust-"
+                 f"{text_size_adjust}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

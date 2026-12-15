@@ -1960,6 +1960,62 @@ or has no padding or border to
 count, and in a browser without
 support for the property, it may
 change nothing shown),
+and a stated CSS
+``text-size-adjust``
+(inline or stylesheet class under
+the same cascade; how much the
+book asks a mobile browser to
+inflate its text when it
+autosizes it for a small screen —
+the ``100%`` many books state so
+their text is not inflated past
+the size they set, or ``none`` to
+forbid the inflation outright —
+only ``none``, ``auto``, or one
+canonical bounded percentage
+from 0% to 1000%, a leading
+``+``/zeros and trailing
+fraction zeros stripped, read —
+carried as
+``text-size-adjust:<value>`` on
+the run, links, table cells, and
+list items included, shown as
+the one fixed
+``text-size-adjust`` declaration
+it names, no CSS text from the
+book kept; carried from a
+container around the prose until
+a nested element states its own
+and restored after it, a stated
+``auto`` — the initial value, a
+stated ``initial`` stating the
+same — riding as stated as the
+explicit reset, while
+``inherit``/``unset`` state
+nothing and keep the enclosing
+value, as the property inherits;
+a negative or over-bound
+percentage, a unit other than
+``%``, a bare number, an
+exponent form, a value beside
+another, a value twice,
+``revert``, quoted and
+functional values, and
+vendor-prefixed spellings are
+not read — an unread value
+states nothing while the words
+beside it still show with the
+value already carried, and no
+shorthand is read as resetting
+it; the value only governs
+mobile text autosizing — no size
+is invented by the reader, and
+only the unprefixed declaration
+is emitted — so on a desktop
+browser, which may ignore the
+property, and where no
+autosizing happens, it changes
+nothing shown),
 and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over

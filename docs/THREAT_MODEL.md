@@ -596,6 +596,7 @@ says plainly which is which.
   ``aspect-ratio``/
   ``image-orientation``/
   ``box-sizing``/
+  ``text-size-adjust``/
   ``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
@@ -677,6 +678,7 @@ says plainly which is which.
   ``aspect-ratio:<value>``,
   ``image-orientation:<value>``,
   ``box-sizing:<value>``,
+  ``text-size-adjust:<value>``,
   ``lang:<tag>``}
   parsed
   out of
@@ -1680,6 +1682,49 @@ says plainly which is which.
   padding or border to count, and
   in a browser without support for
   the property, it may change
+  nothing shown),
+  and ``text-size-adjust``
+  declarations reduced to
+  ``none``, ``auto``, or one
+  canonical bounded percentage
+  from 0% to 1000%, a leading
+  ``+``/zeros and trailing
+  fraction zeros stripped — how
+  much the book asks a mobile
+  browser to inflate its text when
+  it autosizes it for a small
+  screen (``auto`` — the initial
+  value, a stated ``initial``
+  stating the same — riding as
+  stated as the explicit reset
+  over a carried value, as the
+  property inherits,
+  ``inherit``/``unset`` stating
+  nothing and keeping the
+  enclosing value; a negative or
+  over-bound percentage, a unit
+  other than ``%``, a bare number,
+  an exponent form, a value beside
+  another, a value twice,
+  ``revert``, quoted and
+  functional values, and
+  vendor-prefixed spellings not
+  read, an unread value stating
+  nothing while the words beside
+  it still show, and no shorthand
+  read as resetting it; the reader
+  re-validates it and emits only
+  the one fixed unprefixed
+  ``text-size-adjust``
+  declaration it names, so a
+  forged marker value never
+  reaches the page; the value only
+  governs mobile text autosizing
+  — no size is invented by the
+  reader — so on a desktop
+  browser, which may ignore the
+  property, and where no
+  autosizing happens, it changes
   nothing shown),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed

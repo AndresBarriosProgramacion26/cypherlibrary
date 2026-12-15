@@ -108,6 +108,7 @@ from .epub_text import (
     normalize_aspect_ratio,
     normalize_image_orientation,
     normalize_box_sizing,
+    normalize_text_size_adjust,
     normalize_direction,
     normalize_tab_size,
     normalize_text_color,
@@ -394,7 +395,10 @@ def _emphasized_html(escaped: str, emphasis: object,
     allowlisted, and at most
     one ``box-sizing:<value>``
     entry whose value re-validates as
-    allowlisted;
+    allowlisted, and at most
+    one ``text-size-adjust:<value>``
+    entry whose value re-validates as
+    canonical and bounded;
     this checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -2118,6 +2122,56 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="box-sizing: '
             f'{box_sizing_settings[0]}">'
+            f'{escaped}</span>')
+    # A stated text-size-adjust value
+    # is shown the same way, as the
+    # one fixed ``text-size-adjust``
+    # declaration it names, composing
+    # with every other stated setting
+    # as the book stated them.
+    # Extraction states at most one;
+    # a hand-built run carrying
+    # several gets the first usable
+    # one in sorted order,
+    # re-validated here to ``none``,
+    # ``auto``, or the canonical
+    # bounded percentage (0% to
+    # 1000%), lowercase however it
+    # was cased or padded — a value
+    # beside another, a value twice,
+    # and a hostile kind are never
+    # emitted, while each bounded
+    # value is emitted as stated,
+    # ``auto`` — the initial value a
+    # stated ``initial`` also states —
+    # included, and no CSS text from
+    # the book reaches the page. It
+    # only governs mobile text
+    # autosizing — no size is
+    # invented here — so on a desktop
+    # browser, which may ignore the
+    # property, and where no
+    # autosizing happens, it changes
+    # nothing shown. Only the
+    # unprefixed declaration is
+    # emitted.
+    text_size_adjust_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("text-size-adjust:")
+        for setting in [
+            normalize_text_size_adjust(
+                entry[len("text-size-adjust:"):])]
+        if setting)
+    if text_size_adjust_settings:
+        escaped = (
+            '<span style="text-size-adjust: '
+            f'{text_size_adjust_settings[0]}">'
             f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that

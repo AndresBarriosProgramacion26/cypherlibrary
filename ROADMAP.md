@@ -1633,6 +1633,51 @@ that a work they care about has enough copies. Those are the product.
   in a browser without support for
   the property — it may change
   nothing shown.
+  A stated CSS ``text-size-adjust``
+  (how much the book asks a mobile
+  browser to inflate its text when
+  it autosizes it for a small
+  screen — the ``100%`` many books
+  state so their text is not
+  inflated past the size they set,
+  or ``none`` to forbid the
+  inflation outright; only
+  ``none``, ``auto``, or one
+  canonical bounded percentage
+  from 0% to 1000%, a leading
+  ``+``/zeros and trailing
+  fraction zeros stripped, read;
+  inline or stylesheet class, same
+  cascade; ``auto`` is the initial
+  value and rides as stated,
+  stating it — or ``initial`` —
+  resetting a carried value, as
+  the property inherits, while
+  ``inherit``/``unset`` state
+  nothing and keep the enclosing
+  value; a negative or over-bound
+  percentage, a unit other than
+  ``%``, a bare number, an
+  exponent form, a value beside
+  another, a value twice,
+  ``revert``, quoted and
+  functional values, and
+  vendor-prefixed spellings not
+  read, and no shorthand read as
+  resetting it) is shown the same
+  way, as one
+  ``text-size-adjust:<value>``
+  entry on the run and the one
+  fixed ``text-size-adjust``
+  declaration it names — the value
+  only governs mobile text
+  autosizing, no size invented by
+  the reader and only the
+  unprefixed declaration emitted,
+  so on a desktop browser, which
+  may ignore the property, and
+  where no autosizing happens, it
+  changes nothing shown.
   A
   stated CSS ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same
