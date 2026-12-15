@@ -778,7 +778,7 @@ says plainly which is which.
   ``accent-color``/
   ``color-scheme``/
   ``caret-color``/
-  ``max-width``/``min-width``/
+  ``width``/``max-width``/``min-width``/
   ``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
@@ -2165,16 +2165,17 @@ says plainly which is which.
   and in a browser without support for
   the property, it changes nothing
   shown),
-  and ``max-width``/``min-width`` declarations
-  reduced to one bounded canonical length each —
-  lengths converted approximately to em and clamped,
-  a maximum to 8–60em or 15–100% of the reader's
+  and ``width``/``max-width``/``min-width``
+  declarations reduced to one bounded canonical
+  length each — lengths converted approximately to
+  em and clamped, a width or maximum to 8–60em or
+  15–100% of the reader's
   column, a minimum to 0–32em or 0–100% — so a
   hostile book cannot squeeze a block to a sliver,
   widen it past the reader's widest column, or force
   horizontal overflow (the reader further caps a
-  minimum at the column it sits in,
-  ``min(<value>,100%)``, and re-validates both values
+  width or minimum at the column it sits in,
+  ``min(<value>,100%)``, and re-validates the values
   with the shared normalizers before emitting the one
   declaration each names, so a forged block value
   never reaches the page as CSS text; negative,
@@ -2183,8 +2184,8 @@ says plainly which is which.
   ``url()`` — state nothing and fetch nothing, the
   logical spellings are not read, and a value on an
   inline element, an image, a scene break, or inside
-  a table is not read; neither property inherits, a
-  container's constraint stamping each text block
+  a table is not read; none of them inherits, a
+  container's measure stamping each text block
   inside it combined with the block's own, so no
   stated width can hide, move, or resize anything
   outside the block that carries it),

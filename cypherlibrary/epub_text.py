@@ -5714,14 +5714,17 @@ _CLEAR_TAGS = _BLOCK_TAGS | {
     "figure", "table", "hr", "body",
 }
 
-# The width constraints a block may carry: a stated CSS
+# The width a block may carry: a stated CSS ``width``
+# (the exact measure a book sets a poem, a letter, or a
+# sidebar to — ``.poem { width: 24em; }``), a stated
 # ``max-width`` (the narrow measure a book sets a poem, a
 # letter, or a sidebar to — ``.poem { max-width: 24em; }`` —
 # or the whole chapter's measure stated on the body) and a
 # stated ``min-width`` (the least width a verse stanza or a
 # signature block asks for), each reduced to one bounded
 # canonical length in em or one bounded percentage by
-# ``normalize_max_width``/``normalize_min_width`` — never
+# ``normalize_width``/``normalize_max_width``/
+# ``normalize_min_width`` — never
 # the book's CSS text, and clamped so a hostile book cannot
 # squeeze a block to a sliver or force it past the reader's
 # column. Neither property inherits, and the reader has no
@@ -5739,7 +5742,8 @@ _CLEAR_TAGS = _BLOCK_TAGS | {
 # table, a row, a cell, or the caption's own) is not read:
 # a cell is one place in the grid, as with ``clear``, and
 # an image keeps the reader's own fixed maximum. The
-# logical ``max-inline-size``/``min-inline-size`` spellings,
+# logical ``inline-size``/``max-inline-size``/
+# ``min-inline-size`` spellings,
 # the intrinsic keywords (``fit-content``, ``min-content``,
 # ``max-content``), and viewport units are not read.
 _WIDTH_TAGS = (_BLOCK_TAGS - {"tr", "caption"}) | {
@@ -9776,6 +9780,8 @@ _WIDTH_LENGTH = re.compile(
 # than 32em or the whole column, and the reader further
 # caps it at the column it sits in, so it cannot force
 # horizontal overflow on a narrow screen.
+_WIDTH_EM = (8.0, 60.0)
+_WIDTH_PERCENT = (15.0, 100.0)
 _MAX_WIDTH_EM = (8.0, 60.0)
 _MAX_WIDTH_PERCENT = (15.0, 100.0)
 _MIN_WIDTH_EM = (0.0, 32.0)
@@ -9823,6 +9829,21 @@ def _canonical_width(value: object,
     return f"{text}{suffix}"
 
 
+def normalize_width(value: object) -> str:
+    """One stated width value reduced to its bounded
+    canonical form — a length in em clamped to 8–60em or
+    a percentage clamped to 15–100% — or "" when it states
+    nothing this reader honours (``auto``, ``initial``,
+    ``unset``, and ``inherit`` included: the initial value
+    is the column's own width, and an inherited width is
+    the enclosing container's, stamped there). The reader
+    shares this re-check before emitting a value, so a
+    hand-built block can only ever produce a bounded
+    canonical one, however hostile the value it carries."""
+    return _canonical_width(
+        value, _WIDTH_EM, _WIDTH_PERCENT)
+
+
 def normalize_max_width(value: object) -> str:
     """One stated max-width value reduced to its bounded
     canonical form — a length in em clamped to 8–60em or
@@ -9851,6 +9872,30 @@ def normalize_min_width(value: object) -> str:
     reduced = _canonical_width(
         value, _MIN_WIDTH_EM, _MIN_WIDTH_PERCENT)
     return "" if reduced in ("0em", "0%") else reduced
+
+
+def _width_value(value: object) -> str:
+    """One stated ``width`` declaration reduced for the
+    cascade: ``normalize_width`` for a stated length, the
+    marker ``auto`` for a stated ``auto``/``initial``/
+    ``unset`` — the initial value, stated not absent, so
+    it wins the cascade over a competing declaration it
+    beats while stating no width of its own — the marker
+    ``inherit`` for a stated ``inherit``, which takes the
+    enclosing container's width when that is stamped, or
+    "" for ``revert``, ``none`` (not a width value), the
+    intrinsic keywords, viewport units, functional
+    values, and every other unread value."""
+    reduced = normalize_width(value)
+    if reduced:
+        return reduced
+    if isinstance(value, str):
+        word = value.strip().lower()
+        if word in ("auto", "initial", "unset"):
+            return "auto"
+        if word == "inherit":
+            return "inherit"
+    return ""
 
 
 def _max_width_value(value: object) -> str:
@@ -12926,8 +12971,8 @@ def _width_pair(style: str | None,
                 rules: list | None = None, tag: str = "",
                 class_attr: str | None = None,
                 element_id: str | None = None) -> tuple:
-    """An element's own stated width constraints as
-    (max_width, min_width), each a bounded canonical
+    """An element's own stated width as
+    (max_width, min_width, width), each a bounded canonical
     length or "" when it states none this reader honours,
     under the same cascade as alignment, each property
     cascading on its own. A stated ``none``/``auto``/
@@ -12944,8 +12989,12 @@ def _width_pair(style: str | None,
     min_width = _cascaded_decoration(
         style, "min-width", _min_width_value, rules, tag,
         class_attr, element_id)
+    width = _cascaded_decoration(
+        style, "width", _width_value, rules, tag,
+        class_attr, element_id)
     return (normalize_max_width(max_width),
-            normalize_min_width(min_width))
+            normalize_min_width(min_width),
+            normalize_width(width))
 
 
 def _width_nominal_em(value: str) -> float:
@@ -12977,10 +13026,15 @@ def _combine_width(first: str, second: str,
 
 
 def _combine_width_pair(first: tuple, second: tuple) -> tuple:
-    """Two (max_width, min_width) pairs combined, as a
-    container's constraint and a block's own combine."""
+    """Two (max_width, min_width, width) triples combined,
+    as a container's measure and a block's own combine:
+    the tighter maximum, the larger minimum, and the
+    narrower stated width — a block wider than its
+    container is held to the container's measure, as the
+    reader has no container box to overflow."""
     return (_combine_width(first[0], second[0], True),
-            _combine_width(first[1], second[1], False))
+            _combine_width(first[1], second[1], False),
+            _combine_width(first[2], second[2], True))
 
 
 def _stamp_width(blocks: list, pair: tuple) -> None:
@@ -12993,15 +13047,17 @@ def _stamp_width(blocks: list, pair: tuple) -> None:
     section's or figure's inner blocks are stamped
     through the group, whose own element the reader
     rebuilds bare."""
-    if not pair[0] and not pair[1]:
+    if not any(pair):
         return
     for block in blocks:
         if isinstance(block, EpubParagraph):
             if block.kind in ("hr", "tr"):
                 continue
             combined = _combine_width_pair(
-                (block.max_width, block.min_width), pair)
-            block.max_width, block.min_width = combined
+                (block.max_width, block.min_width,
+                 block.width), pair)
+            (block.max_width, block.min_width,
+             block.width) = combined
         elif isinstance(block, EpubDetails):
             _stamp_width(
                 [*block.summary_blocks, *block.blocks], pair)
@@ -13289,7 +13345,7 @@ class _CssAlignRule:
     ``accent-color``,
     ``color-scheme``,
     ``caret-color``,
-    ``max-width``, ``min-width``,
+    ``width``, ``max-width``, ``min-width``,
     ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -13484,7 +13540,7 @@ def _parse_css_rules(text: str, order: int) -> list:
         # quotes, forced-color-adjust,
         # print-color-adjust,
         # accent-color, color-scheme,
-        # caret-color, max-width,
+        # caret-color, width, max-width,
         # min-width, and direction
         # longhands
         # likewise:
@@ -13571,6 +13627,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                  _color_scheme_value),
                 ("caret-color",
                  _caret_color_value),
+                ("width",
+                 _width_value),
                 ("max-width",
                  _max_width_value),
                 ("min-width",
@@ -17355,6 +17413,7 @@ class EpubParagraph(str):
     widows: str
     max_width: str
     min_width: str
+    width: str
     list_kind: str
     list_value: int | None
     list_new: bool
@@ -17378,7 +17437,8 @@ class EpubParagraph(str):
                 widows: str = "",
                 align_last: str = "",
                 max_width: str = "",
-                min_width: str = ""):
+                min_width: str = "",
+                width: str = ""):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
@@ -17551,6 +17611,10 @@ class EpubParagraph(str):
         # cap never see them.
         paragraph.max_width = normalize_max_width(max_width)
         paragraph.min_width = normalize_min_width(min_width)
+        # Likewise the exact width the book states for this
+        # block (``width``, its own or a container's
+        # stamped on it), bounded canonical only.
+        paragraph.width = normalize_width(width)
         # A list item also carries which list it sits in and, for
         # an ordered list, the marker number the book counts it
         # as — steps and references lose their meaning flattened
@@ -22575,11 +22639,11 @@ class _TextHTMLParser(HTMLParser):
         return value
 
     def _stated_width(self, tag: str, values: dict) -> tuple:
-        # One element's own stated width constraints, or
-        # ("", "") for an element whose stated value is
-        # not read (inline, a table part, a scene break).
+        # One element's own stated width, or
+        # ("", "", "") for an element whose stated value
+        # is not read (inline, a table part, a scene break).
         if tag not in _WIDTH_TAGS:
-            return ("", "")
+            return ("", "", "")
         return _width_pair(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))
@@ -22588,7 +22652,7 @@ class _TextHTMLParser(HTMLParser):
         # A width stated on the html or body element
         # constrains every block in the chapter; both
         # together combine, as in the XML path.
-        pair = ("", "")
+        pair = ("", "", "")
         for tag, attrs in (("html", self._html_attrs),
                            ("body", self._body_attrs)):
             if attrs is not None:

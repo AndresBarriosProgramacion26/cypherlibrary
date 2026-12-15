@@ -117,6 +117,7 @@ from .epub_text import (
     normalize_caret_color,
     normalize_max_width,
     normalize_min_width,
+    normalize_width,
     normalize_direction,
     normalize_tab_size,
     normalize_text_color,
@@ -3258,6 +3259,11 @@ def _width_declarations(block: object) -> list:
     where a stated maximum simply gives way to the
     screen the same way."""
     declarations = []
+    width = normalize_width(
+        getattr(block, "width", ""))
+    if width:
+        declarations.append(
+            f"width:min({width},100%)")
     max_width = normalize_max_width(
         getattr(block, "max_width", ""))
     if max_width:

@@ -45,7 +45,7 @@ maintained curator indexes instead of rescanning the whole
 catalog per key, dropping only pending partials that purge
 itself unvouched, and EPUB
 float/clear/page-break/break-inside/orphans/widows/
-text-align-last/max-width/min-width/columns/font-stretch/hyphens/
+text-align-last/width/max-width/min-width/columns/font-stretch/hyphens/
 overflow-wrap/word-break/
 text-decoration-style/text-decoration-thickness/
 text-decoration-color/text-decoration-skip-ink/
@@ -2179,23 +2179,26 @@ that a work they care about has enough copies. Those are the product.
   vendor-prefixed values state nothing, and a value
   on an inline element or on a block inside a cell
   is not read. A stated CSS
-  ``max-width``/``min-width`` (the narrow measure a
-  book sets a poem, letter, or sidebar to, the least
+  ``width``/``max-width``/``min-width`` (the exact or
+  narrow measure a book sets a poem, letter, or
+  sidebar to, the least
   width a stanza asks for, or the whole chapter's
   measure stated on the body; inline or stylesheet
   class, same cascade, each property cascading on
   its own) is carried as one bounded canonical
   length on the block — lengths converted
-  approximately to em and clamped, a maximum to
-  8–60em or 15–100% of the column, a minimum to
-  0–32em or 0–100%, the reader further capping a
-  minimum at the column it sits in so it cannot
+  approximately to em and clamped, a width or
+  maximum to 8–60em or 15–100% of the column, a
+  minimum to 0–32em or 0–100%, the reader further
+  capping a width or minimum at the column it sits
+  in so it cannot
   force horizontal overflow — and shown as that one
-  declaration. Neither property inherits and the
+  declaration. None of them inherits and the
   reader has no container box, so a container's
-  constraint is stamped on each text block inside
-  it, combined with the block's own (the tighter
-  maximum, the larger minimum, percentages reckoned
+  measure is stamped on each text block inside
+  it, combined with the block's own (the narrower
+  width, the tighter maximum, the larger minimum,
+  percentages reckoned
   nominally against the reader's column and not
   compounded through nesting); a stated
   ``none``/``auto``/``initial``/``unset`` inside a
@@ -2204,8 +2207,9 @@ that a work they care about has enough copies. Those are the product.
   constraint. Negative, unitless, viewport-unit,
   intrinsic-keyword (``fit-content`` and kin), and
   functional values state nothing, the logical
-  ``max-inline-size``/``min-inline-size`` spellings
-  are not read, and a value on an inline element, an
+  ``inline-size``/``max-inline-size``/
+  ``min-inline-size`` spellings are not read, and a
+  value on an inline element, an
   image, a scene break, or inside a table is not
   read. Multi-column
   layout done (2026-12-14): a stated CSS ``column-count``
