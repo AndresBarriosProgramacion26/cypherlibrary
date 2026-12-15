@@ -111,6 +111,7 @@ from .epub_text import (
     normalize_text_size_adjust,
     normalize_quotes,
     normalize_forced_color_adjust,
+    normalize_print_color_adjust,
     normalize_direction,
     normalize_tab_size,
     normalize_text_color,
@@ -405,6 +406,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     value re-validates as allowlisted,
     and at most one
     ``forced-color-adjust:<value>``
+    entry whose value re-validates as
+    allowlisted, and at most one
+    ``print-color-adjust:<value>``
     entry whose value re-validates as
     allowlisted;
     this checks again so the tags
@@ -2307,6 +2311,64 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="forced-color-adjust: '
             f'{forced_color_adjust_settings[0]}">'
+            f'{escaped}</span>')
+    # A stated print-color-adjust value
+    # is shown the same way, as the one
+    # fixed ``print-color-adjust``
+    # declaration its allowlisted
+    # keyword names, composing with
+    # every other stated setting as the
+    # book stated them — the span wraps
+    # the run, and the property does
+    # not inherit, so it governs the
+    # run's own box alone.
+    # Extraction states at most one; a
+    # hand-built run carrying several
+    # gets the first usable one in
+    # sorted order, re-validated here to
+    # ``auto``, ``economy``, or
+    # ``exact``, lowercase however it
+    # was cased or padded — a keyword
+    # beside another, a keyword twice,
+    # and a hostile kind are never
+    # emitted, while each allowlisted
+    # value is emitted as stated,
+    # ``auto`` — the initial value a
+    # stated ``initial``/``unset`` also
+    # states, as the property does not
+    # inherit — included, and no CSS
+    # text from the book reaches the
+    # page. It only governs color
+    # adjustment when printing or
+    # exporting to PDF — no color is
+    # invented here beyond what the
+    # passage already states, and the
+    # reader's own print rules still
+    # force black text on a
+    # transparent background, which
+    # ``exact`` does not undo — so on
+    # screen, and in a browser without
+    # support for the property, it
+    # changes nothing shown.
+    print_color_adjust_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith(
+            "print-color-adjust:")
+        for setting in [
+            normalize_print_color_adjust(
+                entry[len(
+                    "print-color-adjust:"):])]
+        if setting)
+    if print_color_adjust_settings:
+        escaped = (
+            '<span style="print-color-adjust: '
+            f'{print_color_adjust_settings[0]}">'
             f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that

@@ -749,6 +749,7 @@ says plainly which is which.
   ``text-size-adjust``/
   ``quotes``/
   ``forced-color-adjust``/
+  ``print-color-adjust``/
   ``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
@@ -833,6 +834,7 @@ says plainly which is which.
   ``text-size-adjust:<value>``,
   ``quotes:<value>``,
   ``forced-color-adjust:<value>``,
+  ``print-color-adjust:<value>``,
   ``lang:<tag>``}
   parsed
   out of
@@ -1966,6 +1968,48 @@ says plainly which is which.
   without support for the
   property, it changes nothing
   shown),
+  and ``print-color-adjust``
+  declarations reduced to the one
+  allowlisted keyword ``auto``,
+  ``economy``, or ``exact``,
+  lowercase however the book cased
+  it — whether the browser may
+  adjust a passage's colors when
+  printing or exporting to PDF to
+  save ink, or the book asks for
+  them exactly as stated there
+  (``auto`` — the initial value, a
+  stated ``initial``/``unset``
+  stating the same, as the
+  property does not inherit —
+  riding as stated as the explicit
+  reset over a carried value,
+  ``inherit`` stating nothing and
+  keeping the enclosing value; a
+  keyword beside another or twice,
+  ``revert``, quoted and functional
+  values, and vendor-prefixed
+  spellings not read, an unread
+  value stating nothing while the
+  words beside it still show, and
+  no shorthand read as resetting
+  it; the reader re-validates it
+  and emits only the one fixed
+  ``print-color-adjust``
+  declaration the keyword names, so
+  a forged marker value never
+  reaches the page; the value only
+  governs color adjustment when
+  printing or exporting to PDF —
+  no color is invented by the
+  reader beyond what the passage
+  already states, and the reader's
+  own print rules still force black
+  text on a transparent background,
+  which ``exact`` does not undo —
+  so on screen, and in a browser
+  without support for the property,
+  it changes nothing shown),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and

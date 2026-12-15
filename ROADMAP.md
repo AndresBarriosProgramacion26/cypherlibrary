@@ -1856,6 +1856,48 @@ that a work they care about has enough copies. Those are the product.
   browser without support for the
   property, it changes nothing
   shown.
+  A stated CSS ``print-color-adjust``
+  (whether the browser may adjust
+  a passage's colors when printing
+  or exporting to PDF to save ink,
+  or the book asks for them
+  exactly as stated there, as a
+  color-coded legend does; only
+  ``auto``, ``economy``, or
+  ``exact`` read, lowercase
+  however the book cased it;
+  inline or stylesheet class, same
+  cascade; ``auto`` is the initial
+  value and rides as stated,
+  stating it — or
+  ``initial``/``unset`` — resetting
+  a carried value, as the property
+  does not inherit and rides only
+  inside the element stating it,
+  while ``inherit`` states nothing
+  and keeps the enclosing value; a
+  keyword beside another or twice,
+  ``revert``, quoted and functional
+  values, and vendor-prefixed
+  spellings not read, and no
+  shorthand read as resetting it)
+  is shown the same way, as one
+  ``print-color-adjust:<value>``
+  entry on the run and the one
+  fixed ``print-color-adjust``
+  declaration that keyword names —
+  the value only governs color
+  adjustment when printing or
+  exporting to PDF, no color
+  invented by the reader beyond
+  what the passage already states,
+  and the reader's own print rules
+  still force black text on a
+  transparent background, which
+  ``exact`` does not undo, so on
+  screen, and in a browser without
+  support for the property, it
+  changes nothing shown.
   A
   stated CSS ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same

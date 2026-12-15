@@ -2353,6 +2353,56 @@ so where no forced-colours mode
 is active, and in a browser
 without support for the property,
 it changes nothing shown),
+and a stated CSS
+``print-color-adjust``
+(inline or stylesheet class under
+the same cascade; whether the
+browser may adjust a passage's
+colors when printing or exporting
+to PDF to save ink, or the book
+asks for them exactly as stated
+there, as a color-coded legend
+does — only ``auto``,
+``economy``, or ``exact`` read,
+lowercase however the book cased
+it — carried as
+``print-color-adjust:<value>``
+on the run, links, table cells,
+and list items included, shown as
+the one fixed
+``print-color-adjust``
+declaration that keyword names, no
+CSS text from the book kept;
+carried from a container around
+the prose until a nested element
+states its own and restored after
+it, a stated ``auto`` — the
+initial value, a stated
+``initial``/``unset`` stating the
+same, as the property does not
+inherit — riding as stated as the
+explicit reset, while ``inherit``
+states nothing and keeps the
+enclosing value; a keyword beside
+another or twice, ``revert``,
+quoted and functional values, and
+vendor-prefixed spellings are not
+read — an unread value states
+nothing while the words beside it
+still show with the value already
+carried, and no shorthand is read
+as resetting it; the value only
+governs color adjustment when
+printing or exporting to PDF — no
+color is invented by the reader
+beyond what the passage already
+states, and the reader's own
+print rules still force black
+text on a transparent background,
+which ``exact`` does not undo —
+so on screen, and in a browser
+without support for the property,
+it changes nothing shown),
 and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over

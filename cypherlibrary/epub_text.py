@@ -949,7 +949,28 @@ class EpubEmphasis:
     again, so a passage stated back
     to ``auto`` inside one stated
     ``none`` keeps its own
-    showing),
+    showing), one
+    ``print-color-adjust:<value>``
+    entry for a stated CSS
+    ``print-color-adjust`` (whether
+    the browser may adjust the
+    passage's colors when printing
+    or exporting to PDF to save
+    ink, or the book asks for them
+    exactly as stated there:
+    ``exact`` keeps the book's
+    colors, ``economy`` lets the
+    browser adjust them to save
+    ink, ``auto`` leaves the
+    choice to the browser;
+    ``auto`` is the initial value
+    and rides as stated, ``initial``
+    and ``unset`` stating that same
+    ``auto`` again, as the property
+    does not inherit, so a passage
+    stated back to ``auto`` inside
+    one stated ``exact`` keeps its
+    own showing),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -1026,8 +1047,10 @@ class EpubEmphasis:
     box-sizing setting, the one
     canonical bounded text-size-adjust
     setting, the one allowlisted
-    quotes setting, and the one
+    quotes setting, the one
     allowlisted forced-color-adjust
+    setting, and the one
+    allowlisted print-color-adjust
     setting can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -2227,6 +2250,57 @@ def _segment_text(segment) -> str:
 # states — so where no forced-
 # colours mode is active, and in a
 # browser without support for the
+# property, it changes nothing
+# shown;
+# and a stated CSS
+# ``print-color-adjust`` (whether
+# the browser may adjust the
+# passage's colors when printing
+# or exporting to PDF to save
+# ink, or the book asks for them
+# exactly as stated there, as a
+# color-coded diagram's legend or
+# a passage whose stated colors
+# carry the meaning does) as one
+# ``print-color-adjust:<value>``
+# entry carrying only that one
+# allowlisted keyword, ``auto``,
+# ``economy``, or ``exact``,
+# lowercase however the book
+# cased it (see
+# ``normalize_print_color_adjust``).
+# ``auto`` is the initial value
+# and rides as stated, a stated
+# ``initial`` — and ``unset`` too,
+# as the property does not
+# inherit — stating that same
+# ``auto`` again, so a passage
+# stated back to ``auto`` inside
+# one stated ``exact`` keeps its
+# own showing; the entry rides
+# the runs inside the element
+# stating it until that element
+# closes, as with ``float``,
+# ``inherit`` states nothing and
+# keeps the carried (enclosing)
+# value, and a keyword beside
+# another, a keyword twice,
+# ``revert``, quoted or functional
+# values (``var()``, ``calc()``,
+# ``url()``), and vendor-prefixed
+# spellings are not read: an
+# unread value states nothing, so
+# the words beside it still show
+# with the value already carried.
+# No shorthand is read as
+# resetting it. The value only
+# governs color adjustment when
+# printing or exporting to PDF —
+# no color is invented or kept by
+# the reader beyond what the
+# passage already states — so on
+# screen, and in a browser
+# without support for the
 # property, it changes nothing
 # shown;
 # and a
@@ -4104,6 +4178,23 @@ def _clean_emphasis(emphasis) -> frozenset:
         cleaned = cleaned | {
             f"{_FORCED_COLOR_ADJUST_PREFIX}"
             f"{forced_color_adjust}"}
+    # At most one stated
+    # print-color-adjust setting
+    # rides a run, as its canonical
+    # ``print-color-adjust:<value>``
+    # entry; a hand-built set carrying
+    # several or an unusable setting
+    # keeps only the first usable one,
+    # so nothing else can ride along.
+    # The initial ``auto`` rides as
+    # stated, like every other value.
+    print_color_adjust = (
+        _stated_print_color_adjust(
+            frozenset(emphasis)))
+    if print_color_adjust:
+        cleaned = cleaned | {
+            f"{_PRINT_COLOR_ADJUST_PREFIX}"
+            f"{print_color_adjust}"}
     return cleaned
 
 
@@ -4169,6 +4260,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   text_size_adjust: str = "",
                   quotes: str = "",
                   forced_color_adjust: str = "",
+                  print_color_adjust: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -4518,6 +4610,21 @@ def _emphasis_for(tag: str, current: frozenset,
     browser's own repainting, as
     ``forced-color-adjust``
     inherits), and a
+    stated CSS ``print-color-adjust``
+    the same way (``auto``,
+    ``economy``, or ``exact`` asks
+    for that color adjustment when
+    printing or exporting to PDF as
+    stated, replacing any enclosing
+    value; ``auto`` — the initial
+    value, ``initial`` and ``unset``
+    stating the same, as the
+    property does not inherit —
+    rides as stated, the explicit
+    reset back to the browser's own
+    choice, and the value rides
+    only inside the element stating
+    it), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -4725,6 +4832,10 @@ def _emphasis_for(tag: str, current: frozenset,
     one allowlisted keyword
     (``auto`` the stated reset,
     riding as stated),
+    ``print_color_adjust`` is "" or
+    one allowlisted keyword
+    (``auto`` the stated reset,
+    riding as stated),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -4907,6 +5018,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if forced_color_adjust:
         result = _with_forced_color_adjust(
             result, forced_color_adjust)
+    if print_color_adjust:
+        result = _with_print_color_adjust(
+            result, print_color_adjust)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -7148,6 +7262,60 @@ _FORCED_COLOR_ADJUST_VALUES = {
     "auto", "none"}
 _FORCED_COLOR_ADJUST_PREFIX = (
     "forced-color-adjust:")
+# The only print-color-adjust value
+# a run may carry: whether the
+# browser may adjust the passage's
+# colors when printing or
+# exporting to PDF to save ink, or
+# the book asks for them exactly
+# as stated there, inline or by
+# class, on a container, a cell,
+# or an inline span, a nested
+# passage stating its own the same
+# way. ``print-color-adjust`` does
+# not inherit, so — as with
+# ``float`` — the value rides the
+# runs inside the element stating
+# it until that element closes.
+# Only ``auto``, ``economy``, and
+# ``exact`` are read, lowercase
+# however the book cased them, so
+# nothing of the book's CSS text
+# itself reaches the page.
+# ``auto`` is the initial value
+# and rides as stated, a stated
+# ``initial`` — and ``unset`` too,
+# as the property does not
+# inherit — stating that same
+# ``auto`` again, so a passage
+# stated back to ``auto`` inside
+# one stated ``exact`` keeps its
+# own showing. ``inherit`` states
+# nothing (the carried enclosing
+# value is kept), and a keyword
+# beside another, a keyword twice,
+# ``revert``, quoted or functional
+# values (``var()``, ``calc()``,
+# ``url()``), and vendor-prefixed
+# spellings are not read: an
+# unread value states nothing, so
+# the words beside it still show
+# with the value already carried.
+# No shorthand is read as
+# resetting it. The value only
+# governs color adjustment when
+# printing or exporting to PDF —
+# no color is invented or kept by
+# the reader beyond what the
+# passage already states — so on
+# screen, and in a browser
+# without support for the
+# property, it changes nothing
+# shown (documented limit).
+_PRINT_COLOR_ADJUST_VALUES = {
+    "auto", "economy", "exact"}
+_PRINT_COLOR_ADJUST_PREFIX = (
+    "print-color-adjust:")
 
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
@@ -8666,6 +8834,79 @@ def _forced_color_adjust_value(
     if isinstance(value, str) and (
             value.strip().lower()
             in ("inherit", "unset")):
+        return "inherit"
+    return ""
+
+
+def normalize_print_color_adjust(
+        value: object) -> str:
+    """One stated print-color-adjust
+    value reduced to its canonical
+    form — ``auto`` (the initial
+    value, which a stated
+    ``initial`` also states, and a
+    stated ``unset`` too, as the
+    property does not inherit),
+    ``economy``, or ``exact``,
+    lowercase however the book
+    cased it — or "" when it states
+    nothing this reader honours (a
+    keyword beside another, a
+    keyword twice, and ``inherit``
+    included). The reader shares
+    this re-check before emitting a
+    value, so a hand-built run can
+    only ever produce an
+    allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words in (["initial"], ["unset"]):
+        return "auto"
+    if len(words) == 1:
+        return (words[0]
+                if words[0]
+                in _PRINT_COLOR_ADJUST_VALUES
+                else "")
+    return ""
+
+
+def _print_color_adjust_value(
+        value: object) -> str:
+    """One stated
+    ``print-color-adjust``
+    declaration reduced for the
+    cascade:
+    ``normalize_print_color_adjust``
+    for a stated value (``initial``
+    and ``unset`` stating ``auto``
+    again, as the property does not
+    inherit, so a passage stated
+    back to it inside a container
+    stated ``exact`` keeps its own
+    showing), the marker
+    ``inherit`` for a stated
+    ``inherit`` — it keeps the
+    carried enclosing value, and
+    the marker lets that stated
+    choice win the cascade over a
+    competing declaration it beats
+    while still stating no value of
+    its own — or "" for ``revert``,
+    a keyword beside another or
+    twice, quoted or functional
+    values (``var()``, ``calc()``,
+    ``url()``), vendor-prefixed
+    spellings, and every other
+    unread value, which state
+    nothing at all."""
+    reduced = normalize_print_color_adjust(
+        value)
+    if reduced:
+        return reduced
+    if isinstance(value, str) and (
+            value.strip().lower()
+            == "inherit"):
         return "inherit"
     return ""
 
@@ -10990,6 +11231,61 @@ def _with_forced_color_adjust(
         f"{_FORCED_COLOR_ADJUST_PREFIX}{reduced}"}
 
 
+def _stated_print_color_adjust(
+        emphasis: frozenset) -> str:
+    """The print-color-adjust value
+    an emphasis set carries, or "".
+    Extraction states at most one; a
+    hand-built set carrying several
+    or an unusable value keeps only
+    the first usable one in sorted
+    order, re-checked here so only
+    an allowlisted value can ride.
+    The initial ``auto`` rides as
+    stated, like every other
+    value."""
+    values = sorted(
+        value for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(
+            _PRINT_COLOR_ADJUST_PREFIX)
+        for value in [
+            normalize_print_color_adjust(
+                entry[len(
+                    _PRINT_COLOR_ADJUST_PREFIX):])]
+        if value)
+    return values[0] if values else ""
+
+
+def _with_print_color_adjust(
+        emphasis: frozenset, value: str) -> frozenset:
+    """``emphasis`` with its
+    print-color-adjust value
+    replaced by a stated one (""
+    keeps the carried value, until
+    a nested element states its own
+    — ``auto``, the initial value a
+    stated ``initial``/``unset``
+    also states, as the property
+    does not inherit, and
+    ``economy``/``exact`` riding as
+    stated, so a passage stated
+    back to ``auto`` inside a
+    container stated ``exact``
+    keeps its own showing)."""
+    reduced = normalize_print_color_adjust(
+        value)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _PRINT_COLOR_ADJUST_PREFIX)))
+    return result | {
+        f"{_PRINT_COLOR_ADJUST_PREFIX}{reduced}"}
+
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -11742,6 +12038,7 @@ class _CssAlignRule:
     ``image-orientation``, ``box-sizing``,
     ``text-size-adjust``, ``quotes``,
     ``forced-color-adjust``,
+    ``print-color-adjust``,
     ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -11934,7 +12231,8 @@ def _parse_css_rules(text: str, order: int) -> list:
         # image-orientation,
         # box-sizing, text-size-adjust,
         # quotes, forced-color-adjust,
-        # and direction
+        # print-color-adjust, and
+        # direction
         # longhands
         # likewise:
         # their values are not single
@@ -12012,6 +12310,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                  _quotes_value),
                 ("forced-color-adjust",
                  _forced_color_adjust_value),
+                ("print-color-adjust",
+                 _print_color_adjust_value),
                 ("direction",
                  _direction_value)):
             value, important = _decoration_declaration(
@@ -14269,6 +14569,46 @@ def _forced_color_adjust(
         # property inherits), so it
         # states no value of its own
         # here.
+        return ""
+    return stated
+
+
+def _print_color_adjust(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``print-color-adjust``, reduced
+    to one allowlisted keyword or ""
+    when it states none this reader
+    honours, under the same cascade
+    as alignment. ``auto`` (and
+    ``initial``/``unset``, the same
+    value, as the property does not
+    inherit) is stated, not absent:
+    it is the explicit reset,
+    replacing a value an enclosing
+    element stated, though
+    ``print-color-adjust`` does not
+    inherit — the carried value
+    rides only inside the element
+    stating it, as ``float`` does;
+    ``inherit`` states no value of
+    its own, so the carried
+    enclosing value is kept, and
+    that stated choice still wins
+    the cascade over a competing
+    declaration it beats."""
+    stated = _cascaded_decoration(
+        style, "print-color-adjust",
+        _print_color_adjust_value, rules, tag,
+        class_attr, element_id)
+    if stated == "inherit":
+        # A stated ``inherit`` keeps
+        # the carried enclosing value,
+        # so it states no value of its
+        # own here.
         return ""
     return stated
 
@@ -17444,6 +17784,9 @@ def _inline_flow(
         forced_color_adjust=_forced_color_adjust(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        print_color_adjust=_print_color_adjust(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -17741,6 +18084,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             forced_color_adjust=_forced_color_adjust(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            print_color_adjust=_print_color_adjust(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -18029,6 +18375,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_forced_color_adjust(
         emphasis, _forced_color_adjust(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_print_color_adjust(
+        emphasis, _print_color_adjust(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -18383,6 +18733,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_forced_color_adjust(
             current, _forced_color_adjust(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_print_color_adjust(
+            current, _print_color_adjust(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -18998,6 +19352,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             forced_color_adjust=_forced_color_adjust(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            print_color_adjust=_print_color_adjust(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -21065,6 +21422,10 @@ class _TextHTMLParser(HTMLParser):
                     "forcedcoloradjust-"):
                 result = _with_forced_color_adjust(
                     result, kind[18:])
+            elif kind.startswith(
+                    "printcoloradjust-"):
+                result = _with_print_color_adjust(
+                    result, kind[17:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -21452,6 +21813,14 @@ class _TextHTMLParser(HTMLParser):
                 (tag,
                  "forcedcoloradjust-"
                  f"{forced_color_adjust}"))
+        print_color_adjust = _print_color_adjust(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if print_color_adjust:
+            self._emphasis_stack.append(
+                (tag,
+                 "printcoloradjust-"
+                 f"{print_color_adjust}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),
