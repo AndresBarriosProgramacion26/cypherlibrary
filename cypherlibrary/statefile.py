@@ -45,6 +45,7 @@ loading or saving it; it does not make the directory trustworthy.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import stat
@@ -121,7 +122,16 @@ def loads_bounded_json(data: str | bytes | bytearray) -> object:
 def read_state_json(
     file: str | Path, max_bytes: int = MAX_STATE_FILE_BYTES
 ) -> object:
-    """Parse a state file's JSON under a size cap.
+    """Parse a state file's JSON under a size cap (see
+    :func:`read_state_json_with_digest`)."""
+    return read_state_json_with_digest(file, max_bytes)[0]
+
+
+def read_state_json_with_digest(
+    file: str | Path, max_bytes: int = MAX_STATE_FILE_BYTES
+) -> tuple[object, str]:
+    """Parse a state file's JSON under a size cap, returning the
+    value and the SHA-256 hex digest of the exact bytes read.
 
     Raises ``OSError`` when the file cannot be read and
     ``ValueError`` when it is a symlink, is not a regular file,
@@ -129,6 +139,9 @@ def read_state_json(
     ``max_bytes``, is not UTF-8 JSON, or is nested past
     ``MAX_JSON_DEPTH``. Callers decide whether that is fatal (the
     fail-closed operator-choice files) or a skip (derived state).
+    The digest lets the node prove at save time that the file on
+    disk already holds exactly the bytes it would write, without
+    retaining the file's text (see Node._load).
     """
     path = Path(file)
     # lstat, never stat: a state file is a regular file in this
@@ -177,7 +190,7 @@ def read_state_json(
             f"limit while being read; refusing to parse it"
         )
     try:
-        return loads_bounded_json(raw)
+        return loads_bounded_json(raw), hashlib.sha256(raw).hexdigest()
     except JsonNestingError as error:
         raise ValueError(
             f"{path.name} is nested too deeply to be state this "

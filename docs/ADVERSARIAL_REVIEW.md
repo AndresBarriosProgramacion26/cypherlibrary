@@ -1191,10 +1191,60 @@ independent review itself; v1.0 is complete software).
   unchanged and the planted link survived, which the existing
   symlink test caught. The same unchanged save now costs
   ~0.02 s and rewrites nothing (`tests/test_save_skip_hardening.py`).
-  Remaining: the first save after loading still writes
-  everything (loading drops bad entries and that cleaning is
-  persisted), a chunk file's bytes edited in place are left as
-  they were -- as the old scan also left a regular file -- with
-  loading re-hashing it, and mutating a stored record,
-  collection, or manifest in place is not tracked, as with the
-  indexes; they are replaced, not edited.
+  Remaining: the first save after loading still wrote
+  everything, closed by the first-save entry below; a chunk
+  file's bytes edited in place are left as they were -- as
+  the old scan also left a regular file -- with loading
+  re-hashing it, and mutating a stored record, collection,
+  or manifest in place is not tracked, as with the indexes;
+  they are replaced, not edited.
+
+- **The first save after loading rewrote the whole shelf
+  (first-save skip hardening, 2026-12-15).** The save-skip
+  memory started empty in every process, so a shelf loaded
+  unchanged and saved once -- every CLI command that loads
+  and then saves anything -- rewrote every state file
+  identically. Reproduced: on a 5,000-record shelf the first
+  save after loading cost ~1.1 s and rewrote all eight state
+  files present (a 3.8 MB `records.json`, inode changed),
+  where the second save rewrote none. Fix: `_load` seeds
+  the save-skip memory for files it read cleanly and
+  completely, stamp captured before reading so a file
+  changed during or after the load is still rewritten. The
+  versioned dicts (records, collections, manifests,
+  pending) are seeded with their mutation version only
+  when every entry was kept exactly once, in file order,
+  round-tripping exactly -- the key set `_save` writes and
+  the computed ID the file claims, which is the whole
+  payload because `from_dict` copies those fields verbatim
+  and validation pins their types -- so any entry dropped,
+  deduplicated, capped, filtered by the blocklist or a key
+  statement, or repaired (extra or missing fields, a wrong
+  claimed ID) leaves the file unseeded and the first save
+  persists the cleaning. The smaller sections are seeded
+  with the digest of the bytes read (`statefile.py` now
+  returns it beside the parsed value); `_save` already
+  serializes those, and skips one only when the serialized
+  bytes hash to that digest under an unchanged stamp, so
+  any load-time transformation -- sanitizing holdings or
+  reputation, pruning expired peers or holders, normalizing
+  a policy, trust list, or pledge, superseding a key
+  statement -- serializes differently and is rewritten,
+  with no per-section audit to get wrong and no file text
+  retained. Absent files `_save` would remove are seeded
+  absent (a planted one is still removed); absent files it
+  always writes are not seeded, so the first save creates
+  them as before; a trust list or policy the caller supplied
+  was never read and is never seeded. The same first save
+  now costs ~0.01 s and rewrites nothing
+  (`tests/test_first_save_skip.py`, including a shelf with
+  all fourteen state files present, edited/deleted/
+  symlink-swapped files after load, and each cleaning
+  shape). Remaining: a versioned file that is entry-exact
+  but hand-formatted keeps its formatting until that
+  section next changes (the smaller sections, compared by
+  digest, are canonicalized on the first save); loading
+  still verifies the whole catalog, which is now the
+  dominant cost of a load-and-save command; and the
+  in-place-mutation and chunk-byte limits above are
+  unchanged.

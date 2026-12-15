@@ -131,18 +131,26 @@ multiline), and a name with no visible character is refused.
   a crash mid-save leaves the previous file whole and a symlink
   planted at a state file's name is replaced itself, never followed
   onto its target. A state file whose payload the process
-  already wrote, and whose on-disk stamp (inode, size, mtime,
-  ctime) is exactly the stamp that write left, is not rewritten
+  already wrote -- or loading proved already on disk -- and
+  whose on-disk stamp (inode, size, mtime, ctime) is exactly
+  the stamp that write or load left, is not rewritten
   -- the catalog/collections/manifest dicts carry a mutation
   version so an unchanged one is not even re-serialized, the
-  smaller sections compare serialized text, and the chunk
-  directory is listed by name and type with the per-file repair
-  scan running only when the listing disagrees with the chunk
-  set. Anything deleted, edited, or swapped for a symlink since
-  the write has a different stamp or listing and is repaired
-  exactly as an always-rewriting save repaired it; the first
-  save after loading still writes everything, persisting the
-  cleaning loading did. A chunk file must be a regular file no larger
+  smaller sections compare serialized text (on the first save
+  after loading, the digest of the bytes loading read), and
+  the chunk directory is listed by name and type with the
+  per-file repair scan running only when the listing disagrees
+  with the chunk set. Loading seeds that memory only for
+  files it read cleanly and completely: a versioned dict only
+  when every entry was kept exactly once, in order,
+  round-tripping exactly, so a section loading cleaned --
+  dropped, deduplicated, capped, filtered, or repaired
+  entries -- is still written by the first save, as is any
+  smaller section whose serialization no longer hashes to
+  the bytes read. Anything deleted, edited, or swapped for a
+  symlink since the write or load has a different stamp or
+  listing and is repaired exactly as an always-rewriting save
+  repaired it. A chunk file must be a regular file no larger
   than the protocol's maximum chunk size, refused unread otherwise,
   and a symlink planted at a chunk's name is likewise replaced,
   never written through. The same rule covers file paths the

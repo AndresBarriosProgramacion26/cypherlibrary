@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 from collections import ChainMap, Counter
 import contextlib
+import hashlib
 import json
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import math
@@ -69,7 +70,7 @@ from .reputation import ReputationBook, sanitize_reputation
 from .search import SearchFilters, search_records
 from .statefile import (
     loads_bounded_json,
-    read_state_json,
+    read_state_json_with_digest,
     write_state_bytes,
     write_state_text,
 )
@@ -985,6 +986,24 @@ class _ChunkReferences:
         return freed
 
 
+def _state_file_stamp(path: Path):
+    """The on-disk identity of a state file: (inode, size, mtime,
+    ctime) for a regular file, a distinct marker for anything else
+    present (a symlink, a device), None when absent. ``_save``
+    skips rewriting a file only while its stamp is exactly the one
+    the remembered write -- or the load that seeded the memory --
+    left, so anything deleted, edited, or swapped since is
+    rewritten over its own name."""
+    try:
+        info = path.lstat()
+    except OSError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        return ("not-regular", info.st_ino)
+    return (info.st_ino, info.st_size, info.st_mtime_ns,
+            info.st_ctime_ns)
+
+
 class Node:
     """One volunteer's shelf.
 
@@ -1144,10 +1163,14 @@ class Node:
         # never synced or bundled (see fulltext.py). Loaded with the
         # node and pruned to held works at the end of _load.
         self.fulltext_index = FullTextIndex(self.path)
-        # What _save last wrote, per state file: (on-disk stamp,
-        # serialized text, dict version), (None, None, None) for a
-        # file known absent. Empty at start, so the first save
-        # writes everything exactly as it always did.
+        # What _save last wrote -- or _load proved already on
+        # disk -- per state file: (on-disk stamp, serialized
+        # text, dict version, digest of the bytes read at load),
+        # (None, None, None, None) for a file known absent.
+        # _load seeds it only for files it read cleanly and
+        # completely, so the first save after loading rewrites
+        # nothing unchanged, while a section loading cleaned
+        # (dropped, pruned, or repaired entries) is still written.
         self._saved_state: dict = {}
         if self.path:
             self.path.mkdir(parents=True, exist_ok=True)
@@ -1166,7 +1189,56 @@ class Node:
         chunk."""
         assert self.path is not None
 
-        def load_list(filename: str) -> list:
+        # Seed _saved_state for what this load proves is already
+        # on disk, so the first _save after loading rewrites
+        # nothing unchanged instead of every state file (the
+        # save-skip round left that as its remaining limit:
+        # loading drops bad entries, and that cleaning must be
+        # persisted -- but only the sections it actually
+        # cleaned). Two proofs, by section kind:
+        #
+        # - The versioned dicts (records, collections, manifests,
+        #   pending) are seeded with the dict's mutation version
+        #   only when every entry in the file was kept exactly
+        #   once, in file order, round-tripping exactly (the key
+        #   set _save writes, and the computed ID the file
+        #   claims): from_dict copies those fields verbatim and
+        #   validation pins their types, so that is the whole
+        #   payload _save would serialize. Any entry dropped,
+        #   deduplicated, capped, filtered by the blocklist or a
+        #   key statement, or repaired (extra/missing fields, a
+        #   wrong claimed ID) leaves the file unseeded, and the
+        #   first save persists the cleaning exactly as before.
+        # - The smaller sections are seeded with the digest of
+        #   the bytes read. _save already serializes those on
+        #   every save, and skips only when the serialized bytes
+        #   hash to that digest under an unchanged stamp -- so
+        #   any load-time transformation (sanitizing, pruning,
+        #   normalizing, deduplicating) makes the serialization
+        #   differ from the file and the file is rewritten,
+        #   with no per-section audit to get wrong and no file
+        #   text retained in memory.
+        #
+        # The stamp is captured before reading: a file changed
+        # during or after the load has a different stamp at save
+        # time and is rewritten. An absent file _save would
+        # remove is seeded absent (a file planted since is
+        # still removed); an absent file _save always writes is
+        # not seeded, so the first save creates it as before.
+        # A file this load did not read -- an operator-supplied
+        # trust list or pinning policy -- is never seeded.
+        def seed(filename: str, stamp, digest) -> None:
+            if stamp is not None and digest is not None:
+                self._saved_state[filename] = (stamp, None, None, digest)
+
+        def seed_absent(filename: str) -> None:
+            self._saved_state[filename] = (None, None, None, None)
+
+        def load_list(filename: str) -> tuple[list, object, str | None]:
+            """(entries, stamp, digest): entries is [] when the
+            file is absent, unreadable, or not a list; stamp and
+            digest are set only when a present file parsed as a
+            list, stamp None only when the file was absent."""
             file = self.path / filename
             # lexists, not exists: a dangling symlink is present
             # state that cannot be read, not absent state — for
@@ -1174,37 +1246,49 @@ class Node:
             # difference between refusing to start and silently
             # unblocking everyone / un-revoking a curator.
             if not os.path.lexists(file):
-                return []
+                return [], None, None
+            stamp = _state_file_stamp(file)
             try:
-                data = read_state_json(file)
+                data, digest = read_state_json_with_digest(file)
             except (OSError, ValueError):
-                return []
-            return data if isinstance(data, list) else []
+                return [], stamp, None
+            if not isinstance(data, list):
+                return [], stamp, None
+            return data, stamp, digest
 
         # The trust list loads first and fails closed, like the
         # policy: a corrupt file must stop the node, never silently
         # unblock curators the operator blocked.
         trust_file = self.path / "trust.json"
-        if not self._trust_list_given and os.path.lexists(trust_file):
-            try:
-                self.trust_list = TrustList.from_dict(
-                    read_state_json(trust_file)
-                )
-            except (OSError, ValueError) as error:
-                raise ValueError(
-                    f"refusing to start with an unreadable trust list "
-                    f"in {trust_file}: {error}. Fix or delete the file; "
-                    f"deleting it means nobody is blocked."
-                ) from error
+        if not self._trust_list_given:
+            if os.path.lexists(trust_file):
+                stamp = _state_file_stamp(trust_file)
+                try:
+                    raw_trust, digest = read_state_json_with_digest(
+                        trust_file)
+                    self.trust_list = TrustList.from_dict(raw_trust)
+                except (OSError, ValueError) as error:
+                    raise ValueError(
+                        f"refusing to start with an unreadable trust list "
+                        f"in {trust_file}: {error}. Fix or delete the file; "
+                        f"deleting it means nobody is blocked."
+                    ) from error
+                seed("trust.json", stamp, digest)
+            else:
+                seed_absent("trust.json")
         # Key statements load before the catalog and fail closed,
         # like the trust list: a corrupt file must stop the node,
         # never silently resurrect a revoked curator. Deleting the
         # file is the operator's explicit reset; statements re-gossip
         # from peers on later syncs.
         statements_file = self.path / "key_statements.json"
-        if os.path.lexists(statements_file):
+        if not os.path.lexists(statements_file):
+            seed_absent("key_statements.json")
+        else:
+            stamp = _state_file_stamp(statements_file)
             try:
-                raw_statements = read_state_json(statements_file)
+                raw_statements, digest = read_state_json_with_digest(
+                    statements_file)
                 if not isinstance(raw_statements, list):
                     raise ValueError("key statements must be a JSON list")
                 if len(raw_statements) > MAX_KNOWN_KEY_STATEMENTS:
@@ -1229,6 +1313,7 @@ class Node:
                     held = self.key_statements.get(statement.curator)
                     if supersedes(statement, held):
                         self.key_statements[statement.curator] = statement
+                seed("key_statements.json", stamp, digest)
             except (OSError, ValueError, TypeError) as error:
                 raise ValueError(
                     f"refusing to start with unreadable key statements "
@@ -1241,53 +1326,115 @@ class Node:
         # record without work_id/title, and one corrupt entry must
         # not crash the node with a traceback. 'doctor' reports what
         # was skipped and why.
-        for data in load_list("records.json"):
-            if isinstance(data, dict):
-                try:
-                    record = CatalogRecord.from_dict(data)
-                    verified = record.verify()
-                except (TypeError, ValueError, AttributeError):
-                    continue
-                if verified and not self.trust_list.is_blocked(
-                    record.curator
-                ) and self._statement_accepts(record.curator, record.created_at):
-                    self.records[record.record_id] = record
-        for data in load_list("collections.json"):
-            if isinstance(data, dict):
-                try:
-                    collection = Collection.from_dict(data)
-                    verified = collection.verify()
-                except (TypeError, ValueError, AttributeError):
-                    continue
-                if verified and not self.trust_list.is_blocked(
-                    collection.curator
-                ) and self._statement_accepts(
-                    collection.curator, collection.created_at
-                ):
-                    self.collections[collection.collection_id] = collection
-        for data in load_list("manifests.json"):
+        record_keys = frozenset(CatalogRecord.__dataclass_fields__) \
+            | {"record_id"}
+        entries, stamp, digest = load_list("records.json")
+        clean = digest is not None
+        for data in entries:
+            if not isinstance(data, dict):
+                clean = False
+                continue
+            try:
+                record = CatalogRecord.from_dict(data)
+                verified = record.verify()
+            except (TypeError, ValueError, AttributeError):
+                clean = False
+                continue
+            if verified and not self.trust_list.is_blocked(
+                record.curator
+            ) and self._statement_accepts(
+                    record.curator, record.created_at):
+                record_id = record.record_id
+                if record_id in self.records \
+                        or set(data) != record_keys \
+                        or data.get("record_id") != record_id:
+                    clean = False
+                self.records[record_id] = record
+            else:
+                clean = False
+        if clean:
+            self._saved_state["records.json"] = (
+                stamp, None, self.records.version, digest)
+        collection_keys = frozenset(Collection.__dataclass_fields__) \
+            | {"collection_id"}
+        entries, stamp, digest = load_list("collections.json")
+        clean = digest is not None
+        for data in entries:
+            if not isinstance(data, dict):
+                clean = False
+                continue
+            try:
+                collection = Collection.from_dict(data)
+                verified = collection.verify()
+            except (TypeError, ValueError, AttributeError):
+                clean = False
+                continue
+            if verified and not self.trust_list.is_blocked(
+                collection.curator
+            ) and self._statement_accepts(
+                collection.curator, collection.created_at
+            ):
+                collection_id = collection.collection_id
+                if collection_id in self.collections \
+                        or set(data) != collection_keys \
+                        or data.get("collection_id") != collection_id:
+                    clean = False
+                self.collections[collection_id] = collection
+            else:
+                clean = False
+        if clean:
+            self._saved_state["collections.json"] = (
+                stamp, None, self.collections.version, digest)
+        manifest_keys = {"work_id", "size", "chunk_size",
+                         "chunk_ids", "merkle_root"}
+        entries, stamp, digest = load_list("manifests.json")
+        clean = digest is not None
+        for data in entries:
             try:
                 manifest = Manifest.from_dict(data)
             except IntegrityError:
+                clean = False
                 continue
             # First valid manifest for a work wins: a duplicate
             # later in the file must not replace the manifest the
             # shelf's chunks were verified against.
+            if manifest.work_id in self.manifests \
+                    or set(data) != manifest_keys:
+                clean = False
             self.manifests.setdefault(manifest.work_id, manifest)
-        for data in load_list("pending.json")[:MAX_PENDING_SCANNED]:
+        if clean:
+            self._saved_state["manifests.json"] = (
+                stamp, None, self.manifests.version, digest)
+        entries, stamp, digest = load_list("pending.json")
+        clean = digest is not None \
+            and len(entries) <= MAX_PENDING_SCANNED
+        for data in entries[:MAX_PENDING_SCANNED]:
             if len(self.pending) >= MAX_PENDING_WORKS:
+                clean = False
                 break
             try:
                 manifest = Manifest.from_dict(data)
             except IntegrityError:
+                clean = False
                 continue
+            if manifest.work_id in self.manifests \
+                    or manifest.work_id in self.pending \
+                    or set(data) != manifest_keys:
+                clean = False
             if manifest.work_id not in self.manifests:
                 self.pending.setdefault(manifest.work_id, manifest)
+        if clean:
+            self._saved_state["pending.json"] = (
+                stamp, None, self.pending.version, digest)
+        entries, stamp, digest = load_list("pinned.json")
         self.pinned = {
-            work_id for work_id in load_list("pinned.json")
+            work_id for work_id in entries
             if is_valid_work_id(work_id)
         }
-        for data in load_list("peers.json")[:MAX_PEERS_SCANNED]:
+        seed("pinned.json", stamp, digest)
+        entries, stamp, digest = load_list("peers.json")
+        seed("peers.json", stamp, digest)
+        for data in entries[:MAX_PEERS_SCANNED]:
             if isinstance(data, dict):
                 try:
                     announcement = PeerAnnouncement.from_dict(data)
@@ -1310,8 +1457,12 @@ class Node:
                 key=lambda a: a.created_at, reverse=True,
             )[:MAX_KNOWN_PEERS]
             self.peers = {a.node_key: a for a in newest}
-        for data in load_list(
-                "holder_statements.json")[:MAX_HOLDER_STATEMENTS_SCANNED]:
+        entries, stamp, digest = load_list("holder_statements.json")
+        if stamp is None:
+            seed_absent("holder_statements.json")
+        else:
+            seed("holder_statements.json", stamp, digest)
+        for data in entries[:MAX_HOLDER_STATEMENTS_SCANNED]:
             if isinstance(data, dict):
                 try:
                     statement = HolderStatement.from_dict(data)
@@ -1331,22 +1482,30 @@ class Node:
                         self.holder_statements[statement.node_key] = statement
         holdings_file = self.path / "holdings.json"
         if os.path.lexists(holdings_file):
+            stamp = _state_file_stamp(holdings_file)
             try:
-                raw_holdings = read_state_json(holdings_file)
+                raw_holdings, digest = read_state_json_with_digest(
+                    holdings_file)
             except (OSError, ValueError):
-                raw_holdings = None
+                raw_holdings, digest = None, None
             self.holdings = sanitize_holdings(raw_holdings, int(time.time()))
+            seed("holdings.json", stamp, digest)
         # Reputation is derived local state like holdings: a corrupt
         # file loads empty (ordering is lost, books are not), and
         # hostile entries drop one by one in sanitize_reputation.
         reputation_file = self.path / "reputation.json"
-        if os.path.lexists(reputation_file):
+        if not os.path.lexists(reputation_file):
+            seed_absent("reputation.json")
+        else:
+            stamp = _state_file_stamp(reputation_file)
             try:
-                raw_reputation = read_state_json(reputation_file)
+                raw_reputation, digest = read_state_json_with_digest(
+                    reputation_file)
             except (OSError, ValueError):
-                raw_reputation = None
+                raw_reputation, digest = None, None
             self.reputation = ReputationBook(
                 sanitize_reputation(raw_reputation, int(time.time())))
+            seed("reputation.json", stamp, digest)
         chunk_dir = self.path / "chunks"
         if os.path.lexists(chunk_dir):
             # The chunks directory itself must be a plain directory
@@ -1411,21 +1570,28 @@ class Node:
         # list must stop the node, never silently widen what it pins
         # back to "everything".
         policy_file = self.path / "policy.json"
-        if self.pin_policy is None and os.path.lexists(policy_file):
-            try:
-                self.pin_policy = PinPolicy.from_dict(
-                    read_state_json(policy_file)
-                )
-            except (OSError, ValueError) as error:
-                raise ValueError(
-                    f"refusing to start with an unreadable pinning "
-                    f"policy in {policy_file}: {error}. Fix or delete "
-                    f"the file; deleting it means pin everything."
-                ) from error
+        if self.pin_policy is None:
+            if os.path.lexists(policy_file):
+                stamp = _state_file_stamp(policy_file)
+                try:
+                    raw_policy, digest = read_state_json_with_digest(
+                        policy_file)
+                    self.pin_policy = PinPolicy.from_dict(raw_policy)
+                except (OSError, ValueError) as error:
+                    raise ValueError(
+                        f"refusing to start with an unreadable pinning "
+                        f"policy in {policy_file}: {error}. Fix or delete "
+                        f"the file; deleting it means pin everything."
+                    ) from error
+                seed("policy.json", stamp, digest)
+            else:
+                seed_absent("policy.json")
         declined_file = self.path / "declined.json"
         if os.path.lexists(declined_file):
+            stamp = _state_file_stamp(declined_file)
             try:
-                declined = read_state_json(declined_file)
+                declined, digest = read_state_json_with_digest(
+                    declined_file)
             except (OSError, ValueError) as error:
                 raise ValueError(
                     f"refusing to start with an unreadable declined "
@@ -1453,13 +1619,18 @@ class Node:
                     f"re-pin works you unpinned."
                 )
             self.declined = set(declined)
+            seed("declined.json", stamp, digest)
         # Pledges fail closed like the policy: a corrupt file must
         # stop the node, never silently drop a commitment the
         # operator made to keep a collection alive.
         pledges_file = self.path / "pledges.json"
-        if os.path.lexists(pledges_file):
+        if not os.path.lexists(pledges_file):
+            seed_absent("pledges.json")
+        else:
+            stamp = _state_file_stamp(pledges_file)
             try:
-                raw_pledges = read_state_json(pledges_file)
+                raw_pledges, digest = read_state_json_with_digest(
+                    pledges_file)
                 if not isinstance(raw_pledges, list):
                     raise ValueError("pledges must be a JSON list")
                 if len(raw_pledges) > MAX_PLEDGES:
@@ -1475,6 +1646,7 @@ class Node:
                         raise ValueError(
                             f"duplicate pledge target {pledge.target}")
                     self.pledges[pledge.target] = pledge
+                seed("pledges.json", stamp, digest)
             except (OSError, ValueError, TypeError) as error:
                 raise ValueError(
                     f"refusing to start with unreadable preservation "
@@ -1513,36 +1685,32 @@ class Node:
         # symlink planted at a state file's name is replaced itself
         # rather than followed onto whatever it points at.
         #
-        # A file whose payload this process already wrote, and
-        # whose on-disk stamp (inode, size, mtime, ctime) is
-        # exactly the stamp that write left, is not rewritten:
-        # every save used to re-serialize and rewrite every state
-        # file and lstat every chunk, so a save that changed only
+        # A file whose payload this process already wrote -- or
+        # _load proved already on disk -- and whose on-disk
+        # stamp (inode, size, mtime, ctime) is exactly the stamp
+        # that write or load left, is not rewritten: every save
+        # used to re-serialize and rewrite every state file and
+        # lstat every chunk, so a save that changed only
         # reputation on a 20,000-record / 20,000-chunk shelf cost
         # ~1.2 s and rewrote a 15 MB records.json identically,
-        # paid again on every round. The stamp check is what
-        # keeps the old guarantees: a state file deleted, edited,
-        # or swapped for a symlink since the write has a
-        # different (or no, or non-regular) stamp and is written
-        # again, over the name itself. The catalog/collections/
-        # manifest dicts carry a mutation version, so an unchanged
-        # one is not even re-serialized; the smaller sections
-        # compare their serialized text. The first save after
-        # loading still writes everything, as before -- loading
-        # drops bad entries, and that cleaning is persisted.
+        # paid again on every round, and the first save after
+        # loading paid it again even when nothing had changed.
+        # The stamp check is what keeps the old guarantees: a
+        # state file deleted, edited, or swapped for a symlink
+        # since the write or load has a different (or no, or
+        # non-regular) stamp and is written again, over the name
+        # itself. The catalog/collections/manifest dicts carry
+        # a mutation version, so an unchanged one is not even
+        # re-serialized; the smaller sections compare their
+        # serialized text, or -- on the first save after a load
+        # that seeded only the digest of the bytes read -- the
+        # digest of that text. A section loading cleaned was
+        # never seeded (versioned dicts) or serializes to
+        # different bytes than the file held (the rest), so the
+        # cleaning is still persisted by that first save.
         # Mutating a stored record/collection/manifest in place is
         # not tracked, as with the indexes; they are replaced, not
         # edited, everywhere in the codebase.
-
-        def stamp_of(path: Path):
-            try:
-                info = path.lstat()
-            except OSError:
-                return None
-            if not stat.S_ISREG(info.st_mode):
-                return ("not-regular", info.st_ino)
-            return (info.st_ino, info.st_size, info.st_mtime_ns,
-                    info.st_ctime_ns)
 
         def write_json(filename: str, payload,
                        ensure_ascii: bool = True,
@@ -1554,14 +1722,20 @@ class Node:
             if cached is not None and version is not None \
                     and cached[2] == version \
                     and cached[0] is not None \
-                    and stamp_of(path) == cached[0]:
+                    and _state_file_stamp(path) == cached[0]:
                 return
             text = json.dumps(payload(), ensure_ascii=ensure_ascii,
                               indent=1)
-            if cached is not None and cached[1] == text \
-                    and cached[0] is not None \
-                    and stamp_of(path) == cached[0]:
-                self._saved_state[filename] = (cached[0], text, version)
+            if cached is not None and cached[0] is not None \
+                    and _state_file_stamp(path) == cached[0] \
+                    and (cached[1] == text
+                         or (cached[3] is not None
+                             and hashlib.sha256(
+                                 text.encode("utf-8")).hexdigest()
+                             == cached[3])):
+                self._saved_state[filename] = (
+                    cached[0],
+                    text if version is None else None, version, None)
                 return
             write_state_text(path, text)
             # A versioned file needs no retained text (the version
@@ -1569,16 +1743,16 @@ class Node:
             # serialization in memory just to skip rewriting it
             # would trade disk work for resident memory.
             self._saved_state[filename] = (
-                stamp_of(path), text if version is None else None,
-                version)
+                _state_file_stamp(path),
+                text if version is None else None, version, None)
 
         def remove(filename: str) -> None:
             path = self.path / filename
-            if self._saved_state.get(filename) == (None, None, None) \
+            if self._saved_state.get(filename) == (None, None, None, None) \
                     and not os.path.lexists(path):
                 return
             path.unlink(missing_ok=True)
-            self._saved_state[filename] = (None, None, None)
+            self._saved_state[filename] = (None, None, None, None)
 
         def write_or_remove(filename: str, payload,
                             ensure_ascii: bool = True) -> None:

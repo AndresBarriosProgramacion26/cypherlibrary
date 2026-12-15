@@ -2520,8 +2520,18 @@ that a work they care about has enough copies. Those are the product.
   all eight state files to ~0.02 s rewriting none, skipping a
   file only while its on-disk stamp is exactly the one the
   last write left, so anything deleted, edited, or swapped for
-  a symlink since is still repaired; the first save after
-  loading still writes everything. Per-sync fetch-byte
+  a symlink since is still repaired. First-save skip done
+  (2026-12-15, `tests/test_first_save_skip.py`): loading now
+  seeds that memory for files it read cleanly and completely
+  -- the versioned catalog/collections/manifest dicts only
+  when every entry was kept exactly once and round-trips
+  exactly, the smaller sections by the digest of the bytes
+  read, which their serialization must hash to -- so the
+  first save after loading an unchanged 5,000-record shelf
+  went from ~1.1 s rewriting all eight state files to
+  ~0.01 s rewriting none, while a section loading cleaned
+  (dropped, pruned, or repaired entries) is still written by
+  that save, and only that section. Per-sync fetch-byte
   budget done (2026-12-14): item budgets bounded catalog growth
   but not download size, so newly fetched verified chunk bytes
   are capped per sync too (default 2 GiB, CLI
