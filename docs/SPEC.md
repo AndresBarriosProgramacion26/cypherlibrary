@@ -2677,7 +2677,11 @@ exclusively created 0600 temporary file renamed over
   catalog record, and records the work as **declined**
   (`declined.json`) so later syncs do not re-pin it; `allow`
   lifts that. Adding a work by hand always pins and clears any
-  decline.
+  decline. Pruning — here and in a curator purge — answers from
+  chunk reference counts the held/pending manifest dicts maintain
+  on every mutation, so freeing one work costs that work's chunks,
+  not a rescan of every chunk ID on the shelf; a chunk ID repeated
+  inside one manifest counts once.
 - A corrupt policy or declined file fails closed: the node refuses
   to start rather than silently widening back to pin-everything.
   Unknown policy fields are refused for the same reason, as are

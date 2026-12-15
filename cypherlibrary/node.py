@@ -652,6 +652,97 @@ class _RecordsByWork(dict):
         return linked
 
 
+class _ChunkCountedManifests(dict):
+    """A manifest dict (held or pending) counting chunk references.
+
+    ``Node._prune_unreferenced`` is asked by single-operation
+    callers -- ``unpin`` freeing one work, a curator purge dropping
+    pending partials -- which chunks nothing references any more.
+    Answering from scratch rebuilt the set of every chunk ID every
+    held and pending manifest references, so freeing one work cost
+    linear time in shelf size (reproduced: ~9 ms per prune on a
+    5,000-work / 100,000-chunk shelf, ~54 ms at 20,000 works /
+    400,000 chunks, paid again identically for every work
+    unpinned). The counts here are maintained on every mutation
+    route the codebase uses -- assignment/replacement, deletion,
+    ``pop``, ``popitem``, ``clear``, ``update``, ``setdefault``,
+    ``|=`` -- because bundle import writes ``node.pending``
+    directly, not through a Node method. A chunk ID repeated inside
+    one manifest counts once, as the set-based scan counted it. If
+    ``node.manifests`` or ``node.pending`` is ever replaced
+    wholesale with a plain dict, the Node falls back to scanning
+    rather than trusting a stale index. Mutating a stored
+    manifest's ``chunk_ids`` in place is not tracked; nothing in
+    the codebase does that -- manifests are replaced, not edited.
+    """
+
+    def __init__(self, *args, **kwargs):
+        self._chunk_counts: dict[str, int] = {}
+        super().__init__()
+        if args or kwargs:
+            self.update(*args, **kwargs)
+
+    def _count(self, manifest, delta):
+        for cid in set(manifest.chunk_ids):
+            count = self._chunk_counts.get(cid, 0) + delta
+            if count > 0:
+                self._chunk_counts[cid] = count
+            else:
+                self._chunk_counts.pop(cid, None)
+
+    def chunk_references(self, cid) -> int:
+        """How many manifests here reference ``cid`` (a manifest
+        naming it twice still counts once)."""
+        return self._chunk_counts.get(cid, 0)
+
+    def __setitem__(self, work_id, manifest):
+        # Read the new manifest's chunk IDs before mutating, so a
+        # value without them fails here, not at prune time.
+        set(manifest.chunk_ids)
+        old = self.get(work_id)
+        if old is not None:
+            self._count(old, -1)
+        super().__setitem__(work_id, manifest)
+        self._count(manifest, 1)
+
+    def __delitem__(self, work_id):
+        manifest = self[work_id]
+        super().__delitem__(work_id)
+        self._count(manifest, -1)
+
+    def pop(self, work_id, *default):
+        if work_id not in self:
+            if default:
+                return default[0]
+            raise KeyError(work_id)
+        manifest = self[work_id]
+        del self[work_id]
+        return manifest
+
+    def popitem(self):
+        work_id, manifest = super().popitem()
+        self._count(manifest, -1)
+        return work_id, manifest
+
+    def clear(self):
+        super().clear()
+        self._chunk_counts.clear()
+
+    def setdefault(self, work_id, default=None):
+        if work_id in self:
+            return self[work_id]
+        self[work_id] = default
+        return default
+
+    def update(self, *args, **kwargs):
+        for work_id, manifest in dict(*args, **kwargs).items():
+            self[work_id] = manifest
+
+    def __ior__(self, other):
+        self.update(other)
+        return self
+
+
 class _ChunkReferences:
     """Chunk reference counts for one sync's ingest, built once.
 
@@ -869,10 +960,10 @@ class Node:
             max_items_per_curator_per_sync)
         self.records: dict[str, CatalogRecord] = _RecordsByWork()
         self.collections: dict[str, Collection] = {}
-        self.manifests: dict[str, Manifest] = {}
+        self.manifests: dict[str, Manifest] = _ChunkCountedManifests()
         # Incomplete works: manifest kept, some chunks held, never
         # pinned or served as held until assembly verifies.
-        self.pending: dict[str, Manifest] = {}
+        self.pending: dict[str, Manifest] = _ChunkCountedManifests()
         self.chunks: dict[str, bytes] = {}
         self.pinned: set[str] = set()
         # Works the operator explicitly unpinned: sync must not
@@ -2623,10 +2714,25 @@ class Node:
     def _prune_unreferenced(self, cids) -> int:
         """Drop stored chunks no held or pending manifest references.
         Returns bytes freed. Used when a pending manifest proves to
-        be poisoning: its garbage must not stay on the shelf."""
+        be poisoning: its garbage must not stay on the shelf.
+
+        Answered from the manifest dicts' chunk reference counts, so
+        freeing one work costs that work's chunks, not a rescan of
+        every chunk ID on the shelf; a plain dict swapped in
+        wholesale for either is scanned, never trusted stale."""
+        manifests, pending = self.manifests, self.pending
+        if isinstance(manifests, _ChunkCountedManifests) and isinstance(
+                pending, _ChunkCountedManifests):
+            freed = 0
+            for cid in cids:
+                if (not manifests.chunk_references(cid)
+                        and not pending.chunk_references(cid)
+                        and cid in self.chunks):
+                    freed += len(self.chunks.pop(cid))
+            return freed
         referenced = {
             cid
-            for manifest in list(self.manifests.values()) + list(self.pending.values())
+            for manifest in list(manifests.values()) + list(pending.values())
             for cid in manifest.chunk_ids
         }
         freed = 0

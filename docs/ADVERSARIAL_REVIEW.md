@@ -968,5 +968,34 @@ independent review itself; v1.0 is complete software).
   copied dict. Differential tests pin the index to the naive
   scans under randomized changes, with a timing regression
   (`tests/test_ingest_chunk_index_hardening.py`). Remaining: the
-  index is built per sync (linear in shelf size once), and
-  single-operation callers (`unpin`, purge) still scan.
+  index is built per sync (linear in shelf size once);
+  single-operation callers are covered by the prune-index entry
+  below.
+
+- **Freeing one work rescanned every chunk on the shelf
+  (prune-index hardening, 2026-12-14).** The ingest entry above
+  left single-operation callers scanning: `_prune_unreferenced`,
+  asked by `unpin` and by a curator purge, rebuilt the set of
+  every chunk ID every held and pending manifest references, so
+  freeing one work cost linear time in shelf size. Reproduced:
+  ~9 ms per prune on a 5,000-work / 100,000-chunk shelf, ~54 ms
+  at 20,000 works / 400,000 chunks (20 unpins there ~1.1 s), so
+  an operator cleaning up after a spammer paid the whole shelf
+  again for every work freed. Fix: the held and pending manifest
+  dicts maintain chunk reference counts on every mutation route
+  (assignment/replacement, deletion, `pop`, `popitem`, `clear`,
+  `update`, `setdefault`, `|=`; bundle import writes
+  `node.pending` directly), a chunk ID repeated inside one
+  manifest counting once as the set-based scan counted it, and
+  pruning answers from the counts in the candidate chunks' own
+  time; a plain dict swapped in wholesale for either is scanned,
+  never trusted stale. Differential tests pin the counts to the
+  naive scan under randomized mutations, with shared-chunk
+  survival through `unpin` and purge and a timing regression
+  (`tests/test_prune_index_hardening.py`). The same 20 unpins now
+  cost ~1 ms. Remaining: mutating a stored manifest's
+  `chunk_ids` in place is not tracked (nothing in the codebase
+  does that -- manifests are replaced, not edited), the ingest
+  index is still built per sync, and whole-catalog operations
+  (search, health, finding a curator's material to purge) remain
+  linear in catalog size by design.

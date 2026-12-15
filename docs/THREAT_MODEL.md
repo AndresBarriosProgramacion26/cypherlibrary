@@ -113,7 +113,12 @@ says plainly which is which.
   matters. A known bad curator can be blocked outright (`trust
   block <key>`): their records and collections are refused at sync
   and bundle import and purged from this shelf, so it stops
-  re-serving them. A blocklist can be shared as a signed file
+  re-serving them. Cleaning up is not priced by shelf size either:
+  pruning after a purge or an `unpin` answers from maintained
+  chunk reference counts, so a spammer who inflated the shelf
+  cannot make freeing each work rescan every chunk ID on it
+  (finding the curator's material to purge still walks the
+  catalog once). A blocklist can be shared as a signed file
   (`trust export` / `trust import`), but adoption is preview-first
   and explicit (`--apply`), because the signature proves only who
   published the list: a hostile list applied blindly would be a

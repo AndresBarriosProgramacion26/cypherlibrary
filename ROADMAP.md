@@ -35,9 +35,11 @@ it lists, and collection-target resolution that no longer
 re-hashes every held collection, and collection listings that
 carry IDs from the node's keys instead of re-hashing every
 collection shown, an a reader that fits a phone screen, follows the system's dark mode, and is navigable by keyboard, screen reader, touch, and forced-colours themes (skip link, landmarks, labelled search, visible focus) and prints the work itself in black on white without navigation or forms, and indexed curator lookup so the reader
-curator page no longer scans the whole catalog, and sync ingest
+curator page no longer scans the whole catalog, sync ingest
 that counts chunk references once instead of rescanning every
-chunk on the shelf per work, and EPUB
+chunk on the shelf per work, and pruning (`unpin`, curator purge)
+that answers from maintained chunk reference counts instead of
+rescanning every chunk ID on the shelf to free one work, and EPUB
 float/clear/page-break/break-inside/orphans/widows/
 text-align-last/columns/font-stretch/hyphens/
 overflow-wrap/word-break/
