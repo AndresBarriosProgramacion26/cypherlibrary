@@ -28,8 +28,9 @@ any other keyword component, ``none``,
 any other value states nothing: one invalid
 component invalidates the whole declaration,
 which takes no part in the cascade. The
-``scroll-padding-top`` and kin longhands are not
-read. In a browser the property does not inherit
+``scroll-padding-top`` and kin longhands are
+read beside it, each side cascading on its
+own. In a browser the property does not inherit
 and applies to scroll containers; this reader
 carries it at block level all the same, as it
 carries the scroll margin — a container's
@@ -450,9 +451,10 @@ def test_hostile_and_unread_values_state_nothing():
         ("variável", ""),
         ("calculado", ""),
         ("prefixo", ""),
-        # The longhands and the scroll margin are
-        # not read here; only the shorthand is.
-        ("lado longo", ""),
+        # The longhands are read beside the
+        # shorthand; the scroll margin states no
+        # padding.
+        ("lado longo", "1em 0em 0em"),
         ("margem", ""),
         ("vazio", ""),
         ("desconhecido", ""),

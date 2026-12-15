@@ -3580,9 +3580,16 @@ the reader re-validates the canonical
 shorthand before emitting it, and the print
 stylesheet's reset still wins over the emitted
 declaration), a
-stated scroll padding (``scroll-padding``,
-read inline and from stylesheets under the
-same cascade as the scroll margin, reduced to
+stated scroll padding (``scroll-padding`` and
+its ``scroll-padding-top``/``-right``/
+``-bottom``/``-left`` longhands, read inline
+and from stylesheets under the same cascade
+as the scroll margin, each side cascading on
+its own — the shorthand stating all four
+sides, a longhand its one side, the other
+sides keeping their initial ``auto`` where
+nothing states them, declaration order and
+``!important`` deciding per side — reduced to
 one to four canonical components collapsed as
 CSS collapses the shorthand — lengths in em
 each clamped to 0–6em, percentages kept as a
@@ -3599,9 +3606,13 @@ each text block inside it, the nearest stated
 padding winning whole over a container's, a
 stated all-``auto`` or all-zero padding,
 ``initial``, or ``unset`` resetting it away
-while winning its cascade, and ``inherit``
-taking the enclosing container's stamped
-padding, neither undoing a padded container,
+while winning its cascade, a longhand reset
+winning its side beside the other sides'
+stated components, and ``inherit`` — the
+shorthand's or one longhand's — taking the
+enclosing container's stamped padding, or
+that side of it, neither undoing a padded
+container,
 and a padding stated on an inline element or
 an image alone not read; a negative or
 unitless nonzero component, more than four
@@ -3610,9 +3621,9 @@ components, any other keyword component,
 ``calc()``, any other value, and a padding
 stated on the html/body page frame, an inline
 element, an image, a table, or a table cell
-state nothing either, and the
-``scroll-padding-top`` and kin longhands are
-not read; the padding only shows where the
+state nothing either, and more than one
+component in a longhand states nothing the
+same way; the padding only shows where the
 block is itself a scroll container and its
 contents are scrolled or snapped into view, so
 a padding on a plain block changes nothing

@@ -6639,7 +6639,8 @@ _SCROLL_SNAP_STOP_TAGS = _BOX_SHADOW_TAGS
 # which takes no part in the cascade. The
 # ``scroll-margin-top`` and kin longhands are
 # not read; the ``scroll-padding`` shorthand
-# is read beside this below. In a
+# and its longhands are read beside this
+# below. In a
 # browser ``scroll-margin`` does not inherit and
 # applies to inline elements and images too; this
 # reader carries it at block level all the same,
@@ -6674,7 +6675,9 @@ _SCROLL_MARGIN_TAGS = _BOX_SHADOW_TAGS
 
 # The scroll padding a block may carry, beside
 # its scroll margin: a stated CSS
-# ``scroll-padding`` shorthand (the clear space
+# ``scroll-padding`` shorthand and its
+# ``scroll-padding-top``/``-right``/``-bottom``/
+# ``-left`` longhands (the clear space
 # a scrolling panel or carousel asks to keep
 # inside its own edges when its contents are
 # scrolled or snapped into view, so a snapped
@@ -6704,8 +6707,14 @@ _SCROLL_MARGIN_TAGS = _BOX_SHADOW_TAGS
 # ``calc()``, or any other value states
 # nothing: one invalid component invalidates
 # the whole declaration, which takes no part
-# in the cascade. The ``scroll-padding-top``
-# and kin longhands are not read. In a browser
+# in the cascade. The shorthand states all
+# four sides together and a longhand its one
+# side, the other sides keeping their initial
+# ``auto`` where nothing states them, each side
+# cascading on its own in declaration order, so
+# a later longhand overrides the shorthand's
+# side beside it and a later shorthand
+# overrides every side. In a browser
 # ``scroll-padding`` does not inherit and
 # applies to scroll containers; this reader
 # carries it at block level all the same, as
@@ -6724,9 +6733,14 @@ _SCROLL_MARGIN_TAGS = _BOX_SHADOW_TAGS
 # all-``auto`` or all-zero padding,
 # ``initial``, or ``unset`` resets the padding
 # away, winning its cascade but stating no
-# padding of its own, and ``inherit`` takes
-# the enclosing container's padding where that
-# is stamped the same way; neither undoes a
+# padding of its own, a longhand reset
+# (``auto``, a stated zero, ``initial``, or
+# ``unset``) winning its side the same way
+# beside the other sides' stated components,
+# and ``inherit`` — the shorthand's or one
+# longhand's — takes the enclosing container's
+# padding, or that side of it, where that is
+# stamped the same way; neither undoes a
 # padded container around the block, as with
 # the scroll margin. The padding only shows
 # where the block is itself a scroll container
@@ -13023,8 +13037,9 @@ def _scroll_padding_sides(value: object) -> list:
 
 
 def normalize_scroll_padding(value: object) -> str:
-    """One stated ``scroll-padding`` value
-    reduced to its canonical form — one to
+    """One stated ``scroll-padding`` value (the
+    shorthand's, or the four sides its longhands
+    resolve to) reduced to its canonical form — one to
     four bounded components, lengths in em
     each clamped to 0-6em and percentages each
     clamped to 0-100%, the four sides collapsed
@@ -13069,34 +13084,127 @@ def normalize_scroll_padding(value: object) -> str:
     return " ".join(collapsed)
 
 
-def _scroll_padding_value(value: str) -> str:
-    """One ``scroll-padding`` declaration's
-    value reduced for the cascade: the
-    canonical shorthand, or the reset marker
-    ``0em`` for a stated all-``auto`` or
-    all-zero padding, ``initial``, or
-    ``unset`` (each winning its cascade while
-    stating no padding), or the marker
-    ``inherit``, or "" when the value states
-    nothing this reader honours — ``none``, a
-    negative or unitless nonzero component,
-    ``revert``, and functional values included
-    — and so takes no part in the cascade at
-    all."""
-    word = value.strip().lower()
-    if word in ("initial", "unset"):
-        return "0em"
-    if word == "inherit":
+# The scroll padding longhands in shorthand
+# order: top, right, bottom, left.
+_SCROLL_PADDING_SIDES = (
+    "scroll-padding-top", "scroll-padding-right",
+    "scroll-padding-bottom", "scroll-padding-left")
+
+
+def _scroll_padding_side_value(value: str):
+    """One ``scroll-padding-top`` and kin
+    longhand's value reduced to its bounded
+    canonical component, the reset ``auto`` for
+    a stated ``auto``, ``initial``, or ``unset``
+    (the scroll padding properties do not
+    inherit, so ``unset`` states the same, each
+    winning its side's cascade while stating no
+    clear space on it), or the marker
+    ``inherit``, or None when it states nothing
+    this reader honours — a negative or
+    unitless nonzero component, ``none``, more
+    than one component, a global keyword beside
+    another, and a functional value included —
+    and so takes no part in the cascade at
+    all. A stated zero percentage reads as
+    ``0em``, as in the shorthand."""
+    if value == "inherit":
         return "inherit"
-    reduced = normalize_scroll_padding(value)
-    if reduced:
-        return reduced
+    if value in ("auto", "initial", "unset"):
+        return "auto"
     sides = _scroll_padding_sides(value)
-    if sides and all(
-            side in ("auto", "0em")
-            for side in sides):
-        return "0em"
-    return ""
+    if len(sides) != 4 or len(value.split()) != 1:
+        return None
+    return sides[0]
+
+
+def _scroll_padding_shorthand_sides(value: str):
+    """One ``scroll-padding`` shorthand value
+    reduced to its four sides (top, right,
+    bottom, left), or None when it states
+    nothing this reader honours: one to four
+    components naming the sides in the
+    shorthand's own order, a stated
+    ``initial``/``unset`` resetting every side
+    to ``auto`` and a stated ``inherit`` taking
+    every side from the container, each winning
+    its cascade. ``none``, more than four
+    components, a negative or unitless nonzero
+    component, and a global keyword beside
+    another state nothing, as one invalid
+    component invalidates the whole declaration
+    in CSS."""
+    if value == "inherit":
+        return ("inherit",) * 4
+    if value in ("initial", "unset"):
+        return ("auto",) * 4
+    sides = _scroll_padding_sides(value)
+    if not sides:
+        return None
+    return tuple(sides)
+
+
+def _scroll_padding_declarations(
+        declarations: str) -> list:
+    """The scroll padding declarations one
+    declaration block states, as [(longhand,
+    value, important)] with at most one entry
+    per side, in the order their winning
+    declarations were stated — the
+    ``scroll-padding`` shorthand expanded to
+    the ``scroll-padding-top`` and kin
+    longhands it states together, read in
+    declaration order beside the longhands, so
+    a later shorthand overrides an earlier
+    longhand on every side and a later longhand
+    overrides the shorthand's side beside it,
+    an ``!important`` declaration winning its
+    side wherever it sits and an unread value
+    stating nothing. Each side's value is its
+    bounded canonical component, the reset
+    ``auto``, or the marker ``inherit``. The
+    same reading serves an inline style and a
+    stylesheet rule's block, so the cascade
+    between shorthand and longhands is the
+    browser's in both."""
+    winners: dict = {}
+
+    def state(prop: str, value: str, important: bool,
+              position: int) -> None:
+        held = winners.get(prop)
+        if held is None or important or not held[1]:
+            winners[prop] = (value, important, position)
+
+    for position, declaration in enumerate(
+            declarations[:8192].split(";")):
+        name, sep, value = declaration.partition(":")
+        if not sep:
+            continue
+        name = name.strip().lower()
+        if name != "scroll-padding" \
+                and name not in _SCROLL_PADDING_SIDES:
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        if name == "scroll-padding":
+            sides = _scroll_padding_shorthand_sides(
+                value)
+            if sides is None:
+                continue
+            for prop, reduced in zip(
+                    _SCROLL_PADDING_SIDES, sides):
+                state(prop, reduced, important, position)
+        else:
+            reduced = _scroll_padding_side_value(value)
+            if reduced is None:
+                continue
+            state(name, reduced, important, position)
+    return [(prop, value, important)
+            for prop, (value, important, _position) in
+            sorted(winners.items(),
+                   key=lambda item: item[1][2])]
 
 
 # The bounds a stated outline is clamped to, so no
@@ -18188,6 +18296,53 @@ def _stamp_scroll_margin(blocks: list,
                 block.ordered_blocks, stated)
 
 
+def _scroll_padding_carried_sides(stated: str):
+    """One carried scroll padding — the canonical
+    shorthand, or an internal form still naming
+    an ``inherit`` side among its four
+    components — as its four sides (top, right,
+    bottom, left), or None when it states none
+    this reader honours."""
+    if not isinstance(stated, str):
+        return None
+    tokens = stated.strip().lower().split()
+    if "inherit" in tokens:
+        if len(tokens) == 1:
+            return ("inherit",) * 4
+        if len(tokens) != 4:
+            return None
+        sides = []
+        for token in tokens:
+            if token == "inherit":
+                sides.append(token)
+                continue
+            reduced = _scroll_padding_side_value(token)
+            if reduced is None or reduced == "inherit":
+                return None
+            sides.append(reduced)
+        return tuple(sides)
+    sides = _scroll_padding_sides(stated)
+    if not sides:
+        return None
+    return tuple(sides)
+
+
+def _assemble_scroll_padding(sides) -> str:
+    """Four sides (top, right, bottom, left)
+    rebuilt as one carried scroll padding: the
+    canonical shorthand where every side is a
+    stated component (an all-``auto`` or
+    all-zero padding riding as none, as the
+    reset it is), or the internal form naming
+    an ``inherit`` side still to take from the
+    enclosing container's stamp."""
+    if "inherit" in sides:
+        if sides == ("inherit",) * 4:
+            return "inherit"
+        return " ".join(sides)
+    return normalize_scroll_padding(" ".join(sides))
+
+
 def _scroll_padding(style: str | None,
                     rules: list | None = None,
                     tag: str = "",
@@ -18196,36 +18351,48 @@ def _scroll_padding(style: str | None,
     """An element's own stated scroll padding
     as the canonical shorthand or "" when it
     states none this reader honours, under the
-    same cascade as the scroll margin: a normal
-    inline style beats normal rules, a
-    stylesheet ``!important`` beats a normal
-    inline style, an inline ``!important``
-    beats everything, and within one
-    declaration block the last valid statement
-    wins unless an ``!important`` one stands. A
-    stated all-``auto`` or all-zero padding,
+    same cascade as the scroll margin, each
+    side on its own: the shorthand already
+    expanded to its longhands in declaration
+    order, inline and stylesheet alike, a
+    normal inline style beating normal rules, a
+    stylesheet ``!important`` beating a normal
+    inline style, and an inline ``!important``
+    beating everything. A side nothing states
+    keeps its initial ``auto`` beside the other
+    sides' stated components. A stated
+    all-``auto`` or all-zero padding,
     ``initial``, or ``unset`` is no padding
     here — it has already won its cascade over
-    a competing declaration — and a stated
-    ``inherit`` is no padding the same way: the
-    enclosing container's padding reaches the
-    block by stamping, where the block states
-    none of its own."""
-    inline, inline_important = _decoration_declaration(
-        style or "", "scroll-padding",
-        _scroll_padding_value)
-    sheet, sheet_important = _sheet_value(
-        rules or [], "scroll-padding", tag,
-        class_attr, element_id)
-    if inline and inline_important:
-        value = inline
-    elif sheet and sheet_important:
-        value = sheet
-    else:
-        value = inline or sheet
-    if value in ("", "0em", "inherit"):
+    a competing declaration, a longhand reset
+    winning its side the same way beside the
+    other sides' components — and a stated
+    ``inherit`` side rides in the internal form
+    naming it, to take that side of the
+    enclosing container's padding by stamping,
+    where the block states none of its own."""
+    inline = {prop: (value, important)
+              for prop, value, important
+              in _scroll_padding_declarations(
+                  style or "")}
+    sides = []
+    for prop in _SCROLL_PADDING_SIDES:
+        inline_value, inline_important = inline.get(
+            prop, ("", False))
+        sheet, sheet_important = _sheet_value(
+            rules or [], prop, tag, class_attr,
+            element_id)
+        if inline_value and inline_important:
+            value = inline_value
+        elif sheet and sheet_important:
+            value = sheet
+        else:
+            value = inline_value or sheet
+        sides.append(value)
+    if not any(sides):
         return ""
-    return normalize_scroll_padding(value)
+    return _assemble_scroll_padding(
+        tuple(side or "auto" for side in sides))
 
 
 def _stamp_scroll_padding(blocks: list,
@@ -18237,12 +18404,23 @@ def _stamp_scroll_padding(blocks: list,
     so a container's padding rides the blocks
     inside it, as its scroll margin does, and
     the nearest stated padding wins whole where
-    containers nest. Scene breaks and table
-    rows carry none, and a section's or
-    figure's inner blocks are stamped through
-    the group, whose own element the reader
-    rebuilds bare."""
-    if not stated:
+    containers nest. A block still naming an
+    ``inherit`` side takes that side of the
+    stamp, the other sides keeping their own
+    stated components, and a stamp still naming
+    ``inherit`` leaves that side to the next
+    container out; a resolution landing
+    all-``auto`` or all-zero rides as the
+    internal ``0em 0em 0em 0em`` until the
+    chapter settles it, so no outer container
+    stamps over the nearest one's answer. Scene
+    breaks and table rows carry none, and a
+    section's or figure's inner blocks are
+    stamped through the group, whose own
+    element the reader rebuilds bare."""
+    stated_sides = _scroll_padding_carried_sides(
+        stated)
+    if stated_sides is None:
         return
     for block in blocks:
         if isinstance(block, EpubParagraph):
@@ -18250,6 +18428,19 @@ def _stamp_scroll_padding(blocks: list,
                 continue
             if not block.scroll_padding:
                 block.scroll_padding = stated
+            elif "inherit" in \
+                    block.scroll_padding.split():
+                sides = _scroll_padding_carried_sides(
+                    block.scroll_padding)
+                if sides is None:
+                    continue
+                resolved = tuple(
+                    stated_sides[index]
+                    if side == "inherit" else side
+                    for index, side in enumerate(sides))
+                block.scroll_padding = (
+                    _assemble_scroll_padding(resolved)
+                    or "0em 0em 0em 0em")
         elif isinstance(block, EpubDetails):
             _stamp_scroll_padding(
                 [*block.summary_blocks, *block.blocks],
@@ -18257,6 +18448,36 @@ def _stamp_scroll_padding(blocks: list,
         elif isinstance(block, EpubFigure):
             _stamp_scroll_padding(
                 block.ordered_blocks, stated)
+
+
+def _settle_scroll_padding(blocks: list) -> None:
+    """Settle each block's carried scroll
+    padding once the chapter is whole: an
+    ``inherit`` side no container's stamp
+    answered takes the initial ``auto`` (there
+    is no enclosing padding to take), and the
+    internal all-zero form rides as none, so
+    only the canonical shorthand — or nothing —
+    ever leaves extraction."""
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            sides = _scroll_padding_carried_sides(
+                block.scroll_padding)
+            if sides is None:
+                block.scroll_padding = ""
+            else:
+                block.scroll_padding = (
+                    normalize_scroll_padding(
+                        " ".join(
+                            "auto" if side == "inherit"
+                            else side
+                            for side in sides)))
+        elif isinstance(block, EpubDetails):
+            _settle_scroll_padding(
+                [*block.summary_blocks, *block.blocks])
+        elif isinstance(block, EpubFigure):
+            _settle_scroll_padding(
+                block.ordered_blocks)
 
 
 def _outline(style: str | None,
@@ -18658,7 +18879,8 @@ class _CssAlignRule:
     the two longhands it states together),
     ``scroll-snap-type``, ``scroll-snap-align``,
     ``scroll-snap-stop``, ``scroll-margin``,
-    ``scroll-padding``,
+    ``scroll-padding`` and its
+    ``scroll-padding-top`` and kin longhands,
     the ``outline-width``/
     ``outline-style``/``outline-color``/
     ``outline-offset`` longhands (the ``outline``
@@ -19202,14 +19424,12 @@ def _parse_css_rules(text: str, order: int) -> list:
             stated.append(
                 ("scroll-margin", value, important))
         # Scroll padding likewise: the rule keeps
-        # only the canonical shorthand or reset
-        # marker.
-        value, important = _decoration_declaration(
-            declarations, "scroll-padding",
-            _scroll_padding_value)
-        if value:
-            stated.append(
-                ("scroll-padding", value, important))
+        # only each side's bounded canonical
+        # component or reset marker, the shorthand
+        # already expanded to its longhands, all
+        # in declaration order.
+        stated.extend(
+            _scroll_padding_declarations(declarations))
         # Outline likewise: the rule keeps only each
         # component's bounded canonical value or reset
         # marker, the shorthand already expanded to
@@ -23390,7 +23610,8 @@ class EpubParagraph(str):
             normalize_scroll_margin(scroll_margin))
         # Likewise the scroll padding the book
         # states for this block
-        # (``scroll-padding``, its own or the
+        # (``scroll-padding`` and its longhands,
+        # its own or the
         # nearest container's stamped on it), the
         # bounded canonical shorthand only, so the
         # block keeps the clear space it asked
@@ -29488,8 +29709,8 @@ class _TextHTMLParser(HTMLParser):
         # The block carries the nearest stated
         # scroll padding among the open lists'
         # and open blocks', as in the XML path —
-        # the block's own entry stands deepest,
-        # so it wins where it states one. A list's
+        # the block's own entry stands deepest, so
+        # it wins where it states one. A list's
         # depth is the block-stack length where it
         # opened, so an item's own entry ties its
         # list and wins, and a container opened
@@ -29498,20 +29719,41 @@ class _TextHTMLParser(HTMLParser):
         # containers this fallback reads as inline
         # lend no padding here, as they lend no
         # scroll margin. The html/body page frame
-        # is not read.
-        best_depth = -1
-        stated = ""
+        # is not read. A stated ``inherit`` side
+        # takes that side of the next stated
+        # padding out, as the XML path's stamping
+        # resolves it container by container.
+        candidates = []
         for ctx in self._list_stack:
-            if len(ctx) > 38 and ctx[38] \
-                    and ctx[15] + 1 >= best_depth:
-                best_depth = ctx[15] + 1
-                stated = ctx[38]
-        for depth, entry in enumerate(self._block_stack):
-            if len(entry) > 37 and entry[37] \
-                    and depth + 1 >= best_depth:
-                best_depth = depth + 1
-                stated = entry[37]
-        return stated
+            if len(ctx) > 38 and ctx[38]:
+                candidates.append(
+                    (ctx[15] + 1, len(candidates),
+                     ctx[38]))
+        for depth, entry in enumerate(
+                self._block_stack):
+            if len(entry) > 37 and entry[37]:
+                candidates.append(
+                    (depth + 1, len(candidates),
+                     entry[37]))
+        if not candidates:
+            return ""
+        candidates.sort(reverse=True)
+        sides = _scroll_padding_carried_sides(
+            candidates[0][2])
+        if sides is None:
+            return ""
+        for _depth, _order, stated in candidates[1:]:
+            if "inherit" not in sides:
+                break
+            outer = _scroll_padding_carried_sides(
+                stated)
+            if outer is None:
+                continue
+            sides = tuple(
+                outer[index] if side == "inherit"
+                else side
+                for index, side in enumerate(sides))
+        return _assemble_scroll_padding(sides)
 
     def _stated_outline(self, tag: str,
                         values: dict) -> tuple:
@@ -33028,6 +33270,7 @@ def _chapter_from_bytes(data: bytes, fallback_title: str,
             chapter_edge=True)
         _settle_overflow(blocks)
         _settle_overscroll_behavior(blocks)
+        _settle_scroll_padding(blocks)
         return EpubChapter(
             title=title or fallback_title,
             paragraphs=[b for b in blocks if isinstance(b, str)],
@@ -33058,6 +33301,7 @@ def _chapter_from_bytes(data: bytes, fallback_title: str,
         _blocks_from_xml(root, rules)), chapter_edge=True)
     _settle_overflow(blocks)
     _settle_overscroll_behavior(blocks)
+    _settle_scroll_padding(blocks)
     return EpubChapter(
         title=title or fallback_title,
         paragraphs=[b for b in blocks if isinstance(b, str)],

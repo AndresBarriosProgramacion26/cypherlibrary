@@ -2639,7 +2639,10 @@ says plainly which is which.
   container asks to keep inside its own edges
   when its contents are scrolled or snapped
   into view is read beside it as
-  ``scroll-padding`` declarations reduced to
+  ``scroll-padding`` and
+  ``scroll-padding-top`` and kin longhand
+  declarations, each side cascading on its
+  own, reduced to
   one to four bounded canonical components —
   lengths in em each clamped to 0–6em,
   percentages each clamped to 0–100%, an
@@ -2653,9 +2656,10 @@ says plainly which is which.
   container's padding stamps each block inside
   it with the nearest stated padding winning
   whole, and ``none``, more than four
-  components, and any other value state nothing
-  and fetch nothing, and the longhands are not
-  read; the padding only shows where the block
+  components in the shorthand, more than one
+  in a longhand, and any other value state
+  nothing and fetch nothing; the padding only
+  shows where the block
   is itself a scroll container and its contents
   are scrolled or snapped into view, and
   printing resets it), the snapping

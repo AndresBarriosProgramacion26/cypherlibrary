@@ -26,7 +26,8 @@ value: one invalid component invalidates the
 whole declaration, which takes no part in the
 cascade. The ``scroll-margin-top`` and kin
 longhands are not read; the ``scroll-padding``
-shorthand is read beside it. In a browser
+shorthand and its longhands are read beside
+it. In a browser
 the property does not inherit and applies to inline elements and
 images too; this reader carries it at block
 level all the same, as it carries the scroll

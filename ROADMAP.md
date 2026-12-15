@@ -2766,7 +2766,9 @@ that a work they care about has enough copies. Those are the product.
   block is scrolled or snapped into view, so a margin
   on a plain block changes nothing visible at
   rest, and printing resets it.
-  A stated ``scroll-padding`` rides beside it:
+  A stated ``scroll-padding`` and its
+  ``scroll-padding-top``/``-right``/``-bottom``/
+  ``-left`` longhands ride beside it:
   one to four canonical components collapsed as
   CSS collapses the shorthand — lengths in em
   each clamped to 0–6em, percentages kept as a
@@ -2779,22 +2781,33 @@ that a work they care about has enough copies. Those are the product.
   into view instead of landing flush against
   the edge or under a fixed header inside the
   panel — read inline and from stylesheets
-  under the same cascade, a container's padding
+  under the same cascade, each side cascading
+  on its own (the shorthand stating all four
+  sides, a longhand its one side, the other
+  sides keeping their initial ``auto`` where
+  nothing states them, declaration order and
+  ``!important`` deciding per side), a
+  container's padding
   stamped on each block inside it with the
   nearest stated padding winning whole — the
   padding riding at block level as the scroll
   margin does — a stated all-``auto`` or
   all-zero padding (the initial value),
   ``initial``, or ``unset`` resetting it away,
-  and ``inherit`` taking the container's; a
+  a longhand reset winning its side beside the
+  other sides' stated components, and
+  ``inherit`` — the shorthand's or one
+  longhand's — taking the container's padding,
+  or that side of it; a
   negative or unitless nonzero component, more
   than four components, any other keyword
   component, ``none``, ``revert``, ``url()``,
   ``var()``, ``calc()``, any other value, and a
   padding on the page frame, an inline element,
   an image, a table, or a cell state nothing
-  either, and the ``scroll-padding-top`` and
-  kin longhands are not read; the padding only
+  either, and more than one component in a
+  longhand states nothing the same way; the
+  padding only
   shows where the block is itself a scroll
   container and its contents are scrolled or
   snapped into view, so a padding on a plain

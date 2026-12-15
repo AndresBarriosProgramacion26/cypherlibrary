@@ -3689,7 +3689,8 @@ def _scroll_padding_declarations(
     snapped into view, so a snapped page does
     not land flush against the edge or under a
     fixed header inside the panel. Extraction
-    already reduces the padding to the bounded
+    already reduces the padding — the shorthand
+    and its longhands alike — to the bounded
     canonical shorthand (the nearest
     container's padding already stamped on the
     blocks inside it); this re-checks it with
