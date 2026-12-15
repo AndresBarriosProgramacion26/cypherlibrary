@@ -2632,9 +2632,32 @@ says plainly which is which.
   stated margin winning whole, and ``auto``,
   ``none``, more than four components, and any
   other value state nothing and fetch nothing,
-  and the longhands and ``scroll-padding`` are
-  not read; the margin only shows where the
-  block is scrolled or snapped into view, and
+  and the longhands are not read; the margin
+  only shows where the block is scrolled or
+  snapped into view, and printing
+  resets it; the clear space a scroll
+  container asks to keep inside its own edges
+  when its contents are scrolled or snapped
+  into view is read beside it as
+  ``scroll-padding`` declarations reduced to
+  one to four bounded canonical components —
+  lengths in em each clamped to 0–6em,
+  percentages each clamped to 0–100%, an
+  ``auto`` side beside stated sides collapsing
+  to zero (no ``url()``, ``var()``, or
+  ``calc()``; the reader re-validates the
+  shorthand with the shared normalizer before
+  emitting it, so a book cannot make the reader
+  fetch a padding definition or smuggle a
+  declaration through a scroll-padding token; a
+  container's padding stamps each block inside
+  it with the nearest stated padding winning
+  whole, and ``none``, more than four
+  components, and any other value state nothing
+  and fetch nothing, and the longhands are not
+  read; the padding only shows where the block
+  is itself a scroll container and its contents
+  are scrolled or snapped into view, and
   printing resets it), the snapping
   only shows where the block is a scroll
   container, and printing resets it), and

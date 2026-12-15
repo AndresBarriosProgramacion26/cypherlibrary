@@ -2682,8 +2682,8 @@ that a work they care about has enough copies. Those are the product.
   image, a table, or a cell state nothing either;
   the snap positions of its contents are read
   beside it (``scroll-snap-align``,
-  ``scroll-snap-stop``, and ``scroll-margin``
-  below; their kin are not)
+  ``scroll-snap-stop``, ``scroll-margin``, and
+  ``scroll-padding`` below; their kin are not)
   — so the snapping only shows
   where the block is a scroll container — a stated
   ``overflow: scroll`` or ``auto`` whose contents
@@ -2761,12 +2761,45 @@ that a work they care about has enough copies. Those are the product.
   value, and a margin on the page frame, an
   inline element, an image, a table, or a cell
   state nothing either, and the
-  ``scroll-margin-top`` and kin longhands and
-  the ``scroll-padding`` shorthand are not
-  read; the margin only shows where the block
-  is scrolled or snapped into view, so a margin
+  ``scroll-margin-top`` and kin longhands are
+  not read; the margin only shows where the
+  block is scrolled or snapped into view, so a margin
   on a plain block changes nothing visible at
   rest, and printing resets it.
+  A stated ``scroll-padding`` rides beside it:
+  one to four canonical components collapsed as
+  CSS collapses the shorthand — lengths in em
+  each clamped to 0–6em, percentages kept as a
+  percentage of the scroll container each
+  clamped to 0–100%, an ``auto`` side beside
+  stated sides collapsing to the zero it asks
+  for — where a scrolling panel or carousel
+  asks to keep clear space inside its own edges
+  when its contents are scrolled or snapped
+  into view instead of landing flush against
+  the edge or under a fixed header inside the
+  panel — read inline and from stylesheets
+  under the same cascade, a container's padding
+  stamped on each block inside it with the
+  nearest stated padding winning whole — the
+  padding riding at block level as the scroll
+  margin does — a stated all-``auto`` or
+  all-zero padding (the initial value),
+  ``initial``, or ``unset`` resetting it away,
+  and ``inherit`` taking the container's; a
+  negative or unitless nonzero component, more
+  than four components, any other keyword
+  component, ``none``, ``revert``, ``url()``,
+  ``var()``, ``calc()``, any other value, and a
+  padding on the page frame, an inline element,
+  an image, a table, or a cell state nothing
+  either, and the ``scroll-padding-top`` and
+  kin longhands are not read; the padding only
+  shows where the block is itself a scroll
+  container and its contents are scrolled or
+  snapped into view, so a padding on a plain
+  block changes nothing visible at rest, and
+  printing resets it.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

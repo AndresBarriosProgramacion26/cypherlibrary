@@ -110,6 +110,7 @@ from .epub_text import (
     normalize_scroll_snap_align,
     normalize_scroll_snap_stop,
     normalize_scroll_margin,
+    normalize_scroll_padding,
     normalize_outline,
     normalize_outline_offset,
     normalize_list_style_position,
@@ -289,7 +290,8 @@ overscroll-behavior:auto!important;
 scroll-snap-type:none!important;
 scroll-snap-align:none!important;
 scroll-snap-stop:normal!important;
-scroll-margin:0!important}
+scroll-margin:0!important;
+scroll-padding:auto!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -3574,8 +3576,8 @@ def _scroll_snap_type_declarations(
     contents exceed its box — and where its
     contents state snap positions of their own
     (``scroll-snap-align``,
-    ``scroll-snap-stop``, and ``scroll-margin``,
-    carried beside this),
+    ``scroll-snap-stop``, ``scroll-margin``, and
+    ``scroll-padding``, carried beside this),
     so a plain
     block changes nothing visible. The print
     stylesheet's
@@ -3675,6 +3677,40 @@ def _scroll_margin_declarations(
         getattr(block, "scroll_margin", ""))
     if stated:
         return [f"scroll-margin:{stated}"]
+    return []
+
+
+def _scroll_padding_declarations(
+        block: object) -> list:
+    """The block's stated scroll padding as one
+    fixed style declaration: the clear space
+    the book asked to keep inside the block's
+    own edges when its contents are scrolled or
+    snapped into view, so a snapped page does
+    not land flush against the edge or under a
+    fixed header inside the panel. Extraction
+    already reduces the padding to the bounded
+    canonical shorthand (the nearest
+    container's padding already stamped on the
+    blocks inside it); this re-checks it with
+    the shared normalizer so the declaration is
+    uninjectable by construction, whatever a
+    hand-built block carries, and a stated
+    all-``auto``/all-zero/reset rides as
+    nothing, leaving the words plain. The
+    padding only shows where the block is
+    itself a scroll container and its contents
+    are scrolled or snapped into view, so a
+    plain block changes nothing visible at
+    rest. The print stylesheet's
+    ``scroll-padding:auto!important`` still
+    wins over this declaration, so paper keeps
+    no clear space for a scroll that never
+    happens."""
+    stated = normalize_scroll_padding(
+        getattr(block, "scroll_padding", ""))
+    if stated:
+        return [f"scroll-padding:{stated}"]
     return []
 
 
@@ -4136,6 +4172,8 @@ def _align_attr(block: object) -> str:
         _scroll_snap_stop_declarations(block))
     declarations.extend(
         _scroll_margin_declarations(block))
+    declarations.extend(
+        _scroll_padding_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -5630,6 +5668,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _scroll_margin_declarations(
+                                block))
+                        declarations.extend(
+                            _scroll_padding_declarations(
                                 block))
                         declarations.extend(
                             _outline_declarations(
