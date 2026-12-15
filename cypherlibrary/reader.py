@@ -3266,8 +3266,10 @@ def _page_from_params(params: dict, name: str = "page") -> int:
     gives the second its own parameter ("Continue reading" as
     ``reading_page`` beside the home catalog's ``page``, a
     curator's collections as ``collections_page`` beside their
-    works' ``page``) instead of colliding with the first, and
-    the error names the parameter that was malformed."""
+    works' ``page``, a work's other editions as
+    ``editions_page`` beside its catalog records' ``page``)
+    instead of colliding with the first, and the error names
+    the parameter that was malformed."""
     raw = params.get(name, [""])[0].strip()
     if not raw:
         return 1
@@ -3902,12 +3904,38 @@ class Reader:
         )
         return self._render("Search", body)
 
-    def work_page(self, work_id: str) -> bytes | None:
+    def work_page(self, work_id: str, page: int = 1,
+                  error: str = "", editions_page: int = 1,
+                  editions_error: str = "") -> bytes | None:
         records = self.node.records_for(work_id)
         if not records and work_id not in self.node.manifests:
             return None
         held = self.node.has_work(work_id)
         title = records[0].title if records else work_id
+        # Both listings' clamped pages are settled before either
+        # section renders: the catalog records page as ``page``
+        # and the other editions independently below them
+        # (``editions_page`` beside ``page``, mirroring a curator
+        # page's collections beside their works), and each
+        # section's pager carries the other's clamped page when
+        # it is not the first, so paging one never resets the
+        # other. A malformed page carries nothing into the other
+        # section's links (page 1 here), and the other listing
+        # still lists -- paged, if its own parameter was good --
+        # beside its error; both malformed report both errors,
+        # each in its own section, under the header. Editions
+        # are deduplicated by work before slicing, as the capped
+        # listing always did, so several records for one edition
+        # never eat several slots.
+        editions = _dedupe_by_work(self.node.editions_of(work_id))
+        records_last_page = max(
+            1, -(-len(records) // MAX_RESULTS))
+        page = 1 if error else min(
+            max(page, 1), records_last_page)
+        editions_last_page = max(
+            1, -(-len(editions) // MAX_RESULTS))
+        editions_page = 1 if editions_error else min(
+            max(editions_page, 1), editions_last_page)
         parts = [f"<h1{_lang_attr(records)}>{_esc(title)}</h1>"]
         if held:
             readable = any(r.format in _READABLE_FORMATS for r in records)
@@ -3927,42 +3955,119 @@ class Reader:
                 "pins it (<code>sync</code> / <code>sync-known</code>); opening "
                 "this page never dials anyone.</p>"
             )
-        # Capped like every other listing: anyone can sign a record
+        # Paged like every other listing: anyone can sign a record
         # for the same work, and rendering each full metadata block
-        # made this page megabytes on every reload. Title/readable
-        # above still consider every record.
-        if len(records) > MAX_RESULTS:
+        # made this page megabytes on every reload, so pages are
+        # consecutive MAX_RESULTS slices of the catalog order the
+        # capped listing always showed; a page past the end clamps
+        # to the last page, whose note says which it is (the clamp
+        # happened above, before either section rendered). Title/
+        # readable above still consider every record. A malformed
+        # ``page`` is reported in this section only -- the header,
+        # held/catalog-only state, progress form, and editions
+        # were asked for correctly and still render -- even when
+        # there are no records at all (a manifest-only work).
+        if error:
+            href = f"/work/{quote(work_id)}"
+            if editions_page > 1:
+                href += f"?editions_page={editions_page}"
             parts.append(
-                f"<p class=\"meta\">Showing the first {MAX_RESULTS} of "
-                f"{len(records)} catalog records for this work.</p>")
-        for record in records[:MAX_RESULTS]:
-            rows = [
-                ("Author", record.author), ("Year", record.year),
-                ("Language", record.language), ("Edition", record.edition),
-                ("Format", record.format), ("ISBN", record.isbn),
-                ("DOI", record.doi), ("License / rights", record.license),
-                ("Provenance", record.provenance),
-                ("Tags", ", ".join(record.tags)),
-                ("Size", f"{record.size} bytes" if record.size else ""),
-            ]
-            parts.append("<div class=\"work\">" + "".join(
-                f"<div><strong>{_esc(k)}:</strong> {_esc(v)}</div>"
-                for k, v in rows if v not in ("", None)
-            ))
-            parts.append(
-                f"<div class=\"meta\">catalogued by <a href=\"/curator/{quote(record.curator)}\">"
-                f"{_esc(record.curator_pseudonym)}</a></div></div>"
-            )
+                f"<p>That page number does not work: "
+                f"{_esc(error)}. Nothing was listed here; "
+                f"<a href=\"{href}\">go to the first page of "
+                "this work's catalog records</a>.</p>")
+        else:
+            start = (page - 1) * MAX_RESULTS
+            shown = records[start:start + MAX_RESULTS]
+            if records_last_page > 1:
+                parts.append(
+                    f"<p class=\"meta\">Showing {start + 1}–"
+                    f"{start + len(shown)} of {len(records)} "
+                    "catalog records for this work "
+                    f"(page {page} of {records_last_page}).</p>")
+            for record in shown:
+                rows = [
+                    ("Author", record.author), ("Year", record.year),
+                    ("Language", record.language), ("Edition", record.edition),
+                    ("Format", record.format), ("ISBN", record.isbn),
+                    ("DOI", record.doi), ("License / rights", record.license),
+                    ("Provenance", record.provenance),
+                    ("Tags", ", ".join(record.tags)),
+                    ("Size", f"{record.size} bytes" if record.size else ""),
+                ]
+                parts.append("<div class=\"work\">" + "".join(
+                    f"<div><strong>{_esc(k)}:</strong> {_esc(v)}</div>"
+                    for k, v in rows if v not in ("", None)
+                ))
+                parts.append(
+                    f"<div class=\"meta\">catalogued by <a href=\"/curator/{quote(record.curator)}\">"
+                    f"{_esc(record.curator_pseudonym)}</a></div></div>"
+                )
+            if records_last_page > 1:
+                suffix = (
+                    f"&amp;editions_page={editions_page}"
+                    if editions_page > 1 else "")
+                links = []
+                if page > 1:
+                    links.append(
+                        f"<a href=\"/work/{quote(work_id)}"
+                        f"?page={page - 1}{suffix}\">"
+                        "Previous page</a>")
+                if page < records_last_page:
+                    links.append(
+                        f"<a href=\"/work/{quote(work_id)}"
+                        f"?page={page + 1}{suffix}\">"
+                        "Next page</a>")
+                parts.append(
+                    "<p class=\"meta\">" + " · ".join(links)
+                    + "</p>")
         parts.append("<h2>Your reading</h2>" + self._progress_form(work_id))
-        editions = _dedupe_by_work(self.node.editions_of(work_id))
-        if editions:
-            note = (
-                f"<p class=\"meta\">Showing the first {MAX_RESULTS} of "
-                f"{len(editions)} other editions.</p>"
-                if len(editions) > MAX_RESULTS else "")
+        # The editions page the same way, in the order the capped
+        # listing always showed; a malformed ``editions_page`` is
+        # reported under its heading only, even when there are no
+        # other editions to list, and its recovery link keeps the
+        # records page.
+        if editions_error:
+            href = f"/work/{quote(work_id)}"
+            if page > 1:
+                href += f"?page={page}"
+            parts.append(
+                "<h2>Other editions</h2>"
+                f"<p>That page number does not work: "
+                f"{_esc(editions_error)}. Nothing was listed here; "
+                f"<a href=\"{href}\">go to the first page of "
+                "this work's other editions</a>.</p>")
+        elif editions:
+            start = (editions_page - 1) * MAX_RESULTS
+            shown = editions[start:start + MAX_RESULTS]
+            note = ""
+            pager = ""
+            if editions_last_page > 1:
+                note = (
+                    f"<p class=\"meta\">Showing {start + 1}–"
+                    f"{start + len(shown)} of {len(editions)} "
+                    "other editions "
+                    f"(page {editions_page} of "
+                    f"{editions_last_page}).</p>")
+                links = []
+                for target, label in (
+                        (editions_page - 1, "Previous page"),
+                        (editions_page + 1, "Next page")):
+                    if not 1 <= target <= editions_last_page:
+                        continue
+                    href = (f"/work/{quote(work_id)}"
+                            f"?editions_page={target}")
+                    if page > 1:
+                        href = (f"/work/{quote(work_id)}"
+                                f"?page={page}"
+                                f"&amp;editions_page={target}")
+                    links.append(
+                        f"<a href=\"{href}\">{label}</a>")
+                pager = ("<p class=\"meta\">"
+                         + " · ".join(links) + "</p>")
             parts.append("<h2>Other editions</h2>" + note + "".join(
-                _record_line(self.node, r) for r in editions[:MAX_RESULTS]
-            ))
+                _record_line(self.node, r) for r in shown
+            ) + pager)
         parts.append(f"<p class=\"meta\">Work ID: <code>{_esc(work_id)}</code></p>")
         return self._render(title, "".join(parts))
 
@@ -5390,8 +5495,30 @@ def make_reader_server(
                     self._html(reader.collections_page(page))
             elif path.startswith("/work/"):
                 work_id = path.removeprefix("/work/")
-                self._html(reader.work_page(work_id)
-                           if is_valid_work_id(work_id) else None)
+                if not is_valid_work_id(work_id):
+                    self._html(None)
+                else:
+                    # The two listings page independently, so
+                    # their parameters are parsed independently
+                    # and their errors reported separately,
+                    # each in its own section; neither bad
+                    # number suppresses the other listing.
+                    params = parse_qs(parsed.query)
+                    page, error = 1, ""
+                    try:
+                        page = _page_from_params(params)
+                    except ValueError as exc:
+                        error = str(exc)
+                    editions_page, editions_error = 1, ""
+                    try:
+                        editions_page = _page_from_params(
+                            params, "editions_page")
+                    except ValueError as exc:
+                        editions_error = str(exc)
+                    self._html(reader.work_page(
+                        work_id, page, error=error,
+                        editions_page=editions_page,
+                        editions_error=editions_error))
             elif path.startswith("/read/"):
                 work_id = path.removeprefix("/read/")
                 self._html(reader.read_page(work_id)

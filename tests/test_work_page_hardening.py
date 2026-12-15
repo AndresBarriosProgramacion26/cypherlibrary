@@ -4,9 +4,10 @@ Reproduced before the fix: anyone can sign a catalog record for
 the same work (and link editions to it), and ``Reader.work_page``
 rendered every record's full metadata block plus every edition --
 5,000 records and 5,000 editions made a 5.9 MB page, paid again
-on every reload. Both listings now cap at ``MAX_RESULTS`` with an
-honest count; the title and readable-format decision still
-consider every record.
+on every reload. Both listings now page in ``MAX_RESULTS``
+slices with an honest count of which entries the page shows
+(see ``tests/test_reader_work_page_paging.py``); the title and
+readable-format decision still consider every record.
 """
 
 from cypherlibrary.catalog import CatalogRecord
@@ -30,8 +31,8 @@ def test_work_page_caps_records_with_honest_count():
             WID, f"Title {i}", curator="%064x" % i,
             license="x" * 200, provenance="y" * 200)
     page = Reader(node).work_page(WID).decode()
-    assert f"Showing the first {MAX_RESULTS} of {total} catalog" \
-        " records for this work." in page
+    assert f"Showing 1–{MAX_RESULTS} of {total} catalog" \
+        " records for this work (page 1 of 2)." in page
     assert page.count("catalogued by") == MAX_RESULTS
     assert len(page) < 200_000
 
@@ -44,8 +45,8 @@ def test_work_page_caps_editions_with_honest_count():
         node.records[f"e{i}"] = _record(
             "cl1-%064x" % i, f"Edition {i}", edition_of=WID)
     page = Reader(node).work_page(WID).decode()
-    assert f"Showing the first {MAX_RESULTS} of {total} other" \
-        " editions." in page
+    assert f"Showing 1–{MAX_RESULTS} of {total} other" \
+        " editions (page 1 of 2)." in page
     assert page.count("Edition ") == MAX_RESULTS
 
 
@@ -57,7 +58,7 @@ def test_work_page_under_cap_shows_everything_without_note():
     node.records["e0"] = _record(
         "cl1-" + "d" * 64, "Other Edition", edition_of=WID)
     page = Reader(node).work_page(WID).decode()
-    assert "Showing the first" not in page
+    assert "Showing" not in page
     # 3 record blocks + 1 edition line, each naming its curator.
     assert page.count("catalogued by") == 4
     assert "Other Edition" in page
@@ -74,5 +75,5 @@ def test_edition_count_dedupes_by_work():
             edition_id, "Same Edition", curator="%064x" % i,
             edition_of=WID)
     page = Reader(node).work_page(WID).decode()
-    assert "Showing the first" not in page
+    assert "Showing" not in page
     assert page.count("Same Edition") == 1

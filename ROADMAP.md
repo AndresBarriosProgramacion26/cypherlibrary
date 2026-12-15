@@ -2616,9 +2616,22 @@ that a work they care about has enough copies. Those are the product.
   `collections_page` is reported in the section with the
   header, key statement, and works still listed, a malformed
   works `page` leaves the collections listing paged, and both
-  malformed report both errors). The other capped listings
-  (full-text search, work-page records/editions) still show
-  their first 100 with the total and no paging. Per-sync fetch-byte
+  malformed report both errors). Reader work-page paging done
+  (2026-12-15, `tests/test_reader_work_page_paging.py`): a
+  work page's catalog records and other editions page the
+  same way (`/work/<id>?page=N` in catalog order and
+  `?editions_page=N` -- a separate parameter, since the
+  records above already page as `page`; the two page
+  independently and each pager carries the other's clamped
+  page, editions deduplicated by work before slicing so the
+  total counts distinct edition works; a malformed `page` is
+  reported in the records section with the header,
+  held/catalog-only state, progress form, and editions still
+  listed, a malformed `editions_page` likewise under "Other
+  editions", and both malformed report both errors; the
+  title and readable-format decision still consider every
+  record). The remaining capped listing, full-text search,
+  still shows its first 100 with the total and no paging. Per-sync fetch-byte
   budget done (2026-12-14): item budgets bounded catalog growth
   but not download size, so newly fetched verified chunk bytes
   are capped per sync too (default 2 GiB, CLI

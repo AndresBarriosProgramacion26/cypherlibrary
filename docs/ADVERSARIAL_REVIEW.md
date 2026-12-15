@@ -1511,3 +1511,39 @@ independent review itself; v1.0 is complete software).
   Remaining: full-text search (paging it would re-run the
   bounded scan) and work-page records/editions still show
   their first 100 with the total and offer no paging.
+
+- **A work page's records and editions ended at the cap
+  (reader work-page paging, 2026-12-15).** Same gap on the
+  work page, twice over: with 125 catalog records for one
+  work the page showed the first 100 metadata blocks, and
+  with 125 other editions the first 100 edition lines -- the
+  rest were unreachable from it, the notes only stating the
+  totals. Fix: `/work/<id>?page=N` walks the records in the
+  same catalog order and `?editions_page=N` walks the other
+  editions, deduplicated by work before slicing so the
+  total counts distinct edition works, each in consecutive
+  100-entry slices stating which entries it shows of the
+  total; Previous/Next only where such a page exists. The
+  parameter is `editions_page`, not `page`, because the
+  records above already page as `page`: the two page
+  independently, each pager's links carry the other's
+  clamped page so paging one never resets the other, and
+  with no editions paging in play the records hrefs are
+  unchanged. A malformed `page` is reported in the records
+  section with the header, held/catalog-only state, progress
+  form, and correctly asked-for editions still rendered
+  (mirroring the curator page); a malformed `editions_page`
+  likewise under "Other editions" -- shown even when there
+  are no editions, as the records error is on a
+  manifest-only work -- with its recovery link keeping the
+  records page; both malformed report both errors, each in
+  its own section; numbers past the end -- however many
+  digits -- clamp, one shared parser with the other
+  listings, and an unknown work is still not found,
+  parameters or not. The title and readable-format decision
+  still consider every record, no page dials or fetches
+  anything, and catalog metadata is escaped exactly as
+  before (`tests/test_reader_work_page_paging.py`).
+  Remaining: full-text search alone still shows its first
+  100 with the total and offers no paging (paging it would
+  re-run the bounded scan).
