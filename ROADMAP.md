@@ -307,9 +307,18 @@ that a work they care about has enough copies. Those are the product.
   HMAC proof (wrong/absent token gets silence), serving rate
   limits, and the reader side syncing through a loopback-only
   bridge so verification is the existing HTTP sync's, unchanged.
-  Still missing: a rendezvous/signaling path (both operators
-  must run at roughly the same time with each other's reflexive
-  address), keepalive past the window (inside it both sides
+  Punch invite done (2026-12-15): `punch-invite <host:port>
+  <file>` writes a signed, expiring (at most 24 hours),
+  owner-only invite naming the serving shelf's reflexive
+  address and a generated token, so the reader runs only
+  `punch-sync --invite <file>` and the serving side takes the
+  token from its own invite (`punch-serve <reader-host:port>
+  --invite <file>`); expired/altered/hostile invites are refused
+  before anything dials, and the token is never printed. Still
+  missing: a rendezvous/signaling server (invite delivery is out
+  of band, both operators must still run at roughly the same
+  time inside the window, and the serving side still needs the
+  reader's reflexive address), keepalive past the window (inside it both sides
   now probe to hold their mappings — serving every second,
   syncing after 15 idle seconds), traversal of
   endpoint-dependent or carrier-grade NAT (relay remains the

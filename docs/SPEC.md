@@ -522,6 +522,38 @@ multiline), and a name with no visible character is refused.
   fetching, and the path is neither anonymity nor encryption —
   catalog and chunks are readable on it, integrity rests on
   signatures and hashes as over plain HTTP.
+- **Punch invites** (`punchinvite.py`, CLI `punch-invite
+  <host:port> <file> [--minutes N] [--note TEXT] [--force]`,
+  consumed by `punch-sync --invite <file>` and `punch-serve
+  <host:port> --invite <file>`) package the serving side's half
+  of the rendezvous so nobody hand-copies an address and token:
+  format `cypherlibrary-punch-invite/1`, one JSON object with
+  exactly the fields `format`, `inviter` (curator public key),
+  `role` (`serve`), `address` (the inviter's reflexive
+  host:port), `issued_at`, `expires_at`, `token` (freshly
+  generated, 32 token-alphabet characters), `note` (at most 200
+  characters, no controls), and `signature` over the canonical
+  unsigned payload. Lifetime is at most 24 hours; an expired
+  invite, one future-dated beyond 300 seconds of clock skew, an
+  oversized file (16 KiB cap before parsing), unknown/missing
+  fields, wrong types, a multicast/unspecified/broadcast literal
+  address, or a signature that does not verify is refused whole,
+  before anything dials — reading an invite never dials, resolves,
+  or prints the token. The sync side takes peer address and token
+  from the file (a peer argument or `--token` alongside
+  `--invite` is a reported conflict, never an override); the
+  serving side still names the reader's reflexive address —
+  the invite cannot know it — and takes only the token from its
+  own invite. The file is written owner-only (0600, exclusively
+  created, symlink refused; `--force` replaces a plain regular
+  file) because it is a bearer secret until expiry: whoever
+  holds it holds the token. Limits: delivery is out of band
+  (this is not a signaling/rendezvous server), both operators
+  still run their side at roughly the same time inside the
+  window, the reflexive address may be stale, there is no
+  revocation short of not serving with that token, the token is
+  not encryption, and endpoint-dependent/carrier-grade NAT may
+  still fail — a relay remains the fallback.
 
 ## 7. Search
 
@@ -3764,10 +3796,12 @@ asserts the at-risk flag, not knowledge of the loss itself.
 
 ## 23. What the protocol does not do yet
 
-No rendezvous/signaling for hole punching (integrated
-hole punching carrying shelf traffic is a first slice above:
-`punch-serve`/`punch-sync` need both operators at roughly the
-same time with each other's reflexive address, keep nothing
+No rendezvous/signaling server for hole punching (integrated
+hole punching carrying shelf traffic is a first slice above, and
+signed punch invites remove the hand-copying of address and
+token, but delivery is out of band: `punch-serve`/`punch-sync`
+still need both operators at roughly the same time, the serving
+side still needs the reader's reflexive address, keep nothing
 alive past the window, and fail under endpoint-dependent or
 carrier-grade NAT; UPnP/NAT-PMP/PCP port mapping traverses one
 NAT; a shelf carrier-grade/double NAT still defeats can serve

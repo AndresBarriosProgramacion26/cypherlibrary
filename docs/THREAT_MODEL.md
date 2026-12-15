@@ -354,6 +354,28 @@ says plainly which is which.
   fail signature/hash verification at sync like any tampered
   answer; the window binds a UDP port and tells the peer this
   machine is here, as the probe does. It is not anonymity.
+- **Punch invite as bearer secret.** A punch invite
+  (`punch-invite`, consumed by `punch-sync --invite` /
+  `punch-serve --invite`) carries the token that filters who may
+  ask the serving shelf over the punched path, so whoever holds
+  the file can use it until it expires (at most 24 hours; no
+  revocation short of not serving with that token). It is
+  written owner-only (0600, exclusively created, symlink
+  refused) and no command prints the token, but delivery is out
+  of band: sending it over a channel someone else reads hands
+  them the rendezvous, and the signature only proves who issued
+  it and that it was not repointed or extended — it encrypts
+  nothing, and the token is not encryption. A hostile invite
+  file is refused before any dial (16 KiB cap before parsing,
+  exact fields/types, bounded control-free note,
+  multicast/unspecified/broadcast literal address refused,
+  expired or future-dated beyond skew refused, signature must
+  verify), and reading one dials and resolves nothing; only the
+  explicit punch command sends datagrams, to the address the
+  signed invite names. That still means accepting an invite is
+  accepting to punch toward its address: check the inviter key
+  the command prints against the operator you meant to sync
+  from, because anyone can sign an invite with their own key.
 - **Relay carrier.** A shelf behind carrier-grade/double NAT may
   serve through a relay (`relay-serve` / `serve --via-relay`): it
   dials out, long-polls for peer requests, and answers through the

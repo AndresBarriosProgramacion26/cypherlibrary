@@ -610,9 +610,38 @@ pledges), a pledge's lines never split across pages.
   sides keep their NAT mappings warm with tiny probes (the
   serving side every second, the syncing side after 15 idle
   seconds), so a slow local ingest between chunk fetches does
-  not let the reader's mapping lapse mid-sync. There is no
-  rendezvous server,
-  so both sides must be present together; nothing stays alive
+  not let the reader's mapping lapse mid-sync. To skip the
+  hand-copying of address and token, the shelf owner instead
+  writes a signed punch invite and hands the file to the reader
+  however they already talk:
+
+  ```bash
+  # shelf side: name your own reflexive address
+  .venv/bin/python -m cypherlibrary.cli --data ./shelf \
+      punch-invite <shelf-reflexive-host:port> invite.json \
+      --minutes 60
+  # reader side, inside the window: only the file is needed
+  .venv/bin/python -m cypherlibrary.cli --data ./shelf \
+      punch-sync --invite invite.json \
+      --local-port <port reflexive-address reported>
+  # shelf side, at roughly the same time: the reader's address
+  # is still named by hand, the token comes from the invite
+  .venv/bin/python -m cypherlibrary.cli --data ./shelf \
+      punch-serve <reader-reflexive-host:port> \
+      --invite invite.json \
+      --local-port <port reflexive-address reported>
+  ```
+
+  The invite is signed by the shelf's curator key, expires
+  (at most 24 hours; expired or altered invites are refused
+  before anything is sent), and is written owner-only because
+  it is a bearer secret until it expires — treat it like a
+  password, never publish it, and check the inviter key the
+  reader's command prints is the operator you meant. Giving a
+  peer address or `--token` alongside `--invite` is refused
+  rather than overriding the signed file. There is still no
+  rendezvous/signaling server — delivery is out of band — so
+  both sides must be present together inside the window; nothing stays alive
   past the window (`--seconds`, default 300 serving / 120
   syncing); symmetric or carrier-grade NAT may still fail; the
   path is not anonymity and the token is not encryption —

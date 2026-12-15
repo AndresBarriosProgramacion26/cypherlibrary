@@ -28,12 +28,13 @@ In scope for review:
   directories, catalog bundles, starter-commons packages, fetch
   lists, signed blocklists, key statements, holder statements,
   backups, the relay registration/poll protocol, the
-  punch-transport UDP request/fragment protocol, and the
+  punch-transport UDP request/fragment protocol, signed punch
+  invites, and the
   reproducible release archive verified by `release.py`.
 - Every path that parses bytes from someone else: peer sync (HTTP,
   optionally TLS or a SOCKS5 proxy, including proxy and gateway
   replies), bundle/commons/directory/blocklist/fetch-list import,
-  bulk folder import, EPUB/PDF metadata and in-place text and
+  bulk folder import, punch-invite files, EPUB/PDF metadata and in-place text and
   image extraction, backup restore, release-archive verification,
   relay registration/poll bodies, punch-transport datagrams,
   and the local reader serving
@@ -41,7 +42,8 @@ In scope for review:
 - Operator actions that change network exposure: `serve`
   (including `--via-relay`), `relay-serve`, `read` bound beyond
   loopback, `announce`, `map-port`/`unmap-port` (UPnP, NAT-PMP,
-  PCP), `punch-probe`, `punch-serve`/`punch-sync`.
+  PCP), `punch-probe`, `punch-serve`/`punch-sync`,
+  `punch-invite`.
 
 Module inventory, so a new module cannot silently fall outside
 this package: `__init__.py`, `__main__.py`, `_ed25519.py`,
@@ -51,7 +53,8 @@ this package: `__init__.py`, `__main__.py`, `_ed25519.py`,
 `fetchlist.py`, `fulltext.py`, `fuzzing.py`, `health.py`,
 `holders.py`, `holepunch.py`, `httpserver.py`, `identity.py`, `keystatements.py`,
 `metadata.py`, `node.py`, `pdf_text.py`, `peers.py`, `pledges.py`,
-`policy.py`, `portmap.py`, `punchtransport.py`, `ratelimit.py`,
+`policy.py`, `portmap.py`, `punchinvite.py`, `punchtransport.py`,
+`ratelimit.py`,
 `reachability.py`,
 `reader.py`, `reading.py`, `relay.py`, `release.py`, `repair.py`,
 `reputation.py`, `search.py`, `socks.py`, `starter.py`,
@@ -79,7 +82,7 @@ are present and signed, never that they are true.
 | JSON nested past 100 levels is refused at every ingest site (peer answers, bundles, commons, directories, fetch lists, blocklists, backup manifests, relay bodies/answers, probe, PCP state, `relay.json`, state files) as that surface's named refusal, never a parser or canonicalisation `RecursionError`; `relay.json` is size-capped before parsing | `test_json_nesting_hardening.py`, `test_statefile_hardening.py`, `test_commons_hardening.py`, `test_reading_hardening.py`, `test_directory.py` |
 | Learning an address never dials it; syncing known peers refuses loopback/private/reserved literal addresses by default, including through a proxy; a dead proxy never falls back to a direct connection | `test_peers.py`, `test_socks.py`, `test_proxy_fetch_check.py`, `test_reachability.py` |
 | Peer serving and the relay are rate-limited per client and globally **by default** (loopback clients exempt on a shelf; `--no-rate-limit` turns it off for trusted networks), handler concurrency is capped on shelf, relay, and reader alike, the reader itself is not rate-limited, and plain HTTP beyond loopback warns; TLS material that is unusable refuses to serve instead of falling back, self-signed reuse judges SAN coverage by exact entry and re-tightens loosened key permissions, and the fingerprint read is bounded to a regular file | `test_ratelimit.py`, `test_tls.py`, `test_tls_auto.py`, `test_tls_hardening.py`, `test_http_server_hardening.py`, `test_relay.py`, `test_relay_hardening.py` |
-| Port mapping is an explicit operator action with a bounded lease and unprivileged ports only; gateway replies are believed only when they match the request (address, nonce/echoed fields), and a mapping is never stolen. Reflexive address discovery (`reflexive-address`) is likewise explicit with no default server; a STUN reply is believed only from the resolved server asked, echoing the magic cookie and 96-bit random transaction ID, length-exact and attribute-bounded under a size cap, invalid replies ignored and counted, and the answer is never announced as a shelf address. The UDP hole-punch probe (`punch-probe`) is likewise explicit with no default peer, a capped window/rate and tiny fixed-shape probes; only datagrams from the exact peer address/port with the exact shape (and agreed token hash, when given) count, everything else is ignored and counted, received probes are never answered (no reflector/amplifier), and multicast/unspecified/broadcast peers are refused. Integrated punch transport (`punch-serve`/`punch-sync`) serves only the exact peer named, only the five read-only shelf paths, and no fragments before a stateless challenge cookie proves return-routability (a spoofed source cannot trigger a fragmented answer); a wrong/absent agreed-token proof gets silence, validated requests are rate-limited, bodies/fragments/retransmits are capped, malformed datagrams are ignored and counted, the syncing side's idle keepalive probes are the same never-answered probe shape, and it verifies through a loopback-only bridge exactly as HTTP sync | `test_portmap.py`, `test_natpmp.py`, `test_pcp.py`, `test_stun.py`, `test_holepunch.py`, `test_punchtransport.py`, `test_punch_keepalive.py` |
+| Port mapping is an explicit operator action with a bounded lease and unprivileged ports only; gateway replies are believed only when they match the request (address, nonce/echoed fields), and a mapping is never stolen. Reflexive address discovery (`reflexive-address`) is likewise explicit with no default server; a STUN reply is believed only from the resolved server asked, echoing the magic cookie and 96-bit random transaction ID, length-exact and attribute-bounded under a size cap, invalid replies ignored and counted, and the answer is never announced as a shelf address. The UDP hole-punch probe (`punch-probe`) is likewise explicit with no default peer, a capped window/rate and tiny fixed-shape probes; only datagrams from the exact peer address/port with the exact shape (and agreed token hash, when given) count, everything else is ignored and counted, received probes are never answered (no reflector/amplifier), and multicast/unspecified/broadcast peers are refused. Integrated punch transport (`punch-serve`/`punch-sync`) serves only the exact peer named, only the five read-only shelf paths, and no fragments before a stateless challenge cookie proves return-routability (a spoofed source cannot trigger a fragmented answer); a wrong/absent agreed-token proof gets silence, validated requests are rate-limited, bodies/fragments/retransmits are capped, malformed datagrams are ignored and counted, the syncing side's idle keepalive probes are the same never-answered probe shape, and it verifies through a loopback-only bridge exactly as HTTP sync. Signed punch invites (`punch-invite`, `punch-sync --invite`, `punch-serve --invite`) are exact-field, size-capped, signature-verified, and refused when expired/future-dated/overlong or naming a multicast/unspecified/broadcast literal address, all before any datagram; reading one dials and resolves nothing, conflicting peer/`--token` arguments are errors never overrides, the file is written owner-only (0600) as a bearer secret, and the token is never printed | `test_portmap.py`, `test_natpmp.py`, `test_pcp.py`, `test_stun.py`, `test_holepunch.py`, `test_punchtransport.py`, `test_punch_keepalive.py`, `test_punch_invite.py` |
 | Local state that fails to parse fails closed where reverting would widen trust (policy, declined list, trust list, key statements, pledges), and derived/personal data (full-text index, reading state, display settings, reputation, holdings sightings) is never signed, synced, or bundled; a hostile `display.json` (extra fields, wrong types, CSS-shaped values) falls back to defaults whole, only allowlisted words mapping to fixed stylesheet classes; holder/health claims are shown but never counted as copies | `test_policy.py`, `test_pledges.py`, `test_reading.py`, `test_reading_hardening.py`, `test_reader_display.py`, `test_statefile_hardening.py`, `test_state_symlink_hardening.py`, `test_fulltext_index.py`, `test_reputation.py`, `test_reputation_holdings_hardening.py`, `test_health.py`, `test_holders.py` |
 | Key files are hostile until proven otherwise: symlinks/non-regular/oversized key files are refused, creation is atomic at mode 0600 and never replaces an existing key, and the reader refuses a rebound Host header on loopback and guards its progress and display forms with a per-process token | `test_keyfile_hardening.py`, `test_reader.py`, `test_reader_host_guard.py`, `test_reading.py` |
 | A relay cannot forge what it carries (answers still verify by signature/hash at the peer), peer paths are allowlisted, and a shelf id derives from its secret so another secret cannot claim it after a prune or restart | `test_relay.py`, `test_relay_hardening.py`, `test_relay_shelf_id.py` |

@@ -1678,3 +1678,25 @@ independent review itself; v1.0 is complete software).
   the fallback), one answer at a time with sequential fetching,
   and the path is neither anonymity nor encryption
   (`tests/test_punchtransport.py`).
+- **Punch invite forgery/repointing (2026-12-15).** Replacing
+  hand-copied address+token with a file invites the obvious
+  attacks: repoint the address at a victim, extend the expiry,
+  swap the token, or hand the reader a hostile file (oversized,
+  extra fields, control characters in the note, a multicast
+  address) hoping parsing dials or sprays before checking. Fix:
+  the invite is signed by the curator key over every field, the
+  parser is exact-field/type/bound-checked under a 16 KiB cap
+  before the signature, expired/future-dated/overlong invites
+  are refused, literal multicast/unspecified/broadcast
+  addresses are refused, and reading dials and resolves
+  nothing — refusals all land before the first datagram.
+  Conflicting CLI inputs (peer/`--token` beside `--invite`) are
+  errors, never silent overrides, so a signed invite cannot be
+  quietly redirected by an extra argument. The file is written
+  owner-only and the token is never printed or carried in error
+  messages. Remaining limits: the invite is a bearer secret
+  until expiry (a leak is usable; no revocation), anyone can
+  sign an invite with their own key so the inviter key must be
+  checked against the operator meant, delivery is out of band
+  (no signaling server), and symmetric/carrier-grade NAT may
+  still fail (`tests/test_punch_invite.py`).

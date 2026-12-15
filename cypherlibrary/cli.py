@@ -104,6 +104,13 @@ from .search import SearchFilters
 from .starter import seed_starter
 from .socks import parse_proxy
 from .holepunch import PunchError, run_punch_probe
+from .punchinvite import (
+    MAX_INVITE_BYTES,
+    PunchInviteError,
+    create_invite,
+    parse_invite,
+    write_invite_file,
+)
 from .punchtransport import (
     PunchTransportError,
     run_punch_serve,
@@ -259,6 +266,26 @@ def _checked_proxy(spec):
     except ValueError as error:
         print(f"Refused --proxy: {error}", file=sys.stderr)
         return False
+
+
+def _read_punch_invite(path):
+    """The verified invite at ``path``, or None after printing why
+    it is refused. Reading dials nothing; only the explicit
+    punch-serve/punch-sync that follows sends a datagram, and a
+    refused invite means none is sent. The token is never printed."""
+    try:
+        raw = _read_input_file(path, MAX_INVITE_BYTES)
+        return parse_invite(raw)
+    except (PunchInviteError, OSError) as error:
+        print(f"Refused punch invite {path}: {error}",
+              file=sys.stderr)
+        return None
+
+
+def _invite_expiry_text(invite) -> str:
+    moment = datetime.datetime.fromtimestamp(
+        invite.expires_at, datetime.timezone.utc)
+    return moment.strftime("%Y-%m-%d %H:%M UTC")
 
 
 def _add_proxy_argument(parser, what: str) -> None:
@@ -1202,9 +1229,11 @@ def main(argv: list[str] | None = None) -> int:
         "not anonymity and the token is not encryption",
     )
     punch_serve.add_argument(
-        "peer",
+        "peer", nargs="?", default=None,
         help="peer reflexive host:port, e.g. 203.0.113.9:40000 "
-             "or [2001:db8::1]:40000")
+             "or [2001:db8::1]:40000 (still required with "
+             "--invite: the invite names your address, not the "
+             "peer's)")
     punch_serve.add_argument(
         "--local-port", type=int, default=0,
         help="local UDP port to serve from (0: OS picks; use the "
@@ -1219,6 +1248,12 @@ def main(argv: list[str] | None = None) -> int:
              "letters/digits/-/_); only requests proving it are "
              "answered, and the token itself is never sent or "
              "printed")
+    punch_serve.add_argument(
+        "--invite", default=None, metavar="FILE",
+        help="punch invite this shelf issued with punch-invite: "
+             "the token comes from the file instead of --token "
+             "(the two together are refused), and an expired or "
+             "altered invite is refused before anything is sent")
 
     punch_sync = sub.add_parser(
         "punch-sync",
@@ -1234,9 +1269,10 @@ def main(argv: list[str] | None = None) -> int:
         "relay remains the fallback",
     )
     punch_sync.add_argument(
-        "peer",
+        "peer", nargs="?", default=None,
         help="peer reflexive host:port, e.g. 203.0.113.9:40000 "
-             "or [2001:db8::1]:40000")
+             "or [2001:db8::1]:40000 (omit with --invite: the "
+             "invite already names the serving peer)")
     punch_sync.add_argument(
         "--local-port", type=int, default=0,
         help="local UDP port to punch from (0: OS picks; use the "
@@ -1250,6 +1286,49 @@ def main(argv: list[str] | None = None) -> int:
         help="token agreed with the other operator (8-64 "
              "letters/digits/-/_); the token itself is never sent "
              "or printed")
+    punch_sync.add_argument(
+        "--invite", default=None, metavar="FILE",
+        help="punch invite the serving operator handed you: the "
+             "peer address and token come from the file, so no "
+             "peer argument or --token is given with it (either "
+             "together with --invite is refused); an expired or "
+             "altered invite is refused before anything is sent")
+
+    punch_invite = sub.add_parser(
+        "punch-invite",
+        help="write a signed, expiring punch invite naming this "
+        "shelf's reflexive host:port and a freshly generated "
+        "token, so the reader you hand it to runs punch-sync "
+        "--invite <file> instead of hand-typing your address "
+        "and an agreed token; you then punch-serve toward the "
+        "reader's reflexive address with --invite <file>. The "
+        "file is a bearer secret until it expires (at most 24 "
+        "hours), written owner-only and never printed; delivery "
+        "is out of band — there is no signaling server — and "
+        "both operators still run their side inside the window",
+    )
+    punch_invite.add_argument(
+        "address",
+        help="this shelf's reflexive host:port, as "
+             "reflexive-address reported it, e.g. "
+             "203.0.113.9:40000 or [2001:db8::1]:40000")
+    punch_invite.add_argument(
+        "file",
+        help="invite file to write (owner-only; an existing file "
+             "is refused unless --force)")
+    punch_invite.add_argument(
+        "--minutes", type=int, default=60,
+        help="how long the invite stays valid, 1-1440 minutes "
+             "(default 60); after that both sides refuse it")
+    punch_invite.add_argument(
+        "--note", default="",
+        help="short note for the reader (at most 200 characters, "
+             "no control characters); it is signed with the "
+             "invite, so the reader sees it as you wrote it")
+    punch_invite.add_argument(
+        "--force", action="store_true",
+        help="replace an existing regular file at the invite "
+             "path (a symlink is still refused)")
 
     map_cmd = sub.add_parser(
         "map-port",
@@ -3168,7 +3247,68 @@ def main(argv: list[str] | None = None) -> int:
               "path.", file=sys.stderr)
         return 1
 
+    if args.command == "punch-invite":
+        identity = _load_or_create_identity(data_dir)
+        try:
+            invite = create_invite(
+                identity, args.address, minutes=args.minutes,
+                note=args.note)
+            write_invite_file(args.file, invite,
+                              overwrite=args.force)
+        except (PunchInviteError, OSError) as error:
+            print(f"Punch invite not written: {error}",
+                  file=sys.stderr)
+            return 1
+        print(f"Wrote punch invite for {invite.address} to "
+              f"{args.file}, signed by {identity.pseudonym} "
+              f"({identity.public_key_hex}), valid until "
+              f"{_invite_expiry_text(invite)}.")
+        if invite.note:
+            print(f"  note: {_printable(invite.note)}")
+        print("Treat the file like a password: whoever holds it "
+              "holds the token that filters who may ask this "
+              "shelf over the punched path, until it expires. "
+              "Hand it to the reader out of band — there is no "
+              "signaling server — and do not publish it.")
+        print("Next, at roughly the same time inside the window: "
+              "the reader runs 'punch-sync --invite <file> "
+              "--local-port <their reflexive port>' and you run "
+              "'punch-serve <reader-reflexive-host:port> "
+              f"--invite {args.file} --local-port "
+              "<your reflexive port>'. The token itself is never "
+              "printed; endpoint-dependent or carrier-grade NAT "
+              "may still defeat the punch, and a relay remains "
+              "the fallback.")
+        return 0
+
     if args.command == "punch-serve":
+        if args.peer is None:
+            print("punch-serve needs the peer's reflexive "
+                  "host:port: an invite names your own address "
+                  "and carries the token, but it cannot know "
+                  "the reader's address — ask them for the "
+                  "address reflexive-address reported",
+                  file=sys.stderr)
+            return 1
+        serve_token = args.token
+        if args.invite is not None:
+            if args.token is not None:
+                print("punch-serve takes the token from --invite "
+                      "or from --token, not both; refusing to "
+                      "guess which one the peer holds",
+                      file=sys.stderr)
+                return 1
+            invite = _read_punch_invite(args.invite)
+            if invite is None:
+                return 1
+            serve_token = invite.token
+            print(f"Using punch invite signed by "
+                  f"{pseudonym_for(invite.inviter)} "
+                  f"({invite.inviter}), valid until "
+                  f"{_invite_expiry_text(invite)}; the token "
+                  "comes from the file and is not printed.")
+            if invite.note:
+                print(f"  note: {_printable(invite.note)}")
         def _serve_ready(local_port, peer_address, warnings):
             print(f"Serving {node.name} over punched UDP from local "
                   f"port {local_port} to peer {peer_address} for up "
@@ -3183,7 +3323,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             stats = run_punch_serve(
                 node, args.peer, local_port=args.local_port,
-                seconds=args.seconds, token=args.token,
+                seconds=args.seconds, token=serve_token,
                 on_ready=_serve_ready)
         except KeyboardInterrupt:
             print("Punch-serve stopped.")
@@ -3209,6 +3349,35 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "punch-sync":
+        sync_peer = args.peer
+        sync_token = args.token
+        if args.invite is not None:
+            if args.peer is not None or args.token is not None:
+                print("punch-sync --invite already names the "
+                      "serving peer and carries the token; give "
+                      "neither a peer argument nor --token with "
+                      "it, so nothing silently overrides the "
+                      "signed invite", file=sys.stderr)
+                return 1
+            invite = _read_punch_invite(args.invite)
+            if invite is None:
+                return 1
+            sync_peer = invite.address
+            sync_token = invite.token
+            print(f"Using punch invite from "
+                  f"{pseudonym_for(invite.inviter)} "
+                  f"({invite.inviter}) for {invite.address}, "
+                  f"valid until {_invite_expiry_text(invite)}; "
+                  "the token comes from the file and is not "
+                  "printed. Reading the invite dialed nothing; "
+                  "this sync is the explicit action.")
+            if invite.note:
+                print(f"  note: {_printable(invite.note)}")
+        elif sync_peer is None:
+            print("punch-sync needs the peer's reflexive "
+                  "host:port, or --invite <file> from the "
+                  "serving operator", file=sys.stderr)
+            return 1
         def _sync_ready(local_port, peer_address, warnings):
             print(f"Punching from local UDP port {local_port} "
                   f"toward {peer_address} and syncing over UDP "
@@ -3223,8 +3392,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  warning: {warning}")
         try:
             report = run_punch_sync(
-                node, args.peer, local_port=args.local_port,
-                seconds=args.seconds, token=args.token,
+                node, sync_peer, local_port=args.local_port,
+                seconds=args.seconds, token=sync_token,
                 on_ready=_sync_ready)
         except KeyboardInterrupt:
             print("Punch-sync stopped; works it could not complete "
@@ -3235,7 +3404,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Punch-sync did not complete: {error}",
                   file=sys.stderr)
             return 1
-        print(f"Sync from punched peer {args.peer}: {report}")
+        print(f"Sync from punched peer {sync_peer}: {report}")
         _print_deferred_hint(report)
         return 0
 
