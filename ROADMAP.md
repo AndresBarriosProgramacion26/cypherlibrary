@@ -2681,8 +2681,9 @@ that a work they care about has enough copies. Those are the product.
   type on the page frame, an inline element, an
   image, a table, or a cell state nothing either;
   the snap positions of its contents are read
-  beside it (``scroll-snap-align`` below; its kin
-  are not) — so the snapping only shows
+  beside it (``scroll-snap-align`` and
+  ``scroll-snap-stop`` below; their kin are not)
+  — so the snapping only shows
   where the block is a scroll container — a stated
   ``overflow: scroll`` or ``auto`` whose contents
   exceed its box — so a scroll snap type on a plain
@@ -2712,6 +2713,28 @@ that a work they care about has enough copies. Those are the product.
   scroll container that states a scroll snap
   type, so an alignment on a plain block changes
   nothing visible, and printing resets it.
+  A stated ``scroll-snap-stop`` rides beside it:
+  the canonical keyword ``always``, where a panel
+  or page inside a snapping carousel asks a fast
+  flick to stop at it instead of skipping over
+  it — read inline and from stylesheets under
+  the same cascade, a container's stop stamped
+  on each block inside it with the nearest
+  stated stop winning whole — the stop riding at
+  block level as the scroll snap alignment does
+  — a stated ``normal`` (the initial value),
+  ``initial``, or ``unset`` resetting it away,
+  and ``inherit`` taking the container's;
+  ``none``, more than one keyword, ``revert``,
+  ``url()``, ``var()``, ``calc()``, any other
+  value, and a stop on the page frame, an inline
+  element, an image, a table, or a cell state
+  nothing either; the stop only shows where the
+  block sits inside a scroll container that
+  states a scroll snap type and the block states
+  a scroll snap alignment, so a stop on a plain
+  block changes nothing visible, and printing
+  resets it.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

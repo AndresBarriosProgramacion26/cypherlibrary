@@ -108,6 +108,7 @@ from .epub_text import (
     normalize_overscroll_behavior,
     normalize_scroll_snap_type,
     normalize_scroll_snap_align,
+    normalize_scroll_snap_stop,
     normalize_outline,
     normalize_outline_offset,
     normalize_list_style_position,
@@ -285,7 +286,8 @@ overflow:visible!important;
 scroll-behavior:auto!important;
 overscroll-behavior:auto!important;
 scroll-snap-type:none!important;
-scroll-snap-align:none!important}
+scroll-snap-align:none!important;
+scroll-snap-stop:normal!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -3569,7 +3571,8 @@ def _scroll_snap_type_declarations(
     ``overflow: scroll`` or ``auto`` whose
     contents exceed its box — and where its
     contents state snap positions of their own
-    (``scroll-snap-align``, carried beside this),
+    (``scroll-snap-align`` and
+    ``scroll-snap-stop``, carried beside this),
     so a plain
     block changes nothing visible. The print
     stylesheet's
@@ -3609,6 +3612,36 @@ def _scroll_snap_align_declarations(
         getattr(block, "scroll_snap_align", ""))
     if stated:
         return [f"scroll-snap-align:{stated}"]
+    return []
+
+
+def _scroll_snap_stop_declarations(
+        block: object) -> list:
+    """The block's stated scroll snap stop as one
+    fixed style declaration: a fast flick through
+    a snapping carousel must stop at this panel
+    or page instead of skipping over it, as the
+    book asked. Extraction already reduces the
+    stop to the canonical keyword (the nearest
+    container's stop already stamped on the
+    blocks inside it); this re-checks it with the
+    shared normalizer so the declaration is
+    uninjectable by construction, whatever a
+    hand-built block carries, and a stated
+    normal/reset rides as nothing, leaving the
+    words plain. The stop only shows where the
+    block sits inside a scroll container that
+    states a scroll snap type and the block
+    states a scroll snap alignment, so a plain
+    block changes nothing visible. The print
+    stylesheet's
+    ``scroll-snap-stop:normal!important`` still
+    wins over this declaration, so paper stays
+    still."""
+    stated = normalize_scroll_snap_stop(
+        getattr(block, "scroll_snap_stop", ""))
+    if stated:
+        return [f"scroll-snap-stop:{stated}"]
     return []
 
 
@@ -4066,6 +4099,8 @@ def _align_attr(block: object) -> str:
         _scroll_snap_type_declarations(block))
     declarations.extend(
         _scroll_snap_align_declarations(block))
+    declarations.extend(
+        _scroll_snap_stop_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -5554,6 +5589,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _scroll_snap_align_declarations(
+                                block))
+                        declarations.extend(
+                            _scroll_snap_stop_declarations(
                                 block))
                         declarations.extend(
                             _outline_declarations(

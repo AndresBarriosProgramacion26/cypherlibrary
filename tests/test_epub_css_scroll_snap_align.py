@@ -344,9 +344,9 @@ def test_hostile_and_unread_values_state_nothing():
         ("variável", ""),
         ("calculado", ""),
         ("prefixo", ""),
-        # The snap stop and scroll margin of the
-        # contents are not read; only the
-        # alignment is.
+        # The snap stop of the contents is read
+        # beside this; it states no alignment. The
+        # scroll margin is not read.
         ("parada", ""),
         ("margem", ""),
         ("vazio", ""),

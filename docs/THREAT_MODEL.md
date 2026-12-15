@@ -2599,7 +2599,24 @@ says plainly which is which.
   state nothing and fetch nothing; the alignment
   only shows where the block sits inside a
   scroll container that states a scroll snap
-  type, and printing resets it), the snapping
+  type, and printing resets it; the mandatory
+  stops of its contents are read beside it as
+  ``scroll-snap-stop`` declarations reduced to
+  the canonical keyword ``always`` (no
+  ``url()``, ``var()``, or ``calc()``; the reader
+  re-validates the keyword with the shared
+  normalizer before emitting it, so a book cannot
+  make the reader fetch a stop definition or
+  smuggle a declaration through a
+  scroll-snap-stop token; a container's stop
+  stamps each block inside it with the nearest
+  stated stop winning whole, and ``none``, more
+  than one keyword, and any other value state
+  nothing and fetch nothing; the stop only shows
+  where the block sits inside a scroll container
+  that states a scroll snap type and the block
+  states a scroll snap alignment, and printing
+  resets it), the snapping
   only shows where the block is a scroll
   container, and printing resets it), and
   ``display`` declarations reduced to hidden or shown (only

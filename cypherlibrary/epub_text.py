@@ -6508,9 +6508,9 @@ _OVERSCROLL_BEHAVIOR_TAGS = _BOX_SHADOW_TAGS
 # scroll`` or ``auto`` whose contents exceed
 # the box the reader gives it — and where its
 # contents state snap positions of their own
-# (``scroll-snap-align``, read beside this
-# below; its kin state nothing here), so a
-# scroll snap type on a
+# (``scroll-snap-align`` and ``scroll-snap-stop``,
+# read beside this below; their kin state nothing
+# here), so a scroll snap type on a
 # plain block changes nothing visible; printing
 # resets it, as with the overflow already
 # carried; and a scroll snap type on the
@@ -6567,6 +6567,52 @@ _SCROLL_SNAP_TYPE_TAGS = _BOX_SHADOW_TAGS
 # element, an image, a scene break, a table, or a
 # cell states nothing.
 _SCROLL_SNAP_ALIGN_TAGS = _BOX_SHADOW_TAGS
+
+# The scroll snap stop a block may carry, beside
+# its scroll snap alignment: a stated CSS
+# ``scroll-snap-stop`` (whether a fast flick
+# through a snapping carousel must stop at this
+# panel or page on its way past, instead of
+# skipping over it), reduced by
+# ``normalize_scroll_snap_stop`` to the one
+# canonical keyword ``always``, never the book's
+# CSS text. ``normal`` is the initial value and
+# lets the scroll pass by, so it rides as the
+# reset it is. ``none``, more than one keyword,
+# ``revert``, ``url()``, ``var()``, ``calc()``,
+# and any other value are invalid declarations
+# and take no part in the cascade. In a browser
+# ``scroll-snap-stop`` does not inherit and
+# applies to inline elements and images too; this
+# reader carries it at block level all the same,
+# as it carries the scroll snap alignment — a
+# container's scroll snap stop is stamped on each
+# text block inside it, the nearest stated stop
+# winning whole, a block's own over its
+# container's, and a stop stated on an inline
+# element or an image alone is not read. That
+# keeps one stop per block instead of splitting
+# every run, at the honest cost that a stop
+# stated for one highlighted phrase inside a
+# paragraph, or a reset meant to free one block
+# inside a stopping container, does not ride. A
+# stated ``normal``, ``initial``, or ``unset``
+# resets the stop away, winning its cascade but
+# stating no stop of its own, and ``inherit``
+# takes the enclosing container's stop where that
+# is stamped the same way; neither undoes a
+# stopping container around the block, as with
+# the scroll snap alignment. The stop only shows
+# where the block sits inside a scroll container
+# that states a scroll snap type and the block
+# states a scroll snap alignment, so a stop on a
+# plain block changes nothing visible; printing
+# resets it, as with the scroll snap alignment
+# already carried; and a stop on the html/body
+# page frame, an inline element, an image, a
+# scene break, a table, or a cell states
+# nothing.
+_SCROLL_SNAP_STOP_TAGS = _BOX_SHADOW_TAGS
 
 # The only page breaks a block may carry: a stated CSS
 # ``break-before``/``break-after`` (or the legacy
@@ -12641,6 +12687,47 @@ def _scroll_snap_align_value(value: str) -> str:
     return normalize_scroll_snap_align(value)
 
 
+def normalize_scroll_snap_stop(value: object) -> str:
+    """One stated ``scroll-snap-stop`` value
+    reduced to its canonical form — the keyword
+    ``always``, lowercased — or "" when it states
+    nothing this reader honours (``normal``,
+    ``initial``, ``unset``, and ``inherit``
+    included: the initial stop is normal, which
+    lets the scroll pass by, and an inherited one
+    is the enclosing container's, stamped there;
+    more than one keyword states nothing either).
+    The reader shares this re-check before
+    emitting a value, so a hand-built block can
+    only ever produce the canonical keyword,
+    however hostile the value it carries."""
+    if not isinstance(value, str):
+        return ""
+    if value.strip().lower() == "always":
+        return "always"
+    return ""
+
+
+def _scroll_snap_stop_value(value: str) -> str:
+    """One ``scroll-snap-stop`` declaration's
+    value reduced for the cascade: the canonical
+    keyword ``always``, or the reset marker
+    ``normal`` for a stated ``normal``,
+    ``initial``, or ``unset`` (each winning its
+    cascade while stating no stop), or the marker
+    ``inherit``, or "" when the value states
+    nothing this reader honours — ``none``, more
+    than one keyword, ``revert``, and functional
+    values included — and so takes no part in the
+    cascade at all."""
+    value = value.strip().lower()
+    if value in ("normal", "initial", "unset"):
+        return "normal"
+    if value == "inherit":
+        return "inherit"
+    return normalize_scroll_snap_stop(value)
+
+
 # The bounds a stated outline is clamped to, so no
 # book can break the reader's layout: a ring never
 # thicker than 0.5em, and never set more than 1em
@@ -17592,6 +17679,75 @@ def _stamp_scroll_snap_align(blocks: list,
                 block.ordered_blocks, stated)
 
 
+def _scroll_snap_stop(style: str | None,
+                      rules: list | None = None,
+                      tag: str = "",
+                      class_attr: str | None = None,
+                      element_id: str | None = None) -> str:
+    """An element's own stated scroll snap stop
+    as the canonical keyword ``always`` or ""
+    when it states none this reader honours,
+    under the same cascade as the scroll snap
+    alignment: a normal inline style beats normal
+    rules, a stylesheet ``!important`` beats a
+    normal inline style, an inline ``!important``
+    beats everything, and within one declaration
+    block the last valid statement wins unless an
+    ``!important`` one stands. A stated
+    ``normal``/``initial``/``unset`` is no stop
+    here — it has already won its cascade over a
+    competing declaration — and a stated
+    ``inherit`` is no stop the same way: the
+    enclosing container's stop reaches the block
+    by stamping, where the block states none of
+    its own."""
+    inline, inline_important = _decoration_declaration(
+        style or "", "scroll-snap-stop",
+        _scroll_snap_stop_value)
+    sheet, sheet_important = _sheet_value(
+        rules or [], "scroll-snap-stop", tag,
+        class_attr, element_id)
+    if inline and inline_important:
+        value = inline
+    elif sheet and sheet_important:
+        value = sheet
+    else:
+        value = inline or sheet
+    if value in ("", "normal", "inherit"):
+        return ""
+    return normalize_scroll_snap_stop(value)
+
+
+def _stamp_scroll_snap_stop(blocks: list,
+                            stated: str) -> None:
+    """Stamp a container's (or the element's own)
+    scroll snap stop on each text block it holds
+    that states none of its own — the reader
+    carries the stop at block level, so a
+    container's stop rides the blocks inside it,
+    as its scroll snap alignment does, and the
+    nearest stated stop wins whole where
+    containers nest. Scene breaks and table rows
+    carry none, and a section's or figure's inner
+    blocks are stamped through the group, whose
+    own element the reader rebuilds bare."""
+    if not stated:
+        return
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            if block.kind in ("hr", "tr"):
+                continue
+            if not block.scroll_snap_stop:
+                block.scroll_snap_stop = stated
+        elif isinstance(block, EpubDetails):
+            _stamp_scroll_snap_stop(
+                [*block.summary_blocks, *block.blocks],
+                stated)
+        elif isinstance(block, EpubFigure):
+            _stamp_scroll_snap_stop(
+                block.ordered_blocks, stated)
+
+
 def _outline(style: str | None,
              rules: list | None = None,
              tag: str = "",
@@ -17990,6 +18146,7 @@ class _CssAlignRule:
     ``overscroll-behavior`` shorthand expanded to
     the two longhands it states together),
     ``scroll-snap-type``, ``scroll-snap-align``,
+    ``scroll-snap-stop``,
     the ``outline-width``/
     ``outline-style``/``outline-color``/
     ``outline-offset`` longhands (the ``outline``
@@ -18514,6 +18671,15 @@ def _parse_css_rules(text: str, order: int) -> list:
         if value:
             stated.append(
                 ("scroll-snap-align", value, important))
+        # Scroll snap stop likewise: the rule
+        # keeps only the canonical keyword or
+        # reset marker.
+        value, important = _decoration_declaration(
+            declarations, "scroll-snap-stop",
+            _scroll_snap_stop_value)
+        if value:
+            stated.append(
+                ("scroll-snap-stop", value, important))
         # Outline likewise: the rule keeps only each
         # component's bounded canonical value or reset
         # marker, the shorthand already expanded to
@@ -22262,6 +22428,7 @@ class EpubParagraph(str):
     overscroll_behavior: str
     scroll_snap_type: str
     scroll_snap_align: str
+    scroll_snap_stop: str
     outline: str
     outline_offset: str
     list_kind: str
@@ -22309,6 +22476,7 @@ class EpubParagraph(str):
                 overscroll_behavior: str = "",
                 scroll_snap_type: str = "",
                 scroll_snap_align: str = "",
+                scroll_snap_stop: str = "",
                 outline: str = "",
                 outline_offset: str = ""):
         paragraph = super().__new__(cls, text)
@@ -22663,6 +22831,18 @@ class EpubParagraph(str):
         paragraph.scroll_snap_align = (
             normalize_scroll_snap_align(
                 scroll_snap_align))
+        # Likewise the scroll snap stop the book
+        # states for this block
+        # (``scroll-snap-stop``, its own or the
+        # nearest container's stamped on it), the
+        # canonical keyword only, so a fast flick
+        # through a snapping carousel must stop at
+        # this panel or page instead of skipping
+        # over it; it carries no words, so search
+        # and the text cap never see it.
+        paragraph.scroll_snap_stop = (
+            normalize_scroll_snap_stop(
+                scroll_snap_stop))
         # Likewise the outline the book states for
         # this block (``outline`` and its longhands,
         # its own or the nearest container's stamped
@@ -25891,6 +26071,17 @@ def _blocks_from_xml(root: ElementTree.Element,
                     element.get("style"), rules, tag,
                     element.get("class"),
                     element.get("id")))
+        # A stated scroll snap stop applies the
+        # same way (see _SCROLL_SNAP_STOP_TAGS),
+        # stamped on each text block the element
+        # produced that states none of its own.
+        if tag in _SCROLL_SNAP_STOP_TAGS \
+                and not _element_hidden(element, rules):
+            _stamp_scroll_snap_stop(
+                blocks, _scroll_snap_stop(
+                    element.get("style"), rules, tag,
+                    element.get("class"),
+                    element.get("id")))
         # A stated outline applies the same way
         # (see _OUTLINE_TAGS), stamped with its offset
         # on each text block the element produced that
@@ -27410,7 +27601,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -27427,7 +27618,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -27453,7 +27644,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -27656,7 +27847,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -27686,7 +27877,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -27713,7 +27904,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -28614,6 +28805,49 @@ class _TextHTMLParser(HTMLParser):
                     and depth + 1 >= best_depth:
                 best_depth = depth + 1
                 stated = entry[34]
+        return stated
+
+
+    def _stated_scroll_snap_stop(self, tag: str,
+                                 values: dict) -> str:
+        # One element's own stated scroll snap
+        # stop, or "" for an element whose stated
+        # value is not read (inline, an image, a
+        # table part, a scene break, the html/body
+        # page frame).
+        if tag not in _SCROLL_SNAP_STOP_TAGS:
+            return ""
+        return _scroll_snap_stop(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _effective_scroll_snap_stop(self) -> str:
+        # The block carries the nearest stated
+        # scroll snap stop among the open lists'
+        # and open blocks', as in the XML path —
+        # the block's own entry stands deepest, so
+        # it wins where it states one. A list's
+        # depth is the block-stack length where it
+        # opened, so an item's own entry ties its
+        # list and wins, and a container opened
+        # inside the list stands deeper than it.
+        # The aside/nav/header/footer/main
+        # containers this fallback reads as inline
+        # lend no stop here, as they lend no scroll
+        # snap alignment. The html/body page frame
+        # is not read.
+        best_depth = -1
+        stated = ""
+        for ctx in self._list_stack:
+            if len(ctx) > 36 and ctx[36] \
+                    and ctx[15] + 1 >= best_depth:
+                best_depth = ctx[15] + 1
+                stated = ctx[36]
+        for depth, entry in enumerate(self._block_stack):
+            if len(entry) > 35 and entry[35] \
+                    and depth + 1 >= best_depth:
+                best_depth = depth + 1
+                stated = entry[35]
         return stated
 
     def _stated_outline(self, tag: str,
@@ -30041,6 +30275,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_scroll_snap_type(
                 tag, values),
             self._stated_scroll_snap_align(
+                tag, values),
+            self._stated_scroll_snap_stop(
                 tag, values)))
 
     def _flush(self, kind: str | None = None,
@@ -30058,7 +30294,7 @@ class _TextHTMLParser(HTMLParser):
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -30171,6 +30407,9 @@ class _TextHTMLParser(HTMLParser):
             _stamp_scroll_snap_align(
                 [paragraph],
                 self._effective_scroll_snap_align())
+            _stamp_scroll_snap_stop(
+                [paragraph],
+                self._effective_scroll_snap_stop())
             _stamp_outline(
                 [paragraph],
                 *self._effective_outline())
@@ -31422,6 +31661,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_scroll_snap_type(
                 tag, values),
             self._stated_scroll_snap_align(
+                tag, values),
+            self._stated_scroll_snap_stop(
                 tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
@@ -31528,6 +31769,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_scroll_snap_type(
                                              tag, values),
                                          self._stated_scroll_snap_align(
+                                             tag, values),
+                                         self._stated_scroll_snap_stop(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -31617,6 +31860,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_scroll_snap_type(
                                              tag, values),
                                          self._stated_scroll_snap_align(
+                                             tag, values),
+                                         self._stated_scroll_snap_stop(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -31676,6 +31921,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_scroll_snap_type(
                 tag, values),
             self._stated_scroll_snap_align(
+                tag, values),
+            self._stated_scroll_snap_stop(
                 tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",

@@ -39,8 +39,9 @@ block is a scroll container — a stated
 ``overflow: scroll`` or ``auto`` whose
 contents exceed the box the reader gives it —
 and where its contents state snap positions of
-their own (``scroll-snap-align``, read beside this;
-its kin state nothing here), so a scroll snap
+their own (``scroll-snap-align`` and
+``scroll-snap-stop``, read beside this; their kin
+state nothing here), so a scroll snap
 type on a
 plain block changes nothing visible; a scroll
 snap type on the page frame, an inline
