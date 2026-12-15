@@ -2593,9 +2593,19 @@ that a work they care about has enough copies. Those are the product.
   deduplicated before slicing so the total counts works, not
   records; header, key statement, and the collections section
   stay on every page, the collections section itself still
-  capped at its first 100 with its total). The other capped
-  listings still show their first 100 with the total and no
-  paging. Per-sync fetch-byte
+  capped at its first 100 with its total). Reader
+  continue-reading paging done (2026-12-15,
+  `tests/test_reader_continue_reading_paging.py`): the home
+  "Continue reading" section pages the same way
+  (`/?reading_page=N` -- a separate parameter, since the home
+  catalog already pages as `page`; the two page independently
+  and each pager carries the other's page, same
+  most-recent-first order, entries with no catalog record here
+  skipped before slicing so they never eat a slot and the
+  total counts resolvable works only; a malformed
+  `reading_page` is reported in the section with the catalog
+  still listed). The other capped listings still show their
+  first 100 with the total and no paging. Per-sync fetch-byte
   budget done (2026-12-14): item budgets bounded catalog growth
   but not download size, so newly fetched verified chunk bytes
   are capped per sync too (default 2 GiB, CLI

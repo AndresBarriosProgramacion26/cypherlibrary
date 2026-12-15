@@ -3252,7 +3252,7 @@ def _search_form(
     )
 
 
-def _page_from_params(params: dict) -> int:
+def _page_from_params(params: dict, name: str = "page") -> int:
     """Listing page from the query string, 1-based. Absent
     means the first page; anything malformed (not a plain whole
     number, zero, negative) raises ValueError for the page to
@@ -3261,17 +3261,21 @@ def _page_from_params(params: dict) -> int:
     past the last page is not malformed: the listing clamps it to
     the last page, so a bookmark outlives a shrinking shelf. The
     digit count is capped before int() so an absurd digit string
-    is just a page far past the end, never a crash."""
-    raw = params.get("page", [""])[0].strip()
+    is just a page far past the end, never a crash. ``name`` is
+    the query parameter: the home page carries two paged
+    listings, so "Continue reading" pages as ``reading_page``
+    beside the catalog's ``page`` instead of colliding with it,
+    and the error names the parameter that was malformed."""
+    raw = params.get(name, [""])[0].strip()
     if not raw:
         return 1
     if not (raw.isascii() and raw.isdigit()):
-        raise ValueError("page must be a whole number, 1 or more")
+        raise ValueError(f"{name} must be a whole number, 1 or more")
     if len(raw) > 9:
         return 10 ** 9
     page = int(raw)
     if page < 1:
-        raise ValueError("page must be a whole number, 1 or more")
+        raise ValueError(f"{name} must be a whole number, 1 or more")
     return page
 
 
@@ -3446,24 +3450,51 @@ class Reader:
             "<button type=\"submit\">Save progress</button></form>"
         )
 
-    def _continue_reading(self) -> str:
-        # The cap binds on reading entries, most recent first, and
-        # entries whose work has no record on this shelf are
-        # skipped -- so the honest denominator is not every entry
-        # but the entries that resolve to a record. The shown
-        # entries are the first resolvable ones in recency order,
-        # which is what the note says.
-        entries = self.reading.by_status("reading")
-        parts = []
-        resolvable = 0
-        for index, entry in enumerate(entries):
+    def _continue_reading(
+            self, reading_page: int = 1, catalog_page: int = 1,
+            error: str = "") -> tuple[str, int]:
+        """The "Continue reading" section and its clamped page.
+
+        Entries whose work has no record on this shelf are
+        skipped before slicing, like duplicate records are
+        deduplicated before slicing in the other listings: an
+        unresolvable entry never eats a slot, so pages are
+        consecutive MAX_RESULTS slices of the resolvable entries
+        in the same most-recent-first order, and the honest
+        denominator is the resolvable count, not every entry.
+        One entry exists per work, so a work catalogued twice is
+        still one line and counts once. A page past the end
+        clamps to the last page, whose note says which it is.
+        Pager links carry the catalog's page when it is not the
+        first, so paging this section never resets the catalog
+        below it (and the catalog's links do the same in
+        return). A malformed ``reading_page`` is reported in
+        this section only -- the catalog was asked for correctly
+        and still lists -- mirroring the curator page, where a
+        malformed page leaves the header and collections up.
+        """
+        if error:
+            href = (f"/?page={catalog_page}"
+                    if catalog_page > 1 else "/")
+            return (
+                "<h2>Continue reading</h2>"
+                f"<p>That page number does not work: "
+                f"{_esc(error)}. Nothing was listed here; "
+                f"<a href=\"{href}\">go to the first page of "
+                "Continue reading</a>.</p>"), 1
+        resolvable = []
+        for entry in self.reading.by_status("reading"):
             records = self.node.records_for(entry.work_id)
-            if not records:
-                continue
-            resolvable += 1
-            if index >= MAX_RESULTS:
-                continue
-            record = records[0]
+            if records:
+                resolvable.append((entry, records[0]))
+        if not resolvable:
+            return "", 1
+        last_page = max(1, -(-len(resolvable) // MAX_RESULTS))
+        reading_page = min(max(reading_page, 1), last_page)
+        start = (reading_page - 1) * MAX_RESULTS
+        shown = resolvable[start:start + MAX_RESULTS]
+        parts = []
+        for entry, record in shown:
             parts.append(
                 "<div class=\"work\">"
                 f"<a href=\"/work/{quote(entry.work_id)}\">"
@@ -3472,17 +3503,32 @@ class Reader:
                 f"{'<div class=\"meta\">' + _esc(entry.note) + '</div>' if entry.note else ''}"
                 "</div>"
             )
-        if not parts and resolvable == 0:
-            return ""
         note = ""
-        if resolvable > len(parts):
+        pager = ""
+        if last_page > 1:
             note = (
-                f"<p class=\"meta\">Showing the first {len(parts)} of "
-                f"{resolvable} works you are reading that are in "
-                "this shelf's catalog, most recently read first; "
+                f"<p class=\"meta\">Showing {start + 1}–"
+                f"{start + len(shown)} of {len(resolvable)} works "
+                "you are reading that are in this shelf's "
+                "catalog, most recently read first "
+                f"(page {reading_page} of {last_page}); "
                 "reading entries with no catalog record here are "
                 "skipped.</p>")
-        return "<h2>Continue reading</h2>" + note + "".join(parts)
+            links = []
+            for target, label in (
+                    (reading_page - 1, "Previous page"),
+                    (reading_page + 1, "Next page")):
+                if not 1 <= target <= last_page:
+                    continue
+                href = f"/?reading_page={target}"
+                if catalog_page > 1:
+                    href = (f"/?page={catalog_page}"
+                            f"&amp;reading_page={target}")
+                links.append(f"<a href=\"{href}\">{label}</a>")
+            pager = ("<p class=\"meta\">" + " · ".join(links)
+                     + "</p>")
+        return ("<h2>Continue reading</h2>" + note
+                + "".join(parts) + pager), reading_page
 
 
     def _first_run_guide(self) -> str:
@@ -3670,7 +3716,9 @@ class Reader:
         )
         return self._render("Display", body)
 
-    def home(self, page: int = 1, error: str = "") -> bytes:
+    def home(self, page: int = 1, error: str = "",
+             reading_page: int = 1,
+             reading_error: str = "") -> bytes:
         if error:
             body = (f"<h1>Your shelf</h1>{_search_form()}"
                     f"<p>That page number does not work: "
@@ -3693,6 +3741,14 @@ class Reader:
         page = min(max(page, 1), last_page)
         start = (page - 1) * MAX_RESULTS
         records = catalog[start:start + MAX_RESULTS]
+        # "Continue reading" pages independently above the
+        # catalog (reading_page beside page); each listing's
+        # pager carries the other's clamped page when it is not
+        # the first, so paging one never resets the other. With
+        # no reading paging in play the catalog hrefs are exactly
+        # what they always were.
+        continue_reading, reading_page = self._continue_reading(
+            reading_page, catalog_page=page, error=reading_error)
         note = ""
         pager = ""
         if last_page > 1:
@@ -3701,13 +3757,17 @@ class Reader:
                 f"{start + len(records)} of {len(catalog)} works "
                 "in this shelf's catalog, by title "
                 f"(page {page} of {last_page}).</p>")
+            suffix = (f"&amp;reading_page={reading_page}"
+                      if reading_page > 1 else "")
             links = []
             if page > 1:
                 links.append(
-                    f"<a href=\"/?page={page - 1}\">Previous page</a>")
+                    f"<a href=\"/?page={page - 1}{suffix}\">"
+                    "Previous page</a>")
             if page < last_page:
                 links.append(
-                    f"<a href=\"/?page={page + 1}\">Next page</a>")
+                    f"<a href=\"/?page={page + 1}{suffix}\">"
+                    "Next page</a>")
             pager = ("<p class=\"meta\">" + " · ".join(links)
                      + "</p>")
         stats = self.node.stats()
@@ -3718,7 +3778,7 @@ class Reader:
             f"{stats['collections']} collection(s). "
             "Search runs locally; nothing leaves this machine.</p>"
             + _search_form()
-            + self._continue_reading()
+            + continue_reading
             + "<h2>Catalog</h2>" + note
             + ("".join(_record_line(self.node, r) for r in records)
                or self._first_run_guide())
@@ -5197,13 +5257,21 @@ def make_reader_server(
             parsed = urlparse(self.path)
             path = parsed.path
             if path == "/":
+                params = parse_qs(parsed.query)
                 try:
-                    page = _page_from_params(
-                        parse_qs(parsed.query))
+                    page = _page_from_params(params)
                 except ValueError as error:
                     self._html(reader.home(error=str(error)))
                 else:
-                    self._html(reader.home(page))
+                    try:
+                        reading_page = _page_from_params(
+                            params, "reading_page")
+                    except ValueError as error:
+                        self._html(reader.home(
+                            page, reading_error=str(error)))
+                    else:
+                        self._html(reader.home(
+                            page, reading_page=reading_page))
             elif path == "/search":
                 params = parse_qs(parsed.query)
                 query = params.get("q", [""])[0]

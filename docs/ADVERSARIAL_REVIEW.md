@@ -1446,3 +1446,36 @@ independent review itself; v1.0 is complete software).
   the bounded scan), work-page records/editions, and a curator
   page's collections section still show their first 100 with
   the total and offer no paging.
+
+- **"Continue reading" ended at the cap (reader
+  continue-reading paging, 2026-12-15).** Same gap on the home
+  page, with a twist: with 125 works being read the section
+  showed the first 100 resolvable entries, most recent first,
+  and the rest were unreachable from it -- and the cap bound on
+  entries before unresolvable ones were skipped, so 25 recent
+  entries with no catalog record here shrank the section to 75
+  shown of 100 resolvable. Fix: `/?reading_page=N` walks the
+  resolvable entries in the same most-recent-first order in
+  consecutive 100-work slices, unresolvable entries skipped
+  before slicing (like duplicate records deduplicated before
+  slicing elsewhere) so they never eat a slot and the total
+  counts resolvable works only, each page stating which works
+  it shows of the total; Previous/Next only where such a page
+  exists. The parameter is `reading_page`, not `page`, because
+  the home catalog below already pages as `page`: the two page
+  independently, each pager's links carry the other's clamped
+  page so paging one never resets the other, and with no
+  reading paging in play the catalog hrefs are unchanged. A
+  malformed `reading_page` is reported in the section with the
+  correctly asked-for catalog still listed (mirroring the
+  curator page's header and collections staying up); a
+  malformed catalog `page` keeps its whole-page error and is
+  reported first when both are malformed; numbers past the
+  end -- however many digits -- clamp, one shared parser with
+  the other listings. No page dials or fetches anything, and
+  titles, authors, and bookmark notes are escaped exactly as
+  before (`tests/test_reader_continue_reading_paging.py`).
+  Remaining: full-text search (paging it would re-run the
+  bounded scan), work-page records/editions, and a curator
+  page's collections section still show their first 100 with
+  the total and offer no paging.

@@ -9,8 +9,10 @@ shows of the distinct-work total, with Previous/Next links only
 where such a page exists. A malformed page number is reported
 like a malformed search filter, never silently served as page
 one; a whole number past the end clamps to the last page, whose
-note says which page it is. Only the catalog listing pages:
-"Continue reading" and the other capped listings are unchanged.
+note says which page it is. "Continue reading" above it pages
+independently as ``reading_page`` (see
+test_reader_continue_reading_paging.py); the catalog's ``page``
+does not move it.
 """
 
 import http.client
@@ -108,7 +110,7 @@ def test_page_past_the_end_clamps_to_the_last_page():
     assert "(page 2 of 2)" in page
 
 
-def test_continue_reading_is_not_paged_with_the_catalog():
+def test_catalog_page_does_not_move_continue_reading():
     node = _node_with_works(TOTAL)
     reading = ReadingState(None)
     reading.entries["cl1-%064x" % 0] = ReadingEntry(
@@ -117,7 +119,7 @@ def test_continue_reading_is_not_paged_with_the_catalog():
     section = page.split("<h2>Continue reading</h2>")[1] \
         .split("<h2>Catalog</h2>")[0]
     assert "Work 0000" in section
-    assert "?page=" not in section
+    assert "reading_page=" not in section
 
 
 def _fetch(base, path):

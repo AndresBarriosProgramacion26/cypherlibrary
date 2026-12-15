@@ -141,7 +141,7 @@ def test_continue_reading_caps_with_resolvable_count():
     page = Reader(node, reading=reading).home().decode()
     section = page.split("<h2>Continue reading</h2>")[1] \
         .split("<h2>Catalog</h2>")[0]
-    assert (f"Showing the first {MAX_RESULTS} of {TOTAL} works "
+    assert (f"Showing 1–{MAX_RESULTS} of {TOTAL} works "
             "you are reading") in section
     assert section.count("% read") == MAX_RESULTS
 
@@ -157,11 +157,11 @@ def test_continue_reading_under_cap_shows_no_note():
 
 
 def test_continue_reading_denominator_skips_unresolvable():
-    # Entries whose work has no record here are skipped, so they
-    # belong in neither the shown count nor the total -- and the
-    # cap still binds on entries, most recent first: 25 newest
-    # entries unresolvable plus 100 older resolvable ones shows
-    # 75, of 100 resolvable, not "100 of 125".
+    # Entries whose work has no record here are skipped before
+    # paging, so they belong in neither the shown count nor the
+    # total and never eat a slot: 25 newest entries unresolvable
+    # plus 100 older resolvable ones shows all 100 resolvable,
+    # at the cap with no note, not "75 of 100" or "100 of 125".
     node = _node_with_works(MAX_RESULTS)
     entries = [("cl1-%064x" % i, i) for i in range(MAX_RESULTS)]
     entries += [("cl1-%064x" % (10_000 + i), MAX_RESULTS + i)
@@ -169,16 +169,14 @@ def test_continue_reading_denominator_skips_unresolvable():
     page = Reader(node, reading=_reading(entries)).home().decode()
     section = page.split("<h2>Continue reading</h2>")[1] \
         .split("<h2>Catalog</h2>")[0]
-    shown = MAX_RESULTS - 25
-    assert (f"Showing the first {shown} of {MAX_RESULTS} works "
-            "you are reading") in section
-    assert section.count("% read") == shown
+    assert "Showing" not in section
+    assert section.count("% read") == MAX_RESULTS
 
 
-def test_continue_reading_all_recent_unresolvable_still_says_so():
+def test_continue_reading_all_recent_unresolvable_still_shows():
     # The 100 most recent entries have no record here, but older
-    # resolvable ones exist: the section must not vanish as if
-    # nothing were being read.
+    # resolvable ones exist: they show instead of the section
+    # vanishing as if nothing were being read.
     node = _node_with_works(5)
     entries = [("cl1-%064x" % i, i) for i in range(5)]
     entries += [("cl1-%064x" % (10_000 + i), 100 + i)
@@ -186,9 +184,8 @@ def test_continue_reading_all_recent_unresolvable_still_says_so():
     page = Reader(node, reading=_reading(entries)).home().decode()
     section = page.split("<h2>Continue reading</h2>")[1] \
         .split("<h2>Catalog</h2>")[0]
-    assert "Showing the first 0 of 5 works you are reading" \
-        in section
-    assert "% read" not in section
+    assert "Showing" not in section
+    assert section.count("% read") == 5
 
 
 def test_catalog_search_header_counts_all_matches():
