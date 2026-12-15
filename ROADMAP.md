@@ -2663,7 +2663,20 @@ that a work they care about has enough copies. Those are the product.
   series/version, curator key, peer announcement time then
   node key); a collection entry — current or forked series —
   and a key statement's successor/reason lines are never split
-  across pages. Per-sync fetch-byte
+  across pages. CLI listing paging, the rest, done (2026-12-15,
+  `tests/test_cli_listing_paging_rest.py`): correcting the claim
+  above that no CLI listing remained unbounded -- `trust list`
+  (up to 10,000 blocked keys), `pledge list`, `holders list`,
+  `reputation` / `reputation list`, and the shown rows of
+  `health` (catalog-sized) still printed everything; all five
+  now page through the same shared helpers (100 by default,
+  `--limit` / `--offset`, `--limit 0` for all remaining,
+  shown-of-total note, offset past the end and negatives handled
+  as `list` handles them) in their existing orders with
+  deterministic tie-breaks, multi-line entries never split.
+  Health pages its shown rows only: summary counts, pledge
+  warnings, and the closing explanation still cover every row
+  and print on every page. Per-sync fetch-byte
   budget done (2026-12-14): item budgets bounded catalog growth
   but not download size, so newly fetched verified chunk bytes
   are capped per sync too (default 2 GiB, CLI

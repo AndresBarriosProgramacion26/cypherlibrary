@@ -429,7 +429,11 @@ lists a work's manifest is shown as *claiming* and never counted —
 listing proves nothing about holding chunks — and sightings expire,
 so sync regularly to keep the picture current. Counts are of
 sources seen, not proven independent nodes: one operator behind
-many addresses inflates them.
+many addresses inflates them. The shown rows page like `list`
+(100 by default; `--limit` / `--offset` walk them, `--limit 0`
+shows all remaining shown works), while the summary counts,
+pledge warnings, and closing explanation still cover every row
+and print on every page.
 
 Shelves you never met can still appear as *claimed* holders, if
 they chose to publish a signed holder statement and gossip relayed
@@ -448,7 +452,9 @@ only — nothing publishes on serve, announce, or sync — because the
 statement tells everyone gossip reaches what your shelf holds.
 Claims are shown in `health` and never counted as copies: anyone
 can mint a key and claim anything, so a claim is a lead (sync from
-that shelf and see), not evidence.
+that shelf and see), not evidence. `holders list` pages like
+`list` (100 by default, `--limit 0` for all remaining
+statements).
 
 When a collection matters enough that this shelf should keep it
 whatever the policy says, pledge it:
@@ -471,7 +477,9 @@ each pledge is being kept — *incomplete* names the missing works
 collection has not reached this shelf yet, *expired* means it
 stopped binding (pledge again to renew). The disk budget still
 applies: a pledge cannot keep what does not fit, and `pledge list`
-will keep saying *incomplete* until it does.
+will keep saying *incomplete* until it does. `pledge list` pages
+like `list` (100 by default, `--limit 0` for all remaining
+pledges), a pledge's lines never split across pages.
 
 ## Honest limits
 
@@ -644,7 +652,8 @@ will keep saying *incomplete* until it does.
   filters, as above. A known spammer can be blocked with
   `trust block <curator-key>` (the full 64-hex key `search` and the
   reader's curator page show; `trust list` / `trust unblock` manage
-  it): their records and collections are refused at sync and bundle
+  it, and `trust list` pages like `list`, 100 by default with
+  `--limit 0` for all remaining blocked keys): their records and collections are refused at sync and bundle
   import and purged from this shelf, while works already pinned
   stay until you `unpin` them. `trust export <file>` publishes
   your list as a signed file other operators may adopt; `trust
@@ -690,7 +699,9 @@ will keep saying *incomplete* until it does.
   at its best-known address, and an address that has failed three
   or more times in a row is skipped for a bounded backoff (a
   minute doubling to at most an hour) instead of costing a full
-  timeout every round. `reputation list` shows the scores,
+  timeout every round. `reputation list` (or bare `reputation`)
+  shows the scores one page at a time like `list` (100 by
+  default, `--limit 0` for all remaining entries),
   `reputation reset [address]` forgets them, and
   `sync-known --force` dials through backoff. Reputation is
   never shared with anyone and never replaces verification — a

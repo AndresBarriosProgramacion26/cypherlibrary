@@ -1615,3 +1615,36 @@ independent review itself; v1.0 is complete software).
   lines, a fork's leader lines, a key statement's
   successor/reason lines -- is never split across pages
   (`tests/test_cli_listing_paging.py`).
+
+- **Five CLI listings still flooded (CLI listing paging, the
+  rest, 2026-12-15).** Correction: the round above was reported
+  as leaving no CLI listing unbounded, and that claim was wrong.
+  `trust list` (up to 10,000 blocked keys), `pledge list`,
+  `holders list`, `reputation` / `reputation list`, and the
+  shown rows of `health` (catalog-sized) still printed every
+  entry and accepted no `--limit`. Fix: all five page through
+  the same shared helpers as `list` -- 100 by default,
+  `--limit` / `--offset` walk the listing, `--limit 0` shows
+  all remaining entries, each partial page states which entries
+  it shows of the total and the next offset, an offset past the
+  end says so with the total and exits 0, negative values are
+  refused with exit 2 before the empty-state message, and the
+  empty-state messages and item lines are byte-identical.
+  Existing orders stand, with deterministic tie-breaks so pages
+  never overlap or skip: blocked keys by key, pledges by
+  pledged-at then target, holder statements oldest first then
+  node key, reputation by score then address, health rows by
+  known copies then title then work ID. A multi-line entry --
+  a pledge's target/state lines, a health row's work-ID and
+  adopt/keep-pinning lines -- is never split across pages.
+  Health pages its shown rows only (orphans/at-risk, or every
+  known work with `--all`): the summary counts, pledge
+  warnings, and closing explanation still cover every row and
+  print on every page, the offset-past-the-end answer included;
+  the holders and reputation closing lines likewise print on
+  every page. Bare `reputation` and `reputation list` both
+  page, including `--limit` given before the subcommand
+  (`tests/test_cli_listing_paging_rest.py`). Honest limit:
+  health's pledge warnings are not paged -- a shelf with very
+  many unkept pledges still prints one warning line per pledge
+  on every health page.

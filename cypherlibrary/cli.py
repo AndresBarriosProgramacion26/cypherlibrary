@@ -270,16 +270,21 @@ def _add_proxy_argument(parser, what: str) -> None:
     )
 
 
-def _add_paging_arguments(parser, noun: str, walk: str) -> None:
+def _add_paging_arguments(parser, noun: str, walk: str,
+                          default=100) -> None:
     """The shared --limit/--offset pair for CLI listings: one page
     of 100 by default (the reader page size), 0 for all remaining,
-    same wording everywhere it appears."""
+    same wording everywhere it appears. ``default`` is
+    argparse.SUPPRESS only where a parent parser already carries
+    the pair (reputation), so the subparser cannot reset a value
+    given before the subcommand."""
     parser.add_argument(
-        "--limit", type=int, default=100,
+        "--limit", type=int, default=default,
         help=f"show at most this many {noun} (default 100; "
              f"0 shows all remaining {noun})")
     parser.add_argument(
-        "--offset", type=int, default=0,
+        "--offset", type=int,
+        default=0 if default == 100 else default,
         help=f"skip this many {noun} before showing (default 0); "
              f"combine with --limit to walk {walk}")
 
@@ -650,7 +655,10 @@ def main(argv: list[str] | None = None) -> int:
         "not a person)"
     )
     trust_sub = trust_cmd.add_subparsers(dest="trust_command", required=True)
-    trust_sub.add_parser("list", help="list blocked curator keys")
+    trust_list = trust_sub.add_parser(
+        "list", help="list blocked curator keys, one page at a time")
+    _add_paging_arguments(
+        trust_list, "blocked curator keys", "the whole list")
     trust_block = trust_sub.add_parser(
         "block", help="block a curator public key (64 hex; 'search' "
         "shows it) and purge their records/collections from this shelf"
@@ -881,6 +889,7 @@ def main(argv: list[str] | None = None) -> int:
     health.add_argument(
         "--all", action="store_true",
         help="list every known work, not only orphans and at-risk ones")
+    _add_paging_arguments(health, "shown works", "the shown works")
 
     holders = sub.add_parser(
         "holders",
@@ -896,9 +905,12 @@ def main(argv: list[str] | None = None) -> int:
         "(works held complete, under the node key, valid 7 days) so "
         "sync partners relay it. Explicit only: it publishes what "
         "this shelf holds to everyone gossip reaches")
-    holders_sub.add_parser(
+    holders_list = holders_sub.add_parser(
         "list",
-        help="list fresh holder statements this shelf has learned")
+        help="list fresh holder statements this shelf has learned, "
+        "one page at a time")
+    _add_paging_arguments(
+        holders_list, "holder statements", "the whole list")
 
     pledge = sub.add_parser(
         "pledge",
@@ -926,11 +938,12 @@ def main(argv: list[str] | None = None) -> int:
     pledge_add.add_argument(
         "--note", default="",
         help="short note to your future self (why this collection)")
-    pledge_sub.add_parser(
+    pledge_list = pledge_sub.add_parser(
         "list",
         help="list pledges and whether this shelf is keeping each: "
         "keeping / incomplete (works missing) / unknown (collection "
-        "not seen yet) / forked / expired")
+        "not seen yet) / forked / expired; one page at a time")
+    _add_paging_arguments(pledge_list, "pledges", "the whole list")
     pledge_remove = pledge_sub.add_parser(
         "remove",
         help="end a pledge (works already pinned stay pinned; the "
@@ -1016,9 +1029,19 @@ def main(argv: list[str] | None = None) -> int:
         "chunks), used to order sync-known and back off dead "
         "addresses; never shared with anyone",
     )
+    # Bare `reputation` lists too, so the paging pair lives on the
+    # parent as well as on `list`; the subparser defaults are
+    # suppressed so `reputation --limit 5 list` keeps the 5 instead
+    # of argparse resetting it to the subparser's default.
+    _add_paging_arguments(
+        reputation_cmd, "reputation entries", "the whole list")
     reputation_sub = reputation_cmd.add_subparsers(dest="reputation_command")
-    reputation_sub.add_parser(
-        "list", help="list peer addresses by local reputation score")
+    reputation_list = reputation_sub.add_parser(
+        "list", help="list peer addresses by local reputation score, "
+        "one page at a time")
+    _add_paging_arguments(
+        reputation_list, "reputation entries", "the whole list",
+        default=argparse.SUPPRESS)
     reputation_reset = reputation_sub.add_parser(
         "reset", help="forget reputation (one address, or all)")
     reputation_reset.add_argument("address", nargs="?", default=None)
@@ -1946,11 +1969,27 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "trust":
         if args.trust_command == "list":
+            if _paging_refused(args, "trust list",
+                               "blocked curator keys"):
+                return 2
             if not node.trust_list.blocked:
                 print("No curator is blocked on this shelf.")
                 return 0
-            for key in sorted(node.trust_list.blocked):
+            # Key order as always; keys are unique in the set, so
+            # the order is already total and pages never overlap
+            # or skip a blocked curator.
+            ordered = sorted(node.trust_list.blocked)
+            total = len(ordered)
+            page = _page_of(ordered, args)
+            if not page:
+                print(f"No blocked curator keys at offset "
+                      f"{args.offset}; this shelf blocks {total} "
+                      "curator key(s). Use a smaller --offset.")
+                return 0
+            for key in page:
                 print(f"{pseudonym_for(key)}  {key}")
+            _print_page_note(args, len(page), total,
+                             "blocked curator keys", "trust list")
             return 0
         if args.trust_command == "export":
             identity = _load_or_create_identity(Path(args.data))
@@ -2393,13 +2432,25 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(f"No pledge for {args.target}; nothing changed.")
             return 0
+        if _paging_refused(args, "pledge list", "pledges"):
+            return 2
+        # pledge_status orders by (pledged_at, target) and targets
+        # are unique, so the order is already total and pages
+        # never overlap or skip a pledge.
         rows = node.pledge_status()
         if not rows:
             print("No preservation pledges on this shelf. "
                   "'pledge add <follow-id>' commits it to keep a "
                   "collection's works.")
             return 0
-        for row in rows:
+        total = len(rows)
+        page = _page_of(rows, args)
+        if not page:
+            print(f"No pledges at offset {args.offset}; this shelf "
+                  f"holds {total} pledge(s). "
+                  "Use a smaller --offset.")
+            return 0
+        for row in page:
             name = _printable(row["collection_name"]) or "(collection not seen yet)"
             expiry = (f"until {_date_of(row['until'])}"
                       if row["until"] else "no expiry")
@@ -2426,6 +2477,8 @@ def main(argv: list[str] | None = None) -> int:
             elif row["state"] == "expired":
                 print("  expired: it no longer binds this shelf; "
                       "pledge again to renew")
+        _print_page_note(args, len(page), total, "pledges",
+                         "pledge list")
         return 0
 
     if args.command == "commons":
@@ -2545,13 +2598,27 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "health":
+        if _paging_refused(args, "health", "shown works"):
+            return 2
         if args.min_copies < 1:
             print("--min-copies must be at least 1", file=sys.stderr)
             return 1
         rows = node.replication_health(min_copies=args.min_copies)
+        # Paging bounds the shown rows (orphans/at-risk, or every
+        # known work with --all); the summary counts, pledge
+        # warnings, and closing explanation below still cover
+        # every row and print on every page. replication_health
+        # orders by (known_copies, title, work_id), so the order
+        # is already total and pages never overlap or skip a work.
         shown = rows if args.all else [
             row for row in rows if row["status"] != "ok"]
-        for row in shown:
+        total = len(shown)
+        page = _page_of(shown, args)
+        if shown and not page:
+            print(f"No shown works at offset {args.offset}; health "
+                  f"lists {total} shown work(s). "
+                  "Use a smaller --offset.")
+        for row in page:
             where = "held here" if row["held_here"] else (
                 "pending here" if row["pending_here"] else "not held here")
             print(f"{row['status']}: {_printable(row['title']) or '(untitled)'}"
@@ -2569,6 +2636,9 @@ def main(argv: list[str] | None = None) -> int:
             elif row["status"] == "at-risk" and row["held_here"]:
                 print("  keep pinning it, and ask another shelf to "
                       "pin it too")
+        if page:
+            _print_page_note(args, len(page), total, "shown works",
+                             "health")
         orphans = sum(1 for row in rows if row["status"] == "orphan")
         at_risk = sum(1 for row in rows if row["status"] == "at-risk")
         print(f"Health: {len(rows)} known work(s), {orphans} orphan(s), "
@@ -2603,16 +2673,36 @@ def main(argv: list[str] | None = None) -> int:
                   "holder — a claim, never a counted copy. Re-publish "
                   "to refresh it or to drop works you no longer hold.")
             return 0
-        statements = node.known_holder_statements()
+        if _paging_refused(args, "holders list",
+                           "holder statements"):
+            return 2
+        # Oldest first as always, with the node key breaking
+        # same-second ties so pages never overlap or skip a
+        # statement.
+        statements = sorted(
+            node.known_holder_statements(),
+            key=lambda statement: (statement.created_at,
+                                   statement.node_key))
         if not statements:
             print("No holder statements learned yet. Sync from a peer, "
                   "or publish your own with 'holders publish'.")
             return 0
-        for statement in statements:
+        total = len(statements)
+        page = _page_of(statements, args)
+        if not page:
+            print(f"No holder statements at offset {args.offset}; "
+                  f"this shelf has learned {total} holder "
+                  "statement(s). Use a smaller --offset.")
+            print("Claims are reported in 'health' but never counted as "
+                  "copies: only serving verified chunks counts.")
+            return 0
+        for statement in page:
             print(f"{statement.label} ({statement.pseudonym}): "
                   f"claims {len(statement.work_ids)} work(s), "
                   f"stated {statement.created_at}, "
                   f"expires {statement.expires_at} (epoch)")
+        _print_page_note(args, len(page), total,
+                         "holder statements", "holders list")
         print("Claims are reported in 'health' but never counted as "
               "copies: only serving verified chunks counts.")
         return 0
@@ -2668,13 +2758,31 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Forgot reputation for {dropped} peer address(es). "
                   "Ordering starts neutral again; nothing else changes.")
             return 0
+        command = ("reputation list"
+                   if args.reputation_command == "list"
+                   else "reputation")
+        if _paging_refused(args, command, "reputation entries"):
+            return 2
+        # sorted_entries orders by (-score, address) and addresses
+        # are unique, so the order is already total and pages
+        # never overlap or skip an entry.
         entries = node.reputation.sorted_entries()
         if not entries:
             print("No peer reputation yet. Sync from a peer and this "
                   "shelf will remember what it observed.")
             return 0
+        total = len(entries)
+        page = _page_of(entries, args)
+        if not page:
+            print(f"No reputation entries at offset {args.offset}; "
+                  f"this shelf remembers {total} reputation "
+                  "entry(ies). Use a smaller --offset.")
+            print("Local observations only: reputation is never shared, "
+                  "and a good score only means being asked first — every "
+                  "byte is still verified.")
+            return 0
         now = int(time.time())
-        for entry in entries:
+        for entry in page:
             backoff = ""
             if entry.in_backoff(now):
                 backoff = (f" backoff_until={entry.backoff_until()} "
@@ -2685,6 +2793,8 @@ def main(argv: list[str] | None = None) -> int:
                   f"consecutive_failures={entry.consecutive_failures} "
                   f"good_chunks={entry.good_chunks} "
                   f"bad_chunks={entry.bad_chunks}{backoff}")
+        _print_page_note(args, len(page), total,
+                         "reputation entries", command)
         print("Local observations only: reputation is never shared, "
               "and a good score only means being asked first — every "
               "byte is still verified.")
