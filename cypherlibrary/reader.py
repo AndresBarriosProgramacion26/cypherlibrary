@@ -97,6 +97,7 @@ from .epub_text import (
     normalize_border_spacing,
     normalize_border_radius,
     normalize_box_shadow,
+    normalize_text_shadow,
     normalize_outline,
     normalize_outline_offset,
     normalize_list_style_position,
@@ -3287,6 +3288,31 @@ def _box_shadow_declarations(block: object) -> list:
     return []
 
 
+def _text_shadow_declarations(block: object) -> list:
+    """The block's stated text shadow as one fixed
+    style declaration: a display heading's glow or
+    drop shadow shows on its words instead of
+    flattening to the reader's plain ones.
+    Extraction already reduces the shadow to one
+    bounded canonical value (one to three shadows,
+    offsets clamped to ±2em, blur to 0–2em, no
+    spread or inset, a bounded colour, the nearest
+    container's shadow already stamped on the
+    blocks inside it); this re-checks it with the
+    shared normalizer so the declaration is
+    uninjectable by construction, whatever a
+    hand-built block carries, and a stated
+    none/reset rides as nothing, leaving the words
+    plain. The print stylesheet's
+    ``text-shadow:none!important`` still wins over
+    this declaration, so paper stays shadowless."""
+    shadow = normalize_text_shadow(
+        getattr(block, "text_shadow", ""))
+    if shadow:
+        return [f"text-shadow:{shadow}"]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -3721,6 +3747,7 @@ def _align_attr(block: object) -> str:
     declarations.extend(
         _border_radius_declarations(block))
     declarations.extend(_box_shadow_declarations(block))
+    declarations.extend(_text_shadow_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -5176,6 +5203,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _box_shadow_declarations(
+                                block))
+                        declarations.extend(
+                            _text_shadow_declarations(
                                 block))
                         declarations.extend(
                             _outline_declarations(

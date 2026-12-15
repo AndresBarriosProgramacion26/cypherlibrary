@@ -2458,7 +2458,25 @@ that a work they care about has enough copies. Those are the product.
   a percentage, a functional or viewport-unit value,
   an ``auto``/``invert`` style or colour, one invalid
   component, and an outline on the page frame, an
-  inline element, a table, or a cell state nothing.
+  inline element, a table, or a cell state nothing. A stated
+  ``text-shadow`` rides beside them: one to three
+  shadows read inline and from stylesheets under the
+  same cascade, each reduced to bounded canonical
+  lengths (offsets clamped to ±2em, blur to 0–2em;
+  no spread and no ``inset``, either invalidating
+  the declaration) with an optional bounded colour,
+  a container's shadow stamped on each block inside
+  it with the nearest stated shadow winning whole —
+  how the property's inheritance reaches the words
+  here, the shadow riding at block level as the box
+  shadow does — a stated ``none``/``initial``/
+  ``unset`` resetting it away and ``inherit`` taking
+  the container's; a negative blur, a unitless
+  nonzero length, a percentage, a functional or
+  viewport-unit value, a fourth shadow, and a shadow
+  on the page frame, an inline element, a table, or
+  a cell state nothing, and printing stays
+  shadowless.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

@@ -2437,6 +2437,21 @@ says plainly which is which.
   unitless, percentage, functional, ``auto``/
   ``invert``, and viewport-unit values state nothing
   and fetch nothing), and
+  ``text-shadow`` declarations reduced to one bounded
+  canonical shadow list (one to three shadows, each
+  length clamped to its bound in em and the colour
+  to the bounded named/``currentcolor``/
+  ``transparent``/``#rrggbb`` forms, no spread or
+  ``inset``; the reader re-validates the value with
+  the shared normalizer before emitting it, so a
+  book cannot throw a shadow across the reader's
+  column or smuggle a declaration through a shadow
+  token; a container's shadow stamps each block
+  inside it with the nearest stated shadow winning
+  whole, and a negative blur, unitless, percentage,
+  functional, and viewport-unit values state
+  nothing and fetch nothing; printing resets it),
+  and
   ``display`` declarations reduced to hidden or shown (only
   ``none`` and the common one-word values are read, so a
   book cannot smuggle layout through it; hidden subtrees are

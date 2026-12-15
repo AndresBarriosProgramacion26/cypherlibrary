@@ -3159,7 +3159,38 @@ page frame, an inline element, a table, or a table
 cell state nothing; the reader re-validates the
 canonical outline and offset before emitting them,
 and on a block with no border or shading the ring
-stands around the block's own box), and hidden
+stands around the block's own box), a stated text
+shadow (``text-shadow``, read inline and from
+stylesheets under the same cascade as the box
+shadow, one to three shadows each reduced to
+bounded canonical lengths in em — offsets clamped
+to ±2em, blur to 0–2em, other units converted as
+the sibling lengths are, no spread and no
+``inset``, either invalidating the whole
+declaration as in CSS — with an optional bounded
+colour (a named colour, ``currentcolor``,
+``transparent``, or ``#rrggbb``, stated at either
+end and re-emitted last); in a browser the
+property inherits and applies to inline text too,
+but this reader carries it at block level as it
+carries the box shadow, so a container's shadow is
+stamped on each text block inside it — how the
+inheritance reaches the words here — the nearest
+stated shadow winning whole over a container's, a
+stated ``none``/``initial``/``unset`` or all-zero
+shadow resetting it away while winning its cascade
+and ``inherit`` taking the enclosing container's
+stamped shadow, neither undoing a shadowed
+container, and a shadow stated on an inline
+element alone not read; a negative blur, a
+unitless nonzero length, a percentage, a
+functional or viewport-unit value, a fourth
+shadow, one invalid component, and a shadow stated
+on the html/body page frame, an inline element, a
+table, or a table cell state nothing; the reader
+re-validates the canonical value before emitting
+it, and the print stylesheet's reset still wins
+over the emitted declaration), and hidden
 content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides
