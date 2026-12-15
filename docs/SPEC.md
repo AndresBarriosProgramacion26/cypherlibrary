@@ -371,6 +371,43 @@ multiline), and a name with no visible character is refused.
   nonce disagreeing with the record, no nonce at all, a result
   code refusal, or a reply naming no mapping are all reported
   failures, never a claimed removal.
+- **Reflexive address discovery** (`stun.py`, CLI
+  `reflexive-address <host:port>`) is the diagnostic slice before
+  any hole punching: an explicit operator action asking a STUN
+  server the operator names (RFC 5389 Binding request, header
+  only, random 96-bit transaction ID) what source address it
+  observed — the NAT mapping the UDP request created or reused.
+  There is no built-in or default server, because asking tells
+  that server this machine's address; nothing asks on serve,
+  announce, or sync. The spec is a plain host:port (bracketed
+  IPv6); a scheme, credentials, a path, a zone identifier, or a
+  missing/out-of-range port is refused before anything dials,
+  and a resolution failure is named. At most a few resolved
+  addresses are tried, retransmits double (0.5s, 1s, 2s, ...)
+  within the caller's timeout, and the socket is connected so
+  the kernel delivers only the asked server's datagrams. A reply
+  is believed only from that resolved address and port, with the
+  magic cookie and transaction ID echoing the request, the
+  declared length matching the datagram exactly (no truncation,
+  no trailing junk), every attribute parsing within bounds, and
+  the datagram under a 2 KiB cap; XOR-MAPPED-ADDRESS (IPv4 and
+  IPv6) wins, MAPPED-ADDRESS is the fallback only when XOR is
+  absent, duplicates and unusable claimed addresses (port 0,
+  unspecified, multicast) are refused. Invalid replies are
+  ignored and counted — a forged or stale datagram must not kill
+  a query the real server is about to answer — while an error
+  response naming the transaction is definitive and reported
+  with its sanitized error code and reason. The reflexive
+  address is classified with the same assessment as
+  `check-address`, so a carrier-grade-NAT shared address carries
+  that warning. A loopback/LAN server is allowed — the operator
+  typed it, the `check-address` posture, unlike learned
+  announcements in `sync-known` — with a warning that it only
+  ever sees the LAN side. The result is diagnosis, not
+  traversal: the mapping may be endpoint-dependent (symmetric
+  NAT), nothing keeps it alive or punches through it, and a UDP
+  mapping from an ephemeral port gives the TCP shelf no
+  reachable address to announce.
 
 ## 7. Search
 

@@ -95,6 +95,7 @@ from .relay import Relay, RelayClient, RelayError, make_relay_server
 from .search import SearchFilters
 from .starter import seed_starter
 from .socks import parse_proxy
+from .stun import StunError, discover_reflexive_address
 from .tls import (
     TlsConfigError,
     certificate_fingerprint,
@@ -966,6 +967,22 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--timeout", type=float, default=5.0,
                        help="seconds to wait for an answer (default 5)")
     _add_proxy_argument(check, "probe")
+
+    reflexive = sub.add_parser(
+        "reflexive-address",
+        help="ask a STUN server you name (host:port; there is no "
+        "default server) what address it sees for this machine — "
+        "the NAT mapping a UDP request created on its way out. "
+        "Explicit action only: nothing asks on its own, and the "
+        "answer is diagnosis, not a shelf address to announce",
+    )
+    reflexive.add_argument(
+        "server",
+        help="STUN server host:port, e.g. stun.example.org:3478 "
+             "or [2001:db8::1]:3478")
+    reflexive.add_argument("--timeout", type=float, default=5.0,
+                           help="seconds to wait overall, "
+                                "retransmits included (default 5)")
 
     map_cmd = sub.add_parser(
         "map-port",
@@ -2541,6 +2558,39 @@ def main(argv: list[str] | None = None) -> int:
                   "unreachable shelf "
                   "can still pull from reachable peers.")
         return 0 if result.is_shelf else 1
+
+    if args.command == "reflexive-address":
+        if args.timeout <= 0:
+            print("--timeout must be positive", file=sys.stderr)
+            return 1
+        try:
+            result = discover_reflexive_address(
+                args.server, timeout=args.timeout)
+        except StunError as error:
+            print(f"Reflexive address not learned: {error}",
+                  file=sys.stderr)
+            return 1
+        print(f"Reflexive address: {result.address} "
+              f"({result.assessment.kind}, via "
+              f"{result.source_attribute} from STUN server "
+              f"{result.server} at {result.server_address})")
+        for warning in result.warnings:
+            print(f"  warning: {warning}")
+        for warning in result.assessment.warnings:
+            print(f"  warning: this address is {warning}.")
+        print("  note: this is the UDP mapping toward that server, "
+              "not a shelf address — do not announce it. The "
+              "mapping may be endpoint-dependent (symmetric NAT), "
+              "so it may not be reusable toward anyone else, and "
+              "it says nothing about the TCP port the shelf "
+              "serves on. Learning it is diagnosis, not hole "
+              "punching: 'map-port' asks the router to forward "
+              "the shelf port, and a shelf behind carrier-grade "
+              "NAT can serve through a relay instead. The reply "
+              "is unauthenticated, so cross-check it (for example "
+              "against map-port's external address) before "
+              "trusting it.")
+        return 0
 
     if args.command in ("map-port", "unmap-port"):
         if args.timeout <= 0:

@@ -276,6 +276,24 @@ says plainly which is which.
   shelf means; do not map a port for a shelf whose holdings must
   stay unlisted, and disable UPnP/NAT-PMP/PCP on the router (forwarding by
   hand instead) if LAN devices opening ports is not acceptable.
+- **STUN server and spoofed replies.** `reflexive-address`
+  asks a STUN server the operator names — there is no default
+  server, and nothing asks on its own — so the chosen server
+  learns this machine's address and that someone here is
+  diagnosing NAT; pick one whose operator may know that. STUN
+  over UDP is unauthenticated: the reply is believed only from
+  the resolved address/port asked (connected socket, source
+  checked again in code), echoing the magic cookie and the
+  96-bit random transaction ID, length-exact and
+  attribute-bounded under a size cap, and invalid replies are
+  ignored rather than obeyed. That bounds forgery to an
+  attacker who observes the request or wins a 96-bit guess; it
+  does not authenticate the server, which can simply lie about
+  the reflexive address. Treat the answer as a claim to
+  cross-check (for example against `map-port`'s external
+  address), never as proof, and never announce it as the
+  shelf's address: it is a UDP mapping that may be
+  endpoint-dependent and is not kept alive.
 - **Relay carrier.** A shelf behind carrier-grade/double NAT may
   serve through a relay (`relay-serve` / `serve --via-relay`): it
   dials out, long-polls for peer requests, and answers through the

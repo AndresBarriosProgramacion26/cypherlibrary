@@ -265,10 +265,27 @@ that a work they care about has enough copies. Those are the product.
   socket inactivity bounded (excess requests get 503), hostile
   field types refused instead of crashing a handler, and
   `relay.json` written atomically with permissions tightened on
-  load. Still missing: hole punching (no carrier
-  at all); and a probe from the same LAN cannot prove the
-  internet path (hairpin), so the honest check is from another
-  network.
+  load. Reflexive address discovery done (2026-12-14):
+  `reflexive-address <host:port>` asks a STUN server the operator
+  names (RFC 5389 Binding; no built-in or default server, nothing
+  asks on serve/announce/sync) what address it sees for this
+  machine, and classifies the answer (public / carrier-grade NAT
+  shared space / private / ...) with the same assessment as
+  `check-address`. Replies are hostile input: believed only from
+  the resolved server address/port asked, magic cookie and the
+  96-bit random transaction ID echoing the request, declared
+  length matching the datagram, attributes bounded, response
+  capped, retransmits bounded inside the timeout; invalid
+  replies are ignored and counted, an error response naming the
+  transaction is reported with its sanitized code. A
+  loopback/LAN server is allowed (the operator typed it) with a
+  warning that it only proves the LAN side. Still missing: hole
+  punching itself (learning the reflexive UDP mapping is
+  diagnosis, not traversal — the mapping may be
+  endpoint-dependent under symmetric NAT, is not kept alive, and
+  gives the TCP shelf no reachable address); and a probe from
+  the same LAN cannot prove the internet path (hairpin), so the
+  honest check is from another network.
 - [~] A reader: browse/search the local catalog, follow curators and
   collections, open TXT/MD in place, hand PDF/EPUB to local readers,
   offline shelf of pinned works. First slice done (2026-12-12): local

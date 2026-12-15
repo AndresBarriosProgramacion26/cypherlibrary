@@ -516,7 +516,26 @@ will keep saying *incomplete* until it does.
   path: a LAN route may answer where the internet cannot, and many
   routers refuse to hairpin your public address back inside, so a
   local failure does not prove forwarding is broken either. The
-  verdict that counts comes from another network. While a mapping
+  verdict that counts comes from another network. To learn what
+  address the outside sees for this machine in the first place,
+  ask a STUN server you choose (there is no default server, and
+  nothing asks on its own — the server learns your address, so
+  pick one whose operator may know it):
+
+  ```bash
+  .venv/bin/python -m cypherlibrary.cli --data ./shelf \
+      reflexive-address stun.example.org:3478
+  ```
+
+  The answer is the UDP mapping toward that server, classified
+  like `check-address` classifies: a public address means the
+  home NAT is the only one in the way (`map-port` territory), a
+  carrier-grade NAT shared address means the provider's NAT is
+  in front and only a relay will carry inbound sync. It is
+  diagnosis, not hole punching — the mapping may be
+  endpoint-dependent, nothing keeps it alive, and it is not an
+  address to announce for the TCP shelf. The reply is
+  unauthenticated, so cross-check it before trusting it. While a mapping
   lasts anyone on the internet can reach the sync port; the lease
   expires on its own (re-run `map-port` to renew), and UPnP,
   NAT-PMP, and PCP are unauthenticated — any LAN device can ask the
