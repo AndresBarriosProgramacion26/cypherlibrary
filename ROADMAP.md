@@ -295,12 +295,25 @@ that a work they care about has enough copies. Those are the product.
   side can open too, and no replies ever (no reflector/
   amplifier). Private/loopback peers allowed with a LAN-only
   warning; multicast/unspecified/broadcast refused; hostname
-  resolved once. Still missing: integrated hole punching
-  carrying shelf traffic (the probe only tests whether a UDP
-  path opens during its window — it does not make the TCP shelf
-  reachable, keeps no mapping alive, fails under
-  endpoint-dependent or carrier-grade NAT, and learning the
-  reflexive UDP mapping remains diagnosis, not traversal); and a probe from
+  resolved once. Integrated hole punching carrying shelf
+  traffic, first slice done (2026-12-15): `punch-serve
+  <host:port>` / `punch-sync <host:port>` — CypherLibrary (LIV)
+  serving the relay's five read-only paths over the punched UDP
+  path, fragmented (~1200-byte datagrams, ACK bitmap,
+  retransmission on gaps/timer, bounded window/rounds/caps),
+  only to the exact peer named and only after a stateless
+  challenge cookie proves return-routability (no fragmented
+  answer to a possibly spoofed source), optional agreed-token
+  HMAC proof (wrong/absent token gets silence), serving rate
+  limits, and the reader side syncing through a loopback-only
+  bridge so verification is the existing HTTP sync's, unchanged.
+  Still missing: a rendezvous/signaling path (both operators
+  must run at roughly the same time with each other's reflexive
+  address), keepalive past the window, traversal of
+  endpoint-dependent or carrier-grade NAT (relay remains the
+  fallback), parallel fetching over UDP (one answer at a time,
+  sequential), and encryption of the UDP path (the token is
+  not encryption; signatures/hashes protect integrity); and a probe from
   the same LAN cannot prove the internet path (hairpin), so the
   honest check is from another network.
 - [~] A reader: browse/search the local catalog, follow curators and

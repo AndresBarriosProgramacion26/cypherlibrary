@@ -333,6 +333,27 @@ says plainly which is which.
   third parties; the hostname is resolved once. The window
   ending closes the socket and nothing keeps the NAT mapping
   alive.
+- **Punch-transport amplification and spoofing.**
+  `punch-serve` answers shelf GETs over UDP, where source
+  addresses can be spoofed and a catalog answer dwarfs the
+  request. Defenses, in order: only the exact peer address/port
+  the operator named is served at all; a wrong/absent agreed-
+  token proof gets silence; and no fragments flow until the
+  client echoes a stateless challenge cookie (HMAC over source,
+  time bucket, request id, path, under a per-process secret),
+  proving it can receive at the claimed address — a spoofed
+  source never sees the challenge, so it cannot aim a
+  fragmented answer at a victim. The challenge itself is no
+  larger than the request and is paced per source. After the
+  proof, only the five read-only shelf paths are served, under
+  the HTTP serving rate limits and a 64 MiB body cap, one
+  answer at a time with bounded retransmission; malformed
+  datagrams are ignored and counted. Residual exposure: an
+  attacker who can observe the path can read catalog and chunks
+  (the token is not encryption) and can inject fragments, which
+  fail signature/hash verification at sync like any tampered
+  answer; the window binds a UDP port and tells the peer this
+  machine is here, as the probe does. It is not anonymity.
 - **Relay carrier.** A shelf behind carrier-grade/double NAT may
   serve through a relay (`relay-serve` / `serve --via-relay`): it
   dials out, long-polls for peer requests, and answers through the

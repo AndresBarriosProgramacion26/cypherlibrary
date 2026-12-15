@@ -4184,17 +4184,27 @@ class Node:
         self, base_url: str, timeout: float = 10.0,
         proxy: str | ProxyConfig | None = None,
         tls_ca: str | Path | None = None,
+        source_label: str | None = None,
     ) -> dict:
         """Pull from one peer node over HTTP, verifying everything.
         Raises if the peer's catalog cannot be fetched at all; works
-        it cannot complete stay pending for a later peer."""
+        it cannot complete stay pending for a later peer.
+
+        ``source_label`` names the peer in holdings sightings and
+        reputation instead of ``base_url``: the punch-transport
+        bridge (punchtransport.py) syncs through an ephemeral
+        loopback address, and sightings must name the punched
+        peer stably or every window would mint a new "source"
+        and inflate copy counts."""
         return self.sync_from_urls(
-            [base_url], timeout=timeout, proxy=proxy, tls_ca=tls_ca)
+            [base_url], timeout=timeout, proxy=proxy, tls_ca=tls_ca,
+            source_labels=[source_label] if source_label else None)
 
     def sync_from_urls(
         self, base_urls: list[str], timeout: float = 10.0,
         proxy: str | ProxyConfig | None = None,
         tls_ca: str | Path | None = None,
+        source_labels: list[str] | None = None,
     ) -> dict:
         """Pull from several peers over HTTP in one round, fetching
         each chunk from whichever peer has it.
@@ -4277,10 +4287,14 @@ class Node:
         claimed: dict[str, list[str]] = {}
         availability_by_base: dict[str, object] = {}
         bases = []
+        label_by_base: dict[str, str] = {}
         first_error = None
         peers_failed = 0
-        for base_url in base_urls:
+        labels = source_labels or [None] * len(base_urls)
+        for base_url, source_label in zip(base_urls, labels):
             base = base_url.rstrip("/")
+            label = source_label or base
+            label_by_base[base] = label
             try:
                 catalog = fetch_json(f"{base}/catalog", MAX_CATALOG_BYTES)
                 if not isinstance(catalog, dict):
@@ -4292,11 +4306,11 @@ class Node:
                 # and a dead proxy must not ruin every peer's name.
                 if proxy is None:
                     self.reputation.record_catalog_failed(
-                        base, int(time.time()))
+                        label, int(time.time()))
                 if first_error is None:
                     first_error = error
                 continue
-            self.reputation.record_catalog_ok(base, int(time.time()))
+            self.reputation.record_catalog_ok(label, int(time.time()))
             bases.append(base)
 
             def parse_list(key, factory, catalog=catalog):
@@ -4331,7 +4345,7 @@ class Node:
                 # work, recorded as such — never counted as a copy
                 # until the peer is seen serving verified chunks.
                 if manifest.validate():
-                    claimed.setdefault(manifest.work_id, []).append(base)
+                    claimed.setdefault(manifest.work_id, []).append(label)
         if not bases:
             # Persist the failures just recorded: backoff must
             # survive the process that observed them.
@@ -4355,7 +4369,8 @@ class Node:
                     # missing chunk records nothing.
                     return None
                 self.reputation.record_chunk(
-                    base, chunk_id_for(data) == cid, int(time.time()))
+                    label_by_base[base], chunk_id_for(data) == cid,
+                    int(time.time()))
                 return data
 
             return chunk_source
@@ -4364,11 +4379,12 @@ class Node:
         # scores); labels follow the same order so holdings
         # sightings still name the shelf that served each chunk.
         ordered_bases = sorted(
-            bases, key=lambda b: -self.reputation.score(b))
+            bases, key=lambda b: -self.reputation.score(
+                label_by_base[b]))
         report = self._ingest(
             records, collections, manifests,
             [make_chunk_source(base) for base in ordered_bases],
-            source_labels=list(ordered_bases),
+            source_labels=[label_by_base[b] for b in ordered_bases],
             claimed_holders=claimed,
             key_statements=statements,
             chunk_availability=[

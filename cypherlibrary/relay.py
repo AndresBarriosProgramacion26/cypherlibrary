@@ -41,8 +41,10 @@ the id means presenting a secret that hashes to it. Identities
 minted before ids were derived move once, on first load, to the id
 their existing secret derives; re-announce the printed address.
 Nothing here is anonymity: the relay knows the shelf's address, and
-peers know the relay's. Hole punching (no carrier at all) is still
-missing; a relay is the reachable friend, not magic.
+peers know the relay's. Hole punching (no carrier at all) exists
+as a first slice (``punch-serve``/``punch-sync``), but it needs
+both operators present at once; a relay is the reachable friend
+for every other hour, not magic.
 """
 
 from __future__ import annotations

@@ -481,6 +481,44 @@ multiline), and a name with no visible character is refused.
   during the window only: it does not make the TCP shelf
   reachable, keeps no mapping alive past the window, and fails
   under endpoint-dependent or carrier-grade NAT.
+- **Integrated hole-punch transport** (`punchtransport.py`, CLI
+  `punch-serve <host:port> [--local-port N] [--seconds S]
+  [--token T]` and `punch-sync` with the same options) carries
+  shelf traffic over the punched UDP path. The serving side
+  punches probes toward the one named peer while answering its
+  GETs for a bounded window (at most 3600 seconds); the syncing
+  side punches toward the peer and syncs through a loopback-only
+  HTTP bridge that lives only for the sync, so `sync_from_url`
+  verification, ingest caps, and resumable fetching are
+  identical to HTTP sync (holdings/reputation name the peer as
+  `punch-udp://<host:port>`, never the ephemeral bridge). Only
+  the relay's five read-only paths are served (`/info`,
+  `/catalog`, `/peers`, `/holders`, `/chunk/<64 hex>`), answered
+  by the same `Node.handle_get`. One GET per request/response:
+  the JSON body (capped at 64 MiB) is fragmented into
+  ~1200-byte datagrams with sequence/total/body-length, a
+  64-fragment window, client ACKs carrying a bitmap, and
+  retransmission of missing fragments on ACK gaps and on a
+  timer, bounded by retransmit rounds, inactivity, and the
+  operator's window; malformed datagrams are ignored and
+  counted. Anti-amplification: a request without a valid
+  challenge cookie receives only a small challenge (never larger
+  than the request) carrying a stateless cookie — HMAC under a
+  per-process secret over source address/port, a 30-second time
+  bucket, request id, and path — and fragments flow only after
+  the client echoes it, proving return-routability; challenges
+  are paced per source. Only the exact resolved peer
+  address/port is served. An agreed token rides as an HMAC
+  proof bound to request id and path; a wrong/absent proof gets
+  silence. New validated requests pass the HTTP serving rate
+  limits (429 body after the cookie proof). Limits: no
+  rendezvous/signaling (both operators run at roughly the same
+  time with each other's reflexive address), no keepalive past
+  the window, endpoint-dependent/carrier-grade NAT may fail
+  (relay is the fallback), one answer at a time with sequential
+  fetching, and the path is neither anonymity nor encryption —
+  catalog and chunks are readable on it, integrity rests on
+  signatures and hashes as over plain HTTP.
 
 ## 7. Search
 
@@ -3723,9 +3761,12 @@ asserts the at-risk flag, not knowledge of the loss itself.
 
 ## 23. What the protocol does not do yet
 
-No integrated hole punching carrying shelf traffic (the
-`punch-probe` UDP path test above only reports whether a path
-opened during its window; UPnP/NAT-PMP/PCP port mapping traverses one
+No rendezvous/signaling for hole punching (integrated
+hole punching carrying shelf traffic is a first slice above:
+`punch-serve`/`punch-sync` need both operators at roughly the
+same time with each other's reflexive address, keep nothing
+alive past the window, and fail under endpoint-dependent or
+carrier-grade NAT; UPnP/NAT-PMP/PCP port mapping traverses one
 NAT; a shelf carrier-grade/double NAT still defeats can serve
 through a relay instead — `relay-serve` run by someone reachable,
 registration token shared with shelf owners it carries,

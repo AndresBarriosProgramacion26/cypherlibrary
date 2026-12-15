@@ -1650,3 +1650,28 @@ independent review itself; v1.0 is complete software).
   with very many unkept pledges no longer prints one warning
   line per pledge on every health page
   (`tests/test_health_pledge_warning_paging.py`).
+
+- **Punch transport amplification (integrated hole punching,
+  first slice, 2026-12-15).** `punch-probe` proved a UDP path
+  could open but carried nothing; serving shelf answers over
+  UDP naively would have been an amplifier: one small spoofed
+  request, one large fragmented catalog aimed at a victim.
+  Fix: `punch-serve` serves only the exact peer named, a
+  wrong/absent agreed-token HMAC proof gets silence, and no
+  fragments flow until the client echoes a stateless challenge
+  cookie (HMAC over source address/port, time bucket, request
+  id, and path under a per-process secret) proving
+  return-routability; the challenge is no larger than the
+  request and paced per source. After the proof only the
+  relay's five read-only paths are answered, under the HTTP
+  serving rate limits, a 64 MiB body cap, a 64-fragment ACK-
+  bitmap window, and bounded retransmission; malformed
+  datagrams are ignored and counted, never crashed on. The
+  reader side syncs through a loopback-only bridge, so
+  verification is the existing HTTP sync's, and holdings name
+  the punched peer stably instead of the ephemeral bridge.
+  Remaining limits: no rendezvous/signaling, no keepalive past
+  the window, symmetric/carrier-grade NAT may fail (relay is
+  the fallback), one answer at a time with sequential fetching,
+  and the path is neither anonymity nor encryption
+  (`tests/test_punchtransport.py`).

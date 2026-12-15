@@ -505,8 +505,9 @@ pledges), a pledge's lines never split across pages.
   to announce.
   Nothing maps a port on its own. Behind carrier-grade NAT or a
   second router it cannot help — the result warns instead of
-  claiming success. There is no integrated hole punching
-  carrying shelf traffic yet, but a shelf
+  claiming success. Integrated hole punching carrying shelf
+  traffic exists as a first slice (`punch-serve`/`punch-sync`,
+  below), but a shelf
   no inbound connection can reach can serve through a relay
   someone reachable runs: the relay operator starts
   `relay-serve` (HTTPS with `--tls-cert/--tls-key` if the path
@@ -582,8 +583,37 @@ pledges), a pledge's lines never split across pages.
   peer. Success proves a UDP path existed during the window
   only: it does not make the TCP shelf reachable, nothing keeps
   the mapping alive afterwards, and it fails under symmetric or
-  carrier-grade NAT. For a reachable shelf today, `map-port`
-  or a relay is still the path. While a mapping
+  carrier-grade NAT. To actually sync over that path, the shelf
+  owner runs `punch-serve` toward the reader's reflexive
+  address while the reader runs `punch-sync` toward the shelf's,
+  at roughly the same time, with the same `--local-port` and
+  `--token` choices as the probe:
+
+  ```bash
+  # shelf side
+  .venv/bin/python -m cypherlibrary.cli --data ./shelf \
+      punch-serve <reader-reflexive-host:port> \
+      --local-port <port reflexive-address reported> \
+      --token <token agreed with the other operator>
+  # reader side, at roughly the same time
+  .venv/bin/python -m cypherlibrary.cli --data ./shelf \
+      punch-sync <shelf-reflexive-host:port> \
+      --local-port <port reflexive-address reported> \
+      --token <token agreed with the other operator>
+  ```
+
+  CypherLibrary (LIV) then serves the same read-only catalog
+  and chunks a relay would carry, fragmented over UDP with
+  retransmission, only to that peer and only after it proves it
+  can receive at its address; the reader verifies everything
+  exactly as an HTTP sync does. There is no rendezvous server,
+  so both sides must be present together; nothing stays alive
+  past the window (`--seconds`, default 300 serving / 120
+  syncing); symmetric or carrier-grade NAT may still fail; the
+  path is not anonymity and the token is not encryption —
+  catalog and chunks are readable on the path. For a shelf
+  peers can dial any time, `map-port` or a relay is still the
+  path. While a mapping
   lasts anyone on the internet can reach the sync port; the lease
   expires on its own (re-run `map-port` to renew), and UPnP,
   NAT-PMP, and PCP are unauthenticated — any LAN device can ask the

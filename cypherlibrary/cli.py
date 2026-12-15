@@ -104,6 +104,11 @@ from .search import SearchFilters
 from .starter import seed_starter
 from .socks import parse_proxy
 from .holepunch import PunchError, run_punch_probe
+from .punchtransport import (
+    PunchTransportError,
+    run_punch_serve,
+    run_punch_sync,
+)
 from .stun import StunError, discover_reflexive_address
 from .tls import (
     TlsConfigError,
@@ -1160,8 +1165,9 @@ def main(argv: list[str] | None = None) -> int:
         "address (from reflexive-address) at roughly the same "
         "time; it sends small probes from a fixed local UDP port "
         "and reports whether the peer's probes arrived. Explicit "
-        "action only, no default peer; a UDP path is not shelf "
-        "reachability (sync is TCP)",
+        "action only, no default peer; a UDP path alone is not "
+        "shelf reachability (punch-serve/punch-sync carry the "
+        "traffic)",
     )
     punch.add_argument(
         "peer",
@@ -1183,6 +1189,65 @@ def main(argv: list[str] | None = None) -> int:
         help="token agreed with the other operator (8-64 "
              "letters/digits/-/_); only probes carrying its hash "
              "count, and the token itself is never sent or printed")
+
+    punch_serve = sub.add_parser(
+        "punch-serve",
+        help="serve this shelf over a punched UDP path to one peer: "
+        "both operators run at roughly the same time toward each "
+        "other's reflexive address (from reflexive-address); this "
+        "side punches probes toward the peer while answering its "
+        "read-only shelf GETs (the same five paths a relay "
+        "carries), for a bounded window. The peer runs punch-sync. "
+        "Explicit action only, no default peer; the UDP path is "
+        "not anonymity and the token is not encryption",
+    )
+    punch_serve.add_argument(
+        "peer",
+        help="peer reflexive host:port, e.g. 203.0.113.9:40000 "
+             "or [2001:db8::1]:40000")
+    punch_serve.add_argument(
+        "--local-port", type=int, default=0,
+        help="local UDP port to serve from (0: OS picks; use the "
+             "port reflexive-address reported so the NAT mapping "
+             "can coincide with the one the peer targets)")
+    punch_serve.add_argument(
+        "--seconds", type=float, default=300.0,
+        help="serving window, at most 3600 seconds (default 300)")
+    punch_serve.add_argument(
+        "--token", default=None,
+        help="token agreed with the other operator (8-64 "
+             "letters/digits/-/_); only requests proving it are "
+             "answered, and the token itself is never sent or "
+             "printed")
+
+    punch_sync = sub.add_parser(
+        "punch-sync",
+        help="sync this shelf from a peer over a punched UDP path: "
+        "the peer runs punch-serve toward your reflexive address "
+        "while you run this toward theirs, at roughly the same "
+        "time; catalog and chunks travel as UDP datagrams and "
+        "are verified exactly as an HTTP sync verifies them. "
+        "Explicit action only, no default peer; endpoint-"
+        "dependent or carrier-grade NAT may still fail, and a "
+        "relay remains the fallback",
+    )
+    punch_sync.add_argument(
+        "peer",
+        help="peer reflexive host:port, e.g. 203.0.113.9:40000 "
+             "or [2001:db8::1]:40000")
+    punch_sync.add_argument(
+        "--local-port", type=int, default=0,
+        help="local UDP port to punch from (0: OS picks; use the "
+             "port reflexive-address reported so the NAT mapping "
+             "can coincide with the one the peer targets)")
+    punch_sync.add_argument(
+        "--seconds", type=float, default=120.0,
+        help="sync window, at most 3600 seconds (default 120)")
+    punch_sync.add_argument(
+        "--token", default=None,
+        help="token agreed with the other operator (8-64 "
+             "letters/digits/-/_); the token itself is never sent "
+             "or printed")
 
     map_cmd = sub.add_parser(
         "map-port",
@@ -3082,11 +3147,11 @@ def main(argv: list[str] | None = None) -> int:
                   f"{result.first_received_after:.1f}s into the "
                   f"window. Honest limits: this proves a UDP path "
                   f"existed between the two reflexive addresses "
-                  f"during the window only — it does not make "
-                  f"the TCP shelf reachable, nothing keeps the "
+                  f"during the window only — nothing keeps the "
                   f"mapping alive past the window (NAT mappings "
-                  f"expire), and no shelf traffic rides this path "
-                  f"yet. For a reachable shelf today, map-port "
+                  f"expire). To sync over such a path, run "
+                  f"punch-serve / punch-sync toward each other; "
+                  f"for a shelf peers can dial any time, map-port "
                   f"or a relay is the path.")
             return 0
         print("No valid probe arrived before the window ended: "
@@ -3100,6 +3165,77 @@ def main(argv: list[str] | None = None) -> int:
               "map-port or a relay remains the reachable-shelf "
               "path.", file=sys.stderr)
         return 1
+
+    if args.command == "punch-serve":
+        def _serve_ready(local_port, peer_address, warnings):
+            print(f"Serving {node.name} over punched UDP from local "
+                  f"port {local_port} to peer {peer_address} for up "
+                  f"to {args.seconds:g}s: the other operator must "
+                  "run punch-sync toward your reflexive address at "
+                  "roughly the same time. Only that peer is served, "
+                  "only the read-only shelf paths, and only after "
+                  "it proves it can receive at its address. "
+                  "Ctrl+C to stop.", flush=True)
+            for warning in warnings:
+                print(f"  warning: {warning}")
+        try:
+            stats = run_punch_serve(
+                node, args.peer, local_port=args.local_port,
+                seconds=args.seconds, token=args.token,
+                on_ready=_serve_ready)
+        except KeyboardInterrupt:
+            print("Punch-serve stopped.")
+            return 0
+        except (PunchError, PunchTransportError) as error:
+            print(f"Punch-serve not run: {error}", file=sys.stderr)
+            return 1
+        print(f"Punch-serve window ended: sent {stats.probes_sent} "
+              f"probe(s), received {stats.probes_received} from the "
+              f"peer, answered {stats.requests_served} request(s) "
+              f"({stats.responses_completed} completed, "
+              f"{stats.fragments_sent} fragment(s), "
+              f"{stats.fragments_retransmitted} retransmitted), "
+              f"refused {stats.refused_path} non-shelf path(s), "
+              f"rate-limited {stats.rate_limited}, ignored "
+              f"{stats.ignored_wrong_source} wrong-source, "
+              f"{stats.ignored_token_mismatch} token-mismatch, and "
+              f"{stats.ignored_malformed} malformed datagram(s). "
+              "Nothing keeps the NAT mapping alive past the "
+              "window; run punch-serve again for another sync, or "
+              "serve through a relay for an address peers can "
+              "dial any time.")
+        return 0
+
+    if args.command == "punch-sync":
+        def _sync_ready(local_port, peer_address, warnings):
+            print(f"Punching from local UDP port {local_port} "
+                  f"toward {peer_address} and syncing over UDP "
+                  f"for up to {args.seconds:g}s: the other "
+                  "operator must run punch-serve toward your "
+                  "reflexive address at roughly the same time. "
+                  "Catalog and chunks are verified exactly as an "
+                  "HTTP sync verifies them; the path itself is "
+                  "not anonymity and the token is not encryption.",
+                  flush=True)
+            for warning in warnings:
+                print(f"  warning: {warning}")
+        try:
+            report = run_punch_sync(
+                node, args.peer, local_port=args.local_port,
+                seconds=args.seconds, token=args.token,
+                on_ready=_sync_ready)
+        except KeyboardInterrupt:
+            print("Punch-sync stopped; works it could not complete "
+                  "stay pending and resume on a later sync.")
+            return 1
+        except (PunchError, PunchTransportError, IntegrityError,
+                OSError) as error:
+            print(f"Punch-sync did not complete: {error}",
+                  file=sys.stderr)
+            return 1
+        print(f"Sync from punched peer {args.peer}: {report}")
+        _print_deferred_hint(report)
+        return 0
 
     if args.command in ("map-port", "unmap-port"):
         if args.timeout <= 0:

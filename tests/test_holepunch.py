@@ -287,7 +287,7 @@ def test_cli_punch_probe_open(tmp_path, capsys, monkeypatch):
                      "--seconds", "20", "--token", TOKEN]) == 0
     out = capsys.readouterr().out
     assert "UDP path open" in out
-    assert "does not make the TCP shelf reachable" in out
+    assert "punch-serve / punch-sync" in out
     assert TOKEN not in out
     assert seen == {"peer": "203.0.113.9:40000",
                     "local_port": 41000, "seconds": 20.0,

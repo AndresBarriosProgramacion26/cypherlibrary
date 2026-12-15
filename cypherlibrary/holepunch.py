@@ -58,15 +58,18 @@ Posture, matching the rest of the traversal code:
 
 Honest limits: a successful probe proves a UDP path existed
 between the two reflexive addresses during the window — nothing
-more. It does **not** make the TCP shelf reachable (sync is
-TCP/HTTP; no shelf traffic rides this path yet), it keeps
+more. It does **not** by itself make the shelf reachable
+(``punch-serve``/``punch-sync`` in ``punchtransport.py`` are
+what carry shelf traffic over such a path), it keeps
 nothing alive past the window (NAT mappings expire, often in
 tens of seconds), and it fails outright where either NAT is
 endpoint-dependent (symmetric) or carrier-grade, where the
 reflexive address toward a STUN server is not the address a
 peer would see. Both sides must run it at roughly the same
 time; there is no relay fallback here (``relay-serve`` is that
-path) and no keepalive. For the mapping to have its best chance
+path) and no keepalive. The probe's peer-spec parsing, token
+validation, resolution, and warnings are shared with the punch
+transport via :func:`resolve_peer`. For the mapping to have its best chance
 of matching the one ``reflexive-address`` reported, bind
 ``--local-port`` to the port that report named: many NATs
 preserve the port number, so the peer's target and this
@@ -275,6 +278,29 @@ def _peer_warnings(sockaddr, token: str | None) -> tuple[str, ...]:
     return tuple(warnings)
 
 
+def resolve_peer(peer: str, token: str | None = None, resolver=None):
+    """Resolve a typed peer once, with the probe's refusals.
+
+    Returns ``(family, sockaddr, warnings)``. Shared by every
+    punch command so they refuse and warn identically: a
+    multicast/unspecified/broadcast peer names no single peer,
+    a private/loopback peer warns it proves only the LAN path,
+    and a carrier-grade peer warns to expect a timeout.
+    """
+    host, port = parse_peer_spec(peer)
+    token = validate_token(token)
+    family, sockaddr = _resolve_one(
+        host, port, resolver or _default_resolver)
+    ip = ipaddress.ip_address(sockaddr[0])
+    if ip.is_multicast or ip.is_unspecified \
+            or str(ip) == "255.255.255.255":
+        raise PunchError(
+            f"peer {peer} resolves to {ip}, which names no "
+            "single peer to punch toward (multicast/unspecified/"
+            "broadcast refused)")
+    return family, sockaddr, _peer_warnings(sockaddr, token)
+
+
 def run_punch_probe(
     peer: str,
     local_port: int = 0,
@@ -294,7 +320,6 @@ def run_punch_probe(
     result (``path_open`` false), not an error. ``sock_factory``/
     ``resolver`` are test seams, as in ``stun.py``/``portmap.py``.
     """
-    host, port = parse_peer_spec(peer)
     token = validate_token(token)
     if not isinstance(local_port, int) \
             or isinstance(local_port, bool) \
@@ -308,16 +333,7 @@ def run_punch_probe(
         raise PunchError(
             f"interval must be {MIN_INTERVAL:g}-{MAX_INTERVAL:g} "
             "seconds")
-    family, sockaddr = _resolve_one(
-        host, port, resolver or _default_resolver)
-    ip = ipaddress.ip_address(sockaddr[0])
-    if ip.is_multicast or ip.is_unspecified \
-            or str(ip) == "255.255.255.255":
-        raise PunchError(
-            f"peer {peer} resolves to {ip}, which names no "
-            "single peer to punch toward (multicast/unspecified/"
-            "broadcast refused)")
-    warnings = _peer_warnings(sockaddr, token)
+    family, sockaddr, warnings = resolve_peer(peer, token, resolver)
     probe = build_probe(token, 0)
     sock = (sock_factory(family) if sock_factory is not None
             else socket.socket(family, socket.SOCK_DGRAM))
