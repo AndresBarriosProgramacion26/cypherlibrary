@@ -2550,6 +2550,22 @@ says plainly which is which.
   reader's reduced-motion preference stays the browser's
   and the user's setting, not modeled or overridden, and
   printing resets it), and
+  ``overscroll-behavior`` declarations (with the
+  ``overscroll-behavior-x``/``overscroll-behavior-y``
+  longhands) reduced to the canonical keyword or pair,
+  each axis ``auto``, ``contain``, or ``none`` (no
+  ``url()``, ``var()``, or ``calc()``; the reader
+  re-validates the keywords with the shared normalizer
+  before emitting them, so a book cannot make the reader
+  fetch an overscroll definition or smuggle a declaration
+  through an overscroll-behaviour token; a container's
+  overscroll behaviour stamps each block inside it with
+  the nearest stated overscroll behaviour winning whole,
+  and ``smooth``, more than two keywords in the shorthand,
+  more than one in a longhand, and any other value state
+  nothing and fetch nothing; the containment only shows
+  where the block is a scroll container, and printing
+  resets it), and
   ``display`` declarations reduced to hidden or shown (only
   ``none`` and the common one-word values are read, so a
   book cannot smuggle layout through it; hidden subtrees are

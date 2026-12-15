@@ -3408,8 +3408,41 @@ and a reader's reduced-motion preference is the
 browser's and the user's setting, not modeled or
 overridden; the reader re-validates the canonical
 keyword before emitting it, and the print stylesheet's
-reset still wins over the emitted declaration), and
-hidden content (a
+reset still wins over the emitted declaration), a stated
+overscroll behaviour (``overscroll-behavior`` and its
+``overscroll-behavior-x``/``overscroll-behavior-y``
+longhands, read inline and from stylesheets as one
+property family under the same cascade as the isolation,
+each axis on its own, reduced to the canonical keyword
+or pair — each axis ``auto``, ``contain``, or ``none``,
+an all-``auto`` value riding as the reset it is); in a
+browser the properties do not inherit and apply to inline
+elements and images too, but this reader carries them at
+block level as it carries the isolation, so a container's
+overscroll behaviour is stamped on each text block inside
+it, the nearest stated overscroll behaviour winning whole
+over a container's, a stated all-``auto`` value,
+``initial``, or ``unset`` resetting it away while winning
+its cascade, a longhand reset winning its axis beside the
+other axis's keyword, and ``inherit`` taking the enclosing
+container's stamped overscroll behaviour, a longhand
+``inherit`` only its axis of it, neither undoing a
+contained container, and an overscroll behaviour stated on
+an inline element or an image alone not read; ``smooth``
+is not a value of this property, so it states nothing and
+takes no part in the cascade, and ``url()``, ``var()``,
+``calc()``, more than two keywords in the shorthand, more
+than one in a longhand, any other value, and an
+overscroll behaviour stated on the html/body page frame,
+an inline element, an image, a table, or a table cell
+state nothing either; the containment only shows where
+the block is a scroll container — a stated ``overflow:
+scroll`` or ``auto`` whose contents exceed the box the
+reader gives it — so an overscroll behaviour on a plain
+block changes nothing visible; the reader re-validates
+the canonical keywords before emitting them, and the
+print stylesheet's reset still wins over the emitted
+declaration), and hidden content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides
 the element and its whole subtree from the extracted text —

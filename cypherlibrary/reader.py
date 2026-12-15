@@ -105,6 +105,7 @@ from .epub_text import (
     normalize_isolation,
     normalize_overflow,
     normalize_scroll_behavior,
+    normalize_overscroll_behavior,
     normalize_outline,
     normalize_outline_offset,
     normalize_list_style_position,
@@ -279,7 +280,8 @@ mix-blend-mode:normal!important;
 background-blend-mode:normal!important;
 isolation:auto!important;
 overflow:visible!important;
-scroll-behavior:auto!important}
+scroll-behavior:auto!important;
+overscroll-behavior:auto!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -3511,6 +3513,37 @@ def _scroll_behavior_declarations(block: object) -> list:
     return []
 
 
+def _overscroll_behavior_declarations(
+        block: object) -> list:
+    """The block's stated overscroll behaviour as
+    one fixed style declaration: a scrolling
+    panel keeps its scroll to itself at its edge
+    instead of chaining the gesture to the page
+    around it, as the book asked. Extraction
+    already reduces the overscroll behaviour to
+    the canonical keyword or pair (the nearest
+    container's overscroll behaviour already
+    stamped on the blocks inside it); this
+    re-checks it with the shared normalizer so
+    the declaration is uninjectable by
+    construction, whatever a hand-built block
+    carries, and a stated auto/reset rides as
+    nothing, leaving the words plain. The
+    containment only shows where the block is a
+    scroll container — a stated ``overflow:
+    scroll`` or ``auto`` whose contents exceed
+    its box — so a plain block changes nothing
+    visible. The print stylesheet's
+    ``overscroll-behavior:auto!important`` still
+    wins over this declaration, so paper stays
+    still."""
+    stated = normalize_overscroll_behavior(
+        getattr(block, "overscroll_behavior", ""))
+    if stated:
+        return [f"overscroll-behavior:{stated}"]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -3959,6 +3992,8 @@ def _align_attr(block: object) -> str:
         _overflow_declarations(block))
     declarations.extend(
         _scroll_behavior_declarations(block))
+    declarations.extend(
+        _overscroll_behavior_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -5438,6 +5473,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _scroll_behavior_declarations(
+                                block))
+                        declarations.extend(
+                            _overscroll_behavior_declarations(
                                 block))
                         declarations.extend(
                             _outline_declarations(

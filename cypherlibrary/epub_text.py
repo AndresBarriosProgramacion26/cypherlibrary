@@ -6386,6 +6386,80 @@ _OVERFLOW_TAGS = _BOX_SHADOW_TAGS
 # table, or a cell states nothing.
 _SCROLL_BEHAVIOR_TAGS = _BOX_SHADOW_TAGS
 
+# The overscroll behaviour a block may carry,
+# beside its scroll behaviour: a stated CSS
+# ``overscroll-behavior`` (the scrolling panel a
+# book asks to keep its scroll to itself at its
+# edge instead of chaining the gesture to the
+# page around it) and its
+# ``overscroll-behavior-x``/
+# ``overscroll-behavior-y`` longhands, reduced by
+# ``normalize_overscroll_behavior`` to one
+# canonical keyword, or two — the horizontal and
+# vertical keywords — never the book's CSS text.
+# Each keyword is one of ``auto``, ``contain``,
+# or ``none``; a stated ``auto`` alone, or
+# ``auto`` on both axes, is the initial value
+# and chains as usual, so it rides as the reset
+# it is, and two equal keywords ride as the one
+# they name. The shorthand and the longhands are
+# one property family, as in a browser: the
+# shorthand states both axes (one keyword naming
+# both, two naming the horizontal then the
+# vertical), a longhand states its one axis —
+# the other axis keeping its initial ``auto``
+# where nothing states it — and they cascade
+# together in declaration order, inline and
+# stylesheet alike, each axis on its own, so a
+# later longhand overrides the shorthand's axis
+# beside it and a later shorthand overrides both
+# axes a longhand stated. ``smooth`` is not a
+# value of this property in CSS, so a stated
+# ``smooth`` is an invalid declaration and takes
+# no part in the cascade, and ``url()``,
+# ``var()``, ``calc()``, more than two keywords
+# in the shorthand, more than one in a longhand,
+# and any other value likewise state nothing.
+# In a browser ``overscroll-behavior`` does not
+# inherit and applies to inline elements and
+# images too; this reader carries it at block
+# level all the same, as it carries the
+# isolation — a container's overscroll behaviour
+# is stamped on each text block inside it, the
+# nearest stated overscroll behaviour winning
+# whole, a block's own over its container's, and
+# an overscroll behaviour stated on an inline
+# element or an image alone is not read. That
+# keeps one overscroll behaviour per block
+# instead of splitting every run, at the honest
+# cost that an overscroll behaviour stated for
+# one highlighted phrase inside a paragraph, or
+# a reset meant to let one block inside a
+# contained panel chain again, does not ride. A
+# stated all-``auto`` value, ``initial``, or
+# ``unset`` resets the overscroll behaviour
+# away, winning its cascade but stating no
+# overscroll behaviour of its own, and a
+# longhand reset (``auto``, ``initial``, or
+# ``unset`` on one axis) wins its axis the same
+# way beside the other axis's stated keyword;
+# ``inherit`` takes the enclosing container's
+# overscroll behaviour where that is stamped
+# the same way, a longhand ``inherit`` taking
+# only its axis of it; neither undoes a
+# contained container around the block, as with
+# the isolation. The containment only shows
+# where the block is a scroll container — a
+# stated ``overflow: scroll`` or ``auto`` whose
+# contents exceed the box the reader gives it —
+# so an overscroll behaviour on a plain block
+# changes nothing visible; printing resets it,
+# as with the overflow already carried; and an
+# overscroll behaviour on the html/body page
+# frame, an inline element, an image, a scene
+# break, a table, or a cell states nothing.
+_OVERSCROLL_BEHAVIOR_TAGS = _BOX_SHADOW_TAGS
+
 # The only page breaks a block may carry: a stated CSS
 # ``break-before``/``break-after`` (or the legacy
 # ``page-break-before``/``page-break-after`` aliases) of
@@ -12166,6 +12240,173 @@ def _scroll_behavior_value(value: str) -> str:
     return ""
 
 
+# The only overscroll-behaviour keywords a block
+# may carry: the three values the CSS overflow
+# model states for each axis.
+_OVERSCROLL_BEHAVIOR_VALUES = frozenset({
+    "auto", "contain", "none"})
+
+
+def normalize_overscroll_behavior(value: object) -> str:
+    """One stated ``overscroll-behavior`` value
+    (the shorthand's, or the pair its longhands
+    resolve to) reduced to its canonical form —
+    one keyword, or the horizontal and vertical
+    keywords with a single space between them,
+    lowercased, two equal keywords riding as the
+    one they name — or "" when it states nothing
+    this reader honours (an all-``auto`` value,
+    ``initial``, ``unset``, and ``inherit``
+    included: the initial overscroll behaviour
+    is auto on both axes, which chains as usual,
+    and an inherited one is the enclosing
+    container's, stamped there; ``smooth`` is not
+    a value of this property and states nothing
+    either, and more than two keywords state
+    nothing). The reader shares this re-check
+    before emitting a value, so a hand-built
+    block can only ever produce the canonical
+    keywords, however hostile the value it
+    carries."""
+    if not isinstance(value, str):
+        return ""
+    keywords = value.strip().lower().split()
+    if not 1 <= len(keywords) <= 2:
+        return ""
+    if any(keyword not in _OVERSCROLL_BEHAVIOR_VALUES
+           for keyword in keywords):
+        return ""
+    if all(keyword == "auto"
+           for keyword in keywords):
+        return ""
+    if len(keywords) == 2 \
+            and keywords[0] == keywords[1]:
+        return keywords[0]
+    return " ".join(keywords)
+
+
+# The overscroll-behaviour longhands in shorthand
+# order: the horizontal axis, then the vertical.
+_OVERSCROLL_BEHAVIOR_AXES = (
+    "overscroll-behavior-x", "overscroll-behavior-y")
+
+
+def _overscroll_behavior_axis_value(value: str):
+    """One ``overscroll-behavior-x``/
+    ``overscroll-behavior-y`` longhand's value
+    reduced to its canonical keyword, the reset
+    ``auto`` for a stated ``initial`` or
+    ``unset`` (the overscroll-behaviour
+    properties do not inherit, so ``unset``
+    states the same, each winning its axis's
+    cascade while stating no overscroll
+    behaviour on it), or the marker ``inherit``,
+    or None when it states nothing this reader
+    honours — ``smooth`` included, as it is not a
+    value of this property, and more than one
+    keyword likewise — and so takes no part in
+    the cascade at all."""
+    if value == "inherit":
+        return "inherit"
+    if value in ("initial", "unset"):
+        return "auto"
+    if value in _OVERSCROLL_BEHAVIOR_VALUES:
+        return value
+    return None
+
+
+def _overscroll_behavior_shorthand_axes(value: str):
+    """One ``overscroll-behavior`` shorthand value
+    reduced to its (horizontal, vertical)
+    keywords, or None when it states nothing
+    this reader honours: one keyword naming both
+    axes, two naming the horizontal then the
+    vertical, a stated ``initial``/``unset``
+    resetting both axes to ``auto`` and a stated
+    ``inherit`` taking both from the container,
+    each winning its cascade. ``smooth``, more
+    than two keywords, and a global keyword
+    beside another state nothing, as one invalid
+    component invalidates the whole declaration
+    in CSS."""
+    if value == "inherit":
+        return ("inherit", "inherit")
+    if value in ("initial", "unset"):
+        return ("auto", "auto")
+    keywords = value.split()
+    if not 1 <= len(keywords) <= 2 or any(
+            keyword not in _OVERSCROLL_BEHAVIOR_VALUES
+            for keyword in keywords):
+        return None
+    if len(keywords) == 1:
+        return (keywords[0], keywords[0])
+    return (keywords[0], keywords[1])
+
+
+def _overscroll_behavior_declarations(
+        declarations: str) -> list:
+    """The overscroll-behaviour declarations one
+    declaration block states, as [(longhand,
+    value, important)] with at most one entry per
+    axis, in the order their winning declarations
+    were stated — the ``overscroll-behavior``
+    shorthand expanded to the
+    ``overscroll-behavior-x``/
+    ``overscroll-behavior-y`` longhands it states
+    together, read in declaration order beside
+    the longhands, so a later shorthand overrides
+    an earlier longhand on both axes and a later
+    longhand overrides the shorthand's axis
+    beside it, an ``!important`` declaration
+    winning its axis wherever it sits and an
+    unread value stating nothing. Each axis's
+    value is its canonical keyword, the reset
+    ``auto``, or the marker ``inherit``. The same
+    reading serves an inline style and a
+    stylesheet rule's block, so the cascade
+    between shorthand and longhands is the
+    browser's in both."""
+    winners: dict = {}
+
+    def state(prop: str, value: str, important: bool,
+              position: int) -> None:
+        held = winners.get(prop)
+        if held is None or important or not held[1]:
+            winners[prop] = (value, important, position)
+
+    for position, declaration in enumerate(
+            declarations[:8192].split(";")):
+        name, sep, value = declaration.partition(":")
+        if not sep:
+            continue
+        name = name.strip().lower()
+        if name != "overscroll-behavior" \
+                and name not in _OVERSCROLL_BEHAVIOR_AXES:
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        if name == "overscroll-behavior":
+            axes = _overscroll_behavior_shorthand_axes(
+                value)
+            if axes is None:
+                continue
+            for prop, reduced in zip(
+                    _OVERSCROLL_BEHAVIOR_AXES, axes):
+                state(prop, reduced, important, position)
+        else:
+            reduced = _overscroll_behavior_axis_value(
+                value)
+            if reduced is None:
+                continue
+            state(name, reduced, important, position)
+    return [(prop, value, important)
+            for prop, (value, important, _position) in
+            sorted(winners.items(),
+                   key=lambda item: item[1][2])]
+
+
 # The bounds a stated outline is clamped to, so no
 # book can break the reader's layout: a ring never
 # thicker than 0.5em, and never set more than 1em
@@ -16805,6 +17046,179 @@ def _stamp_scroll_behavior(blocks: list,
                 block.ordered_blocks, stated)
 
 
+def _overscroll_behavior_axes(stated: str):
+    """One carried overscroll behaviour — the
+    canonical keyword or pair, or an internal
+    form still naming an ``inherit`` axis
+    (``inherit`` alone for both axes, or
+    ``inherit`` beside the other axis's keyword)
+    — as its (horizontal, vertical) keywords, or
+    None when it states none this reader
+    honours."""
+    keywords = stated.split()
+    if len(keywords) == 1:
+        keywords = keywords * 2
+    if len(keywords) != 2 or any(
+            keyword not in _OVERSCROLL_BEHAVIOR_VALUES
+            and keyword != "inherit"
+            for keyword in keywords):
+        return None
+    return tuple(keywords)
+
+
+def _assemble_overscroll_behavior(axes) -> str:
+    """(Horizontal, vertical) keywords rebuilt as
+    one carried overscroll behaviour: the
+    canonical keyword or pair where both axes are
+    stated keywords (all-``auto`` riding as none,
+    as the reset it is), or the internal form
+    naming an ``inherit`` axis still to take from
+    the enclosing container's stamp."""
+    if "inherit" in axes:
+        if axes == ("inherit", "inherit"):
+            return "inherit"
+        return " ".join(axes)
+    return normalize_overscroll_behavior(
+        " ".join(axes))
+
+
+def _overscroll_behavior(style: str | None,
+                         rules: list | None = None,
+                         tag: str = "",
+                         class_attr: str | None = None,
+                         element_id: str | None = None) -> str:
+    """An element's own stated overscroll
+    behaviour as the canonical keyword or pair,
+    or "" when it states none this reader
+    honours, under the same cascade as the
+    isolation, each axis on its own: the
+    shorthand already expanded to its longhands
+    in declaration order, inline and stylesheet
+    alike, a normal inline style beating normal
+    rules, a stylesheet ``!important`` beating a
+    normal inline style, and an inline
+    ``!important`` beating everything. An axis
+    nothing states keeps its initial ``auto``
+    beside the other axis's stated keyword. A
+    stated all-``auto`` value, ``initial``, or
+    ``unset`` is no overscroll behaviour here —
+    it has already won its cascade over a
+    competing declaration, a longhand reset
+    winning its axis the same way beside the
+    other axis's keyword — and a stated
+    ``inherit`` axis rides in the internal form
+    naming it, to take that axis of the
+    enclosing container's overscroll behaviour by
+    stamping, where the block states none of its
+    own."""
+    inline = {prop: (value, important)
+              for prop, value, important
+              in _overscroll_behavior_declarations(
+                  style or "")}
+    axes = []
+    for prop in _OVERSCROLL_BEHAVIOR_AXES:
+        inline_value, inline_important = inline.get(
+            prop, ("", False))
+        sheet, sheet_important = _sheet_value(
+            rules or [], prop, tag, class_attr,
+            element_id)
+        if inline_value and inline_important:
+            value = inline_value
+        elif sheet and sheet_important:
+            value = sheet
+        else:
+            value = inline_value or sheet
+        axes.append(value)
+    if not any(axes):
+        return ""
+    return _assemble_overscroll_behavior(
+        tuple(axis or "auto" for axis in axes))
+
+
+def _stamp_overscroll_behavior(blocks: list,
+                               stated: str) -> None:
+    """Stamp a container's (or the element's own)
+    overscroll behaviour on each text block it
+    holds that states none of its own — the
+    reader carries the overscroll behaviour at
+    block level, so a container's overscroll
+    behaviour rides the blocks inside it, as its
+    isolation does, and the nearest stated
+    overscroll behaviour wins whole where
+    containers nest. A block still naming an
+    ``inherit`` axis takes that axis of the
+    stamp, the other axis keeping its own stated
+    keyword, and a stamp still naming ``inherit``
+    leaves that axis to the next container out; a
+    resolution landing all-``auto`` rides as the
+    internal ``auto auto`` until the chapter
+    settles it, so no outer container stamps over
+    the nearest one's answer. Scene breaks and
+    table rows carry none, and a section's or
+    figure's inner blocks are stamped through the
+    group, whose own element the reader rebuilds
+    bare."""
+    stated_axes = _overscroll_behavior_axes(stated)
+    if stated_axes is None:
+        return
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            if block.kind in ("hr", "tr"):
+                continue
+            if not block.overscroll_behavior:
+                block.overscroll_behavior = stated
+            elif "inherit" in \
+                    block.overscroll_behavior.split():
+                axes = _overscroll_behavior_axes(
+                    block.overscroll_behavior)
+                if axes is None:
+                    continue
+                resolved = tuple(
+                    stated_axes[index]
+                    if axis == "inherit" else axis
+                    for index, axis in enumerate(axes))
+                block.overscroll_behavior = (
+                    _assemble_overscroll_behavior(
+                        resolved)
+                    or "auto auto")
+        elif isinstance(block, EpubDetails):
+            _stamp_overscroll_behavior(
+                [*block.summary_blocks, *block.blocks],
+                stated)
+        elif isinstance(block, EpubFigure):
+            _stamp_overscroll_behavior(
+                block.ordered_blocks, stated)
+
+
+def _settle_overscroll_behavior(blocks: list) -> None:
+    """Settle each block's carried overscroll
+    behaviour once the chapter is whole: an
+    ``inherit`` axis no container's stamp
+    answered takes the initial ``auto`` (there is
+    no enclosing overscroll behaviour to take),
+    and the internal all-``auto`` form rides as
+    none, so only the canonical keyword or pair
+    — or nothing — ever leaves extraction."""
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            axes = _overscroll_behavior_axes(
+                block.overscroll_behavior)
+            if axes is None:
+                block.overscroll_behavior = ""
+            else:
+                block.overscroll_behavior = (
+                    normalize_overscroll_behavior(
+                        " ".join(
+                            "auto" if axis == "inherit"
+                            else axis for axis in axes)))
+        elif isinstance(block, EpubDetails):
+            _settle_overscroll_behavior(
+                [*block.summary_blocks, *block.blocks])
+        elif isinstance(block, EpubFigure):
+            _settle_overscroll_behavior(
+                block.ordered_blocks)
+
+
 def _outline(style: str | None,
              rules: list | None = None,
              tag: str = "",
@@ -17198,6 +17612,10 @@ class _CssAlignRule:
     (the ``overflow`` shorthand expanded to the
     two longhands it states together),
     ``scroll-behavior``,
+    the ``overscroll-behavior-x``/
+    ``overscroll-behavior-y`` longhands (the
+    ``overscroll-behavior`` shorthand expanded to
+    the two longhands it states together),
     the ``outline-width``/
     ``outline-style``/``outline-color``/
     ``outline-offset`` longhands (the ``outline``
@@ -17696,6 +18114,14 @@ def _parse_css_rules(text: str, order: int) -> list:
         if value:
             stated.append(
                 ("scroll-behavior", value, important))
+        # Overscroll behaviour likewise: the rule
+        # keeps only each axis's canonical keyword
+        # or reset marker, the shorthand already
+        # expanded to the two longhands, all in
+        # declaration order.
+        stated.extend(
+            _overscroll_behavior_declarations(
+                declarations))
         # Outline likewise: the rule keeps only each
         # component's bounded canonical value or reset
         # marker, the shorthand already expanded to
@@ -21441,6 +21867,7 @@ class EpubParagraph(str):
     isolation: str
     overflow: str
     scroll_behavior: str
+    overscroll_behavior: str
     outline: str
     outline_offset: str
     list_kind: str
@@ -21485,6 +21912,7 @@ class EpubParagraph(str):
                 isolation: str = "",
                 overflow: str = "",
                 scroll_behavior: str = "",
+                overscroll_behavior: str = "",
                 outline: str = "",
                 outline_offset: str = ""):
         paragraph = super().__new__(cls, text)
@@ -21800,6 +22228,21 @@ class EpubParagraph(str):
         paragraph.scroll_behavior = (
             normalize_scroll_behavior(
                 scroll_behavior))
+        # Likewise the overscroll behaviour the
+        # book states for this block
+        # (``overscroll-behavior`` and its
+        # ``overscroll-behavior-x``/
+        # ``overscroll-behavior-y`` longhands, its
+        # own or the nearest container's stamped on
+        # it), the canonical keyword or pair only,
+        # so a scrolling panel keeps its scroll to
+        # itself at its edge instead of chaining
+        # the gesture to the reader's page; it
+        # carries no words, so search and the text
+        # cap never see it.
+        paragraph.overscroll_behavior = (
+            normalize_overscroll_behavior(
+                overscroll_behavior))
         # Likewise the outline the book states for
         # this block (``outline`` and its longhands,
         # its own or the nearest container's stamped
@@ -24993,6 +25436,18 @@ def _blocks_from_xml(root: ElementTree.Element,
                     element.get("style"), rules, tag,
                     element.get("class"),
                     element.get("id")))
+        # A stated overscroll behaviour applies
+        # the same way (see
+        # _OVERSCROLL_BEHAVIOR_TAGS), stamped on
+        # each text block the element produced that
+        # states none of its own.
+        if tag in _OVERSCROLL_BEHAVIOR_TAGS \
+                and not _element_hidden(element, rules):
+            _stamp_overscroll_behavior(
+                blocks, _overscroll_behavior(
+                    element.get("style"), rules, tag,
+                    element.get("class"),
+                    element.get("id")))
         # A stated outline applies the same way
         # (see _OUTLINE_TAGS), stamped with its offset
         # on each text block the element produced that
@@ -26512,7 +26967,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -26529,7 +26984,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -26555,7 +27010,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -26758,7 +27213,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -26788,7 +27243,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -26815,7 +27270,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -27571,6 +28026,68 @@ class _TextHTMLParser(HTMLParser):
                 best_depth = depth + 1
                 stated = entry[31]
         return stated
+
+    def _stated_overscroll_behavior(self, tag: str,
+                                    values: dict) -> str:
+        # One element's own stated overscroll
+        # behaviour, or "" for an element whose
+        # stated value is not read (inline, an
+        # image, a table part, a scene break, the
+        # html/body page frame).
+        if tag not in _OVERSCROLL_BEHAVIOR_TAGS:
+            return ""
+        return _overscroll_behavior(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _effective_overscroll_behavior(self) -> str:
+        # The block carries the nearest stated
+        # overscroll behaviour among the open
+        # lists' and open blocks', as in the XML
+        # path — the block's own entry stands
+        # deepest, so it wins where it states one.
+        # A list's depth is the block-stack length
+        # where it opened, so an item's own entry
+        # ties its list and wins, and a container
+        # opened inside the list stands deeper than
+        # it. The aside/nav/header/footer/main
+        # containers this fallback reads as inline
+        # lend no overscroll behaviour here, as they
+        # lend no isolation. The html/body page
+        # frame is not read. A stated ``inherit``
+        # axis takes that axis of the next stated
+        # overscroll behaviour out, as the XML
+        # path's stamping resolves it container by
+        # container.
+        candidates = []
+        for ctx in self._list_stack:
+            if len(ctx) > 33 and ctx[33]:
+                candidates.append(
+                    (ctx[15] + 1, len(candidates),
+                     ctx[33]))
+        for depth, entry in enumerate(self._block_stack):
+            if len(entry) > 32 and entry[32]:
+                candidates.append(
+                    (depth + 1, len(candidates),
+                     entry[32]))
+        if not candidates:
+            return ""
+        candidates.sort(reverse=True)
+        axes = _overscroll_behavior_axes(
+            candidates[0][2])
+        if axes is None:
+            return ""
+        for _depth, _order, stated in candidates[1:]:
+            if "inherit" not in axes:
+                break
+            outer = _overscroll_behavior_axes(stated)
+            if outer is None:
+                continue
+            axes = tuple(
+                outer[index] if axis == "inherit"
+                else axis
+                for index, axis in enumerate(axes))
+        return _assemble_overscroll_behavior(axes)
 
     def _stated_outline(self, tag: str,
                         values: dict) -> tuple:
@@ -28991,7 +29508,9 @@ class _TextHTMLParser(HTMLParser):
                 tag, values),
             self._stated_isolation(tag, values),
             self._stated_overflow(tag, values),
-            self._stated_scroll_behavior(tag, values)))
+            self._stated_scroll_behavior(tag, values),
+            self._stated_overscroll_behavior(
+                tag, values)))
 
     def _flush(self, kind: str | None = None,
                direction: str | None = None,
@@ -29008,7 +29527,7 @@ class _TextHTMLParser(HTMLParser):
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -29112,6 +29631,9 @@ class _TextHTMLParser(HTMLParser):
             _stamp_scroll_behavior(
                 [paragraph],
                 self._effective_scroll_behavior())
+            _stamp_overscroll_behavior(
+                [paragraph],
+                self._effective_overscroll_behavior())
             _stamp_outline(
                 [paragraph],
                 *self._effective_outline())
@@ -30357,7 +30879,9 @@ class _TextHTMLParser(HTMLParser):
                 tag, values),
             self._stated_isolation(tag, values),
             self._stated_overflow(tag, values),
-            self._stated_scroll_behavior(tag, values)))
+            self._stated_scroll_behavior(tag, values),
+            self._stated_overscroll_behavior(
+                tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
                 and not self._tables:
@@ -30457,6 +30981,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_overflow(
                                              tag, values),
                                          self._stated_scroll_behavior(
+                                             tag, values),
+                                         self._stated_overscroll_behavior(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -30540,6 +31066,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_overflow(
                                              tag, values),
                                          self._stated_scroll_behavior(
+                                             tag, values),
+                                         self._stated_overscroll_behavior(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -30593,7 +31121,9 @@ class _TextHTMLParser(HTMLParser):
                 tag, values),
             self._stated_isolation(tag, values),
             self._stated_overflow(tag, values),
-            self._stated_scroll_behavior(tag, values)))
+            self._stated_scroll_behavior(tag, values),
+            self._stated_overscroll_behavior(
+                tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
                      "dl"):
@@ -31008,6 +31538,7 @@ def _chapter_from_bytes(data: bytes, fallback_title: str,
             _drop_title_heading(title, parser.blocks),
             chapter_edge=True)
         _settle_overflow(blocks)
+        _settle_overscroll_behavior(blocks)
         return EpubChapter(
             title=title or fallback_title,
             paragraphs=[b for b in blocks if isinstance(b, str)],
@@ -31037,6 +31568,7 @@ def _chapter_from_bytes(data: bytes, fallback_title: str,
         title,
         _blocks_from_xml(root, rules)), chapter_edge=True)
     _settle_overflow(blocks)
+    _settle_overscroll_behavior(blocks)
     return EpubChapter(
         title=title or fallback_title,
         paragraphs=[b for b in blocks if isinstance(b, str)],

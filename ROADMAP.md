@@ -2633,6 +2633,32 @@ that a work they care about has enough copies. Those are the product.
   reader's reduced-motion preference stays the browser's
   and the user's setting, not modeled or overridden, and
   printing resets it.
+  A stated ``overscroll-behavior`` rides beside it, with
+  its ``overscroll-behavior-x``/``overscroll-behavior-y``
+  longhands: the canonical keyword or pair — each axis
+  ``auto``, ``contain``, or ``none``, the scrolling panel
+  a book asks to keep its scroll to itself at its edge
+  instead of chaining the gesture to the page around it —
+  read inline and from stylesheets as one property family
+  under the same cascade, each axis on its own, a
+  container's overscroll behaviour stamped on each block
+  inside it with the nearest stated overscroll behaviour
+  winning whole — the overscroll behaviour riding at
+  block level as the isolation does — a stated all-``auto``
+  value, ``initial``, or ``unset`` resetting it away, a
+  longhand reset winning its axis beside the other axis's
+  keyword, and ``inherit`` taking the container's, a
+  longhand ``inherit`` only its axis of it; ``smooth`` is
+  not a value of this property, so it states nothing, and
+  ``url()``, ``var()``, ``calc()``, more than two keywords
+  in the shorthand, more than one in a longhand, any other
+  value, and an overscroll behaviour on the page frame, an
+  inline element, an image, a table, or a cell state
+  nothing either; the containment only shows where the
+  block is a scroll container — a stated ``overflow:
+  scroll`` or ``auto`` whose contents exceed its box — so
+  an overscroll behaviour on a plain block changes nothing
+  visible, and printing resets it.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute
