@@ -1770,6 +1770,53 @@ that a work they care about has enough copies. Those are the product.
   may ignore the property, and
   where no autosizing happens, it
   changes nothing shown.
+  A stated CSS ``quotes``
+  (the quotation marks a ``<q>``
+  shows, outer pair first, then
+  the nested pairs — the ``«``
+  ``»`` a Portuguese or French
+  book states, with ``“`` ``”``
+  nested inside, or ``none`` for
+  a book whose quotations carry
+  no marks; only ``none``,
+  ``auto``, or one to four pairs
+  of quoted strings, each one or
+  two characters drawn only from
+  a fixed set of quotation
+  characters, carried in
+  canonical form as the marks
+  joined by ``|``, read; inline
+  or stylesheet class, same
+  cascade; ``auto`` is the
+  initial value and rides as
+  stated, stating it — or
+  ``initial`` — resetting a
+  carried value, as the property
+  inherits, while
+  ``inherit``/``unset`` state
+  nothing and keep the enclosing
+  value; a mark outside the
+  fixed set, an empty or longer
+  string, an odd count or a
+  fifth pair, an unquoted mark,
+  a keyword beside the marks,
+  ``revert``, functional values,
+  escapes, and vendor-prefixed
+  spellings not read, and no
+  shorthand read as resetting it)
+  is shown the same way, as one
+  ``quotes:<value>`` entry on the
+  run and the one fixed
+  ``quotes`` declaration those
+  marks name, rebuilt from the
+  marks alone — the value only
+  governs the marks a ``<q>``
+  shows, marks typed into the
+  text itself are the text and
+  no mark is invented by the
+  reader, so where a passage
+  holds no ``<q>``, it changes
+  nothing shown.
   A
   stated CSS ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same

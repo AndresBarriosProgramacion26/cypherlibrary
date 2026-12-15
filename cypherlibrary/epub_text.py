@@ -912,7 +912,27 @@ class EpubEmphasis:
     ``auto`` again, so a passage
     stated back to ``auto`` inside one
     stated ``none`` keeps its own
-    showing), ``spaced`` for a
+    showing), one
+    ``quotes:<value>`` entry for a
+    stated CSS ``quotes`` (the
+    quotation marks a ``<q>`` shows,
+    outer pair first, then the
+    nested pairs — kept only as
+    ``none`` (no marks), ``auto``
+    (the browser's own marks for the
+    language), or one to four pairs
+    of short marks drawn only from a
+    fixed set of quotation
+    characters, carried in canonical
+    form as the marks joined by
+    ``|``; ``auto`` is the initial
+    value and rides as stated,
+    ``initial`` stating that same
+    ``auto`` again, so a passage
+    stated back to ``auto`` inside
+    one stated with its own marks
+    keeps its own showing),
+    ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
     a stated relative CSS ``font-size`` above the surrounding
@@ -985,9 +1005,10 @@ class EpubEmphasis:
     aspect-ratio setting, the one
     allowlisted image-orientation
     setting, the one allowlisted
-    box-sizing setting, and the one
+    box-sizing setting, the one
     canonical bounded text-size-adjust
-    setting can ride here — the book's
+    setting, and the one allowlisted
+    quotes setting can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
 
@@ -2091,6 +2112,54 @@ def _segment_text(segment) -> str:
 # property, and where no autosizing
 # happens, it changes nothing
 # shown;
+# and a stated CSS ``quotes`` (the
+# quotation marks a ``<q>`` shows —
+# the ``«`` ``»`` a Portuguese or
+# French book states, with
+# ``“`` ``”`` nested inside, or
+# ``none`` for a book whose
+# quotations carry no marks) as
+# one ``quotes:<value>`` entry
+# carrying only ``none``, ``auto``,
+# or the canonical marks — one to
+# four pairs of quoted strings,
+# each one or two characters drawn
+# only from a fixed set of
+# quotation characters, carried as
+# the marks joined by ``|`` so no
+# delimiter of the book's CSS text
+# itself reaches the page (see
+# ``normalize_quotes``). ``auto``
+# is the initial value and rides
+# as stated, a stated ``initial``
+# stating that same ``auto``
+# again, as ``quotes`` inherits,
+# so a passage stated back to
+# ``auto`` inside one stated with
+# its own marks keeps its own
+# showing; ``inherit``/``unset``
+# state nothing and keep the
+# enclosing value, and a mark
+# outside the fixed set, an empty
+# or longer string, an odd count
+# or a fifth pair, an unquoted
+# mark, a keyword beside the
+# marks, ``revert``, functional
+# values (``var()``, ``calc()``,
+# ``url()``), escapes, and
+# vendor-prefixed spellings are
+# not read: an unread value states
+# nothing, so the words beside it
+# still show with the value
+# already carried. No shorthand is
+# read as resetting it. The value
+# only governs the marks a ``<q>``
+# shows — quotation marks typed
+# into the text itself are the
+# text, and no mark is invented
+# by the reader — so where a
+# passage holds no ``<q>``, it
+# changes nothing shown;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -3933,6 +4002,22 @@ def _clean_emphasis(emphasis) -> frozenset:
         cleaned = cleaned | {
             f"{_TEXT_SIZE_ADJUST_PREFIX}"
             f"{text_size_adjust}"}
+    # At most one stated quotes
+    # setting rides a run, as its
+    # canonical ``quotes:<value>``
+    # entry; a hand-built set carrying
+    # several or an unusable setting
+    # keeps only the first usable one,
+    # so nothing else can ride along.
+    # The initial ``auto`` rides as
+    # stated, like every other value.
+    quotes = (
+        _stated_quotes(
+            frozenset(emphasis)))
+    if quotes:
+        cleaned = cleaned | {
+            f"{_QUOTES_PREFIX}"
+            f"{quotes}"}
     return cleaned
 
 
@@ -3996,6 +4081,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   image_orientation: str = "",
                   box_sizing: str = "",
                   text_size_adjust: str = "",
+                  quotes: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -4320,7 +4406,19 @@ def _emphasis_for(tag: str, current: frozenset,
     explicit reset back to the
     browser's own autosizing, as
     ``text-size-adjust`` inherits),
-    and a
+    and a stated CSS ``quotes`` the
+    same way (``none``, ``auto``, or
+    the canonical marks — one to
+    four pairs from the fixed
+    quotation-character set — ask
+    for those marks around a
+    ``<q>`` as stated, replacing any
+    enclosing value; ``auto`` — the
+    initial value, ``initial``
+    stating the same — rides as
+    stated, the explicit reset back
+    to the browser's own marks, as
+    ``quotes`` inherits), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -4520,6 +4618,10 @@ def _emphasis_for(tag: str, current: frozenset,
     canonical bounded percentage
     from 0% to 1000% (``auto`` the
     stated reset, riding as stated),
+    ``quotes`` is "", ``none``,
+    ``auto``, or the canonical marks
+    joined by ``|`` (``auto`` the
+    stated reset, riding as stated),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -4696,6 +4798,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if text_size_adjust:
         result = _with_text_size_adjust(
             result, text_size_adjust)
+    if quotes:
+        result = _with_quotes(
+            result, quotes)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -6821,6 +6926,71 @@ _TEXT_SIZE_ADJUST_PREFIX = "text-size-adjust:"
 _TEXT_SIZE_ADJUST_VALUE = re.compile(
     r"^(\+?(?:\d+(?:\.\d+)?|\.\d+))%$")
 _TEXT_SIZE_ADJUST_MAX = 1000.0
+# The only quotes value a run may
+# carry: the quotation marks a
+# ``<q>`` shows, inline or by
+# class, on a container, a cell, or
+# an inline span, a nested passage
+# stating its own the same way, as
+# ``quotes`` inherits. Only a
+# bounded safe subset is read,
+# reduced to one canonical value:
+# ``none`` (no marks), ``auto``
+# (the browser's own marks for the
+# language), or one to four pairs
+# of quoted strings — the outer
+# pair first, then the nested
+# pairs — each string one or two
+# characters drawn only from the
+# fixed quotation-character set
+# below. The canonical form joins
+# the marks themselves with ``|``
+# (``«|»|“|”``), so neither the
+# book's string delimiters nor any
+# other CSS text reaches the page,
+# and a mark that is itself a
+# straight quote still rides
+# unambiguously; the reader
+# rebuilds the one fixed
+# declaration from the marks.
+# ``auto`` is the initial value and
+# rides as stated, a stated
+# ``initial`` stating that same
+# ``auto`` again, so a passage
+# stated back to ``auto`` inside
+# one stated with its own marks
+# keeps its own showing.
+# ``inherit``/``unset`` state
+# nothing (the enclosing value is
+# kept, as the property inherits),
+# and a mark outside the fixed
+# set, an empty or longer string,
+# an odd count or a fifth pair, an
+# unquoted mark, a keyword beside
+# the marks, ``revert``,
+# functional values (``var()``,
+# ``calc()``, ``url()``), escapes,
+# and vendor-prefixed spellings
+# are not read: an unread value
+# states nothing, so the words
+# beside it still show with the
+# value already carried. No
+# shorthand is read as resetting
+# it. The value only governs the
+# marks a ``<q>`` shows — marks
+# typed into the text itself are
+# the text, and no mark is
+# invented or kept beyond the
+# stated pairs — so where a
+# passage holds no ``<q>``, it
+# changes nothing shown
+# (documented limit).
+_QUOTES_VALUES = {
+    "none", "auto"}
+_QUOTES_PREFIX = "quotes:"
+_QUOTES_CHARS = frozenset(
+    "“”‘’«»„‚‹›「」『』〈〉《》\"\'")
+_QUOTES_MAX_PAIRS = 4
 
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
@@ -8109,6 +8279,160 @@ def _text_size_adjust_value(
     every other unread value, which
     state nothing at all."""
     reduced = normalize_text_size_adjust(value)
+    if reduced:
+        return reduced
+    if isinstance(value, str) and (
+            value.strip().lower()
+            in ("inherit", "unset")):
+        return "inherit"
+    return ""
+
+
+def _parse_quotes(value: object) -> str:
+    """One stated ``quotes``
+    declaration value, as the book
+    wrote it, reduced to the
+    canonical form a run carries —
+    ``none``, ``auto`` (the initial
+    value, which a stated
+    ``initial`` also states), or the
+    marks joined by ``|`` — or ""
+    when it states nothing this
+    reader honours. Only one to
+    four pairs of quoted strings
+    are read, each string one or
+    two characters drawn only from
+    the fixed quotation-character
+    set, whitespace-separated; a
+    mark outside the set, an empty
+    or longer string, an odd count
+    or a fifth pair, an unquoted
+    mark, a keyword beside the
+    marks, and an escape anywhere
+    state nothing. The canonical
+    ``|`` form itself is not a
+    stated value: a book stating it
+    unquoted states nothing here —
+    it is only the entry form
+    ``normalize_quotes`` re-checks.
+    """
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    lowered = text.lower()
+    if lowered == "initial":
+        return "auto"
+    if lowered in _QUOTES_VALUES:
+        return lowered
+    if "\\" in text:
+        return ""
+    marks = []
+    index = 0
+    while index < len(text):
+        while index < len(text) and (
+                text[index] in " \t\n\r\f"):
+            index += 1
+        if index >= len(text):
+            break
+        delimiter = text[index]
+        if delimiter not in ("'", '"'):
+            return ""
+        closing = text.find(
+            delimiter, index + 1)
+        if closing < 0:
+            return ""
+        mark = text[index + 1:closing]
+        if not 1 <= len(mark) <= 2 or any(
+                char not in _QUOTES_CHARS
+                for char in mark):
+            return ""
+        marks.append(mark)
+        index = closing + 1
+        if index < len(text) and (
+                text[index]
+                not in " \t\n\r\f"):
+            return ""
+    if not marks or len(marks) % 2 or (
+            len(marks)
+            > 2 * _QUOTES_MAX_PAIRS):
+        return ""
+    return "|".join(marks)
+
+
+def normalize_quotes(value: object) -> str:
+    """One canonical quotes value —
+    the form a run's
+    ``quotes:<value>`` entry carries
+    after the prefix — reduced to
+    itself: ``none``, ``auto`` (the
+    initial value, which a stated
+    ``initial`` also states), or one
+    to four pairs of marks joined
+    by ``|``, each mark one or two
+    characters from the fixed
+    quotation-character set — or ""
+    when it is not that form (a
+    mark outside the set, an empty
+    or longer mark, an odd count or
+    a fifth pair, the book's quoted
+    CSS text, and ``inherit``/
+    ``unset`` included). The reader
+    shares this re-check before
+    emitting a value, so a
+    hand-built run can only ever
+    produce the one fixed
+    declaration the canonical marks
+    name."""
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    lowered = text.lower()
+    if lowered == "initial":
+        return "auto"
+    if lowered in _QUOTES_VALUES:
+        return lowered
+    marks = text.split("|")
+    if len(marks) % 2 or not (
+            2 <= len(marks)
+            <= 2 * _QUOTES_MAX_PAIRS):
+        return ""
+    if any(not 1 <= len(mark) <= 2 or any(
+            char not in _QUOTES_CHARS
+            for char in mark)
+            for mark in marks):
+        return ""
+    return "|".join(marks)
+
+
+def _quotes_value(value: object) -> str:
+    """One stated ``quotes``
+    declaration reduced for the
+    cascade: ``_parse_quotes`` for a
+    stated value (``initial``
+    stating ``auto`` again, so a
+    passage stated back to it
+    inside a container stated with
+    its own marks keeps its own
+    showing), the marker
+    ``inherit`` for a stated
+    ``inherit``/``unset`` — the
+    property inherits, so both keep
+    the enclosing value, and the
+    marker lets that stated choice
+    win the cascade over a competing
+    declaration it beats while still
+    stating no value of its own —
+    or "" for ``revert``, a mark
+    outside the fixed set, an empty
+    or longer string, an odd count
+    or a fifth pair, an unquoted
+    mark, functional values
+    (``var()``, ``calc()``,
+    ``url()``), escapes,
+    vendor-prefixed spellings, and
+    every other unread value, which
+    state nothing at all."""
+    reduced = _parse_quotes(value)
     if reduced:
         return reduced
     if isinstance(value, str) and (
@@ -10331,6 +10655,60 @@ def _with_text_size_adjust(
         f"{_TEXT_SIZE_ADJUST_PREFIX}{reduced}"}
 
 
+def _stated_quotes(
+        emphasis: frozenset) -> str:
+    """The quotes value an emphasis
+    set carries, or "". Extraction
+    states at most one; a hand-built
+    set carrying several or an
+    unusable value keeps only the
+    first usable one in sorted
+    order, re-checked here so only
+    the canonical marks, ``none``,
+    or ``auto`` can ride. The
+    initial ``auto`` rides as
+    stated, like every other
+    value."""
+    values = sorted(
+        value for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(
+            _QUOTES_PREFIX)
+        for value in [
+            normalize_quotes(
+                entry[len(
+                    _QUOTES_PREFIX):])]
+        if value)
+    return values[0] if values else ""
+
+
+def _with_quotes(
+        emphasis: frozenset, value: str) -> frozenset:
+    """``emphasis`` with its quotes
+    value replaced by a stated one
+    ("" keeps the enclosing value,
+    until a nested element states
+    its own — ``auto``, the initial
+    value a stated ``initial`` also
+    states, ``none``, and each
+    canonical set of marks riding
+    as stated, so a passage stated
+    back to ``auto`` inside a
+    container stated with its own
+    marks keeps its own
+    showing)."""
+    reduced = normalize_quotes(value)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _QUOTES_PREFIX)))
+    return result | {
+        f"{_QUOTES_PREFIX}{reduced}"}
+
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -11081,7 +11459,7 @@ class _CssAlignRule:
     ``image-rendering``, ``object-fit``,
     ``object-position``, ``aspect-ratio``,
     ``image-orientation``, ``box-sizing``,
-    ``text-size-adjust``,
+    ``text-size-adjust``, ``quotes``,
     ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -11273,7 +11651,7 @@ def _parse_css_rules(text: str, order: int) -> list:
         # object-position, aspect-ratio,
         # image-orientation,
         # box-sizing, text-size-adjust,
-        # and direction
+        # quotes, and direction
         # longhands
         # likewise:
         # their values are not single
@@ -11347,6 +11725,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                  normalize_box_sizing),
                 ("text-size-adjust",
                  _text_size_adjust_value),
+                ("quotes",
+                 _quotes_value),
                 ("direction",
                  _direction_value)):
             value, important = _decoration_declaration(
@@ -13522,6 +13902,44 @@ def _text_size_adjust(
     stated = _cascaded_decoration(
         style, "text-size-adjust",
         _text_size_adjust_value, rules, tag,
+        class_attr, element_id)
+    if stated == "inherit":
+        # A stated ``inherit``/``unset``
+        # keeps the enclosing value (the
+        # property inherits), so it
+        # states no value of its own
+        # here.
+        return ""
+    return stated
+
+
+def _quotes(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``quotes``, reduced to
+    ``none``, ``auto``, the
+    canonical marks joined by
+    ``|``, or "" when it states
+    none this reader honours, under
+    the same cascade as alignment.
+    ``auto`` (and ``initial``, the
+    same value) is stated, not
+    absent: it is the explicit
+    reset, replacing a value an
+    enclosing element stated, as
+    ``quotes`` inherits;
+    ``inherit``/``unset`` state no
+    value of their own, so the
+    enclosing value is kept, and
+    that stated choice still wins
+    the cascade over a competing
+    declaration it beats."""
+    stated = _cascaded_decoration(
+        style, "quotes",
+        _quotes_value, rules, tag,
         class_attr, element_id)
     if stated == "inherit":
         # A stated ``inherit``/``unset``
@@ -16698,6 +17116,9 @@ def _inline_flow(
         text_size_adjust=_text_size_adjust(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        quotes=_quotes(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -16989,6 +17410,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             text_size_adjust=_text_size_adjust(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            quotes=_quotes(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -17269,6 +17693,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_size_adjust(
         emphasis, _text_size_adjust(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_quotes(
+        emphasis, _quotes(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -17615,6 +18043,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_text_size_adjust(
             current, _text_size_adjust(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_quotes(
+            current, _quotes(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -18224,6 +18656,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             text_size_adjust=_text_size_adjust(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            quotes=_quotes(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -20284,6 +20719,9 @@ class _TextHTMLParser(HTMLParser):
                     "textsizeadjust-"):
                 result = _with_text_size_adjust(
                     result, kind[15:])
+            elif kind.startswith("quotes-"):
+                result = _with_quotes(
+                    result, kind[7:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -20657,6 +21095,12 @@ class _TextHTMLParser(HTMLParser):
                 (tag,
                  "textsizeadjust-"
                  f"{text_size_adjust}"))
+        quotes = _quotes(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if quotes:
+            self._emphasis_stack.append(
+                (tag, f"quotes-{quotes}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

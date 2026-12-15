@@ -2249,6 +2249,61 @@ browser, which may ignore the
 property, and where no
 autosizing happens, it changes
 nothing shown),
+and a stated CSS
+``quotes``
+(inline or stylesheet class under
+the same cascade; the quotation
+marks a ``<q>`` shows, outer pair
+first, then the nested pairs —
+the ``«`` ``»`` a Portuguese or
+French book states, with ``“``
+``”`` nested inside, or ``none``
+for a book whose quotations carry
+no marks — only ``none``,
+``auto``, or one to four pairs of
+quoted strings, each one or two
+characters drawn only from a
+fixed set of quotation
+characters, read — carried as
+``quotes:<value>`` on the run,
+links, table cells, and list
+items included, the marks in
+canonical form joined by ``|``,
+shown as the one fixed
+``quotes`` declaration those
+marks name, rebuilt from the
+marks alone, no CSS text from the
+book kept; carried from a
+container around the prose until
+a nested element states its own
+and restored after it, a stated
+``auto`` — the initial value, a
+stated ``initial`` stating the
+same — riding as stated as the
+explicit reset, while
+``inherit``/``unset`` state
+nothing and keep the enclosing
+value, as the property inherits;
+a mark outside the fixed set, an
+empty or longer string, an odd
+count or a fifth pair, an
+unquoted mark, a keyword beside
+the marks, ``revert``,
+functional values, escapes, and
+vendor-prefixed spellings are
+not read — an unread value
+states nothing while the words
+beside it still show with the
+value already carried, and no
+shorthand is read as resetting
+it; the value only governs the
+marks a ``<q>`` shows — marks
+typed into the text itself are
+the text, and no mark is
+invented by the reader — so
+where a passage holds no
+``<q>``, it changes nothing
+shown),
 and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over

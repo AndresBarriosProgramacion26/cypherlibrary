@@ -747,6 +747,7 @@ says plainly which is which.
   ``image-orientation``/
   ``box-sizing``/
   ``text-size-adjust``/
+  ``quotes``/
   ``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
@@ -829,6 +830,7 @@ says plainly which is which.
   ``image-orientation:<value>``,
   ``box-sizing:<value>``,
   ``text-size-adjust:<value>``,
+  ``quotes:<value>``,
   ``lang:<tag>``}
   parsed
   out of
@@ -1876,6 +1878,51 @@ says plainly which is which.
   property, and where no
   autosizing happens, it changes
   nothing shown),
+  and ``quotes`` declarations
+  reduced to ``none``, ``auto``,
+  or one to four pairs of marks,
+  each one or two characters from
+  a fixed set of quotation
+  characters, carried in
+  canonical form as the marks
+  joined by ``|`` — the quotation
+  marks a ``<q>`` shows, outer
+  pair first, then the nested
+  pairs (``auto`` — the initial
+  value, a stated ``initial``
+  stating the same — riding as
+  stated as the explicit reset
+  over a carried value, as the
+  property inherits,
+  ``inherit``/``unset`` stating
+  nothing and keeping the
+  enclosing value; a mark outside
+  the fixed set, an empty or
+  longer string, an odd count or
+  a fifth pair, an unquoted mark,
+  a keyword beside the marks,
+  ``revert``, functional values,
+  escapes, and vendor-prefixed
+  spellings not read, an unread
+  value stating nothing while the
+  words beside it still show, and
+  no shorthand read as resetting
+  it; the reader re-validates it
+  and emits only the one fixed
+  ``quotes`` declaration the
+  canonical marks name, rebuilt
+  from the marks alone, so a
+  forged marker value — the
+  book's quoted CSS text
+  included — never reaches the
+  page; the value only governs
+  the marks a ``<q>`` shows —
+  marks typed into the text
+  itself are the text, and no
+  mark is invented by the reader
+  — so where a passage holds no
+  ``<q>``, it changes nothing
+  shown),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and

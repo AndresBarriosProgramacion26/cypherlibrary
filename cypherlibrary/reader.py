@@ -109,6 +109,7 @@ from .epub_text import (
     normalize_image_orientation,
     normalize_box_sizing,
     normalize_text_size_adjust,
+    normalize_quotes,
     normalize_direction,
     normalize_tab_size,
     normalize_text_color,
@@ -398,7 +399,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     allowlisted, and at most
     one ``text-size-adjust:<value>``
     entry whose value re-validates as
-    canonical and bounded;
+    canonical and bounded, and at most
+    one ``quotes:<value>`` entry whose
+    value re-validates as allowlisted;
     this checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -2172,6 +2175,80 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="text-size-adjust: '
             f'{text_size_adjust_settings[0]}">'
+            f'{escaped}</span>')
+    # A stated quotes value is shown
+    # the same way, as the one fixed
+    # ``quotes`` declaration its
+    # canonical marks name, composing
+    # with every other stated setting
+    # as the book stated them — the
+    # span wraps the run and any
+    # ``<q>`` it carries, and
+    # ``quotes`` inherits into that
+    # ``<q>``, whose marks it sets.
+    # Extraction states at most one; a
+    # hand-built run carrying several
+    # gets the first usable one in
+    # sorted order, re-validated here
+    # to ``none``, ``auto``, or one to
+    # four pairs of marks from the
+    # fixed quotation-character set,
+    # joined by ``|`` — a mark outside
+    # the set, an empty or longer
+    # mark, an odd count or a fifth
+    # pair, the book's quoted CSS
+    # text, and a hostile kind are
+    # never emitted, while each
+    # allowlisted value is emitted as
+    # stated, ``auto`` — the initial
+    # value a stated ``initial`` also
+    # states — included, and no CSS
+    # text from the book reaches the
+    # page: the declaration is rebuilt
+    # from the marks alone, each mark
+    # double-quoted (the delimiters
+    # written as ``&quot;`` so they
+    # sit inside the style attribute),
+    # single-quoted when the mark is
+    # itself a straight double quote,
+    # and with that quote escaped
+    # when a two-character mark holds
+    # both straight quotes. It only
+    # governs the marks a ``<q>``
+    # shows — marks typed into the
+    # text itself are the text — so
+    # where a passage holds no
+    # ``<q>``, it changes nothing
+    # shown.
+    quotes_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("quotes:")
+        for setting in [
+            normalize_quotes(
+                entry[len("quotes:"):])]
+        if setting)
+    if quotes_settings:
+        setting = quotes_settings[0]
+        if setting in ("none", "auto"):
+            shown = setting
+        else:
+            shown = " ".join(
+                f"&quot;{mark}&quot;"
+                if '"' not in mark
+                else f"'{mark}'"
+                if "'" not in mark
+                else "&quot;" + mark.replace(
+                    '"', "\\&quot;") + "&quot;"
+                for mark in setting.split("|"))
+        escaped = (
+            '<span style="quotes: '
+            f'{shown}">'
             f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
