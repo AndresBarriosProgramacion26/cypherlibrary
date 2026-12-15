@@ -2681,7 +2681,12 @@ exclusively created 0600 temporary file renamed over
   chunk reference counts the held/pending manifest dicts maintain
   on every mutation, so freeing one work costs that work's chunks,
   not a rescan of every chunk ID on the shelf; a chunk ID repeated
-  inside one manifest counts once.
+  inside one manifest counts once. Finding a curator's material
+  to purge (block, revocation, rotation) likewise answers from
+  curator indexes the record and collection dicts maintain on
+  every mutation, so purging one key costs that key's material
+  however many keys a sync or a shared blocklist carries, and
+  only pending works that purge itself unvouched are dropped.
 - A corrupt policy or declined file fails closed: the node refuses
   to start rather than silently widening back to pin-everything.
   Unknown policy fields are refused for the same reason, as are

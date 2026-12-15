@@ -39,7 +39,11 @@ curator page no longer scans the whole catalog, sync ingest
 that counts chunk references once instead of rescanning every
 chunk on the shelf per work, and pruning (`unpin`, curator purge)
 that answers from maintained chunk reference counts instead of
-rescanning every chunk ID on the shelf to free one work, and EPUB
+rescanning every chunk ID on the shelf to free one work, and a
+curator purge (block/revocation/rotation) that answers from
+maintained curator indexes instead of rescanning the whole
+catalog per key, dropping only pending partials that purge
+itself unvouched, and EPUB
 float/clear/page-break/break-inside/orphans/widows/
 text-align-last/columns/font-stretch/hyphens/
 overflow-wrap/word-break/

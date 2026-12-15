@@ -1014,5 +1014,33 @@ independent review itself; v1.0 is complete software).
   `chunk_ids` in place is not tracked (nothing in the codebase
   does that -- manifests are replaced, not edited), the ingest
   index is still built per sync, and whole-catalog operations
-  (search, health, finding a curator's material to purge) remain
+  (search, health) remain linear in catalog size by design;
+  finding a curator's material to purge is covered by the
+  purge-index entry below.
+
+- **Purging one curator rescanned the whole catalog, per key
+  (purge-index hardening, 2026-12-14).** `_purge_curator_material`
+  -- asked by every block, revocation, and rotation -- scanned
+  every record and collection, rebuilt the vouched-work set from
+  every record, and scanned every pending partial. A sync may
+  carry 10,000 key statements and a shared blocklist 10,000 keys,
+  so one sync was quadratic in catalog size even for keys that
+  had signed nothing here. Reproduced: 200 unknown-curator blocks
+  over 50,000 records took ~5.2 s. It also dropped *every*
+  unvouched pending partial on any purge, so an unrelated
+  revocation deleted other works' resumable state. Fix: the
+  purge answers from the maintained curator indexes (collections
+  gained one, like records, on every mutation route; bundle
+  import writes `node.collections` directly), the statement-cap
+  known-curator check and the fresh-key budget's known set read
+  the same indexes, and only pending works the purge itself may
+  have unvouched are candidates -- a work another record still
+  vouches for, or a pinned work, keeps its partial. Plain dicts
+  swapped in wholesale are scanned, never trusted stale.
+  Differential tests pin the collection index to the naive scan
+  under randomized mutations, with purge semantics and a timing
+  regression (`tests/test_purge_index_hardening.py`). Remaining:
+  mutating a stored record's or collection's `curator` in place
+  is not tracked (nothing does that -- they are replaced, not
+  edited), and whole-catalog operations (search, health) remain
   linear in catalog size by design.

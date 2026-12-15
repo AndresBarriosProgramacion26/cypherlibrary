@@ -653,6 +653,14 @@ class _RecordsByWork(dict):
         group = self._by_curator.get(curator)
         return self._in_catalog_order(group) if group else []
 
+    def ids_for_curator(self, curator):
+        """Record IDs signed by ``curator``, without scanning."""
+        return list(self._by_curator.get(curator, ()))
+
+    def curators(self):
+        """Every curator key with a record here, without scanning."""
+        return set(self._by_curator)
+
     def editions(self, work_id):
         """``Node.editions_of`` from the indexes, in the naive
         scan's exact order: walking the catalog, a record naming
@@ -672,6 +680,95 @@ class _RecordsByWork(dict):
         for _position, records in sorted(events, key=lambda e: e[0]):
             linked.extend(records)
         return linked
+
+
+class _CollectionsByCurator(dict):
+    """The collections dict, keeping a curator index current.
+
+    Purging one curator (block, revocation, rotation) scanned every
+    collection to find that curator's, so each of up to 10,000 key
+    statements in one sync -- or each key in a 10,000-entry shared
+    blocklist -- cost linear time in catalog size even when the key
+    had signed nothing here. The index is maintained on every
+    mutation route the codebase uses -- assignment, deletion,
+    ``pop``, ``popitem``, ``clear``, ``update``, ``setdefault``,
+    ``|=`` -- because bundle import writes ``node.collections``
+    directly. If ``node.collections`` is ever replaced wholesale
+    with a plain dict, the Node falls back to scanning rather than
+    trusting a stale index. Mutating a stored collection's
+    ``curator`` in place is not tracked; collections are replaced,
+    not edited.
+    """
+
+    def __init__(self, *args, **kwargs):
+        self._by_curator: dict[str, dict[str, Collection]] = {}
+        super().__init__()
+        if args or kwargs:
+            self.update(*args, **kwargs)
+
+    def _drop(self, curator, collection_id):
+        group = self._by_curator.get(curator)
+        if group is not None:
+            group.pop(collection_id, None)
+            if not group:
+                del self._by_curator[curator]
+
+    def ids_for_curator(self, curator):
+        """Collection IDs signed by ``curator``, without scanning."""
+        return list(self._by_curator.get(curator, ()))
+
+    def curators(self):
+        """Every curator key with a collection here, no scanning."""
+        return set(self._by_curator)
+
+    def __setitem__(self, collection_id, collection):
+        old = self.get(collection_id)
+        if old is not None:
+            old_curator = getattr(old, "curator", "")
+            if old_curator != getattr(collection, "curator", ""):
+                self._drop(old_curator, collection_id)
+        super().__setitem__(collection_id, collection)
+        curator = getattr(collection, "curator", "")
+        self._by_curator.setdefault(curator, {})[collection_id] = \
+            collection
+
+    def __delitem__(self, collection_id):
+        collection = self[collection_id]
+        super().__delitem__(collection_id)
+        self._drop(getattr(collection, "curator", ""), collection_id)
+
+    def pop(self, collection_id, *default):
+        if collection_id not in self:
+            if default:
+                return default[0]
+            raise KeyError(collection_id)
+        collection = self[collection_id]
+        del self[collection_id]
+        return collection
+
+    def popitem(self):
+        collection_id, collection = super().popitem()
+        self._drop(getattr(collection, "curator", ""), collection_id)
+        return collection_id, collection
+
+    def clear(self):
+        super().clear()
+        self._by_curator.clear()
+
+    def setdefault(self, collection_id, default=None):
+        if collection_id in self:
+            return self[collection_id]
+        self[collection_id] = default
+        return default
+
+    def update(self, *args, **kwargs):
+        for collection_id, collection in dict(
+                *args, **kwargs).items():
+            self[collection_id] = collection
+
+    def __ior__(self, other):
+        self.update(other)
+        return self
 
 
 class _ChunkCountedManifests(dict):
@@ -995,7 +1092,8 @@ class Node:
             max_items_per_curator_per_sync)
         self.max_fetch_bytes_per_sync = max_fetch_bytes_per_sync
         self.records: dict[str, CatalogRecord] = _RecordsByWork()
-        self.collections: dict[str, Collection] = {}
+        self.collections: dict[str, Collection] = \
+            _CollectionsByCurator()
         self.manifests: dict[str, Manifest] = _ChunkCountedManifests()
         # Incomplete works: manifest kept, some chunks held, never
         # pinned or served as held until assembly verifies.
@@ -2109,26 +2207,68 @@ class Node:
                 and created_at <= dated_after
             )
 
+        # Answer from the curator indexes, not a catalog scan: a
+        # sync may carry 10,000 key statements and a shared
+        # blocklist 10,000 keys, and scanning every record and
+        # collection per key made one sync quadratic in catalog
+        # size (200 unknown-curator blocks over 50,000 records
+        # took ~5.2 s) even when the key had signed nothing here.
+        # Plain dicts swapped in wholesale have no index; scan
+        # those rather than trusting a stale one.
+        if isinstance(self.records, _RecordsByWork):
+            record_ids = self.records.ids_for_curator(key)
+        else:
+            record_ids = [
+                record_id for record_id, record in self.records.items()
+                if record.curator == key]
         purged_records = [
-            record_id for record_id, record in self.records.items()
-            if record.curator == key and doomed(record.created_at)
+            record_id for record_id in record_ids
+            if record_id in self.records
+            and doomed(self.records[record_id].created_at)
         ]
+        affected_works = {
+            self.records[record_id].work_id
+            for record_id in purged_records}
         for record_id in purged_records:
             del self.records[record_id]
+        if isinstance(self.collections, _CollectionsByCurator):
+            collection_ids = self.collections.ids_for_curator(key)
+        else:
+            collection_ids = [
+                collection_id
+                for collection_id, collection
+                in self.collections.items()
+                if collection.curator == key]
         purged_collections = [
-            collection_id
-            for collection_id, collection in self.collections.items()
-            if collection.curator == key and doomed(collection.created_at)
+            collection_id for collection_id in collection_ids
+            if collection_id in self.collections
+            and doomed(self.collections[collection_id].created_at)
         ]
         for collection_id in purged_collections:
             del self.collections[collection_id]
-        vouched = {record.work_id for record in self.records.values()}
+        # Only pending works this purge may have unvouched are
+        # candidates: dropping every unvouched pending partial on
+        # any curator's purge let an unrelated revocation delete
+        # another work's resumable state, and cost a pending scan
+        # per key. A work another record still vouches for, or a
+        # pinned work, keeps its pending partial.
         candidate_cids = set()
         dropped_pending = 0
-        for work_id in list(self.pending):
-            if work_id not in vouched and work_id not in self.pinned:
-                candidate_cids.update(self.pending.pop(work_id).chunk_ids)
-                dropped_pending += 1
+        if affected_works:
+            if isinstance(self.records, _RecordsByWork):
+                vouched = {
+                    work_id for work_id in affected_works
+                    if self.records.for_work(work_id)}
+            else:
+                vouched = {record.work_id
+                           for record in self.records.values()}
+            for work_id in affected_works:
+                if work_id in self.pending \
+                        and work_id not in vouched \
+                        and work_id not in self.pinned:
+                    candidate_cids.update(
+                        self.pending.pop(work_id).chunk_ids)
+                    dropped_pending += 1
         freed = self._prune_unreferenced(candidate_cids)
         return {
             "records_purged": len(purged_records),
@@ -2218,13 +2358,25 @@ class Node:
         if not supersedes(statement, held):
             return report
         if held is None and len(self.key_statements) >= MAX_KNOWN_KEY_STATEMENTS:
-            known_here = any(
-                record.curator == statement.curator
-                for record in self.records.values()
-            ) or any(
-                collection.curator == statement.curator
-                for collection in self.collections.values()
-            )
+            # From the curator indexes when present: at the cap,
+            # every further statement asked this, and scanning the
+            # whole catalog per statement made a statement flood
+            # quadratic exactly when the shelf was fullest.
+            if isinstance(self.records, _RecordsByWork):
+                known_here = bool(
+                    self.records.ids_for_curator(statement.curator))
+            else:
+                known_here = any(
+                    record.curator == statement.curator
+                    for record in self.records.values())
+            if not known_here:
+                if isinstance(self.collections, _CollectionsByCurator):
+                    known_here = bool(self.collections.ids_for_curator(
+                        statement.curator))
+                else:
+                    known_here = any(
+                        collection.curator == statement.curator
+                        for collection in self.collections.values())
             if not known_here:
                 return report
         self.key_statements[statement.curator] = statement
@@ -2795,8 +2947,14 @@ class Node:
         successor a stranger). Snapshot at sync start: a key first
         admitted during a sync stays "new" for that whole sync, or
         its first record would make the rest of its flood free."""
-        known = {record.curator for record in self.records.values()}
-        known.update(c.curator for c in self.collections.values())
+        if isinstance(self.records, _RecordsByWork):
+            known = self.records.curators()
+        else:
+            known = {record.curator for record in self.records.values()}
+        if isinstance(self.collections, _CollectionsByCurator):
+            known.update(self.collections.curators())
+        else:
+            known.update(c.curator for c in self.collections.values())
         if self.pin_policy is not None:
             known.update(self.pin_policy.curators)
             targets = list(self.pin_policy.collections)

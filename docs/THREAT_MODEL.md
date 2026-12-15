@@ -116,9 +116,13 @@ says plainly which is which.
   re-serving them. Cleaning up is not priced by shelf size either:
   pruning after a purge or an `unpin` answers from maintained
   chunk reference counts, so a spammer who inflated the shelf
-  cannot make freeing each work rescan every chunk ID on it
-  (finding the curator's material to purge still walks the
-  catalog once). A blocklist can be shared as a signed file
+  cannot make freeing each work rescan every chunk ID on it,
+  and finding the curator's material to purge answers from
+  maintained curator indexes, so the 10,000 key statements one
+  sync may carry (or the 10,000 keys in a shared blocklist) do
+  not each rescan the whole catalog; a purge also drops only
+  pending partials it itself unvouched, so an unrelated
+  revocation cannot delete another work's resumable state. A blocklist can be shared as a signed file
   (`trust export` / `trust import`), but adoption is preview-first
   and explicit (`--apply`), because the signature proves only who
   published the list: a hostile list applied blindly would be a
