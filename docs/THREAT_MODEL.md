@@ -245,9 +245,18 @@ says plainly which is which.
   publishes where a shelf lives — use the separate node key, and do
   not announce if being findable is itself the risk. Directory
   files get the same treatment as bundles (size cap, publisher
-  signature or the whole file is refused, each entry verified and
-  fresh, importing dials nothing), but a publisher whose judgement
-  you import can still fill your peer list with Sybil shelves up to
+  signature or the whole file is refused, each learnable entry
+  verified and fresh, importing dials nothing); entries that
+  cannot be learned regardless of signature — expired, older
+  than the winner for their key, not newer than held, over the
+  known-peer cap — are refused on those cheap facts before any
+  verification, as are over-cap holder/key statements and sync
+  material signed with a revoked key, so padding a directory,
+  bundle, or sync with dead material cannot spend the shelf's
+  time on signatures it would never accept (a revocation about a
+  known curator is never refused by the statement cap). But a
+  publisher whose judgement you import can still fill your peer
+  list with Sybil shelves up to
   the cap, and exporting a directory that includes your own
   announcement links your curator key to your shelf's address —
   which is why export excludes it unless you ask.

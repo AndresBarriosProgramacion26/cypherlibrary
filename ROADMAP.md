@@ -2499,7 +2499,20 @@ that a work they care about has enough copies. Those are the product.
   deferred record's manifest is not kept, and importing the
   same file again admits the next slice. Honest limit: a
   per-import rate limit, not a cumulative cap or a ban.
-  Per-sync fetch-byte
+  Intake verify-budget hardening done (2026-12-15,
+  `tests/test_intake_verify_budget.py`): cheap refusals now
+  precede signature verification on the remaining signed-object
+  intake paths — directory import/`entries()` (expired,
+  older-than-winner, not-newer-than-held, and over-cap entries
+  counted without verifying; a 601-entry padded directory went
+  from 603 verifications to 2, re-import to 1), bundle
+  peer/holder sections (not-newer-than-held refused unverified),
+  announcement/holder/key-statement intake at their storage
+  caps (a revocation about a known curator is never capped),
+  and sync ingest of material signed with a revoked key.
+  Anything still acceptable verifies exactly as before; forged
+  entries in cheap-refusal positions count under that reason,
+  not as rejected. Per-sync fetch-byte
   budget done (2026-12-14): item budgets bounded catalog growth
   but not download size, so newly fetched verified chunk bytes
   are capped per sync too (default 2 GiB, CLI

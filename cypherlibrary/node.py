@@ -1644,14 +1644,17 @@ class Node:
         run here."""
         if self.trust_list.is_blocked(record.curator):
             return False
+        if not self._statement_accepts(record.curator, record.created_at):
+            # Revoked (or rotated-away) key: refused either way, so
+            # refuse before signature verification — a flood signed
+            # with a dead key must not cost a verification each.
+            return False
         if not _preverified:
             if record.validate() and \
                     self.records.get(record.record_id) == record:
                 return False  # exact duplicate: already held, verified
             if not record.verify():
                 return False
-        if not self._statement_accepts(record.curator, record.created_at):
-            return False
         is_new = record.record_id not in self.records
         self.records[record.record_id] = record
         if is_new and save:
@@ -1662,6 +1665,9 @@ class Node:
                        _preverified: bool = False) -> bool:
         if self.trust_list.is_blocked(collection.curator):
             return False
+        if not self._statement_accepts(
+                collection.curator, collection.created_at):
+            return False  # dead key: refused before verification
         if not _preverified:
             if collection.validate() and \
                     self.collections.get(collection.collection_id) \
@@ -1669,8 +1675,6 @@ class Node:
                 return False  # exact duplicate, as in add_record
             if not collection.verify():
                 return False
-        if not self._statement_accepts(collection.curator, collection.created_at):
-            return False
         is_new = collection.collection_id not in self.collections
         self.collections[collection.collection_id] = collection
         if is_new and save:
@@ -2383,9 +2387,12 @@ class Node:
             # gossip re-offers the statements a shelf already holds
             # on every sync.
             return report
-        if not statement.verify():
-            return report
         if held is None and len(self.key_statements) >= MAX_KNOWN_KEY_STATEMENTS:
+            # At the cap, a statement from a curator this shelf holds
+            # nothing from is refused either way, so refuse it before
+            # signature verification; a statement about a known
+            # curator — the revocation that matters — is never
+            # refused or delayed by the cap and still verifies below.
             # From the curator indexes when present: at the cap,
             # every further statement asked this, and scanning the
             # whole catalog per statement made a statement flood
@@ -2407,6 +2414,8 @@ class Node:
                         for collection in self.collections.values())
             if not known_here:
                 return report
+        if not statement.verify():
+            return report
         self.key_statements[statement.curator] = statement
         if statement.kind == KIND_REVOKE:
             purged = self._purge_curator_material(statement.curator)
@@ -2422,13 +2431,18 @@ class Node:
     # -- peer discovery ---------------------------------------------------
     def add_peer_announcement(
         self, announcement: PeerAnnouncement, now: int | None = None,
-        save: bool = True,
+        save: bool = True, _preverified: bool = False,
     ) -> bool:
         """Learn a peer from its signed announcement. Returns True if
         stored. Refused: unverifiable, expired or future-dated, older
         than the announcement already held for that key (replay cannot
         roll a peer back to a stale address), or beyond the known-peer
-        cap (announcements are cheap to mint; storage is not)."""
+        cap (announcements are cheap to mint; storage is not). Every
+        refusal that does not depend on the signature is made before
+        verifying, so a flood of announcements that cannot be stored
+        costs no verifications. ``_preverified`` is for callers that
+        have just verified this announcement themselves (directory
+        import); the other checks still run here."""
         if not isinstance(announcement, PeerAnnouncement):
             return False
         if not announcement.validate() or not announcement.is_fresh(now):
@@ -2439,9 +2453,10 @@ class Node:
             # refuse before signature verification (see
             # add_key_statement).
             return False
-        if not announcement.verify():
-            return False
         if held is None and len(self.peers) >= MAX_KNOWN_PEERS:
+            # Over the cap: refused either way, unverified.
+            return False
+        if not _preverified and not announcement.verify():
             return False
         self.peers[announcement.node_key] = announcement
         if save:
@@ -2455,7 +2470,8 @@ class Node:
         Returns how many announcements were stored."""
         learned = sum(
             1 for entry in directory.entries(now)
-            if self.add_peer_announcement(entry, now=now, save=False)
+            if self.add_peer_announcement(
+                entry, now=now, save=False, _preverified=True)
         )
         if learned:
             self._save()
@@ -2493,13 +2509,15 @@ class Node:
             # Duplicate or stale replay: refused before signature
             # verification (see add_key_statement).
             return False
-        if not statement.verify():
-            return False
         if held is None and len(self.holder_statements) >= MAX_KNOWN_HOLDER_STATEMENTS:
-            # Expired statements must not hold their slots forever.
+            # Expired statements must not hold their slots forever;
+            # if the cap is still full after pruning, the statement
+            # is refused either way, so refuse it unverified.
             self.known_holder_statements(now=now)
             if len(self.holder_statements) >= MAX_KNOWN_HOLDER_STATEMENTS:
                 return False
+        if not statement.verify():
+            return False
         self.holder_statements[statement.node_key] = statement
         if save:
             self._save()
@@ -3158,9 +3176,12 @@ class Node:
             if collection.collection_id in self.collections:
                 continue  # duplicate: no budget, nothing changes
             if self.trust_list.is_blocked(collection.curator) \
-                    or not collection.verify() \
                     or not self._statement_accepts(
-                        collection.curator, collection.created_at):
+                        collection.curator, collection.created_at) \
+                    or not collection.verify():
+                # Blocked and dead-key collections are refused
+                # before verification, as in bundle import: a flood
+                # signed with a revoked key costs no verifications.
                 report["rejected"] += 1
                 continue
             if not admit(collection.curator):
@@ -3187,14 +3208,15 @@ class Node:
             # catalog cost two verifications per record already
             # here. It still counts as wanted below, so a pending
             # work can complete from this sync's chunks.
+            if not self._statement_accepts(record.curator, record.created_at):
+                # Revoked key, or rotated away before this record's
+                # date: refused before verification (as in bundle
+                # import), and never wanted for fetching.
+                report["rejected"] += 1
+                continue
             exact_duplicate = record.validate() and \
                 self.records.get(record.record_id) == record
             if not exact_duplicate and not record.verify():
-                report["rejected"] += 1
-                continue
-            if not self._statement_accepts(record.curator, record.created_at):
-                # Revoked key, or rotated away before this record's
-                # date: refused, and never wanted for fetching.
                 report["rejected"] += 1
                 continue
             if record.record_id not in self.records \

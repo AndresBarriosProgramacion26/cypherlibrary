@@ -292,7 +292,23 @@ multiline), and a name with no visible character is refused.
   parsing, a publisher signature that does not verify refuses the
   whole file, a future-dated directory is refused, forged/expired/
   duplicate entries are counted and skipped, unknown fields are
-  ignored) and dials nothing.
+  ignored) and dials nothing. Cheap refusals precede signature
+  verification, here and on the other signed-object intake paths:
+  an entry that cannot be learned regardless of its signature —
+  expired or future-dated, older than the newest entry for its
+  key, not newer than the announcement already held, or a new key
+  while the known-peer cap is full — is counted under that reason
+  without being verified (so a forged entry in such a position
+  counts expired/duplicate/already-known, not rejected), and per
+  key only the newest learnable entry is verified first, falling
+  through to older entries only if it fails. The same ordering
+  guards bundle peer/holder sections (a not-newer-than-held entry
+  counts rejected unverified), announcement, holder-statement,
+  and key-statement intake at their storage caps (a key statement
+  about a known curator is never refused by the cap), and sync
+  ingest of records/collections signed with a revoked or
+  rotated-away key. Anything that can still be accepted verifies
+  exactly as before.
 - Announcing is a choice and an announcement is public: it says where
   a shelf lives. A node that never announces is not discoverable
   this way. An announced address must actually be reachable.

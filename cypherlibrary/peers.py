@@ -389,18 +389,33 @@ class PeerDirectory:
     def entries(self, now: int | None = None) -> list[PeerAnnouncement]:
         """The announcements in this directory that verify under their
         own keys and are still fresh, newest per node key. A directory
-        whose own signature fails yields nothing at all."""
+        whose own signature fails yields nothing at all.
+
+        Cheap refusals come before signature verification, as on the
+        other signed-object intake paths: an expired or future-dated
+        entry is refused unverified, and per node key only the newest
+        fresh entry is verified first — once it verifies, every older
+        entry for that key is a duplicate whatever its signature says,
+        so a directory padded with stale or forged copies costs one
+        verification per key, not one per entry. A forged newest entry
+        still falls through to the next-newest, exactly as before."""
         if not self.verify():
             return []
-        newest: dict[str, PeerAnnouncement] = {}
+        groups: dict[str, list[PeerAnnouncement]] = {}
         for data in self.announcements:
             announcement = PeerAnnouncement.from_dict(data)
-            if not announcement.verify() or not announcement.is_fresh(now):
+            if not announcement.validate() \
+                    or not announcement.is_fresh(now):
                 continue
-            held = newest.get(announcement.node_key)
-            if held is None or announcement.created_at > held.created_at:
-                newest[announcement.node_key] = announcement
-        return list(newest.values())
+            groups.setdefault(announcement.node_key, []).append(announcement)
+        newest: list[PeerAnnouncement] = []
+        for group in groups.values():
+            group.sort(key=lambda a: a.created_at, reverse=True)
+            for announcement in group:
+                if announcement.verify():
+                    newest.append(announcement)
+                    break
+        return newest
 
     def to_dict(self) -> dict:
         data = asdict(self)
@@ -464,10 +479,21 @@ class DirectoryImportReport:
     directory: PeerDirectory
     entries: int = 0  # announcements listed in the file
     learned: int = 0  # stored (new, or newer than the one held)
-    already_known: int = 0  # valid and fresh, but not newer than held / over cap
-    rejected: int = 0  # signature or structure did not verify
-    expired: int = 0  # verified, but expired or future-dated
-    duplicates: int = 0  # older entry for a node key already listed newer
+    # Not newer than the announcement already held for that key, or
+    # a new key while the known-peer cap is full. Counted without
+    # verifying: such an entry could not be learned whatever its
+    # signature says, so a forged one lands here too, not in
+    # ``rejected``.
+    already_known: int = 0
+    # Structure invalid, or the newest learnable entry for its key
+    # and its signature did not verify.
+    rejected: int = 0
+    # Expired or future-dated, refused before verification: a
+    # forged-and-expired entry counts here, not in ``rejected``.
+    expired: int = 0
+    # Older than the entry that won (or would have won) for its node
+    # key, counted without verifying, forged or not.
+    duplicates: int = 0
 
     def __str__(self) -> str:
         return (
@@ -537,35 +563,80 @@ def import_directory(node, data: bytes, now: int | None = None) -> DirectoryImpo
     valid, fresh entry per node key wins; everything else is counted
     in the report with its reason, so an operator can see whether a
     directory was stale, padded with forgeries, or simply already
-    known. Unknown fields anywhere in the file — including anything
-    claiming to be a key — are ignored, never stored.
+    known. Entries that cannot be learned regardless of signature
+    (expired, older than the winner, not newer than held, new key
+    over the known-peer cap) are counted without being verified, so
+    a forged entry in one of those positions counts under that
+    reason, not as rejected. Unknown fields anywhere in the file —
+    including anything claiming to be a key — are ignored, never
+    stored.
     """
     directory = parse_directory(data, now=now)
     report = DirectoryImportReport(
         directory=directory, entries=len(directory.announcements)
     )
-    newest: dict[str, PeerAnnouncement] = {}
+    # Cheap refusals before signature verification, as on the other
+    # signed-object intake paths. Structure and freshness are judged
+    # first; then, per node key, only entries that could actually be
+    # learned are verified, newest first, until one verifies. An
+    # entry that is expired, older than the winner for its key, not
+    # newer than the announcement already held (replay cannot roll a
+    # peer back), or a new key while the known-peer cap is full
+    # cannot be learned whatever its signature says, so verifying it
+    # would only let a padded directory spend this shelf's time. The
+    # counts say so honestly: such entries are counted expired /
+    # duplicates / already_known without their signatures being
+    # checked, so a forged entry in one of those positions is no
+    # longer counted rejected. Anything learned still verifies.
+    from .node import MAX_KNOWN_PEERS
+
+    held_peers = getattr(node, "peers", None)
+    if not isinstance(held_peers, dict):
+        held_peers = {}
+    slots = max(0, MAX_KNOWN_PEERS - len(held_peers))
+    groups: dict[str, list[PeerAnnouncement]] = {}
     for entry in directory.announcements:
         announcement = PeerAnnouncement.from_dict(entry)
-        if not announcement.verify():
+        if not announcement.validate():
             report.rejected += 1
-            continue
-        if not announcement.is_fresh(now):
+        elif not announcement.is_fresh(now):
             report.expired += 1
-            continue
-        held = newest.get(announcement.node_key)
-        if held is not None:
-            report.duplicates += 1
-            if announcement.created_at <= held.created_at:
-                continue
-        newest[announcement.node_key] = announcement
-    for announcement in newest.values():
-        if node.add_peer_announcement(announcement, now=now, save=False):
-            report.learned += 1
         else:
-            # Valid and fresh, but the node already holds a newer
-            # announcement for that key (replay cannot roll a peer
-            # back) or its known-peer cap is full.
+            groups.setdefault(announcement.node_key, []).append(announcement)
+    for node_key, group in groups.items():
+        group.sort(key=lambda a: a.created_at, reverse=True)
+        held = held_peers.get(node_key)
+        if held is None and slots == 0:
+            report.already_known += 1
+            report.duplicates += len(group) - 1
+            continue
+        held_at = held.created_at if held is not None \
+            and _is_int(held.created_at) else None
+        newer = [a for a in group
+                 if held_at is None or a.created_at > held_at]
+        stale = len(group) - len(newer)
+        chosen = None
+        for index, announcement in enumerate(newer):
+            if announcement.verify():
+                chosen = announcement
+                report.duplicates += len(newer) - index - 1
+                break
+            report.rejected += 1
+        if chosen is None:
+            if stale:
+                # Nothing learnable verified; the newest entry that
+                # is not newer than held counts already_known and
+                # the rest duplicates, unverified (see above).
+                report.already_known += 1
+                report.duplicates += stale - 1
+            continue
+        report.duplicates += stale
+        if node.add_peer_announcement(
+                chosen, now=now, save=False, _preverified=True):
+            report.learned += 1
+            if held is None:
+                slots -= 1
+        else:
             report.already_known += 1
     if report.learned:
         node._save()

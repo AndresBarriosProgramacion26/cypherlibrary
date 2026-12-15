@@ -428,9 +428,15 @@ def import_bundle(
         if held is not None and held == announcement:
             report["duplicates"] += 1
         elif held is not None \
-                and announcement.created_at == held.created_at \
-                and announcement.verify():
-            report["duplicates"] += 1
+                and isinstance(announcement.created_at, int) \
+                and announcement.created_at <= held.created_at:
+            # Not newer than held: it cannot replace the held
+            # announcement whatever its signature says, so it is
+            # refused unverified (an older entry already counted
+            # rejected this way; a same-timestamp entry that is not
+            # the held one now counts rejected too, where a valid
+            # one previously counted duplicates after verifying).
+            report["rejected"] += 1
         elif node.add_peer_announcement(announcement, now=now, save=False):
             report["peers"] += 1
         else:
@@ -454,9 +460,11 @@ def import_bundle(
         if held is not None and held == statement:
             report["duplicates"] += 1
         elif held is not None \
-                and statement.created_at == held.created_at \
-                and statement.verify():
-            report["duplicates"] += 1
+                and isinstance(statement.created_at, int) \
+                and statement.created_at <= held.created_at:
+            # Not newer than held: refused unverified, as with peer
+            # announcements above.
+            report["rejected"] += 1
         elif node.add_holder_statement(statement, now=now, save=False):
             report["holders"] += 1
         else:

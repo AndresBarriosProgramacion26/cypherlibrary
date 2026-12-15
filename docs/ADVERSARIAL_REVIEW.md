@@ -1124,3 +1124,43 @@ independent review itself; v1.0 is complete software).
   collection in the named series at an unclaimed version --
   still costs one verification each, bounded by the described
   size of the package; that verification is the point of verify.
+
+- **Dead material still cost a signature verification each on the
+  remaining intake paths (intake verify-budget hardening,
+  2026-12-15).** The bundle-import and commons rounds made cheap
+  refusals precede verification there, but directory import
+  verified every entry before freshness, duplicate, already-held,
+  and cap checks; bundle peer/holder sections verified
+  same-timestamp entries that could not replace the held one;
+  announcement, holder-statement, and key-statement intake
+  verified before their storage-cap refusal; and sync ingest
+  verified records/collections before the revoked-key check
+  (bundle import already checked it first). Reproduced, counting
+  verifications: a directory listing one good announcement padded
+  with 200 expired forged, 200 future-dated forged, and 200 older
+  forged copies of the good key cost 603 verifications to import
+  and 602 to re-import; 100 same-timestamp forged bundle peers
+  plus 100 holders cost 200; 100 fresh forged announcements,
+  holder statements, or key statements at a full cap cost 100
+  each; 101 records signed with a revoked key cost 101 on sync.
+  Fix: structure, freshness, newest-per-key, not-newer-than-held,
+  cap, and dead-key refusals are all made on the cheap facts
+  first, per key verifying only the newest learnable entry and
+  falling through to older ones only if it fails; `entries()` no
+  longer verifies padding and adding its winners does not
+  re-verify them. The padded directory now costs 2 verifications
+  (publisher and winner), re-import 1; the other floods cost 0.
+  A key statement about a known curator is never refused by the
+  cap, so the revocation that matters is not delayed. Count
+  reclassifications, documented in the report types: a forged
+  entry in a cheap-refusal position counts expired, duplicate,
+  already-known, or (bundle not-newer-than-held) rejected,
+  without its signature being checked, instead of rejected after
+  verifying. Tests count verifications
+  (`tests/test_intake_verify_budget.py`). Remaining: forged
+  material that could still be accepted -- a fresh announcement
+  for a new key under the cap, the newest entry for its key, a
+  record from a live curator -- still costs one verification
+  each, bounded by the section and per-sync caps; that
+  verification is the acceptance check itself. Loading a shelf
+  from disk still verifies its catalog, as before.
