@@ -2576,6 +2576,26 @@ that a work they care about has enough copies. Those are the product.
   shows where descendants blend or stack against each
   other, so an isolation on a plain block changes nothing
   visible, and printing stays ungrouped.
+  A stated ``overflow`` rides beside it: one canonical
+  keyword, or two — the horizontal and vertical keywords,
+  each ``visible``/``hidden``/``clip``/``scroll``/``auto``,
+  two equal keywords riding as the one they name (the
+  clipped note box a book bounds so its contents do not
+  spill, the scrolling panel it lets the reader move
+  through) read inline and from stylesheets under the same
+  cascade, a container's overflow stamped on each block
+  inside it with the nearest stated overflow winning whole
+  — the overflow riding at block level as the isolation
+  does — a stated all-``visible``/``initial``/``unset``
+  resetting it away and ``inherit`` taking the container's;
+  ``none`` is not a value of this property, so it states
+  nothing, and ``url()``, ``var()``, ``calc()``, more than
+  two keywords, any other value, the ``overflow-x``/
+  ``overflow-y`` longhands, and an overflow on the page
+  frame, an inline element, an image, a table, or a cell
+  state nothing either; a stated ``hidden``/``clip`` can
+  hide text visually where the box bounds it, but the words
+  stay in the page and in search, and printing resets it.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

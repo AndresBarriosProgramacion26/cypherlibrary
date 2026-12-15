@@ -103,6 +103,7 @@ from .epub_text import (
     normalize_mix_blend_mode,
     normalize_background_blend_mode,
     normalize_isolation,
+    normalize_overflow,
     normalize_outline,
     normalize_outline_offset,
     normalize_list_style_position,
@@ -275,7 +276,8 @@ box-shadow:none!important;text-shadow:none!important;
 filter:none!important;transform:none!important;
 mix-blend-mode:normal!important;
 background-blend-mode:normal!important;
-isolation:auto!important}
+isolation:auto!important;
+overflow:visible!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -3447,6 +3449,32 @@ def _isolation_declarations(block: object) -> list:
     return []
 
 
+def _overflow_declarations(block: object) -> list:
+    """The block's stated overflow as one fixed
+    style declaration: a clipped note box or a
+    scrolling panel keeps the bounds the book gave
+    it instead of spilling into the reader's plain
+    column. Extraction already reduces the
+    overflow to the canonical keyword or pair (the
+    nearest container's overflow already stamped
+    on the blocks inside it); this re-checks it
+    with the shared normalizer so the declaration
+    is uninjectable by construction, whatever a
+    hand-built block carries, and a stated
+    all-visible/reset rides as nothing, leaving
+    the words plain. A stated ``hidden`` or
+    ``clip`` can hide text visually where the box
+    bounds it, but the words stay in the page and
+    in search, and the print stylesheet's
+    ``overflow:visible!important`` still wins over
+    this declaration, so paper stays unclipped."""
+    stated = normalize_overflow(
+        getattr(block, "overflow", ""))
+    if stated:
+        return [f"overflow:{stated}"]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -3891,6 +3919,8 @@ def _align_attr(block: object) -> str:
         _background_blend_mode_declarations(block))
     declarations.extend(
         _isolation_declarations(block))
+    declarations.extend(
+        _overflow_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -5364,6 +5394,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _isolation_declarations(
+                                block))
+                        declarations.extend(
+                            _overflow_declarations(
                                 block))
                         declarations.extend(
                             _outline_declarations(

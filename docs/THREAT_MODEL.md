@@ -2518,6 +2518,21 @@ says plainly which is which.
   stated isolation winning whole, and ``none`` and any
   other value state nothing and fetch nothing; printing
   resets it), and
+  ``overflow`` declarations reduced to one canonical
+  keyword, or two — the horizontal and vertical keywords
+  (no ``url()``, ``var()``, or ``calc()``; the reader
+  re-validates the keywords with the shared normalizer
+  before emitting them, so a book cannot make the reader
+  fetch an overflow definition or smuggle a declaration
+  through an overflow token; a container's overflow
+  stamps each block inside it with the nearest stated
+  overflow winning whole, and ``none``, more than two
+  keywords, the ``overflow-x``/``overflow-y`` longhands,
+  and any other value state nothing and fetch nothing; a
+  stated ``hidden`` or ``clip`` can hide text visually
+  where the box bounds it, but the words stay in the page
+  and in search, as with the opacity and visibility
+  already carried, and printing resets it), and
   ``display`` declarations reduced to hidden or shown (only
   ``none`` and the common one-word values are read, so a
   book cannot smuggle layout through it; hidden subtrees are
