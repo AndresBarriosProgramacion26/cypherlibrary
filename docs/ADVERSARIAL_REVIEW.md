@@ -1708,11 +1708,16 @@ independent review itself; v1.0 is complete software).
   before any datagram, malformed expectation or the flag
   without `--invite` a usage error before the file is read),
   closing the gap where skipping the separate check silently
-  dialed whoever signed the bearer invite — `punch-serve`
-  deliberately has no such flag, since its invite is its own
-  file taken only for the token and an inviter expectation
-  there would authenticate nobody — delivery is out of band
+  dialed whoever signed the bearer credential; the mirror
+  `punch-serve --reader-invite <file> [--expect-inviter KEY]`
+  (reader-issued invite naming the reader's address, so the
+  serving side hand-copies no peer) enforces the same
+  expectation before any socket or datagram, with conflicts
+  (peer/`--token`/`--invite` beside `--reader-invite`) and a
+  malformed or reader-invite-less expectation refused as
+  usage errors before the file is read — delivery is out of band
   (no signaling server), and symmetric/carrier-grade NAT may
   still fail (`tests/test_punch_invite.py`,
   `tests/test_punch_invite_check.py`,
-  `tests/test_punch_sync_expect_inviter.py`).
+  `tests/test_punch_sync_expect_inviter.py`,
+  `tests/test_punch_serve_reader_invite.py`).

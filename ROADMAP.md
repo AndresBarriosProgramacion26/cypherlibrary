@@ -330,13 +330,18 @@ that a work they care about has enough copies. Those are the product.
   at dial time — mismatch refused before any datagram,
   malformed expectation or the flag without `--invite` a usage
   error before the file is read — so forgetting the separate
-  check cannot silently dial an unexpected inviter;
-  `punch-serve` deliberately has no such flag (its invite is
-  its own file, taken only for the token). Still
+  check cannot silently dial an unexpected inviter.
+  Punch-serve reader invite done (2026-12-15): the reader
+  issues an invite naming the reader's reflexive address and
+  the serving side runs `punch-serve --reader-invite <file>
+  [--expect-inviter KEY]` — peer address and token from the
+  file, no hand-copied reader address, mismatch refused
+  before any socket or datagram, conflicts and malformed
+  expectations usage errors before the file is read. Still
   missing: a rendezvous/signaling server (invite delivery is out
-  of band, both operators must still run at roughly the same
-  time inside the window, and the serving side still needs the
-  reader's reflexive address), keepalive past the window (inside it both sides
+  of band, the expected inviter key is learned out of band,
+  both operators must still run at roughly the same
+  time inside the window), keepalive past the window (inside it both sides
   now probe to hold their mappings — serving every second,
   syncing after 15 idle seconds), traversal of
   endpoint-dependent or carrier-grade NAT (relay remains the

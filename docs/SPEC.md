@@ -526,7 +526,9 @@ multiline), and a name with no visible character is refused.
   <host:port> <file> [--minutes N] [--note TEXT] [--force]`,
   inspected by `punch-invite-check <file>
   [--expect-inviter KEY]`, consumed by `punch-sync --invite
-  <file>` and `punch-serve <host:port> --invite <file>`) package the serving side's half
+  <file>`, `punch-serve <host:port> --invite <file>`, and
+  `punch-serve --reader-invite <file>
+  [--expect-inviter KEY]`) package one side's half
   of the rendezvous so nobody hand-copies an address and token:
   format `cypherlibrary-punch-invite/1`, one JSON object with
   exactly the fields `format`, `inviter` (curator public key),
@@ -543,9 +545,15 @@ multiline), and a name with no visible character is refused.
   or prints the token. The sync side takes peer address and token
   from the file (a peer argument or `--token` alongside
   `--invite` is a reported conflict, never an override); the
-  serving side still names the reader's reflexive address —
-  the invite cannot know it — and takes only the token from its
-  own invite. `punch-invite-check` is the reader's pre-flight:
+  serving side either names the reader's reflexive address and
+  takes only the token from its own invite, or — when the
+  reader issued the invite naming the *reader's* reflexive
+  address — runs `punch-serve --reader-invite <file>` and
+  takes both the peer address and the token from that file,
+  naming no peer at all. A peer argument, `--token`, or
+  `--invite` beside `--reader-invite` is a usage error
+  (exit 2) refused before the file is read, never an
+  override. `punch-invite-check` is the reader's pre-flight:
   the same hostile-input refusal, then the inviter pseudonym and
   full key, serving address, issue/expiry (UTC) and time
   remaining, and the note (through the terminal printable
@@ -568,12 +576,18 @@ multiline), and a name with no visible character is refused.
   any datagram, naming expected versus the full actual key —
   so the pre-flight check is no longer a forgettable step
   between a bearer invite and the first datagram.
-  `punch-serve` deliberately takes no `--expect-inviter`: its
-  invite is the operator's own file, consumed only for the
-  token, and who is served is decided by the peer address the
-  operator names plus whoever proves the token, so an inviter
-  expectation there would authenticate nobody and could only
-  be mistaken for reader authentication. The file is written owner-only (0600, exclusively
+  The same `--expect-inviter KEY` rides
+  `punch-serve --reader-invite <file>` with identical
+  semantics — malformed expectation, or the flag without
+  `--reader-invite` (beside a hand-typed peer or this shelf's
+  own `--invite`, where there is no reader inviter), is a
+  usage error before the file is read, and a mismatch is
+  refused after the signature verifies but before any socket
+  or datagram, naming expected versus the full actual key —
+  so the serving shelf does not punch toward whoever signed a
+  bearer invite; the expected reader key must be learned out
+  of band, as the file itself is delivered out of band and
+  remains a bearer credential until it expires. The file is written owner-only (0600, exclusively
   created, symlink refused; `--force` replaces a plain regular
   file) because it is a bearer secret until expiry: whoever
   holds it holds the token. Limits: delivery is out of band
@@ -3828,9 +3842,11 @@ asserts the at-risk flag, not knowledge of the loss itself.
 No rendezvous/signaling server for hole punching (integrated
 hole punching carrying shelf traffic is a first slice above, and
 signed punch invites remove the hand-copying of address and
-token, but delivery is out of band: `punch-serve`/`punch-sync`
-still need both operators at roughly the same time, the serving
-side still needs the reader's reflexive address, keep nothing
+token in either direction (`punch-sync --invite` from the
+serving shelf's invite, `punch-serve --reader-invite` from
+the reader's), but delivery is out of band and the expected
+inviter key is learned out of band: `punch-serve`/`punch-sync`
+still need both operators at roughly the same time, keep nothing
 alive past the window, and fail under endpoint-dependent or
 carrier-grade NAT; UPnP/NAT-PMP/PCP port mapping traverses one
 NAT; a shelf carrier-grade/double NAT still defeats can serve

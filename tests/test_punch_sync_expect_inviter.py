@@ -9,10 +9,10 @@ dialing command itself — full key or 8+ hex prefix,
 case-insensitive, malformed refused before the file is read,
 mismatch refused before any datagram, token never printed.
 Without ``--invite`` there is no inviter, so the flag is a
-usage error there. punch-serve deliberately has no such flag:
-its invite is the operator's own file, taken only for the
-token, and who is served is the named peer plus whoever
-proves the token.
+usage error there. punch-serve carries the same flag only
+with --reader-invite (the reader's invite naming the peer);
+with its own --invite or a hand-typed peer there is no reader
+inviter to expect (see test_punch_serve_reader_invite.py).
 """
 
 from __future__ import annotations
@@ -189,14 +189,15 @@ def test_expect_inviter_does_not_weaken_invite_conflicts(
     assert invite.token not in err
 
 
-def test_punch_serve_has_no_expect_inviter(tmp_path, capsys):
-    # Deliberate: the serve side's invite is its own file,
-    # taken only for the token; an inviter expectation there
-    # would authenticate nobody. argparse refuses the flag.
-    with pytest.raises(SystemExit) as excinfo:
-        cli.main(["--data", str(tmp_path / "shelf"),
-                  "punch-serve", ADDRESS,
-                  "--expect-inviter",
-                  Identity.generate().public_key_hex])
-    assert excinfo.value.code == 2
-    assert "unrecognized arguments" in capsys.readouterr().err
+def test_punch_serve_expect_inviter_needs_reader_invite(
+        tmp_path, capsys, monkeypatch):
+    # The flag exists on punch-serve only for the reader's
+    # invite; beside a hand-typed peer there is no inviter,
+    # so it is a usage error, not an unknown argument.
+    monkeypatch.setattr(cli, "run_punch_serve", must_not_dial)
+    assert cli.main(["--data", str(tmp_path / "shelf"),
+                     "punch-serve", ADDRESS,
+                     "--expect-inviter",
+                     Identity.generate().public_key_hex]) == 2
+    assert "--expect-inviter needs --reader-invite" \
+        in capsys.readouterr().err

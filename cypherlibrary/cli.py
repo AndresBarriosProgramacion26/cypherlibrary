@@ -1283,8 +1283,9 @@ def main(argv: list[str] | None = None) -> int:
         "peer", nargs="?", default=None,
         help="peer reflexive host:port, e.g. 203.0.113.9:40000 "
              "or [2001:db8::1]:40000 (still required with "
-             "--invite: the invite names your address, not the "
-             "peer's)")
+             "--invite: that invite names your address, not the "
+             "peer's; omit with --reader-invite: the reader's "
+             "invite names the peer)")
     punch_serve.add_argument(
         "--local-port", type=int, default=0,
         help="local UDP port to serve from (0: OS picks; use the "
@@ -1305,6 +1306,27 @@ def main(argv: list[str] | None = None) -> int:
              "the token comes from the file instead of --token "
              "(the two together are refused), and an expired or "
              "altered invite is refused before anything is sent")
+    punch_serve.add_argument(
+        "--reader-invite", default=None, metavar="FILE",
+        help="punch invite the reader issued with punch-invite "
+             "naming the reader's own reflexive address: the "
+             "peer address and token come from the file, so no "
+             "peer argument, --token, or --invite is given with "
+             "it (any of them together with --reader-invite is "
+             "refused); an expired or altered invite is refused "
+             "before anything is sent. The file is a bearer "
+             "secret until it expires and delivery is out of "
+             "band, as with --invite")
+    punch_serve.add_argument(
+        "--expect-inviter", default=None, metavar="KEY",
+        help="with --reader-invite: the reader key you expected "
+             "(full 64 hex, or its first 8+ characters, as with "
+             "punch-sync); a mismatch is refused before any "
+             "datagram is sent, so this shelf does not punch "
+             "toward whoever signed a bearer invite. The "
+             "expected key must be learned out of band. Without "
+             "--reader-invite there is no inviter to expect, so "
+             "it is refused")
 
     punch_sync = sub.add_parser(
         "punch-sync",
@@ -1361,7 +1383,11 @@ def main(argv: list[str] | None = None) -> int:
         "token, so the reader you hand it to runs punch-sync "
         "--invite <file> instead of hand-typing your address "
         "and an agreed token; you then punch-serve toward the "
-        "reader's reflexive address with --invite <file>. The "
+        "reader's reflexive address with --invite <file> — or "
+        "the reader issues their own invite naming their "
+        "reflexive address and hands it to you, and you run "
+        "punch-serve --reader-invite <file> with no address to "
+        "hand-copy. The "
         "file is a bearer secret until it expires (at most 24 "
         "hours), written owner-only and never printed; delivery "
         "is out of band — there is no signaling server — and "
@@ -1369,9 +1395,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     punch_invite.add_argument(
         "address",
-        help="this shelf's reflexive host:port, as "
+        help="the inviter's reflexive host:port, as "
              "reflexive-address reported it, e.g. "
-             "203.0.113.9:40000 or [2001:db8::1]:40000")
+             "203.0.113.9:40000 or [2001:db8::1]:40000 — this "
+             "shelf's when the reader will punch-sync "
+             "--invite, or the reader's own when the serving "
+             "side will punch-serve --reader-invite")
     punch_invite.add_argument(
         "file",
         help="invite file to write (owner-only; an existing file "
@@ -3434,22 +3463,106 @@ def main(argv: list[str] | None = None) -> int:
               "before any datagram) and you run "
               "'punch-serve <reader-reflexive-host:port> "
               f"--invite {args.file} --local-port "
-              "<your reflexive port>'. The token itself is never "
+              "<your reflexive port>'. Or the reader issues "
+              "their own invite naming their reflexive address "
+              "('punch-invite <reader-reflexive-host:port> "
+              "<reader-file>') and hands it to you, and you run "
+              "'punch-serve --reader-invite <reader-file> "
+              "--expect-inviter <reader key> --local-port "
+              "<your reflexive port>' instead of hand-copying "
+              "the reader's address; the reader syncs toward "
+              "your reflexive address presenting the token "
+              "from their invite. The token itself is never "
               "printed; endpoint-dependent or carrier-grade NAT "
               "may still defeat the punch, and a relay remains "
               "the fallback.")
         return 0
 
     if args.command == "punch-serve":
-        if args.peer is None:
+        # A reader invite is the mirror of punch-sync --invite:
+        # the reader issued it naming their own reflexive
+        # address, so the peer address and token come from the
+        # signed file and nobody hand-copies the reader's
+        # address. Conflicts and a malformed --expect-inviter
+        # are usage errors refused before the file is read,
+        # mirroring punch-sync; a mismatch is refused after the
+        # signature verifies but before any socket or datagram,
+        # naming expected versus the full actual key. With
+        # --invite (this shelf's own file, token only) or a
+        # hand-typed peer there is no inviter to expect, so
+        # --expect-inviter is refused there.
+        expected = None
+        if args.reader_invite is not None and (
+                args.peer is not None or args.token is not None
+                or args.invite is not None):
+            print("Invalid punch-serve option: --reader-invite "
+                  "already names the reader peer and carries "
+                  "the token; give neither a peer argument, "
+                  "--token, nor --invite with it, so nothing "
+                  "silently overrides the signed invite",
+                  file=sys.stderr)
+            return 2
+        if args.expect_inviter is not None:
+            if args.reader_invite is None:
+                print("Invalid punch-serve option: "
+                      "--expect-inviter needs --reader-invite "
+                      "<file>: without a reader invite there is "
+                      "no inviter to expect, and a peer address "
+                      "typed by hand (or this shelf's own "
+                      "--invite) carries no reader key to "
+                      "compare", file=sys.stderr)
+                return 2
+            try:
+                expected = _checked_expect_inviter(
+                    args.expect_inviter)
+            except ValueError as error:
+                print(f"Invalid punch-serve option: {error}",
+                      file=sys.stderr)
+                return 2
+        serve_peer = args.peer
+        serve_token = args.token
+        if args.reader_invite is not None:
+            invite = _read_punch_invite(args.reader_invite)
+            if invite is None:
+                return 1
+            if expected is not None \
+                    and not invite.inviter.startswith(expected):
+                _print_inviter_mismatch(
+                    expected, invite, args.reader_invite,
+                    "Refusing to punch-serve — anyone can sign "
+                    "an invite with their own key, so this is "
+                    "not the reader you expected. No datagram "
+                    "was sent, no socket was opened, the reader "
+                    "address was not contacted or resolved, and "
+                    "the token was not printed. Do not serve "
+                    "toward this invite unless that full key is "
+                    "the reader you meant.")
+                return 1
+            serve_peer = invite.address
+            serve_token = invite.token
+            print(f"Using reader punch invite from "
+                  f"{pseudonym_for(invite.inviter)} "
+                  f"({invite.inviter}) for {invite.address}, "
+                  f"valid until {_invite_expiry_text(invite)}; "
+                  "the peer address and token come from the "
+                  "file and the token is not printed. Reading "
+                  "the invite dialed nothing; this serve "
+                  "window is the explicit action.")
+            if expected is not None:
+                print(f"  expected inviter: matches {expected}")
+            if invite.note:
+                print(f"  note: {_printable(invite.note)}")
+        elif args.peer is None:
             print("punch-serve needs the peer's reflexive "
                   "host:port: an invite names your own address "
                   "and carries the token, but it cannot know "
                   "the reader's address — ask them for the "
-                  "address reflexive-address reported",
+                  "address reflexive-address reported, or have "
+                  "the reader issue their own invite naming "
+                  "their address and run punch-serve "
+                  "--reader-invite <file>",
                   file=sys.stderr)
             return 1
-        serve_token = args.token
         if args.invite is not None:
             if args.token is not None:
                 print("punch-serve takes the token from --invite "
@@ -3481,7 +3594,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  warning: {warning}")
         try:
             stats = run_punch_serve(
-                node, args.peer, local_port=args.local_port,
+                node, serve_peer, local_port=args.local_port,
                 seconds=args.seconds, token=serve_token,
                 on_ready=_serve_ready)
         except KeyboardInterrupt:
@@ -3519,12 +3632,12 @@ def main(argv: list[str] | None = None) -> int:
         # mirroring punch-invite-check; a mismatch is refused
         # after the signature verifies but before any
         # datagram, naming expected versus the full actual
-        # key. punch-serve deliberately has no such flag: its
-        # invite is the operator's own file, taken only for
-        # the token, and who is served is the peer address
-        # the operator names plus whoever proves the token —
-        # an inviter expectation there would authenticate
-        # nobody (see docs/SPEC.md).
+        # key. punch-serve --reader-invite carries the same
+        # flag for the mirror case (the reader's invite names
+        # the peer this shelf punches toward); with this
+        # shelf's own --invite or a hand-typed peer there is
+        # no reader inviter, so the flag is refused there
+        # (see docs/SPEC.md).
         expected = None
         if args.expect_inviter is not None:
             if args.invite is None:

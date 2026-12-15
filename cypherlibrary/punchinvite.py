@@ -25,13 +25,22 @@ not say the inviter is the operator the reader meant. The same
 enforces that expectation at dial time — a mismatch is refused
 before any datagram — so the inspection is not a forgettable
 step between a bearer invite and the first datagram.
-``punch-serve`` deliberately has no such flag: its invite is
-the operator's own file, taken only for the token, and who is
-served is the named peer plus whoever proves the token.
-The serving side still names the reader's reflexive address —
-an invite cannot know it — but takes the token from its own invite
-with ``punch-serve <reader-host:port> --invite <file>``, so nobody
-types the token at all.
+The mirror flow removes the serving side's hand-copying too:
+the reader issues an invite with the same command naming the
+*reader's* reflexive address and hands it to the serving
+operator, who runs ``punch-serve --reader-invite <file>
+[--expect-inviter KEY]`` — peer address and token come from
+that file, no positional peer is named, and the same
+expectation semantics apply (malformed expectation or the
+flag without ``--reader-invite`` is a usage error before the
+file is read; a mismatch is refused before any socket or
+datagram). With the serving shelf's own ``--invite`` (token
+only, peer still named by hand) or a hand-typed peer there is
+no reader inviter, so ``--expect-inviter`` is refused there.
+Either direction, the invite is the same signed format naming
+the inviter's address; which side issued it decides who runs
+``punch-sync --invite`` and who runs
+``punch-serve --reader-invite``.
 
 Posture, matching the rest of the traversal code:
 
@@ -280,8 +289,7 @@ def parse_invite(data: object, now: int | None = None) -> PunchInvite:
         raise PunchInviteError("not a cypherlibrary-punch-invite/1 file")
     if data.get("role") != "serve":
         raise PunchInviteError(
-            "invite role is not 'serve'; only the serving side "
-            "issues an invite")
+            "invite role is not 'serve'; refusing it")
     try:
         inviter = normalize_curator_key(data.get("inviter"))
     except ValueError:

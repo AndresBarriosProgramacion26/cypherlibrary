@@ -638,6 +638,24 @@ pledges), a pledge's lines never split across pages.
       --local-port <port reflexive-address reported>
   ```
 
+  Or skip hand-copying the reader's address too: the reader
+  issues their own invite naming the *reader's* reflexive
+  address and hands it to the shelf owner, who serves toward
+  the address and token in that file, checking the reader key
+  they expected (learned out of band, like the file delivery):
+
+  ```bash
+  # reader side: name your own reflexive address
+  .venv/bin/python -m cypherlibrary.cli --data ./shelf \
+      punch-invite <reader-reflexive-host:port> reader-invite.json \
+      --minutes 60
+  # shelf side, inside the window: no peer address to type
+  .venv/bin/python -m cypherlibrary.cli --data ./shelf \
+      punch-serve --reader-invite reader-invite.json \
+      --expect-inviter <reader's curator key> \
+      --local-port <port reflexive-address reported>
+  ```
+
   The invite is signed by the shelf's curator key, expires
   (at most 24 hours; expired or altered invites are refused
   before anything is sent), and is written owner-only because
@@ -657,13 +675,19 @@ pledges), a pledge's lines never split across pages.
   datagram, so forgetting the separate check cannot silently
   dial an unexpected inviter (a malformed expectation, or the
   flag without `--invite`, is a usage error before the file
-  is read). `punch-serve` has no `--expect-inviter`: its
-  invite is your own file, taken only for the token, and who
-  is served is the reader address you name plus whoever
-  proves the token — the flag there would authenticate
-  nobody. Giving a
-  peer address or `--token` alongside `--invite` is refused
-  rather than overriding the signed file. There is still no
+  is read). The mirror expectation rides
+  `punch-serve --reader-invite reader-invite.json
+  --expect-inviter <reader key>`: a mismatch is refused
+  before any socket or datagram, a malformed expectation or
+  the flag without `--reader-invite` (beside a hand-typed
+  peer or your own `--invite`, where there is no reader
+  inviter) is a usage error before the file is read, and the
+  expected key must be learned out of band — anyone can sign
+  an invite. Giving a
+  peer address or `--token` alongside `--invite`, or a peer
+  address, `--token`, or `--invite` alongside
+  `--reader-invite`, is refused rather than overriding the
+  signed file. There is still no
   rendezvous/signaling server — delivery is out of band — so
   both sides must be present together inside the window; nothing stays alive
   past the window (`--seconds`, default 300 serving / 120
