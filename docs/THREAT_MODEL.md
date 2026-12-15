@@ -435,6 +435,31 @@ says plainly which is which.
   it — the key still has to be the operator's, learned out of
   band — and a valid invite does not prove the address is
   still reachable.
+- **Rendezvous carrier.** A shelf may opt in to a
+  rendezvous/signaling server (`rendezvous-serve` /
+  `rendezvous-announce` / `rendezvous-introduce` /
+  `rendezvous-fetch`): it posts a signed, expiring presence
+  naming its reflexive address, fetched by exact curator key
+  only (no listing), and readers post their punch invite sealed
+  to an encryption key the signed presence vouches for, so the
+  server stores opaque ciphertext — it cannot forge a presence
+  (signed; rollback and conflicting reposts refused), cannot
+  read an introduction (sealed; token, reader address, and
+  reader key stay inside), and hands introductions only to the
+  targeted key proving itself with a fresh signed, single-use
+  proof, consuming the queue. It can withhold, delay, or drop
+  presences and introductions, replay a presence inside its
+  window (a stale address the punch then fails against), and
+  learns metadata: announcing keys, introduction targets,
+  timing, and posting addresses — HTTPS to the server hides
+  that from the path, not from the server. Posting a presence
+  is public to anyone who knows the key and asks that server,
+  and anyone can introduce themselves to an announced shelf,
+  so the shelf checks the reader key (`--expect-inviter`)
+  before punching; fetched invites are written owner-only and
+  remain bearer secrets until expiry. Tables, queues, body
+  size, and request rate are capped and everything is in
+  memory, so a restart forgets every presence.
 - **Relay carrier.** A shelf behind carrier-grade/double NAT may
   serve through a relay (`relay-serve` / `serve --via-relay`): it
   dials out, long-polls for peer requests, and answers through the

@@ -164,7 +164,7 @@ def test_reply_to_writes_counterpart(tmp_path, capsys):
     assert received.inviter in captured.out
     assert counterpart.inviter in captured.out
     assert "another bearer copy" in captured.out
-    assert "no signaling server" in captured.out
+    assert "rendezvous server" in captured.out
     assert "not encryption" in captured.out
     assert "punch-serve --reader-invite" in captured.out
     assert "punch-sync --invite" in captured.out

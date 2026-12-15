@@ -365,11 +365,24 @@ that a work they care about has enough copies. Those are the product.
   is refused, never silently capped). Holding the
   received file already meant holding its bearer token,
   so a counterpart grants no new power, but it is another
-  bearer copy until expiry. Still
-  missing: a rendezvous/signaling server (invite delivery is out
-  of band, the expected inviter key is learned out of band,
-  both operators must still run at roughly the same
-  time inside the window), keepalive past the window (inside it both sides
+  bearer copy until expiry.
+  Rendezvous/signaling done (2026-12-15): `rendezvous-serve`
+  carries signed, expiring presences (`rendezvous-announce`,
+  fetched by exact curator key only, no listing) and sealed
+  introductions (`rendezvous-introduce` posts the reader's punch
+  invite sealed to an encryption key the signed presence vouches
+  for, so the server stores opaque ciphertext;
+  `rendezvous-fetch` proves the curator key with a fresh signed,
+  single-use-nonce proof, consumes the queue, unseals and
+  verifies each invite, and writes it owner-only for
+  `punch-serve --reader-invite`). The server cannot forge a
+  presence or read an introduction; it can withhold either,
+  replay a presence inside its window, and learns
+  announcement/introduction metadata — posting a presence is
+  opt-in and public to anyone who knows the key and asks that
+  server. Still
+  missing: both operators must still run at roughly the same
+  time inside the window (no standing reachability), keepalive past the window (inside it both sides
   now probe to hold their mappings — serving every second,
   syncing after 15 idle seconds), traversal of
   endpoint-dependent or carrier-grade NAT (relay remains the

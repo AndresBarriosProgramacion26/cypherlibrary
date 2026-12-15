@@ -63,8 +63,9 @@ it:
   proof. Challenge replies are separately paced per source.
 
 Honest limits: both operators must run at roughly the same time
-with each other's reflexive address — there is no rendezvous or
-signaling server, and nothing keeps a mapping alive past the
+with each other's reflexive address (a rendezvous/signaling
+server, ``rendezvous.py``, can exchange the invites in band),
+and nothing keeps a mapping alive past the
 window. Inside the window both sides keep their mapping warm:
 the serving side probes toward the peer every second, and the
 syncing side probes whenever it has sent nothing for

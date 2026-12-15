@@ -133,6 +133,17 @@ from .trust import (
     sign_blocklist,
 )
 from .reachability import assess_address, probe_address
+from .rendezvous import (
+    RendezvousError,
+    RendezvousStore,
+    create_presence,
+    fetch_introductions_report,
+    lookup_presence,
+    make_rendezvous_server,
+    post_introduction,
+    post_presence,
+    seal_introduction,
+)
 from .repair import format_repair_report, repair_shelf
 from .work import IntegrityError
 
@@ -1418,7 +1429,8 @@ def main(argv: list[str] | None = None) -> int:
         "outlives the invite it answers). The "
         "file is a bearer secret until it expires (at most 24 "
         "hours), written owner-only and never printed; delivery "
-        "is out of band — there is no signaling server — and "
+        "is out of band (or through a rendezvous server, "
+        "see rendezvous-introduce) — and "
         "both operators still run their side inside the window",
     )
     punch_invite.add_argument(
@@ -1499,6 +1511,114 @@ def main(argv: list[str] | None = None) -> int:
              "first 8+ characters, as with search --curator); a "
              "mismatch is refused with a nonzero exit instead "
              "of being reported as ok")
+
+
+    rendezvous_serve = sub.add_parser(
+        "rendezvous-serve",
+        help="run a rendezvous/signaling server for hole punching: "
+             "shelves post a signed, expiring presence naming their "
+             "reflexive address (rendezvous-announce), readers who "
+             "know the shelf's curator key post an introduction — "
+             "their signed punch invite sealed to the shelf, so "
+             "this server stores opaque ciphertext — and the shelf "
+             "fetches its introductions by proving it holds the "
+             "key (rendezvous-fetch). No listing: presences are "
+             "fetched by exact key only. In memory only; a restart "
+             "forgets every presence")
+    rendezvous_serve.add_argument("--host", default="127.0.0.1")
+    rendezvous_serve.add_argument("--port", type=int, default=8791)
+    rendezvous_serve.add_argument(
+        "--tls-cert", default=None, metavar="FILE",
+        help="serve over HTTPS (needs --tls-key); introductions "
+             "are sealed either way, HTTPS also hides the metadata "
+             "on the path")
+    rendezvous_serve.add_argument("--tls-key", default=None,
+                                  metavar="FILE")
+    rendezvous_serve.add_argument(
+        "--no-rate-limit", action="store_true",
+        help="rendezvous without per-client rate limits (trusted "
+             "network only)")
+
+    rendezvous_announce = sub.add_parser(
+        "rendezvous-announce",
+        help="post this shelf's signed rendezvous presence (its "
+             "reflexive host:port and a bounded window) to a "
+             "rendezvous server, so a reader who knows this "
+             "shelf's curator key can introduce themselves without "
+             "an out-of-band invite file: they run "
+             "rendezvous-introduce, you run rendezvous-fetch, then "
+             "punch-serve --reader-invite meets their punch-sync "
+             "--own-invite. Opt-in and public to anyone who knows "
+             "the key and asks the same server")
+    rendezvous_announce.add_argument("server", help="rendezvous "
+                                     "server URL, http(s)://host:port")
+    rendezvous_announce.add_argument(
+        "address", help="this shelf's reflexive host:port (see "
+                        "reflexive-address)")
+    rendezvous_announce.add_argument(
+        "--minutes", type=int, default=60,
+        help="presence window, 1-1440 minutes (default 60); "
+             "re-run to renew")
+
+    rendezvous_lookup = sub.add_parser(
+        "rendezvous-lookup",
+        help="look up and verify a shelf's live rendezvous "
+             "presence by its full curator key, without opening "
+             "or creating a shelf: prints the reflexive address "
+             "and expiry the signed presence names. The server "
+             "answer is verified (signature, window, key) before "
+             "anything in it is shown as the shelf's")
+    rendezvous_lookup.add_argument("server", help="rendezvous "
+                                   "server URL, http(s)://host:port")
+    rendezvous_lookup.add_argument("key", help="the shelf's full "
+                                   "64-hex curator key")
+
+    rendezvous_introduce = sub.add_parser(
+        "rendezvous-introduce",
+        help="introduce yourself to a shelf through a rendezvous "
+             "server: looks up and verifies the shelf's presence, "
+             "writes your own signed punch invite naming your "
+             "reflexive address to <file> (owner-only, bearer "
+             "credential, token never printed), and posts that "
+             "invite sealed to the shelf — the server cannot read "
+             "it. Then run punch-sync --own-invite <file> "
+             "<shelf address printed here> while the shelf runs "
+             "rendezvous-fetch and punch-serve --reader-invite")
+    rendezvous_introduce.add_argument("server", help="rendezvous "
+                                      "server URL")
+    rendezvous_introduce.add_argument("key", help="the shelf's full "
+                                      "64-hex curator key")
+    rendezvous_introduce.add_argument(
+        "address", help="your reflexive host:port (see "
+                        "reflexive-address)")
+    rendezvous_introduce.add_argument(
+        "file", help="where to write your own punch invite "
+                     "(owner-only; treat it like a password)")
+    rendezvous_introduce.add_argument(
+        "--minutes", type=int, default=None,
+        help="invite window (default: 60 minutes, or the "
+             "presence's remaining window if shorter); reaching "
+             "past the presence expiry is refused")
+    rendezvous_introduce.add_argument(
+        "--force", action="store_true",
+        help="replace <file> if it already exists")
+
+    rendezvous_fetch = sub.add_parser(
+        "rendezvous-fetch",
+        help="fetch this shelf's sealed rendezvous introductions "
+             "(proving the curator key with a fresh signed proof; "
+             "fetching consumes them), unseal and verify each "
+             "reader invite, and write each owner-only under "
+             "--out-dir for punch-serve --reader-invite "
+             "--expect-inviter <reader key>. Introductions that "
+             "do not unseal or verify are counted and refused, "
+             "never written")
+    rendezvous_fetch.add_argument("server", help="rendezvous "
+                                  "server URL")
+    rendezvous_fetch.add_argument(
+        "--out-dir", default=None, metavar="DIR",
+        help="directory for fetched reader invites (default: "
+             "<data>/rendezvous-introductions)")
 
     map_cmd = sub.add_parser(
         "map-port",
@@ -1724,6 +1844,69 @@ def main(argv: list[str] | None = None) -> int:
             pass
         finally:
             server.server_close()
+        return 0
+
+    if args.command == "rendezvous-serve":
+        # No shelf is opened: a rendezvous server carries signed
+        # presences and sealed introductions for other shelves.
+        if bool(args.tls_cert) != bool(args.tls_key):
+            print("--tls-cert and --tls-key must be given together",
+                  file=sys.stderr)
+            return 1
+        try:
+            from .tls import server_context
+            context = (server_context(args.tls_cert, args.tls_key)
+                       if args.tls_cert else None)
+            server = make_rendezvous_server(
+                RendezvousStore(), host=args.host, port=args.port,
+                rate_limiter=False if args.no_rate_limit else None,
+                tls_context=context)
+        except (RendezvousError, TlsConfigError, OSError) as error:
+            print(f"Refused to run rendezvous server: {error}",
+                  file=sys.stderr)
+            return 1
+        scheme = "https" if context is not None else "http"
+        print(f"Rendezvous server on {scheme}://{args.host}:"
+              f"{server.server_address[1]} (Ctrl+C to stop). "
+              "Presences and sealed introductions are kept in "
+              "memory only and pruned on expiry; there is no "
+              "listing — presences are fetched by exact curator "
+              "key, introductions only by the targeted key.",
+              flush=True)
+        if not args.tls_cert and args.host not in (
+                "127.0.0.1", "localhost", "::1"):
+            print("Warning: plain HTTP rendezvous — introductions "
+                  "stay sealed, but presence addresses and posting "
+                  "metadata are readable on the path. Serve with "
+                  "--tls-cert/--tls-key if that matters.",
+                  flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.server_close()
+        return 0
+    if args.command == "rendezvous-lookup":
+        # No shelf is opened, read, or created: verifying a
+        # presence must work before the reader has one.
+        try:
+            presence = lookup_presence(args.server, args.key)
+        except RendezvousError as error:
+            print(f"No usable rendezvous presence: {error}",
+                  file=sys.stderr)
+            return 1
+        remaining = presence.expires_at - int(
+            datetime.datetime.now(datetime.timezone.utc).timestamp())
+        print(f"Live rendezvous presence for "
+              f"{pseudonym_for(presence.key)} ({presence.key}): "
+              f"punch toward {presence.address}, valid until "
+              f"{_invite_time_text(presence.expires_at)} "
+              f"(about {_remaining_text(remaining)} left). "
+              "Signature and window verified; the address is the "
+              "shelf's own signed claim and may still be stale "
+              "or behind endpoint-dependent/CGNAT NAT, where a "
+              "relay remains the fallback.")
         return 0
     if args.command == "drill":
         # Dispatched before any Node is constructed, like doctor:
@@ -3582,8 +3765,8 @@ def main(argv: list[str] | None = None) -> int:
                   "invite, so this counterpart grants no new "
                   "power, but it is another bearer copy of "
                   "that token until it expires — hand it "
-                  "back out of band, there is no signaling "
-                  "server, and do not publish it. The token "
+                  "back out of band (or introduce yourself through a "
+                  "rendezvous server instead), and do not publish it. The token "
                   "is not encryption: catalog and chunks "
                   "remain readable on the punched path.")
             print("Next, at roughly the same time inside "
@@ -3614,8 +3797,9 @@ def main(argv: list[str] | None = None) -> int:
         print("Treat the file like a password: whoever holds it "
               "holds the token that filters who may ask this "
               "shelf over the punched path, until it expires. "
-              "Hand it to the reader out of band — there is no "
-              "signaling server — and do not publish it.")
+              "Hand it to the reader out of band (or have them "
+              "introduce themselves through a rendezvous server "
+              "instead) and do not publish it.")
         print("Next, at roughly the same time inside the window: "
               "the reader can first run 'punch-invite-check "
               "<file> --expect-inviter <your key above>' (it "
@@ -3646,6 +3830,150 @@ def main(argv: list[str] | None = None) -> int:
               "printed; endpoint-dependent or carrier-grade NAT "
               "may still defeat the punch, and a relay remains "
               "the fallback.")
+        return 0
+
+
+    if args.command == "rendezvous-announce":
+        identity = _load_or_create_identity(data_dir)
+        try:
+            presence = create_presence(
+                identity, args.address, minutes=args.minutes)
+            post_presence(args.server, presence)
+        except RendezvousError as error:
+            print(f"Rendezvous presence not posted: {error}",
+                  file=sys.stderr)
+            return 1
+        print(f"Posted rendezvous presence for "
+              f"{identity.pseudonym} ({identity.public_key_hex}) "
+              f"at {presence.address} to {args.server}, valid "
+              f"until {_invite_time_text(presence.expires_at)}.")
+        print("Anyone who knows this curator key and asks that "
+              "server can now see this reflexive address during "
+              "the window, and the server learns that this key "
+              "announced, when, and from where the post arrived. "
+              "Introductions readers post are sealed to this "
+              "shelf — the server cannot read them. Next: run "
+              f"'rendezvous-fetch {args.server}' inside the "
+              "window, then punch-serve --reader-invite the "
+              "fetched invite while the reader punch-syncs. "
+              "Re-run rendezvous-announce to renew; nothing is "
+              "kept alive past the window.")
+        return 0
+
+    if args.command == "rendezvous-introduce":
+        # The presence is looked up and verified before the local
+        # identity is loaded or any file written: a refused or
+        # absent presence leaves nothing behind.
+        try:
+            presence = lookup_presence(args.server, args.key)
+        except RendezvousError as error:
+            print(f"Not introduced: {error}", file=sys.stderr)
+            return 1
+        now = int(datetime.datetime.now(
+            datetime.timezone.utc).timestamp())
+        remaining_minutes = max(0, (presence.expires_at - now) // 60)
+        minutes = (min(60, remaining_minutes)
+                   if args.minutes is None else args.minutes)
+        if minutes < 1 or now + minutes * 60 > presence.expires_at:
+            print("Not introduced: the invite window must fit "
+                  "inside the presence window (about "
+                  f"{remaining_minutes} minute(s) left); ask the "
+                  "shelf to re-announce, or use fewer --minutes.",
+                  file=sys.stderr)
+            return 1
+        identity = _load_or_create_identity(data_dir)
+        try:
+            invite = create_invite(
+                identity, args.address, minutes=minutes)
+            # Write our own copy first: if posting then fails, the
+            # file is merely useless; posting first and failing to
+            # write would leave the shelf holding a token we
+            # cannot present.
+            write_invite_file(args.file, invite,
+                              overwrite=args.force)
+            post_introduction(args.server,
+                              seal_introduction(presence, invite))
+        except (PunchInviteError, RendezvousError, OSError) as error:
+            print(f"Not introduced: {error}", file=sys.stderr)
+            return 1
+        print(f"Introduced {identity.pseudonym} "
+              f"({identity.public_key_hex}) to "
+              f"{pseudonym_for(presence.key)} ({presence.key}) "
+              f"through {args.server}: your sealed invite names "
+              f"{invite.address} and is valid until "
+              f"{_invite_expiry_text(invite)}; your own copy is "
+              f"{args.file} (owner-only, bearer credential — the "
+              "token is never printed, and the server holds only "
+              "ciphertext).")
+        print("Next, at roughly the same time inside the window: "
+              "the shelf runs 'rendezvous-fetch "
+              f"{args.server}' and then 'punch-serve "
+              "--reader-invite <fetched-file> --expect-inviter "
+              f"{identity.public_key_hex} --local-port <their "
+              "reflexive port>', and you run 'punch-sync "
+              f"--own-invite {args.file} {presence.address} "
+              "--local-port <your reflexive port>'. "
+              "Endpoint-dependent or carrier-grade NAT may still "
+              "defeat the punch, and a relay remains the fallback.")
+        return 0
+
+    if args.command == "rendezvous-fetch":
+        identity = _load_or_create_identity(data_dir)
+        try:
+            invites, refused = fetch_introductions_report(
+                args.server, identity)
+        except RendezvousError as error:
+            print(f"Introductions not fetched: {error}",
+                  file=sys.stderr)
+            return 1
+        out_dir = (Path(args.out_dir) if args.out_dir
+                   else data_dir / "rendezvous-introductions")
+        written = []
+        try:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            for invite in invites:
+                name = (f"reader-{invite.inviter[:12]}-"
+                        f"{invite.issued_at}.invite")
+                destination = out_dir / name
+                suffix = 2
+                while destination.exists() or destination.is_symlink():
+                    destination = out_dir / (
+                        f"reader-{invite.inviter[:12]}-"
+                        f"{invite.issued_at}-{suffix}.invite")
+                    suffix += 1
+                write_invite_file(destination, invite)
+                written.append((invite, destination))
+        except OSError as error:
+            print(f"Fetched introductions could not all be "
+                  f"written: {error}. Fetching consumed them on "
+                  "the server; ask readers whose invite was not "
+                  "written to introduce again.", file=sys.stderr)
+            return 1
+        if refused:
+            print(f"Refused {refused} introduction(s) that did not "
+                  "unseal for this shelf or whose invite did not "
+                  "verify; nothing from them was written.")
+        if not written:
+            print("No introductions waiting for "
+                  f"{identity.pseudonym} ({identity.public_key_hex}) "
+                  f"at {args.server}.")
+            return 0
+        for invite, destination in written:
+            print(f"Reader introduction from "
+                  f"{pseudonym_for(invite.inviter)} "
+                  f"({invite.inviter}) naming {invite.address}, "
+                  f"valid until {_invite_expiry_text(invite)}, "
+                  f"written owner-only to {destination} (bearer "
+                  "credential; token never printed).")
+            print("Next, at roughly the same time inside the "
+                  "window: you run 'punch-serve --reader-invite "
+                  f"{destination} --expect-inviter "
+                  f"{invite.inviter} --local-port <your reflexive "
+                  "port>' and the reader runs punch-sync "
+                  "--own-invite toward your announced address. "
+                  "Anyone can introduce themselves this way — "
+                  "check the reader key is one you meant to serve "
+                  "before punching.")
         return 0
 
     if args.command == "punch-serve":

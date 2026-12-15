@@ -1670,7 +1670,7 @@ independent review itself; v1.0 is complete software).
   reader side syncs through a loopback-only bridge, so
   verification is the existing HTTP sync's, and holdings name
   the punched peer stably instead of the ephemeral bridge.
-  Remaining limits: no rendezvous/signaling, no keepalive past
+  Remaining limits: rendezvous/signaling exchanges invites in band (below) but gives no standing reachability, no keepalive past
   the window (inside it, idle keepalive probes from the syncing
   side join the serving side's per-second probes; probes are
   never answered, so they add no reflection surface),
@@ -1736,11 +1736,31 @@ independent review itself; v1.0 is complete software).
   cannot extend a bounded rendezvous; holding the
   received file already meant holding its bearer token,
   so a counterpart grants no new power, but it is another
-  bearer copy until expiry — delivery is out of band
-  (no signaling server), and symmetric/carrier-grade NAT may
+  bearer copy until expiry — hand delivery is out of band
+  (a rendezvous server is the in-band path, below), and
+  symmetric/carrier-grade NAT may
   still fail (`tests/test_punch_invite.py`,
   `tests/test_punch_invite_check.py`,
   `tests/test_punch_sync_expect_inviter.py`,
   `tests/test_punch_serve_reader_invite.py`,
   `tests/test_punch_sync_own_invite.py`,
   `tests/test_punch_invite_reply_to.py`).
+
+- **Rendezvous carrier abuse (2026-12-15).** A signaling server
+  that could forge presences would repoint readers at victims,
+  and one that stored introductions in plaintext would hold
+  every reader's bearer token and address. Presences are signed
+  by the curator key (address, encryption key, and window inside
+  the signature; forged/expired/future-dated/rolled-back/
+  conflicting refused, table capped and expiry-pruned, exact-key
+  lookup only, no listing), introductions are the reader's
+  signed invite sealed to the encryption key the presence
+  vouches for (server stores ciphertext; tampered envelopes do
+  not unseal), and fetching requires a fresh signed single-use
+  proof from the targeted key and consumes the queue (queues
+  and body size capped, requests rate-limited). Remaining
+  limits: the server can withhold/delay either side, replay a
+  presence inside its window, and learns announcement and
+  introduction metadata; anyone can introduce themselves to an
+  announced shelf, so the reader key is checked before punching
+  (`tests/test_rendezvous.py`).

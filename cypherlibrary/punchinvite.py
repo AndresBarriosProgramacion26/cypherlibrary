@@ -86,7 +86,8 @@ Posture, matching the rest of the traversal code:
   expired, and refused when future-dated beyond a small clock
   skew. An invite is for a rendezvous both operators still attend
   inside the window, not a standing address: nothing here is a
-  signaling or rendezvous server, delivery is out of band, and
+  signaling or rendezvous server (that is ``rendezvous.py``,
+  which delivers this same invite sealed), and
   the NAT mapping itself still dies with the serving window.
 - **Hostile-input parsing.** Reading an invite dials nothing — only
   an explicit ``punch-sync``/``punch-serve`` does. The file is

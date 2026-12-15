@@ -512,8 +512,9 @@ multiline), and a name with no visible character is refused.
   proof bound to request id and path; a wrong/absent proof gets
   silence. New validated requests pass the HTTP serving rate
   limits (429 body after the cookie proof). Limits: no
-  rendezvous/signaling (both operators run at roughly the same
-  time with each other's reflexive address), no keepalive past
+  standing reachability (a rendezvous/signaling server below
+  exchanges the addresses, but both operators still run at
+  roughly the same time inside the window), no keepalive past
   the window (inside it, the serving side probes every second
   and the syncing side probes after 15 idle seconds, so local
   ingest between GETs does not let its mapping lapse),
@@ -634,13 +635,59 @@ multiline), and a name with no visible character is refused.
   remains a bearer credential until it expires. The file is written owner-only (0600, exclusively
   created, symlink refused; `--force` replaces a plain regular
   file) because it is a bearer secret until expiry: whoever
-  holds it holds the token. Limits: delivery is out of band
-  (this is not a signaling/rendezvous server), both operators
+  holds it holds the token. Limits: a hand-delivered invite
+  still travels out of band (the rendezvous server below is the
+  in-band delivery path), both operators
   still run their side at roughly the same time inside the
   window, the reflexive address may be stale, there is no
   revocation short of not serving with that token, the token is
   not encryption, and endpoint-dependent/carrier-grade NAT may
   still fail — a relay remains the fallback.
+- **Rendezvous/signaling** (`rendezvous.py`, CLI
+  `rendezvous-serve [--host H] [--port P] [--tls-cert F
+  --tls-key F] [--no-rate-limit]`, `rendezvous-announce
+  <server> <host:port> [--minutes N]`, `rendezvous-lookup
+  <server> <key>`, `rendezvous-introduce <server> <key>
+  <host:port> <file> [--minutes N] [--force]`,
+  `rendezvous-fetch <server> [--out-dir DIR]`) exchanges punch
+  invites without out-of-band delivery for shelves that opt in.
+  A **presence** (`cypherlibrary-rendezvous-presence/1`) is the
+  shelf's curator key, reflexive address, an X25519 encryption
+  key derived from the curator seed under a domain-separated
+  hash, and a window of at most 24 hours, signed by the curator
+  key; the server refuses forged, expired, future-dated,
+  rolled-back, or conflicting presences, caps the table (4,096),
+  prunes on expiry, and serves a presence only by exact key —
+  there is no listing. An **introduction**
+  (`cypherlibrary-rendezvous-introduction/1`) is an envelope
+  naming the target key and window around the reader's ordinary
+  signed punch invite sealed (PyNaCl `SealedBox`) to the
+  presence's encryption key, so the server stores opaque
+  ciphertext and learns neither token, reader address, nor
+  reader key from it; queues are capped (32 per target, 4,096
+  targets). Fetching requires a fresh signed proof
+  (`cypherlibrary-rendezvous-fetch/1`, ±300 seconds, single-use
+  nonce) from the targeted key and consumes the queue; the
+  shelf unseals each envelope, checks it was addressed to this
+  shelf, verifies the invite inside exactly as a hand-delivered
+  file, and writes it owner-only for `punch-serve
+  --reader-invite`, counting and refusing envelopes that do
+  not unseal or verify. Bodies are capped (32 KiB), requests
+  rate-limited, redirects refused by clients, environment
+  proxies ignored, and everything is in memory — a restart
+  forgets every presence. Where PyNaCl is unavailable (the
+  single-file build on a bare interpreter) announce/introduce/
+  fetch refuse rather than fall back to plaintext. Limits: the
+  server can withhold or delay presences and introductions,
+  replay a presence inside its window (stale address, bounded),
+  and learns metadata (announcing keys, introduction targets,
+  timing, posting addresses); posting a presence is opt-in and
+  public to anyone who knows the key and asks that server;
+  anyone can introduce themselves to an announced shelf, so the
+  shelf checks the reader key before punching; both operators
+  still punch inside the window, and endpoint-dependent/
+  carrier-grade NAT may still fail — a relay remains the
+  fallback.
 
 ## 7. Search
 
@@ -4176,20 +4223,16 @@ asserts the at-risk flag, not knowledge of the loss itself.
 
 ## 23. What the protocol does not do yet
 
-No rendezvous/signaling server for hole punching (integrated
-hole punching carrying shelf traffic is a first slice above, and
+No standing reachability for hole punching (integrated
+hole punching carrying shelf traffic is a first slice above,
 signed punch invites remove the hand-copying of address and
-token in either direction (`punch-sync --invite` from the
-serving shelf's invite, `punch-serve --reader-invite` from
-the reader's, `punch-sync --own-invite` presenting the
-reader's token, `punch-invite --reply-to` answering a
-received invite with a same-token counterpart naming the
-answerer's address so neither side hand-types one), but
-delivery is out of band and the expected
-inviter key is learned out of band: `punch-serve`/`punch-sync`
-still need both operators at roughly the same time, keep nothing
-alive past the window, and fail under endpoint-dependent or
-carrier-grade NAT; UPnP/NAT-PMP/PCP port mapping traverses one
+token in either direction, and a rendezvous/signaling server
+exchanges those invites in band for shelves that opt in —
+signed presences by exact key, introductions sealed to the
+shelf — but `punch-serve`/`punch-sync`
+still need both operators at roughly the same time inside the
+window, keep nothing alive past it, and fail under
+endpoint-dependent or carrier-grade NAT; UPnP/NAT-PMP/PCP port mapping traverses one
 NAT; a shelf carrier-grade/double NAT still defeats can serve
 through a relay instead — `relay-serve` run by someone reachable,
 registration token shared with shelf owners it carries,

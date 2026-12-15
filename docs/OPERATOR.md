@@ -697,10 +697,10 @@ pledges), a pledge's lines never split across pages.
   you need longer. You already held the token by holding the
   received file, so a counterpart grants no new power — but
   it is another bearer copy of that token until expiry, so
-  hand it back the same careful way, out of band; there is
-  still no signaling server, symmetric or carrier-grade NAT
-  may still fail, a relay remains the fallback, and the
-  token is not encryption.
+  hand it back the same careful way, out of band — or use a
+  rendezvous server (below) and skip the file delivery;
+  symmetric or carrier-grade NAT may still fail, a relay
+  remains the fallback, and the token is not encryption.
 
   The invite is signed by the shelf's curator key, expires
   (at most 24 hours; expired or altered invites are refused
@@ -738,9 +738,32 @@ pledges), a pledge's lines never split across pages.
   (your own invite carries the token, and there is no
   inviter to expect) and `--own-invite` without the serving
   shelf's host:port — both usage errors before the file is
-  read. There is still no
-  rendezvous/signaling server — delivery is out of band — so
-  both sides must be present together inside the window; nothing stays alive
+  read. Or deliver the invite through a rendezvous/signaling
+  server instead of out of band: someone reachable runs
+  `rendezvous-serve` (HTTPS with `--tls-cert/--tls-key` when
+  the path should not see the metadata); the shelf posts its
+  signed presence with `rendezvous-announce <server>
+  <shelf-reflexive-host:port> --minutes 60` — opt-in, and
+  public to anyone who knows the shelf's curator key and asks
+  that server, which also learns that the key announced, when,
+  and from where; a reader who knows the key runs
+  `rendezvous-introduce <server> <shelf-key>
+  <reader-reflexive-host:port> own-invite.json`, which verifies
+  the presence, writes their own invite owner-only, and posts
+  it sealed to the shelf (the server holds only ciphertext and
+  cannot read the token, reader address, or reader key); the
+  shelf runs `rendezvous-fetch <server>`, proving its key with
+  a fresh signed proof, and each verified reader invite is
+  written owner-only for `punch-serve --reader-invite
+  <fetched-file> --expect-inviter <reader key>`, while the
+  reader runs `punch-sync --own-invite own-invite.json
+  <shelf address the introduce command printed>`. Fetching
+  consumes the introductions, anyone can introduce themselves
+  to an announced shelf (check the reader key before
+  punching), the server can withhold presences/introductions
+  or replay a presence inside its window but cannot forge or
+  read either, and it forgets everything on restart. Either
+  way both sides must be present together inside the window; nothing stays alive
   past the window (`--seconds`, default 300 serving / 120
   syncing); symmetric or carrier-grade NAT may still fail; the
   path is not anonymity and the token is not encryption —
