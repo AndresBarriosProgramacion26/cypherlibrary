@@ -95,9 +95,32 @@ independent review itself; v1.0 is complete software).
   next slice from every curator plus a fresh slice of new keys,
   so an operator who re-syncs blindly still takes the flood in
   slices; the report is the decision point — block keys, pin by
-  curator, or set a budget to 0 first. Bundle import is not
-  budgeted: importing a file is an explicit operator act, unlike
-  answering a peer. Per-sync fetch-byte budget added (2026-12-14,
+  curator, or set a budget to 0 first. Bundle-import intake
+  budget added (2026-12-14, `tests/test_bundle_import_budget.py`):
+  bundle import was the unbudgeted hole left beside the sync
+  budgets — reproduced with one bundle carrying 60 records from
+  one fresh curator plus 300 from 30 more fresh keys, all stored
+  with their manifests, scaling to the 100,000-record /
+  10,000-collection section caps in a single explicit import.
+  Importing a file is an explicit operator act, but the file may
+  have been handed over by anyone, so `import_bundle` now carries
+  the same two budgets per import (256 never-seen keys / 10,000
+  new items from them / 10,000 new items per curator key; CLI
+  `import-catalog --max-new-curators` /
+  `--max-new-curator-items` / `--max-items-per-curator`, 0/-1 as
+  on sync): only newly accepted items count, duplicates,
+  forgeries, and blocked/revoked material consume nothing, both
+  budgets are checked before either is consumed, excess is
+  deferred and counted once in the import report, and a deferred
+  record's manifest is not kept (no admitted voucher;
+  `deferred_manifests`) unless another admitted record vouches
+  for the same work. Re-importing admits the next slice. Key
+  statements, peer announcements, and holder statements stay
+  unbudgeted under their own caps — a revocation must never wait
+  behind a flood. Honest limit: a per-import rate limit, not a
+  cumulative cap or a ban; blindly re-importing admits a flood in
+  slices, and -1 takes a file whole on the operator's say-so.
+  Per-sync fetch-byte budget added (2026-12-14,
   `tests/test_fetch_byte_budget.py`): the item budgets bounded
   catalog growth but not download size — reproduced with 20 works
   of 300 kB all fetched and pinned in one sync, scaling to 10,000

@@ -226,7 +226,17 @@ honest, so import directories only from publishers whose judgement
 you mean to use. A catalog bundle is a backup
 of records, collections, manifests, and fresh announcements — no
 work bytes, no keys — so use `backup` (below) for the shelf
-itself if it matters.
+itself if it matters. Importing one is budgeted like a sync: one
+bundle may admit at most 256 curator keys your shelf has never
+seen, 10,000 new records/collections from them, and 10,000 new
+items from any single curator (`import-catalog
+--max-new-curators` / `--max-new-curator-items` /
+`--max-items-per-curator`; 0 admits none of that kind, -1 takes
+the file whole). Excess is deferred — counted in the import
+report, not stored, its manifests not kept — so read the
+deferred counts before importing the same file again to admit
+the next slice of a catalog you trust, or block keys you do not
+want first.
 
 ## Check the shelf itself: doctor
 

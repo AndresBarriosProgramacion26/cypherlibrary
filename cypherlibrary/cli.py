@@ -39,7 +39,15 @@ from .fetchlist import (
     apply_fetch_list,
     parse_fetch_list,
 )
-from .bundle import MAX_BUNDLE_BYTES, BundleError, export_bundle, import_bundle
+from .bundle import (
+    DEFAULT_MAX_ITEMS_PER_CURATOR_PER_IMPORT,
+    DEFAULT_MAX_NEW_CURATOR_ITEMS_PER_IMPORT,
+    DEFAULT_MAX_NEW_CURATORS_PER_IMPORT,
+    MAX_BUNDLE_BYTES,
+    BundleError,
+    export_bundle,
+    import_bundle,
+)
 from .commons import (
     MAX_COMMONS_BYTES,
     CommonsError,
@@ -320,6 +328,31 @@ def _print_deferred_hint(report: dict) -> None:
             "--max-fetch-mb-per-sync (-1 = no limit).")
 
 
+def _print_import_deferred_hint(report: dict) -> None:
+    deferred = report.get("deferred_new_curator_items", 0)
+    if deferred:
+        print(
+            f"{deferred} record(s)/collection(s) from curator keys "
+            "this shelf had never seen were deferred by the "
+            "fresh-key import budget (not stored; their manifests "
+            "were not kept either). Import the same file again to "
+            "admit the next slice of a catalog you trust, raise "
+            "--max-new-curators / --max-new-curator-items on "
+            "import-catalog, or block keys you do not want with "
+            "'trust block'.")
+    deferred = report.get("deferred_curator_items", 0)
+    if deferred:
+        print(
+            f"{deferred} record(s)/collection(s) were deferred by "
+            "the per-curator import budget: one curator key may "
+            "add only so many new items in a single import, known "
+            "or not (not stored; their manifests were not kept "
+            "either). Import the same file again to admit the "
+            "next slice of a catalog you trust, raise "
+            "--max-items-per-curator on import-catalog, or block "
+            "a curator you do not want with 'trust block'.")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="cypherlibrary", description="CypherLibrary — a library no one can burn.")
     parser.add_argument("--version", action="version", version=f"cypherlibrary {__version__}")
@@ -502,6 +535,30 @@ def main(argv: list[str] | None = None) -> int:
         "nothing is pinned, fetched, or dialed)",
     )
     import_catalog.add_argument("file")
+    import_catalog.add_argument(
+        "--max-new-curators", type=int, default=None, metavar="N",
+        help="fresh-key flood budget for this import: most curator "
+        "keys this shelf has never seen that one bundle may admit "
+        "(default 256; 0 = known curators only; -1 = no limit). "
+        "Known curators are exempt from this budget (the "
+        "per-curator budget below still applies to them); excess "
+        "is deferred and counted in the import report, and "
+        "importing the same file again admits the next slice")
+    import_catalog.add_argument(
+        "--max-new-curator-items", type=int, default=None, metavar="N",
+        help="fresh-key flood budget for this import: most newly "
+        "accepted records and collections from never-seen curator "
+        "keys that one bundle may admit (default 10000; 0 = none; "
+        "-1 = no limit)")
+    import_catalog.add_argument(
+        "--max-items-per-curator", type=int, default=None, metavar="N",
+        help="per-curator budget for this import: most newly "
+        "accepted records and collections any one curator key, "
+        "known or not, may add in one bundle (default 10000; "
+        "0 = no new items from any curator; -1 = no limit). "
+        "Excess is deferred and counted in the import report, so "
+        "a larger catalog continues over successive imports of "
+        "the same file")
 
     policy_cmd = sub.add_parser(
         "policy", help="show or set what this shelf pins on sync "
@@ -1724,6 +1781,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "import-catalog":
+        for flag, value in (
+            ("--max-new-curators", args.max_new_curators),
+            ("--max-new-curator-items", args.max_new_curator_items),
+            ("--max-items-per-curator", args.max_items_per_curator),
+        ):
+            if value is not None and value < -1:
+                print(f"{flag} must be 0 or more, or -1 for no limit",
+                      file=sys.stderr)
+                return 1
         # Read at most cap+1 bytes: a hostile or accidental giant file
         # must not be loaded whole before the size check runs.
         try:
@@ -1733,11 +1799,23 @@ def main(argv: list[str] | None = None) -> int:
                   file=sys.stderr)
             return 1
         try:
-            report = import_bundle(node, data)
+            report = import_bundle(
+                node, data,
+                max_new_curators=_budget(
+                    args.max_new_curators,
+                    DEFAULT_MAX_NEW_CURATORS_PER_IMPORT),
+                max_new_curator_items=_budget(
+                    args.max_new_curator_items,
+                    DEFAULT_MAX_NEW_CURATOR_ITEMS_PER_IMPORT),
+                max_items_per_curator=_budget(
+                    args.max_items_per_curator,
+                    DEFAULT_MAX_ITEMS_PER_CURATOR_PER_IMPORT),
+            )
         except BundleError as error:
             print(f"Refused bundle: {error}", file=sys.stderr)
             return 1
         print(f"Import from {args.file}: {report}")
+        _print_import_deferred_hint(report)
         print("Imported works are catalog-only until a sync fetches and "
               "verifies their chunks; imported peers are learned, not dialed.")
         return 0

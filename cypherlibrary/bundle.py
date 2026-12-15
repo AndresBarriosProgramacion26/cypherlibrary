@@ -25,6 +25,12 @@ manifest is kept only if it matches a verified record (size, chunk
 count, Merkle root), and announcements must be fresh and verify.
 Unknown fields — including anything claiming to be a key, a chunk,
 or a pin — are ignored, never stored.
+
+Import is also budgeted like a sync (see ``import_bundle``): one
+file may not move the catalog by more than one sync round may, from
+never-seen curator keys in aggregate or from any single key. Excess
+is deferred — counted in the report, not stored — and importing the
+same file again admits the next slice, exactly as re-syncing does.
 """
 
 from __future__ import annotations
@@ -54,6 +60,35 @@ MAX_BUNDLE_MANIFESTS = 100_000
 MAX_BUNDLE_PEERS = 1_000
 MAX_BUNDLE_KEY_STATEMENTS = 10_000
 MAX_BUNDLE_HOLDERS = 256
+
+# Per-import intake budgets, mirroring the per-sync budgets in
+# node.py (DEFAULT_MAX_NEW_CURATORS_PER_SYNC and friends; a test
+# pins these equal so the two paths cannot drift apart). The
+# section caps above still let one hostile file carry 100,000
+# records from keys minted for the occasion — or from one key —
+# and have every one verified and stored in a single explicit
+# import, where the same material arriving by sync would be
+# admitted in slices. Importing is an operator act, but the file
+# is not the operator: it may have been handed over by anyone, and
+# "import this starter shelf" must not silently mean "store a
+# hundred thousand records from strangers". So per import, newly
+# accepted records+collections are capped the same way a sync caps
+# them: never-seen curator keys in aggregate (known curators
+# exempt), and every single curator key without exemption.
+# Duplicates, forgeries, and blocked/revoked material consume
+# nothing; excess is deferred, counted in the report, not stored,
+# and its manifests are not kept either (no admitted record
+# vouches for them). Importing the same file again admits the
+# next slice, because what was accepted makes its curators known
+# and duplicates consume nothing. Same honest limit as sync: a
+# per-import rate limit, not a cumulative cap or a ban — blindly
+# re-importing admits a flood in slices, so the deferral counts
+# are the operator's decision point (0 = admit none of that kind;
+# None = no budget, for a file the operator has decided to take
+# whole).
+DEFAULT_MAX_NEW_CURATORS_PER_IMPORT = 256
+DEFAULT_MAX_NEW_CURATOR_ITEMS_PER_IMPORT = 10_000
+DEFAULT_MAX_ITEMS_PER_CURATOR_PER_IMPORT = 10_000
 
 
 class BundleError(ValueError):
@@ -117,16 +152,60 @@ def _section(payload: dict, name: str, cap: int, report: dict) -> list:
     return items
 
 
-def import_bundle(node: "Node", data: bytes, *, now: int | None = None) -> dict:
+def import_bundle(
+    node: "Node", data: bytes, *, now: int | None = None,
+    max_new_curators: int | None = DEFAULT_MAX_NEW_CURATORS_PER_IMPORT,
+    max_new_curator_items: int | None = (
+        DEFAULT_MAX_NEW_CURATOR_ITEMS_PER_IMPORT),
+    max_items_per_curator: int | None = (
+        DEFAULT_MAX_ITEMS_PER_CURATOR_PER_IMPORT),
+) -> dict:
     """Import bundle bytes into a node. Returns a report dict.
 
     Counts: ``records``/``collections``/``manifests``/``peers`` newly
     stored, ``duplicates`` already held, ``rejected`` entries that
     failed verification or matching, ``skipped`` entries beyond a
-    cap. Raises BundleError only when the file is not a bundle at
-    all (oversized, unparseable, wrong format, malformed section).
-    Nothing is pinned, fetched, or dialed.
+    section cap, and the intake-budget deferrals
+    (``new_curators``, ``deferred_new_curator_items`` /
+    ``deferred_new_curators``, ``deferred_curator_items`` /
+    ``deferred_curators``, ``deferred_manifests`` — the same field
+    meanings as a sync report). Raises BundleError only when the
+    file is not a bundle at all (oversized, unparseable, wrong
+    format, malformed section) or a budget is not a non-negative
+    integer or ``None``. Nothing is pinned, fetched, or dialed.
+
+    ``max_new_curators`` / ``max_new_curator_items``: the fresh-key
+    flood budget for this import — at most this many curator keys
+    the shelf has never seen, and this many newly accepted
+    records+collections from them combined. Known curators (held
+    material, pinning-policy keys, follow/pledge follow IDs, named
+    successor of a known curator) are exempt. ``0`` admits no new
+    curator at all; ``None`` disables that half.
+    ``max_items_per_curator``: per import, each curator key —
+    known or not — may add at most this many newly accepted
+    records+collections combined; ``0`` admits no new item from
+    any curator; ``None`` disables it. Both budgets are checked
+    before either is consumed, so an item one budget defers spends
+    neither and is counted once — under the fresh-key fields when
+    that budget defers it, else under the per-curator fields.
+    Deferred items are not stored, and a manifest whose only
+    vouching record was deferred is not kept either (counted in
+    ``deferred_manifests``); importing the same file again admits
+    the next slice. Key statements, peer announcements, and holder
+    statements are not budgeted: they carry their own section and
+    storage caps, and a revocation must never wait behind a flood.
     """
+    for label, budget in (
+        ("max_new_curators", max_new_curators),
+        ("max_new_curator_items", max_new_curator_items),
+        ("max_items_per_curator", max_items_per_curator),
+    ):
+        if budget is not None and (
+            not isinstance(budget, int)
+            or isinstance(budget, bool) or budget < 0
+        ):
+            raise BundleError(
+                f"{label} must be a non-negative integer or None")
     if not isinstance(data, (bytes, bytearray)):
         raise BundleError("bundle must be bytes")
     if len(data) > MAX_BUNDLE_BYTES:
@@ -140,7 +219,13 @@ def import_bundle(node: "Node", data: bytes, *, now: int | None = None) -> dict:
 
     report = {"records": 0, "collections": 0, "manifests": 0, "peers": 0,
               "key_statements": 0, "holders": 0,
-              "duplicates": 0, "rejected": 0, "skipped": 0}
+              "duplicates": 0, "rejected": 0, "skipped": 0,
+              "new_curators": 0,
+              "deferred_new_curator_items": 0,
+              "deferred_new_curators": 0,
+              "deferred_curator_items": 0,
+              "deferred_curators": 0,
+              "deferred_manifests": 0}
 
     # Key statements before records: a bundle carrying both a
     # revocation and the revoked key's records must refuse the
@@ -167,6 +252,58 @@ def import_bundle(node: "Node", data: bytes, *, now: int | None = None) -> dict:
         else:
             report["rejected"] += 1
 
+    # Intake budgets, mirroring Node._ingest: the known set is
+    # snapshotted after key statements land — a revocation purging
+    # a curator's material must not leave them "known", and a
+    # rotation's successor named in this same bundle is not a
+    # stranger. ``admit`` is asked only about material that
+    # verified and is not already held, so forged, blocked,
+    # revoked, or duplicate items consume no budget; a refusal
+    # defers the item (counted, not stored) rather than rejecting
+    # it — importing the file again can still bring the next
+    # slice. ``deferred_vouched`` remembers the manifest keys
+    # deferred records would have vouched for, so their manifests
+    # below are counted deferred, not rejected, and never kept.
+    known_curators = node._known_curators()
+    admitted_new: set[str] = set()
+    deferred_keys: set[str] = set()
+    deferred_curator_keys: set[str] = set()
+    curator_items: dict[str, int] = {}
+    deferred_vouched: set[tuple] = set()
+    new_items = 0
+
+    def admit(curator: str) -> bool:
+        nonlocal new_items
+        key = curator.lower()
+        fresh = key not in known_curators
+        if fresh and (
+            (
+                max_new_curator_items is not None
+                and new_items >= max_new_curator_items
+            ) or (
+                key not in admitted_new
+                and max_new_curators is not None
+                and len(admitted_new) >= max_new_curators
+            )
+        ):
+            report["deferred_new_curator_items"] += 1
+            deferred_keys.add(key)
+            return False
+        if (
+            max_items_per_curator is not None
+            and curator_items.get(key, 0) >= max_items_per_curator
+        ):
+            report["deferred_curator_items"] += 1
+            deferred_curator_keys.add(key)
+            return False
+        if fresh:
+            if key not in admitted_new:
+                admitted_new.add(key)
+                report["new_curators"] += 1
+            new_items += 1
+        curator_items[key] = curator_items.get(key, 0) + 1
+        return True
+
     # Records next: manifests are matched against verified records,
     # whether the record arrived in this bundle or was already held.
     for entry in _section(payload, "records", MAX_BUNDLE_RECORDS, report):
@@ -191,6 +328,13 @@ def import_bundle(node: "Node", data: bytes, *, now: int | None = None) -> dict:
             report["rejected"] += 1
         elif record.record_id in node.records:
             report["duplicates"] += 1
+        elif not admit(record.curator):
+            # Deferred by an intake budget: not stored, and its
+            # manifest is not kept below — no admitted record
+            # vouches for it on this shelf.
+            deferred_vouched.add(
+                (record.work_id, record.size,
+                 record.chunk_count, record.merkle_root))
         else:
             node.records[record.record_id] = record
             report["records"] += 1
@@ -216,9 +360,14 @@ def import_bundle(node: "Node", data: bytes, *, now: int | None = None) -> dict:
             report["rejected"] += 1
         elif collection.collection_id in node.collections:
             report["duplicates"] += 1
+        elif not admit(collection.curator):
+            pass  # deferred by an intake budget: counted, not stored
         else:
             node.collections[collection.collection_id] = collection
             report["collections"] += 1
+
+    report["deferred_new_curators"] = len(deferred_keys)
+    report["deferred_curators"] = len(deferred_curator_keys)
 
     vouched = {
         (r.work_id, r.size, r.chunk_count, r.merkle_root)
@@ -238,7 +387,17 @@ def import_bundle(node: "Node", data: bytes, *, now: int | None = None) -> dict:
         if key not in vouched:
             # No verified record vouches for this manifest: keeping it
             # would let a file plant chunk lists nobody signed for.
-            report["rejected"] += 1
+            # When the only vouching record was deferred by an intake
+            # budget, that is deferral, not rejection — the manifest
+            # is not kept now and a re-import that admits the record
+            # keeps it then. (A manifest already kept from before is
+            # not deferred; it simply has no voucher in this file.)
+            if key in deferred_vouched \
+                    and manifest.work_id not in node.manifests \
+                    and manifest.work_id not in node.pending:
+                report["deferred_manifests"] += 1
+            else:
+                report["rejected"] += 1
         elif node.manifests.get(manifest.work_id) == manifest \
                 or node.pending.get(manifest.work_id) == manifest:
             report["duplicates"] += 1

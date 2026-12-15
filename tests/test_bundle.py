@@ -45,7 +45,16 @@ def test_round_trip_is_catalog_only_and_then_sync_completes():
     assert report == {"records": 1, "collections": 1, "manifests": 1,
                       "peers": 1, "key_statements": 0, "holders": 0,
                       "duplicates": 0,
-                      "rejected": 0, "skipped": 0}
+                      "rejected": 0, "skipped": 0,
+                      # Intake-budget fields (see
+                      # test_bundle_import_budget.py): the one
+                      # curator here is new, nothing deferred.
+                      "new_curators": 1,
+                      "deferred_new_curator_items": 0,
+                      "deferred_new_curators": 0,
+                      "deferred_curator_items": 0,
+                      "deferred_curators": 0,
+                      "deferred_manifests": 0}
     assert [r.title for r in reader.search("bundle demo")] == ["Bundle Demo"]
     # Catalog-only: known, pending, not held, not pinned, not readable.
     assert not reader.has_work(record.work_id)

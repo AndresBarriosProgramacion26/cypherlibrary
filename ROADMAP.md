@@ -2488,8 +2488,18 @@ that a work they care about has enough copies. Those are the product.
   the same way, counted once across both budgets
   (`deferred_curator_items` / `deferred_curators`). Honest limit:
   per-sync rate limits, not cumulative caps or bans; re-syncing
-  blindly admits the flood in slices, and bundle import (an
-  explicit operator act) is not budgeted. Per-sync fetch-byte
+  blindly admits the flood in slices. Bundle-import intake
+  budget done (2026-12-14): the same two budgets bind each
+  catalog-bundle import (CLI `import-catalog --max-new-curators`
+  / `--max-new-curator-items` / `--max-items-per-curator`, same
+  defaults and 0/-1 semantics), so one file handed over by
+  anyone cannot store up to the 100,000-record section cap in a
+  single explicit import; only newly accepted items count,
+  excess is deferred and counted in the import report, a
+  deferred record's manifest is not kept, and importing the
+  same file again admits the next slice. Honest limit: a
+  per-import rate limit, not a cumulative cap or a ban.
+  Per-sync fetch-byte
   budget done (2026-12-14): item budgets bounded catalog growth
   but not download size, so newly fetched verified chunk bytes
   are capped per sync too (default 2 GiB, CLI

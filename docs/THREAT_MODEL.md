@@ -150,8 +150,15 @@ says plainly which is which.
   But these are per-sync rate limits, not bans or cumulative
   caps: re-syncing blindly takes the flood in slices — read the
   deferral counts and block, pin by curator, or lower a budget
-  first. Catalog-bundle import remains unbudgeted; importing a
-  file is an explicit operator act. Item budgets alone also left
+  first. Catalog-bundle import is budgeted the same way per
+  import (`import-catalog --max-new-curators` /
+  `--max-new-curator-items` / `--max-items-per-curator`, same
+  defaults and 0/-1 semantics): importing a file is an explicit
+  operator act, but the file may have been handed over by anyone,
+  so one bundle may not move the catalog by more than one sync
+  round may — excess is deferred and counted in the import
+  report, its manifests are not kept, and importing the same
+  file again admits the next slice. Item budgets alone also left
   download size unbounded — 10,000 admitted works could make one
   sync fetch and pin without limit under the default pin policy —
   so newly fetched verified chunk bytes are budgeted per sync too
@@ -468,11 +475,13 @@ says plainly which is which.
   collection, and announcement, keeps a manifest only when a
   verified record vouches for it, and ignores fields claiming to be
   keys, chunks, or pins — importing pins, fetches, and dials nothing.
-  But a bundle can still carry many individually valid records from
-  curators you have no reason to trust (the spam limit above), and
-  its peer announcements say where shelves live, like any
-  announcement. Import bundles from people whose judgement you mean
-  to take, and read the import report's rejected count.
+  A bundle can still carry many individually valid records from
+  curators you have no reason to trust, but the per-import intake
+  budgets (the spam limit above) defer whatever one file may not
+  admit at once, and its peer announcements say where shelves
+  live, like any announcement. Import bundles from people whose
+  judgement you mean to take, and read the import report's
+  rejected and deferred counts before importing again.
 - **Hostile starter-commons packages.** A commons package
   (`commons verify/adopt`) is untrusted input with a persuasive
   shape — a named collection, a works list, totals — so verify

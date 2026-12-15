@@ -2847,6 +2847,31 @@ exclusively created 0600 temporary file renamed over
   announcements must be fresh. Bad entries are counted and refused
   one by one; unknown fields — anything claiming to be a key, a
   chunk, or a pin — are ignored.
+- Import admission is budgeted like a sync, per import: at most
+  256 curator keys the shelf has never seen and 10,000 newly
+  accepted records/collections from them combined (known curators
+  exempt), and at most 10,000 newly accepted records/collections
+  from any single curator key, known or not (CLI
+  `import-catalog --max-new-curators` / `--max-new-curator-items`
+  / `--max-items-per-curator`; 0 admits none of that kind, -1
+  disables that budget for a file the operator takes whole).
+  Only newly accepted items count — duplicates, forgeries, and
+  blocked/revoked material consume nothing — both budgets are
+  checked before either is consumed, and an item one budget
+  defers is counted once in the import report
+  (`deferred_new_curator_items` / `deferred_curator_items`, with
+  `deferred_new_curators` / `deferred_curators` the distinct keys
+  and `new_curators` those admitted). Deferred items are not
+  stored, and a manifest whose only vouching record was deferred
+  is not kept either (counted in `deferred_manifests`); importing
+  the same file again admits the next slice. Key statements, peer
+  announcements, and holder statements are not budgeted — they
+  carry their own caps, and a revocation must never wait behind a
+  flood. This is a per-import rate limit, not a cumulative cap or
+  a ban: blindly re-importing admits a flood in slices, so the
+  deferral counts are the operator's decision point. The same
+  budget binds the bundle embedded in a starter-commons package
+  on `commons adopt`; adopting again admits the next slice.
 - Imported works are **catalog-only**: their manifests are kept
   *pending*, so a later sync fetches and verifies the chunks (even
   from a peer with chunks but no manifest). Importing pins, fetches,
@@ -3110,8 +3135,9 @@ fresh shelf sees every curator as new — and a larger catalog
 continues over the next syncs. These are per-sync rate limits,
 not cumulative caps or bans: re-syncing admits more, by design,
 and the report is where the operator decides to block keys, pin
-by curator, or lower a budget instead. Catalog-bundle import is
-not budgeted; importing a file is an explicit operator act. The
+by curator, or lower a budget instead. Catalog-bundle import
+carries the same two budgets per import (section 9), so a file
+cannot do in one import what a peer cannot do in one sync. The
 item budgets bound catalog growth, not download size, so a third,
 fetch-byte budget bounds what one sync downloads: at most 2 GiB of
 newly fetched verified chunk bytes by default
