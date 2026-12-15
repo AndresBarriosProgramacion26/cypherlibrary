@@ -96,6 +96,7 @@ from .epub_text import (
     normalize_border_collapse,
     normalize_border_spacing,
     normalize_border_radius,
+    normalize_box_shadow,
     normalize_list_style_position,
     normalize_table_layout,
     normalize_text_overflow,
@@ -3259,6 +3260,31 @@ def _border_radius_declarations(block: object) -> list:
     return []
 
 
+def _box_shadow_declarations(block: object) -> list:
+    """The block's stated box shadow as one fixed
+    style declaration: a boxed aside's shadow lifts
+    the panel its border or shading already shows
+    off the page, instead of flattening to the
+    reader's flat one. Extraction already reduces the
+    shadow to one bounded canonical value (one to
+    three shadows, offsets clamped to ±2em, blur to
+    0–2em, spread to ±1em, a bounded colour, the
+    nearest container's shadow already stamped on
+    the blocks inside it); this re-checks it with
+    the shared normalizer so the declaration is
+    uninjectable by construction, whatever a
+    hand-built block carries, and a stated
+    none/reset rides as nothing, leaving the panel
+    flat. On a block with no border or shading the
+    declaration shadows the block's own box, as in a
+    browser."""
+    shadow = normalize_box_shadow(
+        getattr(block, "box_shadow", ""))
+    if shadow:
+        return [f"box-shadow:{shadow}"]
+    return []
+
+
 def _clear_declarations(block: object) -> list:
     """The block's stated clear as one fixed style
     declaration: the heading after a pull quote starts below
@@ -3658,6 +3684,7 @@ def _align_attr(block: object) -> str:
     declarations.extend(_bordered_declarations(block))
     declarations.extend(
         _border_radius_declarations(block))
+    declarations.extend(_box_shadow_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
     declarations.extend(_height_declarations(block))
@@ -5109,6 +5136,9 @@ class Reader:
                             _bordered_declarations(block))
                         declarations.extend(
                             _border_radius_declarations(
+                                block))
+                        declarations.extend(
+                            _box_shadow_declarations(
                                 block))
                         declarations.extend(
                             _clear_declarations(block))

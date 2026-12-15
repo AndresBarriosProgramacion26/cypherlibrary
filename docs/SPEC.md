@@ -3103,7 +3103,33 @@ stated on the html/body page frame, an inline element,
 a table, or a table cell state nothing; the reader
 re-validates the canonical value before emitting it,
 and on a block with no border or shading it rounds
-nothing visible), and hidden content (a
+nothing visible), a stated box shadow
+(``box-shadow``, read inline and from stylesheets
+under the same cascade as the border, one to three
+shadows each reduced to bounded canonical lengths
+in em — offsets clamped to ±2em, blur to 0–2em,
+spread to ±1em, other units converted as the
+sibling lengths are — with an optional ``inset``
+and an optional bounded colour (a named colour,
+``currentcolor``, ``transparent``, or ``#rrggbb``,
+stated at either end and re-emitted last); shadow
+does not inherit, so a container's shadow is
+stamped on each text block inside it, as its
+border is, the nearest stated shadow winning whole
+over a container's, a stated
+``none``/``initial``/``unset`` or all-zero shadow
+resetting it away while winning its cascade and
+``inherit`` taking the enclosing container's
+stamped shadow, neither undoing a shadowed
+container; a negative blur, a unitless nonzero
+length, a percentage, a functional or
+viewport-unit value, a fourth shadow, one invalid
+component, and a shadow stated on the html/body
+page frame, an inline element, a table, or a table
+cell state nothing; the reader re-validates the
+canonical value before emitting it, and on a block
+with no border or shading it shadows the block's
+own box), and hidden content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides
 the element and its whole subtree from the extracted text —

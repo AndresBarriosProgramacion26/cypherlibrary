@@ -5879,6 +5879,47 @@ _VERTICAL_SPACING_TAGS = _WIDTH_TAGS
 # rounds the panel the book boxed.
 _BORDER_RADIUS_TAGS = _WIDTH_TAGS - {"html", "body"}
 
+# The box shadow a block may carry, beside its border
+# and corner radius: a stated CSS ``box-shadow`` (the
+# soft shadow a book lifts a boxed aside or callout off
+# the page with), reduced by ``normalize_box_shadow``
+# to one to three bounded canonical shadows — never the
+# book's CSS text, and clamped so no book can throw a
+# shadow across the reader's whole column. Each shadow
+# keeps its stated shape: an optional ``inset``, two to
+# four lengths (offset-x, offset-y, blur, spread) in
+# em-converted bounded ranges, and an optional colour
+# in the bounded forms the decoration colour already
+# reads (a named colour, ``currentcolor``,
+# ``transparent``, or ``#rrggbb``). A shadow does not
+# inherit, and the reader has no container box, so a
+# container's shadow is stamped on each text block
+# inside it, as its border is — but unlike the radius,
+# which combines by the rounder corner, the nearest
+# stated shadow wins whole: a block's own shadow is
+# the one its box casts, and a container's rides only
+# where the block states none, since two flattened
+# boxes showing both shadows would double-darken
+# every nested aside. A stated ``none``, ``initial``,
+# or ``unset`` resets the shadow away, winning its
+# cascade but stating no shadow of its own, and
+# ``inherit`` takes the enclosing container's shadow
+# where that is stamped the same way; neither undoes
+# a shadowed container around the block, as
+# ``border: none`` does not undo a bordered one. A
+# negative blur, a unitless nonzero length, a
+# percentage, a functional (``calc()``/``var()``/
+# ``url()``/``rgb()``) or viewport-unit value, a
+# fourth shadow, and a shadow on the html/body page
+# frame, an inline element, an image, a scene break,
+# a table, or a cell state nothing, as with the
+# border itself; one invalid component invalidates
+# the whole declaration, as in CSS. The reader emits
+# the shadow whether or not a border or shading rides
+# with it: on a plain block it shadows the block's
+# own box, as in a browser.
+_BOX_SHADOW_TAGS = _BORDER_RADIUS_TAGS
+
 # The only page breaks a block may carry: a stated CSS
 # ``break-before``/``break-after`` (or the legacy
 # ``page-break-before``/``page-break-after`` aliases) of
@@ -10669,6 +10710,171 @@ def _radius_declarations(declarations: str) -> list:
                    key=lambda item: item[1][2])]
 
 
+# The bounds a stated box shadow is clamped to, so no
+# book can break the reader's layout: an offset never
+# throws the shadow more than 2em from its box, the
+# blur never softens past 2em, and the spread never
+# grows or shrinks it by more than 1em. A negative
+# blur is not a CSS value and refuses the whole
+# declaration rather than clamping to zero.
+_BOX_SHADOW_OFFSET_EM = (-2.0, 2.0)
+_BOX_SHADOW_BLUR_EM = (0.0, 2.0)
+_BOX_SHADOW_SPREAD_EM = (-1.0, 1.0)
+_BOX_SHADOW_LENGTH = re.compile(
+    r"^([-+]?(?:\d+(?:\.\d+)?|\.\d+))"
+    r"(em|rem|px|pt|pc|in|cm|mm|q|ex|ch)?$")
+
+
+def _shadow_length(token: str, bounds: tuple) -> str | None:
+    """One box-shadow length reduced to its bounded
+    canonical form in em — the units the sibling
+    lengths reckon (px, pt, pc, in, cm, mm, q, ex, ch)
+    converted approximately, clamped to ``bounds``,
+    at most two decimal places — or None when it is
+    not a length this reader honours (a unitless
+    nonzero value, a percentage, a viewport unit, a
+    keyword, a functional value, a negative blur). A
+    stated zero is ``0em`` however written, as in
+    CSS."""
+    match = _BOX_SHADOW_LENGTH.match(token)
+    if match is None:
+        return None
+    amount = float(match.group(1))
+    unit = match.group(2)
+    if amount != 0 and not unit:
+        return None
+    em = amount * _COLUMN_WIDTH_EM.get(unit or "em", 1.0)
+    if bounds[0] == 0 and em < 0:
+        return None
+    clamped = min(max(em, bounds[0]), bounds[1])
+    rounded = round(clamped, 2)
+    if rounded == 0:
+        rounded = 0.0
+    text = f"{rounded:.2f}".rstrip("0").rstrip(".")
+    return f"{text}em"
+
+
+def _one_box_shadow(part: str) -> str | None:
+    """One shadow of a ``box-shadow`` value reduced to
+    its bounded canonical form — ``inset`` first when
+    stated, the two to four lengths in their stated
+    order, the colour last — or None when it states
+    nothing this reader honours: ``inset`` and the
+    colour may stand at either end as CSS allows,
+    each at most once, and one invalid component
+    invalidates the whole declaration, as in CSS."""
+    inset = False
+    color = ""
+    lengths = []
+    for token in part.split():
+        if token == "inset":
+            if inset:
+                return None
+            inset = True
+            continue
+        if token == "initial":
+            # A global keyword is no colour inside a
+            # shadow, whatever the colour reducer calls
+            # it standing alone.
+            return None
+        reduced = normalize_decoration_color(token)
+        if reduced:
+            if color:
+                return None
+            color = reduced
+            continue
+        lengths.append(token)
+    if not 2 <= len(lengths) <= 4:
+        return None
+    bounds = (_BOX_SHADOW_OFFSET_EM, _BOX_SHADOW_OFFSET_EM,
+              _BOX_SHADOW_BLUR_EM, _BOX_SHADOW_SPREAD_EM)
+    reduced = [_shadow_length(token, bound)
+               for token, bound in zip(lengths, bounds)]
+    if None in reduced:
+        return None
+    parts = (["inset"] if inset else []) + reduced + \
+        ([color] if color else [])
+    return " ".join(parts)
+
+
+def _box_shadow_shadows(value: str) -> list | None:
+    """The one to three shadows a ``box-shadow`` value
+    states, each bounded canonical, or None when the
+    value states nothing this reader honours. A
+    fourth shadow refuses the whole declaration, as
+    one invalid component does."""
+    parts = value.split(",")
+    if not 1 <= len(parts) <= 3:
+        return None
+    shadows = [_one_box_shadow(part) for part in parts]
+    if None in shadows:
+        return None
+    return shadows
+
+
+def _shadow_shows_nothing(shadows: list) -> bool:
+    """Whether every stated shadow is all zero
+    lengths — a shadow with no offset, blur, or
+    spread shows nothing whatever its colour, so it
+    rides as no shadow, as a square radius does."""
+    return all(
+        token == "0em"
+        for shadow in shadows
+        for token in shadow.split()
+        if token.endswith("em"))
+
+
+def normalize_box_shadow(value: object) -> str:
+    """One stated ``box-shadow`` value reduced to its
+    bounded canonical form — one to three shadows,
+    each an optional ``inset``, two to four lengths
+    clamped to their bounds in em, and an optional
+    bounded colour — or "" when it states nothing
+    this reader honours (``none``, ``initial``,
+    ``unset``, and ``inherit`` included: the initial
+    shadow is none, and an inherited one is the
+    enclosing container's, stamped there; an all-zero
+    shadow shows nothing and rides as none too). The
+    reader shares this re-check before emitting a
+    value, so a hand-built block can only ever
+    produce a bounded canonical one, however hostile
+    the value it carries."""
+    if not isinstance(value, str):
+        return ""
+    value = value.strip().lower()
+    if len(value) > 256 or value in (
+            "none", "initial", "unset", "inherit"):
+        return ""
+    shadows = _box_shadow_shadows(value)
+    if shadows is None or _shadow_shows_nothing(shadows):
+        return ""
+    return ", ".join(shadows)
+
+
+def _box_shadow_value(value: str) -> str:
+    """One ``box-shadow`` declaration's value reduced
+    for the cascade: the bounded canonical shadow, or
+    the reset marker ``none`` for a stated ``none``,
+    ``initial``, ``unset``, or all-zero shadow (each
+    winning its cascade while stating no shadow), or
+    the marker ``inherit``, or "" when the value
+    states nothing this reader honours and so takes
+    no part in the cascade at all."""
+    value = value.strip().lower()
+    if value in ("none", "initial", "unset"):
+        return "none"
+    if value == "inherit":
+        return "inherit"
+    if len(value) > 256:
+        return ""
+    shadows = _box_shadow_shadows(value)
+    if shadows is None:
+        return ""
+    if _shadow_shows_nothing(shadows):
+        return "none"
+    return ", ".join(shadows)
+
+
 # Every size property a declaration block may state,
 # physical and logical, with the reducer a stylesheet
 # rule keeps it under: the physical spellings under
@@ -14368,6 +14574,70 @@ def _stamp_border_radius(blocks: list, radius: str) -> None:
                 block.ordered_blocks, radius)
 
 
+def _box_shadow(style: str | None,
+                rules: list | None = None,
+                tag: str = "",
+                class_attr: str | None = None,
+                element_id: str | None = None) -> str:
+    """An element's own stated box shadow as one
+    bounded canonical ``box-shadow`` value or "" when
+    it states none this reader honours, under the
+    same cascade as the border: a normal inline style
+    beats normal rules, a stylesheet ``!important``
+    beats a normal inline style, an inline
+    ``!important`` beats everything, and within one
+    declaration block the last valid statement wins
+    unless an ``!important`` one stands. A stated
+    ``none``/``initial``/``unset`` is no shadow here
+    — it has already won its cascade over a competing
+    declaration — and a stated ``inherit`` is no
+    shadow the same way: the enclosing container's
+    shadow reaches the block by stamping, where the
+    block states none of its own."""
+    inline, inline_important = _decoration_declaration(
+        style or "", "box-shadow", _box_shadow_value)
+    sheet, sheet_important = _sheet_value(
+        rules or [], "box-shadow", tag, class_attr,
+        element_id)
+    if inline and inline_important:
+        value = inline
+    elif sheet and sheet_important:
+        value = sheet
+    else:
+        value = inline or sheet
+    if value in ("", "none", "inherit"):
+        return ""
+    return normalize_box_shadow(value)
+
+
+def _stamp_box_shadow(blocks: list, shadow: str) -> None:
+    """Stamp a container's (or the element's own) box
+    shadow on each text block it holds that states
+    none of its own — the reader has no container
+    box, so the shadow rides the blocks inside it,
+    as a container's border does, and the nearest
+    stated shadow wins whole where boxes nest.
+    Scene breaks and table rows carry none, and a
+    section's or figure's inner blocks are stamped
+    through the group, whose own element the reader
+    rebuilds bare."""
+    if not shadow:
+        return
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            if block.kind in ("hr", "tr"):
+                continue
+            if not block.box_shadow:
+                block.box_shadow = shadow
+        elif isinstance(block, EpubDetails):
+            _stamp_box_shadow(
+                [*block.summary_blocks, *block.blocks],
+                shadow)
+        elif isinstance(block, EpubFigure):
+            _stamp_box_shadow(
+                block.ordered_blocks, shadow)
+
+
 # The only block shading a block may carry: a stated
 # ``background-color`` (or a color stated in the ``background``
 # shorthand) that would actually show against the page — a
@@ -14669,7 +14939,8 @@ class _CssAlignRule:
     ``border-radius`` shorthand expanded to the
     corners it resets together, the logical names
     kept as stated until an element's writing mode
-    and direction resolve them), ``float``,
+    and direction resolve them), ``box-shadow``,
+    ``float``,
     ``clear``, ``break-before``, ``break-after``,
     ``break-inside`` (the legacy ``page-break-*`` aliases
     read as the same properties), ``orphans``, ``widows``,
@@ -15098,6 +15369,12 @@ def _parse_css_rules(text: str, order: int) -> list:
         # longhands kept under their own names, all in
         # declaration order.
         stated.extend(_radius_declarations(declarations))
+        # Box shadow likewise: the rule keeps only the
+        # bounded canonical shadow or reset marker.
+        value, important = _decoration_declaration(
+            declarations, "box-shadow", _box_shadow_value)
+        if value:
+            stated.append(("box-shadow", value, important))
         position = closing + 1
         if not stated:
             continue
@@ -18828,6 +19105,7 @@ class EpubParagraph(str):
     padding_top: str
     padding_bottom: str
     border_radius: str
+    box_shadow: str
     list_kind: str
     list_value: int | None
     list_new: bool
@@ -18860,7 +19138,8 @@ class EpubParagraph(str):
                 margin_bottom: str = "",
                 padding_top: str = "",
                 padding_bottom: str = "",
-                border_radius: str = ""):
+                border_radius: str = "",
+                box_shadow: str = ""):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
@@ -19073,6 +19352,16 @@ class EpubParagraph(str):
         # words, so search and the text cap never see it.
         paragraph.border_radius = normalize_border_radius(
             border_radius)
+        # Likewise the box shadow the book states for
+        # this block (``box-shadow``, its own or the
+        # nearest container's stamped on it), bounded
+        # canonical only, so a boxed aside keeps the
+        # shadow it was lifted off the page with
+        # instead of flattening to the reader's flat
+        # panel; it carries no words, so search and
+        # the text cap never see it.
+        paragraph.box_shadow = normalize_box_shadow(
+            box_shadow)
         # A list item also carries which list it sits in and, for
         # an ordered list, the marker number the book counts it
         # as — steps and references lose their meaning flattened
@@ -22157,6 +22446,17 @@ def _blocks_from_xml(root: ElementTree.Element,
                         element.get("id"))
                     or _stated_direction(emphasis),
                     size_writing_mode)))
+        # A stated box shadow applies the same way
+        # (see _BOX_SHADOW_TAGS), stamped on each text
+        # block the element produced that states none
+        # of its own, as its border is shown around
+        # each.
+        if tag in _BOX_SHADOW_TAGS \
+                and not _element_hidden(element, rules):
+            _stamp_box_shadow(blocks, _box_shadow(
+                element.get("style"), rules, tag,
+                element.get("class"),
+                element.get("id")))
         if after:
             page_break_holder[0] = True
         return blocks
@@ -23665,7 +23965,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -23682,7 +23982,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -23708,7 +24008,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -23911,7 +24211,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -23941,7 +24241,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -23968,7 +24268,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -24342,6 +24642,47 @@ class _TextHTMLParser(HTMLParser):
                 radius = _combine_border_radius(
                     radius, entry[21])
         return radius
+
+    def _stated_box_shadow(self, tag: str,
+                           values: dict) -> str:
+        # One element's own stated box shadow, or ""
+        # for an element whose stated value is not read
+        # (inline, a table part, a scene break, the
+        # html/body page frame).
+        if tag not in _BOX_SHADOW_TAGS:
+            return ""
+        return _box_shadow(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _effective_box_shadow(self) -> str:
+        # A box shadow does not inherit, but every open
+        # container's shadowed box encloses the block
+        # inside it, so the block carries the nearest
+        # stated shadow among the open lists' and open
+        # blocks', as in the XML path — the block's own
+        # entry stands deepest, so it wins where it
+        # states one. A list's depth is the block-stack
+        # length where it opened, so an item's own
+        # entry ties its list and wins, and a container
+        # opened inside the list stands deeper than it.
+        # The aside/nav/header/footer/main containers
+        # this fallback reads as inline lend no shadow
+        # here, as they lend no border. The html/body
+        # page frame is not read.
+        best_depth = -1
+        shadow = ""
+        for ctx in self._list_stack:
+            if len(ctx) > 23 and ctx[23] \
+                    and ctx[15] + 1 >= best_depth:
+                best_depth = ctx[15] + 1
+                shadow = ctx[23]
+        for depth, entry in enumerate(self._block_stack):
+            if len(entry) > 22 and entry[22] \
+                    and depth + 1 >= best_depth:
+                best_depth = depth + 1
+                shadow = entry[22]
+        return shadow
 
     def _close_vertical_frames(self,
                                force: bool = False) -> None:
@@ -25708,7 +26049,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_width(tag, values),
             self._stated_height(tag, values),
             self._stated_vertical(tag, values),
-            self._stated_border_radius(tag, values)))
+            self._stated_border_radius(tag, values),
+            self._stated_box_shadow(tag, values)))
 
     def _flush(self, kind: str | None = None,
                direction: str | None = None,
@@ -25725,7 +26067,7 @@ class _TextHTMLParser(HTMLParser):
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -25802,6 +26144,9 @@ class _TextHTMLParser(HTMLParser):
             _stamp_border_radius(
                 [paragraph],
                 self._effective_border_radius())
+            _stamp_box_shadow(
+                [paragraph],
+                self._effective_box_shadow())
         if paragraph is not None and pending is not None:
             pending[2] = True
         self._buffer = []
@@ -27033,7 +27378,8 @@ class _TextHTMLParser(HTMLParser):
                 self._stated_width(tag, values),
                 self._stated_height(tag, values),
                 self._stated_vertical(tag, values),
-                self._stated_border_radius(tag, values)))
+                self._stated_border_radius(tag, values),
+            self._stated_box_shadow(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
                 and not self._tables:
@@ -27113,6 +27459,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_vertical(
                                              tag, values),
                                          self._stated_border_radius(
+                                             tag, values),
+                                         self._stated_box_shadow(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -27176,6 +27524,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_vertical(
                                              tag, values),
                                          self._stated_border_radius(
+                                             tag, values),
+                                         self._stated_box_shadow(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -27218,7 +27568,8 @@ class _TextHTMLParser(HTMLParser):
                 self._stated_width(tag, values),
                 self._stated_height(tag, values),
                 self._stated_vertical(tag, values),
-                self._stated_border_radius(tag, values)))
+                self._stated_border_radius(tag, values),
+            self._stated_box_shadow(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
                      "dl"):
