@@ -50,6 +50,27 @@ the inviter's address; which side issued it decides who runs
 ``punch-sync --invite``, who runs
 ``punch-serve --reader-invite``, and who presents the token
 with ``punch-sync --own-invite``.
+The counterpart flow removes the last hand-typed address:
+whoever received an invite answers it with
+``punch-invite <own-reflexive-address> <file> --reply-to
+<received-file> [--expect-inviter KEY]``, minting a second
+invite signed by their own curator key, naming their own
+address, and reusing the received invite's token — so the
+serving side runs ``punch-serve --reader-invite
+<counterpart>`` and the reader ``punch-sync --invite
+<original>`` (or the mirror), and neither side hand-types an
+address or a token. The received invite is verified first
+(signature, window, hostile/oversized refused, nothing
+written), ``--expect-inviter`` is only meaningful beside
+``--reply-to``, and the counterpart never outlives the invite
+it answers: by default it expires exactly when that invite
+does, and a ``--minutes`` reaching past the remaining window
+is refused rather than capped, so the operator is never
+silently given a different window than they asked for.
+Holding the received invite already means holding its bearer
+token, so minting a counterpart grants no new power — but
+the counterpart is another bearer copy of that token until
+expiry, delivered out of band like the original.
 
 Posture, matching the rest of the traversal code:
 
@@ -250,10 +271,83 @@ def create_invite(identity, address: str, *, minutes: int = 60,
             if token is None else token),
         note=_checked_note(note),
     )
+    return _signed(identity, unsigned)
+
+
+def _signed(identity, unsigned: PunchInvite) -> PunchInvite:
     return PunchInvite(
         **{**unsigned.__dict__,
            "signature": identity.sign(
                _canonical(unsigned.unsigned_payload())).hex()})
+
+
+def counterpart_expiry(reply_to: PunchInvite,
+                       minutes: int | None = None,
+                       now: int | None = None) -> int:
+    """When a counterpart to ``reply_to`` may expire, or refusal.
+
+    A counterpart answers a rendezvous someone else opened, so
+    it must not extend that rendezvous: with no ``minutes`` it
+    expires exactly when the received invite does, and a
+    ``minutes`` reaching past the remaining window is refused
+    outright — never silently capped to a window the operator
+    did not ask for. An already-expired received invite
+    answers nothing.
+    """
+    current = int(time.time()) if now is None else now
+    if reply_to.expires_at <= current:
+        raise PunchInviteError(
+            "the invite being answered has expired; ask the "
+            "inviter for a fresh one instead of replying to it")
+    if minutes is None:
+        # Exactly the received expiry, unless this clock runs
+        # behind the inviter's (within the accepted skew) and
+        # that would stretch the counterpart past the 24-hour
+        # lifetime every invite is refused beyond.
+        return min(reply_to.expires_at,
+                   current + MAX_INVITE_LIFETIME_SECONDS)
+    if (not isinstance(minutes, int) or isinstance(minutes, bool)
+            or not 1 <= minutes <= MAX_INVITE_LIFETIME_SECONDS // 60):
+        raise PunchInviteError(
+            "invite lifetime must be 1-"
+            f"{MAX_INVITE_LIFETIME_SECONDS // 60} minutes")
+    expires_at = current + minutes * 60
+    if expires_at > reply_to.expires_at:
+        raise PunchInviteError(
+            "a counterpart invite must not outlive the invite "
+            "it answers: --minutes reaches past that invite's "
+            "remaining window; ask for a fresh invite with a "
+            "longer window, or use fewer minutes")
+    return expires_at
+
+
+def create_reply_invite(identity, address: str,
+                        reply_to: PunchInvite, *,
+                        minutes: int | None = None,
+                        note: str = "",
+                        now: int | None = None) -> PunchInvite:
+    """Sign a counterpart invite answering a received one.
+
+    ``reply_to`` must already be verified (``parse_invite``);
+    the counterpart names this side's reflexive ``address``,
+    is signed by this side's curator key, and reuses the
+    received invite's token, so both files open the same
+    rendezvous and neither side hand-types an address. It
+    expires no later than the received invite (see
+    ``counterpart_expiry``). The note is this side's own —
+    the received note is not copied, so words are never
+    re-signed under a key that did not write them.
+    """
+    issued_at = int(time.time()) if now is None else now
+    unsigned = PunchInvite(
+        inviter=identity.public_key_hex,
+        address=_checked_address(address),
+        issued_at=issued_at,
+        expires_at=counterpart_expiry(reply_to, minutes, issued_at),
+        token=_checked_token(reply_to.token),
+        note=_checked_note(note),
+    )
+    return _signed(identity, unsigned)
 
 
 def parse_invite(data: object, now: int | None = None) -> PunchInvite:

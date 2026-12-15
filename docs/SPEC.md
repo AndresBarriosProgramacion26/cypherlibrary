@@ -523,7 +523,8 @@ multiline), and a name with no visible character is refused.
   catalog and chunks are readable on it, integrity rests on
   signatures and hashes as over plain HTTP.
 - **Punch invites** (`punchinvite.py`, CLI `punch-invite
-  <host:port> <file> [--minutes N] [--note TEXT] [--force]`,
+  <host:port> <file> [--minutes N] [--note TEXT] [--force]
+  [--reply-to <received-file> [--expect-inviter KEY]]`,
   inspected by `punch-invite-check <file>
   [--expect-inviter KEY]`, consumed by `punch-sync --invite
   <file>`, `punch-serve <host:port> --invite <file>`,
@@ -535,7 +536,8 @@ multiline), and a name with no visible character is refused.
   exactly the fields `format`, `inviter` (curator public key),
   `role` (`serve`), `address` (the inviter's reflexive
   host:port), `issued_at`, `expires_at`, `token` (freshly
-  generated, 32 token-alphabet characters), `note` (at most 200
+  generated — or, in a counterpart, reused from the invite it
+  answers — 32 token-alphabet characters), `note` (at most 200
   characters, no controls), and `signature` over the canonical
   unsigned payload. Lifetime is at most 24 hours; an expired
   invite, one future-dated beyond 300 seconds of clock skew, an
@@ -563,7 +565,39 @@ multiline), and a name with no visible character is refused.
   the reader's own, so there is no inviter to expect) and a
   missing server address are usage errors (exit 2) refused
   before the file is read; a hostile or expired own invite
-  is refused before any datagram, like every invite. `punch-invite-check` is the reader's pre-flight:
+  is refused before any datagram, like every invite. Whoever
+  received an invite answers it with `punch-invite
+  <own-host:port> <file> --reply-to <received-file>
+  [--expect-inviter KEY] [--minutes N] [--note TEXT]
+  [--force]`: the received invite is verified first with the
+  same hostile-input refusal (expired, tampered, oversized, or
+  missing writes nothing, and the token is never printed),
+  and the counterpart is signed by this side's curator key,
+  names this side's reflexive address, and reuses the
+  received token — so `punch-serve --reader-invite
+  <counterpart>` meets `punch-sync --invite <original>`, or
+  the mirror, with no address hand-typed on either side. The
+  counterpart never outlives the invite it answers: with no
+  `--minutes` it expires exactly when that invite does
+  (subject to the 24-hour lifetime cap under clock skew),
+  and `--minutes` reaching past the remaining window is
+  refused outright, never silently capped to a window the
+  operator did not ask for. `--expect-inviter` here
+  authenticates whose invite is being answered, with the
+  same full-key-or-8+-hex-prefix semantics: malformed, or
+  the flag without `--reply-to` (an invite issued from
+  scratch has no inviter to expect), is a usage error
+  (exit 2) before anything is read or written, and a
+  mismatch is refused before writing, naming expected
+  versus the full actual key. The counterpart file must not
+  be the received file itself, so answering cannot destroy
+  the only copy of the original. The received note is not
+  copied — words are never re-signed under a key that did
+  not write them. Holding the received file already meant
+  holding its bearer token, so minting a counterpart grants
+  no new power; but the counterpart is another bearer copy
+  of that token until expiry, delivered out of band like
+  the original. `punch-invite-check` is the reader's pre-flight:
   the same hostile-input refusal, then the inviter pseudonym and
   full key, serving address, issue/expiry (UTC) and time
   remaining, and the note (through the terminal printable
@@ -3855,7 +3889,10 @@ signed punch invites remove the hand-copying of address and
 token in either direction (`punch-sync --invite` from the
 serving shelf's invite, `punch-serve --reader-invite` from
 the reader's, `punch-sync --own-invite` presenting the
-reader's token), but delivery is out of band and the expected
+reader's token, `punch-invite --reply-to` answering a
+received invite with a same-token counterpart naming the
+answerer's address so neither side hand-types one), but
+delivery is out of band and the expected
 inviter key is learned out of band: `punch-serve`/`punch-sync`
 still need both operators at roughly the same time, keep nothing
 alive past the window, and fail under endpoint-dependent or

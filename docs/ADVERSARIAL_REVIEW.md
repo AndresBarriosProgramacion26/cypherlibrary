@@ -1721,10 +1721,26 @@ independent review itself; v1.0 is complete software).
   refuses `--invite`/`--token`/`--expect-inviter` beside it
   and a missing server address as usage errors before the
   file is read, and a hostile or expired own invite before
-  any datagram — delivery is out of band
+  any datagram; and the counterpart,
+  `punch-invite <own-host:port> <file> --reply-to
+  <received-file> [--expect-inviter KEY]` (answerer's key
+  and address, received token reused, so neither side
+  hand-types an address), verifies the received invite
+  first — expired/tampered/oversized writes nothing —
+  refuses an `--expect-inviter` mismatch before writing
+  (malformed, or the flag without `--reply-to`, a usage
+  error), refuses to overwrite the received file itself,
+  and never outlives the invite it answers (default
+  expiry is that invite's; `--minutes` past the remaining
+  window refused, never silently capped), so answering
+  cannot extend a bounded rendezvous; holding the
+  received file already meant holding its bearer token,
+  so a counterpart grants no new power, but it is another
+  bearer copy until expiry — delivery is out of band
   (no signaling server), and symmetric/carrier-grade NAT may
   still fail (`tests/test_punch_invite.py`,
   `tests/test_punch_invite_check.py`,
   `tests/test_punch_sync_expect_inviter.py`,
   `tests/test_punch_serve_reader_invite.py`,
-  `tests/test_punch_sync_own_invite.py`).
+  `tests/test_punch_sync_own_invite.py`,
+  `tests/test_punch_invite_reply_to.py`).

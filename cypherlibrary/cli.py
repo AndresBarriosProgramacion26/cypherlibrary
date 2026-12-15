@@ -107,7 +107,9 @@ from .holepunch import PunchError, run_punch_probe
 from .punchinvite import (
     MAX_INVITE_BYTES,
     PunchInviteError,
+    counterpart_expiry,
     create_invite,
+    create_reply_invite,
     parse_invite,
     write_invite_file,
 )
@@ -1408,7 +1410,12 @@ def main(argv: list[str] | None = None) -> int:
         "punch-serve --reader-invite <file> with no address to "
         "hand-copy, and the reader presents the token from "
         "that same file with punch-sync --own-invite <file> "
-        "<shelf-reflexive-host:port>. The "
+        "<shelf-reflexive-host:port>. Or answer a received "
+        "invite with --reply-to <received-file>: the "
+        "counterpart names your reflexive address, is signed "
+        "by your key, and reuses the received token, so "
+        "neither side hand-types an address (it never "
+        "outlives the invite it answers). The "
         "file is a bearer secret until it expires (at most 24 "
         "hours), written owner-only and never printed; delivery "
         "is out of band — there is no signaling server — and "
@@ -1428,9 +1435,36 @@ def main(argv: list[str] | None = None) -> int:
         help="invite file to write (owner-only; an existing file "
              "is refused unless --force)")
     punch_invite.add_argument(
-        "--minutes", type=int, default=60,
+        "--reply-to", default=None, metavar="FILE",
+        help="punch invite you received: write a counterpart "
+             "naming your reflexive address, signed by your "
+             "key, reusing that invite's token, and hand it "
+             "back out of band — the other side then needs no "
+             "hand-typed address either (punch-serve "
+             "--reader-invite <counterpart> against your "
+             "punch-sync --invite <received-file>, or the "
+             "mirror). The received invite is verified first "
+             "and a refused one writes nothing; the "
+             "counterpart never outlives it. Holding the "
+             "received file already means holding its bearer "
+             "token, so a counterpart grants no new power, "
+             "but it is another bearer copy until expiry")
+    punch_invite.add_argument(
+        "--expect-inviter", default=None, metavar="KEY",
+        help="with --reply-to: the key of the inviter whose "
+             "invite you are answering (full 64 hex, or its "
+             "first 8+ characters, as with search --curator); "
+             "a mismatch is refused before anything is "
+             "written. Without --reply-to there is no inviter "
+             "to expect, so the flag is a usage error")
+    punch_invite.add_argument(
+        "--minutes", type=int, default=None,
         help="how long the invite stays valid, 1-1440 minutes "
-             "(default 60); after that both sides refuse it")
+             "(default 60; with --reply-to, the received "
+             "invite's remaining window); after that both "
+             "sides refuse it. With --reply-to, minutes "
+             "reaching past the received invite's expiry are "
+             "refused, never silently capped")
     punch_invite.add_argument(
         "--note", default="",
         help="short note for the reader (at most 200 characters, "
@@ -3453,17 +3487,124 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if args.command == "punch-invite":
+        # --reply-to answers a received invite with a
+        # counterpart naming this side's address under the
+        # same token, so neither operator hand-types an
+        # address. --expect-inviter authenticates whose
+        # invite is being answered, so without --reply-to
+        # (and when malformed) it is a usage error before
+        # anything is read or written, mirroring punch-sync.
+        # The received invite is verified, the expectation
+        # checked, and the expiry bound settled before the
+        # local identity is even loaded: every refusal writes
+        # nothing, and the token is never printed.
+        expected = None
+        if args.expect_inviter is not None:
+            if args.reply_to is None:
+                print("Invalid punch-invite option: "
+                      "--expect-inviter needs --reply-to "
+                      "<file>: without a received invite there "
+                      "is no inviter to expect, and an invite "
+                      "you issue yourself carries no other "
+                      "key to compare", file=sys.stderr)
+                return 2
+            try:
+                expected = _checked_expect_inviter(
+                    args.expect_inviter)
+            except ValueError as error:
+                print(f"Invalid punch-invite option: {error}",
+                      file=sys.stderr)
+                return 2
+        reply_to = None
+        if args.reply_to is not None:
+            if os.path.abspath(args.reply_to) == \
+                    os.path.abspath(args.file):
+                print("Invalid punch-invite option: the "
+                      "counterpart file must not be the "
+                      "received invite file itself; answering "
+                      "an invite must not destroy the only "
+                      "copy of it", file=sys.stderr)
+                return 2
+            reply_to = _read_punch_invite(args.reply_to)
+            if reply_to is None:
+                print("Punch invite not written: the invite "
+                      "being answered was refused above.",
+                      file=sys.stderr)
+                return 1
+            if expected is not None \
+                    and not reply_to.inviter.startswith(expected):
+                _print_inviter_mismatch(
+                    expected, reply_to, args.reply_to,
+                    "Refusing to write a counterpart invite "
+                    "— anyone can sign an invite with their "
+                    "own key, so this is not the inviter you "
+                    "expected. Nothing was written.")
+                return 1
+            try:
+                counterpart_expiry(reply_to, args.minutes)
+            except PunchInviteError as error:
+                print(f"Punch invite not written: {error}",
+                      file=sys.stderr)
+                return 1
         identity = _load_or_create_identity(data_dir)
         try:
-            invite = create_invite(
-                identity, args.address, minutes=args.minutes,
-                note=args.note)
+            if reply_to is not None:
+                invite = create_reply_invite(
+                    identity, args.address, reply_to,
+                    minutes=args.minutes, note=args.note)
+            else:
+                invite = create_invite(
+                    identity, args.address,
+                    minutes=60 if args.minutes is None
+                    else args.minutes,
+                    note=args.note)
             write_invite_file(args.file, invite,
                               overwrite=args.force)
         except (PunchInviteError, OSError) as error:
             print(f"Punch invite not written: {error}",
                   file=sys.stderr)
             return 1
+        if reply_to is not None:
+            print(f"Wrote counterpart punch invite for "
+                  f"{invite.address} to {args.file}, signed "
+                  f"by {identity.pseudonym} "
+                  f"({identity.public_key_hex}), answering "
+                  f"the invite from "
+                  f"{pseudonym_for(reply_to.inviter)} "
+                  f"({reply_to.inviter}) naming "
+                  f"{reply_to.address}, valid until "
+                  f"{_invite_expiry_text(invite)} — never "
+                  f"past the received invite's expiry.")
+            if invite.note:
+                print(f"  note: {_printable(invite.note)}")
+            print("Treat the file like a password: you "
+                  "already held the token from the received "
+                  "invite, so this counterpart grants no new "
+                  "power, but it is another bearer copy of "
+                  "that token until it expires — hand it "
+                  "back out of band, there is no signaling "
+                  "server, and do not publish it. The token "
+                  "is not encryption: catalog and chunks "
+                  "remain readable on the punched path.")
+            print("Next, at roughly the same time inside "
+                  "the window, with no address hand-typed "
+                  "on either side: if you are the reader, "
+                  "you run 'punch-sync --invite "
+                  f"{args.reply_to} --expect-inviter "
+                  f"{reply_to.inviter} --local-port <your "
+                  "reflexive port>' and the serving side "
+                  "runs 'punch-serve --reader-invite "
+                  f"{args.file} --expect-inviter "
+                  f"{identity.public_key_hex} --local-port "
+                  "<their reflexive port>'; if you are the "
+                  "serving side answering a reader's invite, "
+                  "swap the files — you punch-serve "
+                  "--reader-invite the received file and "
+                  "the reader punch-sync --invite this "
+                  "counterpart. Endpoint-dependent or "
+                  "carrier-grade NAT may still defeat the "
+                  "punch, and a relay remains the fallback.")
+            return 0
         print(f"Wrote punch invite for {invite.address} to "
               f"{args.file}, signed by {identity.pseudonym} "
               f"({identity.public_key_hex}), valid until "
@@ -3478,15 +3619,20 @@ def main(argv: list[str] | None = None) -> int:
         print("Next, at roughly the same time inside the window: "
               "the reader can first run 'punch-invite-check "
               "<file> --expect-inviter <your key above>' (it "
-              "dials nothing), then 'punch-sync --invite <file> "
+              "dials nothing), then answer with 'punch-invite "
+              "<reader-reflexive-host:port> <counterpart-file> "
+              f"--reply-to {args.file} --expect-inviter "
+              f"{identity.public_key_hex}' and hand the "
+              "counterpart back, so you run 'punch-serve "
+              "--reader-invite <counterpart-file> "
+              "--expect-inviter <reader key> --local-port "
+              "<your reflexive port>' and the reader runs "
+              f"'punch-sync --invite {args.file} "
               "--expect-inviter <your key above> "
-              "--local-port <their reflexive port>' (the "
-              "expectation is enforced again at dial time, "
-              "before any datagram) and you run "
-              "'punch-serve <reader-reflexive-host:port> "
-              f"--invite {args.file} --local-port "
-              "<your reflexive port>'. Or the reader issues "
-              "their own invite naming their reflexive address "
+              "--local-port <their reflexive port>' — no "
+              "address hand-typed on either side. Or the "
+              "reader issues their own invite naming their "
+              "reflexive address "
               "('punch-invite <reader-reflexive-host:port> "
               "<reader-file>') and hands it to you, and you run "
               "'punch-serve --reader-invite <reader-file> "

@@ -662,6 +662,46 @@ pledges), a pledge's lines never split across pages.
       --local-port <port reflexive-address reported>
   ```
 
+  Or skip the last hand-typed address in either flow: whoever
+  received an invite answers it with a counterpart naming
+  their own reflexive address under the same token, and hands
+  that file back out of band:
+
+  ```bash
+  # reader side: answer the shelf's invite.json
+  .venv/bin/python -m cypherlibrary.cli --data ./shelf \
+      punch-invite <reader-reflexive-host:port> counterpart.json \
+      --reply-to invite.json \
+      --expect-inviter <shelf operator's curator key>
+  # shelf side, inside the window: no peer address to type
+  .venv/bin/python -m cypherlibrary.cli --data ./shelf \
+      punch-serve --reader-invite counterpart.json \
+      --expect-inviter <reader's curator key> \
+      --local-port <port reflexive-address reported>
+  # reader side, at roughly the same time: the original file
+  .venv/bin/python -m cypherlibrary.cli --data ./shelf \
+      punch-sync --invite invite.json \
+      --expect-inviter <shelf operator's curator key> \
+      --local-port <port reflexive-address reported>
+  ```
+
+  The received invite is verified before anything is written
+  (an expired, altered, or oversized one writes nothing, and
+  the token is never printed); `--expect-inviter` says whose
+  invite you mean to answer — a mismatch is refused before
+  writing, and the flag without `--reply-to` is a usage
+  error. The counterpart never outlives the invite it
+  answers: by default it expires when that invite does, and
+  `--minutes` reaching past the remaining window is refused
+  rather than silently capped, so ask for a fresh invite if
+  you need longer. You already held the token by holding the
+  received file, so a counterpart grants no new power — but
+  it is another bearer copy of that token until expiry, so
+  hand it back the same careful way, out of band; there is
+  still no signaling server, symmetric or carrier-grade NAT
+  may still fail, a relay remains the fallback, and the
+  token is not encryption.
+
   The invite is signed by the shelf's curator key, expires
   (at most 24 hours; expired or altered invites are refused
   before anything is sent), and is written owner-only because

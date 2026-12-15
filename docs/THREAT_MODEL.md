@@ -357,7 +357,8 @@ says plainly which is which.
 - **Punch invite as bearer secret.** A punch invite
   (`punch-invite`, consumed by `punch-sync --invite` /
   `punch-serve --invite` / `punch-serve --reader-invite` /
-  `punch-sync --own-invite`)
+  `punch-sync --own-invite`, and answered by a counterpart
+  from `punch-invite --reply-to`)
   carries the token that filters who may
   ask the serving shelf over the punched path, so whoever holds
   the file can use it until it expires (at most 24 hours; no
@@ -408,7 +409,29 @@ says plainly which is which.
   missing server address are usage errors before the file
   is read, and the command does not prove the file is the
   reader's own — it prints the signer and the address the
-  invite names, like `punch-serve --invite`. The check proves only that that key signed
+  invite names, like `punch-serve --invite`. Answering a
+  received invite with a counterpart (`punch-invite
+  <own-host:port> <file> --reply-to <received-file>
+  [--expect-inviter KEY]`, signed by the answerer's key,
+  naming the answerer's address, reusing the received
+  token, so neither side hand-types an address) grants no
+  new power — holding the received file already meant
+  holding its bearer token — but it mints another bearer
+  copy of that token until expiry, delivered out of band
+  like the original, so each copy is another file whose
+  leak is usable. The received invite is verified first
+  (expired/tampered/oversized refused, nothing written,
+  token never printed), `--expect-inviter` authenticates
+  whose invite is being answered (mismatch refused before
+  writing naming expected versus the full actual key;
+  malformed, or the flag without `--reply-to`, a usage
+  error before anything is read or written), the
+  counterpart file must not be the received file itself,
+  and the counterpart never outlives the invite it
+  answers — default expiry is that invite's expiry and
+  `--minutes` past the remaining window is refused, never
+  silently capped — so answering cannot extend a
+  rendezvous the inviter bounded. The check proves only that that key signed
   it — the key still has to be the operator's, learned out of
   band — and a valid invite does not prove the address is
   still reachable.

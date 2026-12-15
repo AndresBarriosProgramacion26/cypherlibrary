@@ -346,7 +346,26 @@ that a work they care about has enough copies. Those are the product.
   `--invite`/`--token`/`--expect-inviter` beside
   `--own-invite` and a missing server address are usage
   errors before the file is read, and a hostile or expired
-  own invite is refused before any datagram. Still
+  own invite is refused before any datagram.
+  Punch-invite counterpart done (2026-12-15): whoever
+  received an invite answers it with `punch-invite
+  <own-reflexive-host:port> <file> --reply-to
+  <received-file> [--expect-inviter KEY]` — a counterpart
+  signed by their own key, naming their own address,
+  reusing the received token, handed back out of band so
+  `punch-serve --reader-invite <counterpart>` meets
+  `punch-sync --invite <original>` (or the mirror) with no
+  address hand-typed on either side. The received invite
+  is verified first (refused = nothing written),
+  `--expect-inviter` without `--reply-to` or malformed is
+  a usage error, a mismatch is refused naming expected
+  versus the full actual key, and the counterpart never
+  outlives the invite it answers (default expiry is that
+  invite's expiry; `--minutes` past the remaining window
+  is refused, never silently capped). Holding the
+  received file already meant holding its bearer token,
+  so a counterpart grants no new power, but it is another
+  bearer copy until expiry. Still
   missing: a rendezvous/signaling server (invite delivery is out
   of band, the expected inviter key is learned out of band,
   both operators must still run at roughly the same
