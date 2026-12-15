@@ -1817,6 +1817,45 @@ that a work they care about has enough copies. Those are the product.
   reader, so where a passage
   holds no ``<q>``, it changes
   nothing shown.
+  A stated CSS ``forced-color-adjust``
+  (whether the browser may repaint
+  a passage in the reader's forced
+  colours — the high-contrast
+  palette a reader chooses — or the
+  book asks to keep its own colours
+  there, as a colour-coded legend
+  does; only ``auto`` or ``none``
+  read, lowercase however the book
+  cased it; inline or stylesheet
+  class, same cascade; ``auto`` is
+  the initial value and rides as
+  stated, stating it — or
+  ``initial`` — resetting a carried
+  value, as the property inherits,
+  while ``inherit``/``unset`` state
+  nothing and keep the enclosing
+  value; the newer
+  ``preserve-parent-color``
+  keyword, a keyword beside another
+  or twice, ``revert``, quoted and
+  functional values, and
+  vendor-prefixed spellings not
+  read, and no shorthand read as
+  resetting it) is shown the same
+  way, as one
+  ``forced-color-adjust:<value>``
+  entry on the run and the one
+  fixed ``forced-color-adjust``
+  declaration that keyword names —
+  the value only governs repainting
+  in a forced-colours mode, no
+  colour invented by the reader
+  beyond what the passage already
+  states, so where no forced-
+  colours mode is active, and in a
+  browser without support for the
+  property, it changes nothing
+  shown.
   A
   stated CSS ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same

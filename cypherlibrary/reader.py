@@ -110,6 +110,7 @@ from .epub_text import (
     normalize_box_sizing,
     normalize_text_size_adjust,
     normalize_quotes,
+    normalize_forced_color_adjust,
     normalize_direction,
     normalize_tab_size,
     normalize_text_color,
@@ -401,7 +402,11 @@ def _emphasized_html(escaped: str, emphasis: object,
     entry whose value re-validates as
     canonical and bounded, and at most
     one ``quotes:<value>`` entry whose
-    value re-validates as allowlisted;
+    value re-validates as allowlisted,
+    and at most one
+    ``forced-color-adjust:<value>``
+    entry whose value re-validates as
+    allowlisted;
     this checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -2249,6 +2254,59 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="quotes: '
             f'{shown}">'
+            f'{escaped}</span>')
+    # A stated forced-color-adjust value
+    # is shown the same way, as the one
+    # fixed ``forced-color-adjust``
+    # declaration its allowlisted
+    # keyword names, composing with
+    # every other stated setting as the
+    # book stated them — the span wraps
+    # the run, and the property inherits
+    # into anything it carries.
+    # Extraction states at most one; a
+    # hand-built run carrying several
+    # gets the first usable one in
+    # sorted order, re-validated here to
+    # ``auto`` or ``none``, lowercase
+    # however it was cased or padded — a
+    # keyword beside another, a keyword
+    # twice, the newer
+    # ``preserve-parent-color`` keyword,
+    # and a hostile kind are never
+    # emitted, while each allowlisted
+    # value is emitted as stated,
+    # ``auto`` — the initial value a
+    # stated ``initial`` also states —
+    # included, and no CSS text from the
+    # book reaches the page. It only
+    # governs repainting in a forced-
+    # colours mode — no colour is
+    # invented here beyond what the
+    # passage already states — so where
+    # no forced-colours mode is active,
+    # and in a browser without support
+    # for the property, it changes
+    # nothing shown.
+    forced_color_adjust_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith(
+            "forced-color-adjust:")
+        for setting in [
+            normalize_forced_color_adjust(
+                entry[len(
+                    "forced-color-adjust:"):])]
+        if setting)
+    if forced_color_adjust_settings:
+        escaped = (
+            '<span style="forced-color-adjust: '
+            f'{forced_color_adjust_settings[0]}">'
             f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that

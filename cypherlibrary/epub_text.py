@@ -931,7 +931,25 @@ class EpubEmphasis:
     ``auto`` again, so a passage
     stated back to ``auto`` inside
     one stated with its own marks
-    keeps its own showing),
+    keeps its own showing), one
+    ``forced-color-adjust:<value>``
+    entry for a stated CSS
+    ``forced-color-adjust`` (whether
+    the browser may repaint the
+    passage in the reader's forced
+    colours — the high-contrast
+    palette a reader chooses — or
+    the book asks to keep its own
+    colours there: ``none`` keeps
+    the book's colours, ``auto``
+    lets the forced palette apply;
+    ``auto`` is the initial value
+    and rides as stated, ``initial``
+    stating that same ``auto``
+    again, so a passage stated back
+    to ``auto`` inside one stated
+    ``none`` keeps its own
+    showing),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -1007,8 +1025,10 @@ class EpubEmphasis:
     setting, the one allowlisted
     box-sizing setting, the one
     canonical bounded text-size-adjust
-    setting, and the one allowlisted
-    quotes setting can ride here — the book's
+    setting, the one allowlisted
+    quotes setting, and the one
+    allowlisted forced-color-adjust
+    setting can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
 
@@ -2160,6 +2180,55 @@ def _segment_text(segment) -> str:
 # by the reader — so where a
 # passage holds no ``<q>``, it
 # changes nothing shown;
+# and a stated CSS
+# ``forced-color-adjust`` (whether
+# the browser may repaint the
+# passage in the reader's forced
+# colours — the high-contrast
+# palette a reader chooses — or
+# the book asks to keep its own
+# colours there, as a colour-coded
+# diagram's legend or a passage
+# whose stated colours carry the
+# meaning does) as one
+# ``forced-color-adjust:<value>``
+# entry carrying only that one
+# allowlisted keyword, ``auto`` or
+# ``none``, lowercase however the
+# book cased it (see
+# ``normalize_forced_color_adjust``).
+# ``auto`` is the initial value and
+# rides as stated, a stated
+# ``initial`` stating that same
+# ``auto`` again, as
+# ``forced-color-adjust`` inherits,
+# so a passage stated back to
+# ``auto`` inside one stated
+# ``none`` keeps its own showing;
+# ``inherit``/``unset`` state
+# nothing and keep the enclosing
+# value, and the newer
+# ``preserve-parent-color``
+# keyword, a keyword beside
+# another, a keyword twice,
+# ``revert``, quoted or functional
+# values (``var()``, ``calc()``,
+# ``url()``), and vendor-prefixed
+# spellings are not read: an
+# unread value states nothing, so
+# the words beside it still show
+# with the value already carried.
+# No shorthand is read as
+# resetting it. The value only
+# governs repainting in a forced-
+# colours mode — no colour is
+# invented or kept by the reader
+# beyond what the passage already
+# states — so where no forced-
+# colours mode is active, and in a
+# browser without support for the
+# property, it changes nothing
+# shown;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -4018,6 +4087,23 @@ def _clean_emphasis(emphasis) -> frozenset:
         cleaned = cleaned | {
             f"{_QUOTES_PREFIX}"
             f"{quotes}"}
+    # At most one stated
+    # forced-color-adjust setting
+    # rides a run, as its canonical
+    # ``forced-color-adjust:<value>``
+    # entry; a hand-built set carrying
+    # several or an unusable setting
+    # keeps only the first usable one,
+    # so nothing else can ride along.
+    # The initial ``auto`` rides as
+    # stated, like every other value.
+    forced_color_adjust = (
+        _stated_forced_color_adjust(
+            frozenset(emphasis)))
+    if forced_color_adjust:
+        cleaned = cleaned | {
+            f"{_FORCED_COLOR_ADJUST_PREFIX}"
+            f"{forced_color_adjust}"}
     return cleaned
 
 
@@ -4082,6 +4168,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   box_sizing: str = "",
                   text_size_adjust: str = "",
                   quotes: str = "",
+                  forced_color_adjust: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -4419,6 +4506,18 @@ def _emphasis_for(tag: str, current: frozenset,
     stated, the explicit reset back
     to the browser's own marks, as
     ``quotes`` inherits), and a
+    stated CSS ``forced-color-adjust``
+    the same way (``auto`` or
+    ``none`` asks for that repainting
+    in a forced-colours mode as
+    stated, replacing any enclosing
+    value; ``auto`` — the initial
+    value, ``initial`` stating the
+    same — rides as stated, the
+    explicit reset back to the
+    browser's own repainting, as
+    ``forced-color-adjust``
+    inherits), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -4622,6 +4721,10 @@ def _emphasis_for(tag: str, current: frozenset,
     ``auto``, or the canonical marks
     joined by ``|`` (``auto`` the
     stated reset, riding as stated),
+    ``forced_color_adjust`` is "" or
+    one allowlisted keyword
+    (``auto`` the stated reset,
+    riding as stated),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -4801,6 +4904,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if quotes:
         result = _with_quotes(
             result, quotes)
+    if forced_color_adjust:
+        result = _with_forced_color_adjust(
+            result, forced_color_adjust)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -6991,6 +7097,57 @@ _QUOTES_PREFIX = "quotes:"
 _QUOTES_CHARS = frozenset(
     "“”‘’«»„‚‹›「」『』〈〉《》\"\'")
 _QUOTES_MAX_PAIRS = 4
+# The only forced-color-adjust value
+# a run may carry: whether the
+# browser may repaint the passage
+# in the reader's forced colours —
+# the high-contrast palette a
+# reader chooses — or the book asks
+# to keep its own colours there,
+# inline or by class, on a
+# container, a cell, or an inline
+# span, a nested passage stating
+# its own the same way, as
+# ``forced-color-adjust`` inherits.
+# Only ``auto`` and ``none`` are
+# read, lowercase however the book
+# cased them, so nothing of the
+# book's CSS text itself reaches
+# the page. ``auto`` is the initial
+# value and rides as stated, a
+# stated ``initial`` stating that
+# same ``auto`` again, so a passage
+# stated back to ``auto`` inside
+# one stated ``none`` keeps its own
+# showing. ``inherit``/``unset``
+# state nothing (the enclosing
+# value is kept, as the property
+# inherits), and the newer
+# ``preserve-parent-color``
+# keyword, a keyword beside
+# another, a keyword twice,
+# ``revert``, quoted or functional
+# values (``var()``, ``calc()``,
+# ``url()``), and vendor-prefixed
+# spellings are not read: an
+# unread value states nothing, so
+# the words beside it still show
+# with the value already carried.
+# No shorthand is read as
+# resetting it. The value only
+# governs repainting in a forced-
+# colours mode — no colour is
+# invented or kept by the reader
+# beyond what the passage already
+# states — so where no forced-
+# colours mode is active, and in a
+# browser without support for the
+# property, it changes nothing
+# shown (documented limit).
+_FORCED_COLOR_ADJUST_VALUES = {
+    "auto", "none"}
+_FORCED_COLOR_ADJUST_PREFIX = (
+    "forced-color-adjust:")
 
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
@@ -8433,6 +8590,77 @@ def _quotes_value(value: object) -> str:
     every other unread value, which
     state nothing at all."""
     reduced = _parse_quotes(value)
+    if reduced:
+        return reduced
+    if isinstance(value, str) and (
+            value.strip().lower()
+            in ("inherit", "unset")):
+        return "inherit"
+    return ""
+
+
+def normalize_forced_color_adjust(
+        value: object) -> str:
+    """One stated forced-color-adjust
+    value reduced to its canonical
+    form — ``auto`` (the initial
+    value, which a stated ``initial``
+    also states) or ``none``,
+    lowercase however the book cased
+    it — or "" when it states
+    nothing this reader honours (the
+    newer ``preserve-parent-color``
+    keyword, a keyword beside
+    another, a keyword twice, and
+    ``inherit``/``unset`` included).
+    The reader shares this re-check
+    before emitting a value, so a
+    hand-built run can only ever
+    produce an allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["initial"]:
+        return "auto"
+    if len(words) == 1:
+        return (words[0]
+                if words[0]
+                in _FORCED_COLOR_ADJUST_VALUES
+                else "")
+    return ""
+
+
+def _forced_color_adjust_value(
+        value: object) -> str:
+    """One stated
+    ``forced-color-adjust``
+    declaration reduced for the
+    cascade:
+    ``normalize_forced_color_adjust``
+    for a stated value (``initial``
+    stating ``auto`` again, so a
+    passage stated back to it inside
+    a container stated ``none``
+    keeps its own showing), the
+    marker ``inherit`` for a stated
+    ``inherit``/``unset`` — the
+    property inherits, so both keep
+    the enclosing value, and the
+    marker lets that stated choice
+    win the cascade over a competing
+    declaration it beats while still
+    stating no value of its own — or
+    "" for ``revert``, the newer
+    ``preserve-parent-color``
+    keyword, a keyword beside
+    another or twice, quoted or
+    functional values (``var()``,
+    ``calc()``, ``url()``),
+    vendor-prefixed spellings, and
+    every other unread value, which
+    state nothing at all."""
+    reduced = normalize_forced_color_adjust(
+        value)
     if reduced:
         return reduced
     if isinstance(value, str) and (
@@ -10709,6 +10937,59 @@ def _with_quotes(
         f"{_QUOTES_PREFIX}{reduced}"}
 
 
+def _stated_forced_color_adjust(
+        emphasis: frozenset) -> str:
+    """The forced-color-adjust value
+    an emphasis set carries, or "".
+    Extraction states at most one; a
+    hand-built set carrying several
+    or an unusable value keeps only
+    the first usable one in sorted
+    order, re-checked here so only
+    an allowlisted value can ride.
+    The initial ``auto`` rides as
+    stated, like every other
+    value."""
+    values = sorted(
+        value for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(
+            _FORCED_COLOR_ADJUST_PREFIX)
+        for value in [
+            normalize_forced_color_adjust(
+                entry[len(
+                    _FORCED_COLOR_ADJUST_PREFIX):])]
+        if value)
+    return values[0] if values else ""
+
+
+def _with_forced_color_adjust(
+        emphasis: frozenset, value: str) -> frozenset:
+    """``emphasis`` with its
+    forced-color-adjust value
+    replaced by a stated one (""
+    keeps the enclosing value, until
+    a nested element states its own
+    — ``auto``, the initial value a
+    stated ``initial`` also states,
+    and ``none`` riding as stated,
+    so a passage stated back to
+    ``auto`` inside a container
+    stated ``none`` keeps its own
+    showing)."""
+    reduced = normalize_forced_color_adjust(
+        value)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _FORCED_COLOR_ADJUST_PREFIX)))
+    return result | {
+        f"{_FORCED_COLOR_ADJUST_PREFIX}{reduced}"}
+
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -11460,6 +11741,7 @@ class _CssAlignRule:
     ``object-position``, ``aspect-ratio``,
     ``image-orientation``, ``box-sizing``,
     ``text-size-adjust``, ``quotes``,
+    ``forced-color-adjust``,
     ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -11651,7 +11933,8 @@ def _parse_css_rules(text: str, order: int) -> list:
         # object-position, aspect-ratio,
         # image-orientation,
         # box-sizing, text-size-adjust,
-        # quotes, and direction
+        # quotes, forced-color-adjust,
+        # and direction
         # longhands
         # likewise:
         # their values are not single
@@ -11727,6 +12010,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                  _text_size_adjust_value),
                 ("quotes",
                  _quotes_value),
+                ("forced-color-adjust",
+                 _forced_color_adjust_value),
                 ("direction",
                  _direction_value)):
             value, important = _decoration_declaration(
@@ -13940,6 +14225,43 @@ def _quotes(
     stated = _cascaded_decoration(
         style, "quotes",
         _quotes_value, rules, tag,
+        class_attr, element_id)
+    if stated == "inherit":
+        # A stated ``inherit``/``unset``
+        # keeps the enclosing value (the
+        # property inherits), so it
+        # states no value of its own
+        # here.
+        return ""
+    return stated
+
+
+def _forced_color_adjust(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``forced-color-adjust``, reduced
+    to one allowlisted keyword or ""
+    when it states none this reader
+    honours, under the same cascade
+    as alignment. ``auto`` (and
+    ``initial``, the same value) is
+    stated, not absent: it is the
+    explicit reset, replacing a
+    value an enclosing element
+    stated, as
+    ``forced-color-adjust`` inherits;
+    ``inherit``/``unset`` state no
+    value of their own, so the
+    enclosing value is kept, and
+    that stated choice still wins
+    the cascade over a competing
+    declaration it beats."""
+    stated = _cascaded_decoration(
+        style, "forced-color-adjust",
+        _forced_color_adjust_value, rules, tag,
         class_attr, element_id)
     if stated == "inherit":
         # A stated ``inherit``/``unset``
@@ -17119,6 +17441,9 @@ def _inline_flow(
         quotes=_quotes(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        forced_color_adjust=_forced_color_adjust(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -17413,6 +17738,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             quotes=_quotes(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            forced_color_adjust=_forced_color_adjust(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -17697,6 +18025,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_quotes(
         emphasis, _quotes(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_forced_color_adjust(
+        emphasis, _forced_color_adjust(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -18047,6 +18379,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_quotes(
             current, _quotes(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_forced_color_adjust(
+            current, _forced_color_adjust(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -18659,6 +18995,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             quotes=_quotes(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            forced_color_adjust=_forced_color_adjust(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -20722,6 +21061,10 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("quotes-"):
                 result = _with_quotes(
                     result, kind[7:])
+            elif kind.startswith(
+                    "forcedcoloradjust-"):
+                result = _with_forced_color_adjust(
+                    result, kind[18:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -21101,6 +21444,14 @@ class _TextHTMLParser(HTMLParser):
         if quotes:
             self._emphasis_stack.append(
                 (tag, f"quotes-{quotes}"))
+        forced_color_adjust = _forced_color_adjust(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if forced_color_adjust:
+            self._emphasis_stack.append(
+                (tag,
+                 "forcedcoloradjust-"
+                 f"{forced_color_adjust}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),

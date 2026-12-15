@@ -748,6 +748,7 @@ says plainly which is which.
   ``box-sizing``/
   ``text-size-adjust``/
   ``quotes``/
+  ``forced-color-adjust``/
   ``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
@@ -831,6 +832,7 @@ says plainly which is which.
   ``box-sizing:<value>``,
   ``text-size-adjust:<value>``,
   ``quotes:<value>``,
+  ``forced-color-adjust:<value>``,
   ``lang:<tag>``}
   parsed
   out of
@@ -1922,6 +1924,47 @@ says plainly which is which.
   mark is invented by the reader
   — so where a passage holds no
   ``<q>``, it changes nothing
+  shown),
+  and ``forced-color-adjust``
+  declarations reduced to the one
+  allowlisted keyword ``auto`` or
+  ``none``, lowercase however the
+  book cased it — whether the
+  browser may repaint a passage in
+  the reader's forced colours or
+  the book asks to keep its own
+  colours there (``auto`` — the
+  initial value, a stated
+  ``initial`` stating the same —
+  riding as stated as the explicit
+  reset over a carried value, as
+  the property inherits,
+  ``inherit``/``unset`` stating
+  nothing and keeping the
+  enclosing value; the newer
+  ``preserve-parent-color``
+  keyword, a keyword beside
+  another or twice, ``revert``,
+  quoted and functional values, and
+  vendor-prefixed spellings not
+  read, an unread value stating
+  nothing while the words beside
+  it still show, and no shorthand
+  read as resetting it; the reader
+  re-validates it and emits only
+  the one fixed
+  ``forced-color-adjust``
+  declaration the keyword names, so
+  a forged marker value never
+  reaches the page; the value only
+  governs repainting in a forced-
+  colours mode — no colour is
+  invented by the reader beyond
+  what the passage already states
+  — so where no forced-colours
+  mode is active, and in a browser
+  without support for the
+  property, it changes nothing
   shown),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed

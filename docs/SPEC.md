@@ -2304,6 +2304,55 @@ invented by the reader — so
 where a passage holds no
 ``<q>``, it changes nothing
 shown),
+and a stated CSS
+``forced-color-adjust``
+(inline or stylesheet class under
+the same cascade; whether the
+browser may repaint a passage in
+the reader's forced colours — the
+high-contrast palette a reader
+chooses — or the book asks to
+keep its own colours there, as a
+colour-coded legend does — only
+``auto`` or ``none`` read,
+lowercase however the book cased
+it — carried as
+``forced-color-adjust:<value>``
+on the run, links, table cells,
+and list items included, shown as
+the one fixed
+``forced-color-adjust``
+declaration that keyword names, no
+CSS text from the book kept;
+carried from a container around
+the prose until a nested element
+states its own and restored after
+it, a stated ``auto`` — the
+initial value, a stated
+``initial`` stating the same —
+riding as stated as the explicit
+reset, while ``inherit``/``unset``
+state nothing and keep the
+enclosing value, as the property
+inherits; the newer
+``preserve-parent-color``
+keyword, a keyword beside another
+or twice, ``revert``, quoted and
+functional values, and
+vendor-prefixed spellings are not
+read — an unread value states
+nothing while the words beside it
+still show with the value already
+carried, and no shorthand is read
+as resetting it; the value only
+governs repainting in a forced-
+colours mode — no colour is
+invented by the reader beyond
+what the passage already states —
+so where no forced-colours mode
+is active, and in a browser
+without support for the property,
+it changes nothing shown),
 and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
