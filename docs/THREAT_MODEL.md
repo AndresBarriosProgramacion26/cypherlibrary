@@ -381,7 +381,15 @@ says plainly which is which.
   shelf; a mismatch against `--expect-inviter` (full key or
   its first 8+ hex characters) is refused rather than
   reported as ok, because anyone can sign an invite with
-  their own key. The check proves only that that key signed
+  their own key. The same `--expect-inviter` on
+  `punch-sync --invite <file>` enforces the expectation at
+  dial time — mismatch refused before any datagram, malformed
+  expectation or the flag without `--invite` a usage error
+  before the file is read — so the check is not a forgettable
+  step between a bearer invite and the first datagram;
+  `punch-serve` takes no such flag, because its invite is the
+  operator's own file, used only for the token, and an
+  inviter expectation there would authenticate nobody. The check proves only that that key signed
   it — the key still has to be the operator's, learned out of
   band — and a valid invite does not prove the address is
   still reachable.

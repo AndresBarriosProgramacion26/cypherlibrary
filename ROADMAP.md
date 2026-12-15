@@ -324,7 +324,15 @@ that a work they care about has enough copies. Those are the product.
   reader can compare the inviter key with the operator they
   expected (anyone can sign with their own key; an
   `--expect-inviter` mismatch, full key or 8+ hex prefix, is
-  refused instead of reported as ok). Still
+  refused instead of reported as ok). Punch-sync inviter
+  expectation done (2026-12-15): the same `--expect-inviter
+  KEY` on `punch-sync --invite <file>` enforces the expectation
+  at dial time — mismatch refused before any datagram,
+  malformed expectation or the flag without `--invite` a usage
+  error before the file is read — so forgetting the separate
+  check cannot silently dial an unexpected inviter;
+  `punch-serve` deliberately has no such flag (its invite is
+  its own file, taken only for the token). Still
   missing: a rendezvous/signaling server (invite delivery is out
   of band, both operators must still run at roughly the same
   time inside the window, and the serving side still needs the

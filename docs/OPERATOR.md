@@ -624,9 +624,11 @@ pledges), a pledge's lines never split across pages.
   .venv/bin/python -m cypherlibrary.cli \
       punch-invite-check invite.json \
       --expect-inviter <shelf operator's curator key>
-  # reader side, inside the window: only the file is needed
+  # reader side, inside the window: the file, plus the inviter
+  # expectation enforced again at dial time
   .venv/bin/python -m cypherlibrary.cli --data ./shelf \
       punch-sync --invite invite.json \
+      --expect-inviter <shelf operator's curator key> \
       --local-port <port reflexive-address reported>
   # shelf side, at roughly the same time: the reader's address
   # is still named by hand, the token comes from the invite
@@ -649,7 +651,17 @@ pledges), a pledge's lines never split across pages.
   refuses a mismatch instead of reporting the invite as ok —
   anyone can sign an invite with their own key, so the
   signature alone does not say the inviter is the operator
-  meant. Giving a
+  meant. Pass the same `--expect-inviter` to
+  `punch-sync --invite invite.json` as well: it enforces the
+  expectation at dial time and refuses a mismatch before any
+  datagram, so forgetting the separate check cannot silently
+  dial an unexpected inviter (a malformed expectation, or the
+  flag without `--invite`, is a usage error before the file
+  is read). `punch-serve` has no `--expect-inviter`: its
+  invite is your own file, taken only for the token, and who
+  is served is the reader address you name plus whoever
+  proves the token — the flag there would authenticate
+  nobody. Giving a
   peer address or `--token` alongside `--invite` is refused
   rather than overriding the signed file. There is still no
   rendezvous/signaling server — delivery is out of band — so

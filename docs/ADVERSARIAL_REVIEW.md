@@ -1703,7 +1703,16 @@ independent review itself; v1.0 is complete software).
   printing inviter/address/window and the bearer warning,
   dialing/resolving nothing, opening or creating no shelf,
   and refusing an expected-key mismatch instead of reporting
-  ok — delivery is out of band (no signaling server), and
-  symmetric/carrier-grade NAT may still fail
-  (`tests/test_punch_invite.py`,
-  `tests/test_punch_invite_check.py`).
+  ok; the same `--expect-inviter` on `punch-sync --invite`
+  now enforces the expectation at dial time (mismatch refused
+  before any datagram, malformed expectation or the flag
+  without `--invite` a usage error before the file is read),
+  closing the gap where skipping the separate check silently
+  dialed whoever signed the bearer invite — `punch-serve`
+  deliberately has no such flag, since its invite is its own
+  file taken only for the token and an inviter expectation
+  there would authenticate nobody — delivery is out of band
+  (no signaling server), and symmetric/carrier-grade NAT may
+  still fail (`tests/test_punch_invite.py`,
+  `tests/test_punch_invite_check.py`,
+  `tests/test_punch_sync_expect_inviter.py`).

@@ -20,7 +20,14 @@ Before that, ``punch-invite-check <file> [--expect-inviter KEY]``
 inspects the invite without dialing, resolving, or opening a
 shelf, so the reader can verify who signed it first — anyone can
 sign an invite with their own key, and the signature alone does
-not say the inviter is the operator the reader meant.
+not say the inviter is the operator the reader meant. The same
+``--expect-inviter KEY`` on ``punch-sync --invite <file>``
+enforces that expectation at dial time — a mismatch is refused
+before any datagram — so the inspection is not a forgettable
+step between a bearer invite and the first datagram.
+``punch-serve`` deliberately has no such flag: its invite is
+the operator's own file, taken only for the token, and who is
+served is the named peer plus whoever proves the token.
 The serving side still names the reader's reflexive address —
 an invite cannot know it — but takes the token from its own invite
 with ``punch-serve <reader-host:port> --invite <file>``, so nobody

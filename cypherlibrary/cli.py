@@ -327,6 +327,18 @@ def _checked_expect_inviter(spec: str) -> str:
     return expected
 
 
+def _print_inviter_mismatch(expected, invite, path, tail) -> None:
+    """The shared --expect-inviter refusal: what was expected
+    versus the full actual inviter key, then the caller's
+    consequence (``tail``). The token is never printed. Used by
+    punch-invite-check (not ok) and punch-sync (not dialed), so
+    the two cannot drift apart on what a mismatch means."""
+    print(f"Punch invite inviter mismatch: expected "
+          f"inviter {expected}, but {path} was "
+          f"signed by {pseudonym_for(invite.inviter)} "
+          f"({invite.inviter}). {tail}", file=sys.stderr)
+
+
 def _add_proxy_argument(parser, what: str) -> None:
     """The shared --proxy flag: same wording everywhere it appears,
     so the fail-closed promise reads identically for sync,
@@ -1332,6 +1344,15 @@ def main(argv: list[str] | None = None) -> int:
              "peer argument or --token is given with it (either "
              "together with --invite is refused); an expired or "
              "altered invite is refused before anything is sent")
+    punch_sync.add_argument(
+        "--expect-inviter", default=None, metavar="KEY",
+        help="with --invite: the inviter key you expected (full "
+             "64 hex, or its first 8+ characters, as with "
+             "punch-invite-check); a mismatch is refused before "
+             "any datagram is sent, so the check cannot be "
+             "skipped by forgetting the separate "
+             "punch-invite-check step. Without --invite there "
+             "is no inviter to expect, so it is refused")
 
     punch_invite = sub.add_parser(
         "punch-invite",
@@ -1698,16 +1719,15 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         if expected is not None \
                 and not invite.inviter.startswith(expected):
-            print(f"Punch invite inviter mismatch: expected "
-                  f"inviter {expected}, but {args.file} was "
-                  f"signed by {pseudonym_for(invite.inviter)} "
-                  f"({invite.inviter}). This invite is NOT ok "
-                  "for the operator you expected — anyone can "
-                  "sign an invite with their own key. Do not "
-                  "punch-sync with it unless that full key is "
-                  "the operator you meant. Checking dialed and "
-                  "resolved nothing, and the token was not "
-                  "printed.", file=sys.stderr)
+            _print_inviter_mismatch(
+                expected, invite, args.file,
+                "This invite is NOT ok "
+                "for the operator you expected — anyone can "
+                "sign an invite with their own key. Do not "
+                "punch-sync with it unless that full key is "
+                "the operator you meant. Checking dialed and "
+                "resolved nothing, and the token was not "
+                "printed.")
             return 1
         remaining = invite.expires_at - int(time.time())
         print("Punch invite OK: the signature verifies and it "
@@ -1727,7 +1747,11 @@ def main(argv: list[str] | None = None) -> int:
               "above signed this invite; anyone can sign an "
               "invite with their own key, so compare that key "
               "with the operator you expected (or re-run with "
-              "--expect-inviter KEY) before punch-sync. A valid "
+              "--expect-inviter KEY) before punch-sync — and "
+              "pass the same --expect-inviter to "
+              "'punch-sync --invite <file>', which enforces it "
+              "at dial time and refuses a mismatch before "
+              "sending anything. A valid "
               "invite also does not prove the serving address "
               "is still reachable — it may be stale, and "
               "endpoint-dependent or carrier-grade NAT may "
@@ -3404,7 +3428,10 @@ def main(argv: list[str] | None = None) -> int:
               "the reader can first run 'punch-invite-check "
               "<file> --expect-inviter <your key above>' (it "
               "dials nothing), then 'punch-sync --invite <file> "
-              "--local-port <their reflexive port>' and you run "
+              "--expect-inviter <your key above> "
+              "--local-port <their reflexive port>' (the "
+              "expectation is enforced again at dial time, "
+              "before any datagram) and you run "
               "'punch-serve <reader-reflexive-host:port> "
               f"--invite {args.file} --local-port "
               "<your reflexive port>'. The token itself is never "
@@ -3483,6 +3510,38 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "punch-sync":
         sync_peer = args.peer
         sync_token = args.token
+        # The inviter expectation is enforced here, at dial
+        # time, not only in the separate punch-invite-check
+        # step a reader can forget: a bearer invite must not
+        # dial an operator nobody vouched for. A malformed
+        # expectation (or one with no invite to check) is a
+        # usage error refused before the file is even read,
+        # mirroring punch-invite-check; a mismatch is refused
+        # after the signature verifies but before any
+        # datagram, naming expected versus the full actual
+        # key. punch-serve deliberately has no such flag: its
+        # invite is the operator's own file, taken only for
+        # the token, and who is served is the peer address
+        # the operator names plus whoever proves the token —
+        # an inviter expectation there would authenticate
+        # nobody (see docs/SPEC.md).
+        expected = None
+        if args.expect_inviter is not None:
+            if args.invite is None:
+                print("Invalid punch-sync option: "
+                      "--expect-inviter needs --invite <file>: "
+                      "without an invite there is no inviter "
+                      "to expect, and a peer address typed by "
+                      "hand carries no signed key to compare",
+                      file=sys.stderr)
+                return 2
+            try:
+                expected = _checked_expect_inviter(
+                    args.expect_inviter)
+            except ValueError as error:
+                print(f"Invalid punch-sync option: {error}",
+                      file=sys.stderr)
+                return 2
         if args.invite is not None:
             if args.peer is not None or args.token is not None:
                 print("punch-sync --invite already names the "
@@ -3494,6 +3553,19 @@ def main(argv: list[str] | None = None) -> int:
             invite = _read_punch_invite(args.invite)
             if invite is None:
                 return 1
+            if expected is not None \
+                    and not invite.inviter.startswith(expected):
+                _print_inviter_mismatch(
+                    expected, invite, args.invite,
+                    "Refusing to punch-sync — anyone can sign "
+                    "an invite with their own key, so this is "
+                    "not the operator you expected. No "
+                    "datagram was sent, the serving address "
+                    "was not contacted or resolved, and the "
+                    "token was not printed. Do not sync with "
+                    "this invite unless that full key is the "
+                    "operator you meant.")
+                return 1
             sync_peer = invite.address
             sync_token = invite.token
             print(f"Using punch invite from "
@@ -3503,6 +3575,8 @@ def main(argv: list[str] | None = None) -> int:
                   "the token comes from the file and is not "
                   "printed. Reading the invite dialed nothing; "
                   "this sync is the explicit action.")
+            if expected is not None:
+                print(f"  expected inviter: matches {expected}")
             if invite.note:
                 print(f"  note: {_printable(invite.note)}")
         elif sync_peer is None:

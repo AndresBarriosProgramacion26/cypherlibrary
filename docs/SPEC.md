@@ -559,7 +559,21 @@ multiline), and a name with no visible character is refused.
   convention, case-insensitive); a malformed expectation is a
   usage error before the file is read, and a mismatch is
   refused naming expected versus the full actual key, never
-  reported as ok. The file is written owner-only (0600, exclusively
+  reported as ok. The same `--expect-inviter KEY` on
+  `punch-sync --invite <file>` enforces the expectation at
+  dial time with identical semantics — malformed expectation
+  (or the flag without `--invite`, where there is no inviter
+  to expect) is a usage error before the file is read, and a
+  mismatch is refused after the signature verifies but before
+  any datagram, naming expected versus the full actual key —
+  so the pre-flight check is no longer a forgettable step
+  between a bearer invite and the first datagram.
+  `punch-serve` deliberately takes no `--expect-inviter`: its
+  invite is the operator's own file, consumed only for the
+  token, and who is served is decided by the peer address the
+  operator names plus whoever proves the token, so an inviter
+  expectation there would authenticate nobody and could only
+  be mistaken for reader authentication. The file is written owner-only (0600, exclusively
   created, symlink refused; `--force` replaces a plain regular
   file) because it is a bearer secret until expiry: whoever
   holds it holds the token. Limits: delivery is out of band
