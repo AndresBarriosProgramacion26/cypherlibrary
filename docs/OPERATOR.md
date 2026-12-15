@@ -606,7 +606,12 @@ pledges), a pledge's lines never split across pages.
   and chunks a relay would carry, fragmented over UDP with
   retransmission, only to that peer and only after it proves it
   can receive at its address; the reader verifies everything
-  exactly as an HTTP sync does. There is no rendezvous server,
+  exactly as an HTTP sync does. While the window is open both
+  sides keep their NAT mappings warm with tiny probes (the
+  serving side every second, the syncing side after 15 idle
+  seconds), so a slow local ingest between chunk fetches does
+  not let the reader's mapping lapse mid-sync. There is no
+  rendezvous server,
   so both sides must be present together; nothing stays alive
   past the window (`--seconds`, default 300 serving / 120
   syncing); symmetric or carrier-grade NAT may still fail; the

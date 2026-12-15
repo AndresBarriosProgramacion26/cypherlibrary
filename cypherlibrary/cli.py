@@ -1226,7 +1226,9 @@ def main(argv: list[str] | None = None) -> int:
         "the peer runs punch-serve toward your reflexive address "
         "while you run this toward theirs, at roughly the same "
         "time; catalog and chunks travel as UDP datagrams and "
-        "are verified exactly as an HTTP sync verifies them. "
+        "are verified exactly as an HTTP sync verifies them, "
+        "and idle keepalive probes hold this side's NAT "
+        "mapping open between fetches. "
         "Explicit action only, no default peer; endpoint-"
         "dependent or carrier-grade NAT may still fail, and a "
         "relay remains the fallback",

@@ -309,7 +309,9 @@ that a work they care about has enough copies. Those are the product.
   bridge so verification is the existing HTTP sync's, unchanged.
   Still missing: a rendezvous/signaling path (both operators
   must run at roughly the same time with each other's reflexive
-  address), keepalive past the window, traversal of
+  address), keepalive past the window (inside it both sides
+  now probe to hold their mappings — serving every second,
+  syncing after 15 idle seconds), traversal of
   endpoint-dependent or carrier-grade NAT (relay remains the
   fallback), parallel fetching over UDP (one answer at a time,
   sequential), and encryption of the UDP path (the token is

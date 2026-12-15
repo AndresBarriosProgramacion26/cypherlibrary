@@ -514,7 +514,10 @@ multiline), and a name with no visible character is refused.
   limits (429 body after the cookie proof). Limits: no
   rendezvous/signaling (both operators run at roughly the same
   time with each other's reflexive address), no keepalive past
-  the window, endpoint-dependent/carrier-grade NAT may fail
+  the window (inside it, the serving side probes every second
+  and the syncing side probes after 15 idle seconds, so local
+  ingest between GETs does not let its mapping lapse),
+  endpoint-dependent/carrier-grade NAT may fail
   (relay is the fallback), one answer at a time with sequential
   fetching, and the path is neither anonymity nor encryption —
   catalog and chunks are readable on it, integrity rests on

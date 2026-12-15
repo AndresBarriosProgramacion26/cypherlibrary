@@ -65,7 +65,12 @@ it:
 Honest limits: both operators must run at roughly the same time
 with each other's reflexive address — there is no rendezvous or
 signaling server, and nothing keeps a mapping alive past the
-window. Endpoint-dependent (symmetric) and carrier-grade NAT may
+window. Inside the window both sides keep their mapping warm:
+the serving side probes toward the peer every second, and the
+syncing side probes whenever it has sent nothing for
+``KEEPALIVE_SECONDS`` — so a long local ingest between chunk
+fetches does not let the reader's mapping lapse mid-sync.
+Endpoint-dependent (symmetric) and carrier-grade NAT may
 still fail. The UDP path is not anonymity: both addresses are
 visible to each other and to the path. One response is served at
 a time and fetching over the bridge is sequential, so this is
@@ -133,6 +138,14 @@ _COOKIE_BUCKET_SECONDS = 30
 # into a reflector aimed at the peer it serves.
 _CHALLENGE_BURST = 10.0
 _CHALLENGE_PER_SECOND = 2.0
+# Client keepalive: while a punch-sync runs, a probe leaves
+# whenever nothing has been sent for this long, so the reader's
+# NAT mapping does not lapse during local ingest between GETs.
+# Well under the shortest UDP mapping timeouts in the wild
+# (~30 s); the probe is the same tiny datagram punch-probe uses
+# and is never answered.
+KEEPALIVE_SECONDS = 15.0
+MAX_KEEPALIVE_SECONDS = 60.0
 
 
 class PunchTransportError(Exception):
@@ -558,13 +571,19 @@ class PunchClient:
         self.token = validate_token(token)
         self.deadline = deadline
         self._lock = threading.Lock()
+        self._probe_lock = threading.Lock()
         self._probe_sequence = 0
+        self._last_sent_at = time.monotonic()
+        self._keepalive_stop: threading.Event | None = None
+        self._keepalive_thread: threading.Thread | None = None
         self.ignored_malformed = 0
         self.ignored_wrong_source = 0
         self.probes_received = 0
+        self.keepalives_sent = 0
         self.last_error: str | None = None
 
     def _send(self, data: bytes) -> None:
+        self._last_sent_at = time.monotonic()
         try:
             self.sock.sendto(data, self.peer)
         except OSError:
@@ -572,8 +591,53 @@ class PunchClient:
 
     def punch_once(self) -> None:
         """One probe toward the peer (opens this side's mapping)."""
-        self._send(build_probe(self.token, self._probe_sequence))
-        self._probe_sequence += 1
+        with self._probe_lock:
+            sequence = self._probe_sequence
+            self._probe_sequence += 1
+        self._send(build_probe(self.token, sequence))
+
+    def start_keepalive(
+            self, interval: float = KEEPALIVE_SECONDS) -> None:
+        """Probe the peer whenever this side has been idle.
+
+        Runs until ``stop_keepalive``; starting twice is a no-op.
+        Only idle time counts — while GETs are flowing the
+        traffic itself keeps the mapping warm and no extra probe
+        leaves. The thread is a daemon and sends nothing after
+        the stop event is set, so it never outlives the window
+        ``run_punch_sync`` opened.
+        """
+        _validate_keepalive(interval)
+        if self._keepalive_thread is not None \
+                and self._keepalive_thread.is_alive():
+            return
+        stop = threading.Event()
+        self._keepalive_stop = stop
+
+        def run() -> None:
+            while not stop.is_set():
+                idle = time.monotonic() - self._last_sent_at
+                if idle >= interval:
+                    self.punch_once()
+                    self.keepalives_sent += 1
+                    continue
+                # Wake at the idle deadline, but at least once a
+                # second so fresh traffic postpones the probe.
+                stop.wait(min(interval - idle, 1.0))
+
+        self._keepalive_thread = threading.Thread(
+            target=run, name="punch-keepalive", daemon=True)
+        self._keepalive_thread.start()
+
+    def stop_keepalive(self) -> None:
+        """Stop the keepalive thread, if any; safe to repeat."""
+        if self._keepalive_stop is not None:
+            self._keepalive_stop.set()
+        thread = self._keepalive_thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=2.0)
+        self._keepalive_stop = None
+        self._keepalive_thread = None
 
     def get(self, path: str, timeout: float = 30.0):
         """One shelf GET: returns ``(status, body_bytes)``.
@@ -779,6 +843,15 @@ def make_punch_bridge(client: PunchClient, timeout: float = 30.0):
 # -- operator entry points ----------------------------------------------
 
 
+def _validate_keepalive(interval: float) -> None:
+    if not isinstance(interval, (int, float)) \
+            or isinstance(interval, bool) \
+            or not 0 < interval <= MAX_KEEPALIVE_SECONDS:
+        raise PunchTransportError(
+            "keepalive interval must be above 0 and at most "
+            f"{MAX_KEEPALIVE_SECONDS:g} seconds")
+
+
 def _validate_window(local_port: int, seconds: float) -> None:
     if not isinstance(local_port, int) \
             or isinstance(local_port, bool) \
@@ -838,7 +911,8 @@ def run_punch_serve(node, peer: str, local_port: int = 0,
 
 def run_punch_sync(node, peer: str, local_port: int = 0,
                    token: str | None = None, seconds: float = 120.0,
-                   sock_factory=None, resolver=None, on_ready=None):
+                   sock_factory=None, resolver=None, on_ready=None,
+                   keepalive_seconds: float = KEEPALIVE_SECONDS):
     """Punch toward a peer and sync this shelf from it over UDP.
 
     Returns the existing sync report. The loopback bridge lives
@@ -846,6 +920,7 @@ def run_punch_sync(node, peer: str, local_port: int = 0,
     """
     token = validate_token(token)
     _validate_window(local_port, seconds)
+    _validate_keepalive(keepalive_seconds)
     family, sockaddr, warnings = resolve_peer(peer, token, resolver)
     sock = _bind(family, local_port, sock_factory)
     deadline = time.monotonic() + seconds
@@ -854,6 +929,9 @@ def run_punch_sync(node, peer: str, local_port: int = 0,
     bridge = make_punch_bridge(client, timeout=seconds)
     thread = threading.Thread(target=bridge.serve_forever, daemon=True)
     thread.start()
+    # Keep this side's NAT mapping warm while the sync ingests
+    # locally between GETs; stopped before the socket closes.
+    client.start_keepalive(keepalive_seconds)
     try:
         if on_ready is not None:
             on_ready(sock.getsockname()[1], _peer_label(sockaddr),
@@ -874,6 +952,7 @@ def run_punch_sync(node, peer: str, local_port: int = 0,
                 raise PunchTransportError(client.last_error) from None
             raise
     finally:
+        client.stop_keepalive()
         bridge.shutdown()
         bridge.server_close()
         sock.close()

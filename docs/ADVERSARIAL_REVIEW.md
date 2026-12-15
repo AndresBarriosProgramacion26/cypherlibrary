@@ -1671,7 +1671,10 @@ independent review itself; v1.0 is complete software).
   verification is the existing HTTP sync's, and holdings name
   the punched peer stably instead of the ephemeral bridge.
   Remaining limits: no rendezvous/signaling, no keepalive past
-  the window, symmetric/carrier-grade NAT may fail (relay is
+  the window (inside it, idle keepalive probes from the syncing
+  side join the serving side's per-second probes; probes are
+  never answered, so they add no reflection surface),
+  symmetric/carrier-grade NAT may fail (relay is
   the fallback), one answer at a time with sequential fetching,
   and the path is neither anonymity nor encryption
   (`tests/test_punchtransport.py`).
