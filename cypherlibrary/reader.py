@@ -98,6 +98,7 @@ from .epub_text import (
     normalize_border_radius,
     normalize_box_shadow,
     normalize_text_shadow,
+    normalize_filter,
     normalize_outline,
     normalize_outline_offset,
     normalize_list_style_position,
@@ -266,7 +267,8 @@ body.text-small{font-size:10pt}
 body.text-large{font-size:13pt}
 body.text-extra-large{font-size:15pt}
 *{color:#000!important;background:transparent!important;
-box-shadow:none!important;text-shadow:none!important}
+box-shadow:none!important;text-shadow:none!important;
+filter:none!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -3313,6 +3315,31 @@ def _text_shadow_declarations(block: object) -> list:
     return []
 
 
+def _filter_declarations(block: object) -> list:
+    """The block's stated filter as one fixed style
+    declaration: an aged, dimmed, or softened
+    passage shows with the treatment the book set
+    it apart with instead of flattening to the
+    reader's plain words. Extraction already
+    reduces the filter to one bounded canonical
+    value (one to three functions, each clamped to
+    its bound, no ``drop-shadow()`` or ``url()``,
+    the nearest container's filter already stamped
+    on the blocks inside it); this re-checks it
+    with the shared normalizer so the declaration
+    is uninjectable by construction, whatever a
+    hand-built block carries, and a stated
+    none/reset rides as nothing, leaving the words
+    plain. The print stylesheet's
+    ``filter:none!important`` still wins over this
+    declaration, so paper stays unfiltered."""
+    stated = normalize_filter(
+        getattr(block, "filter", ""))
+    if stated:
+        return [f"filter:{stated}"]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -3748,6 +3775,7 @@ def _align_attr(block: object) -> str:
         _border_radius_declarations(block))
     declarations.extend(_box_shadow_declarations(block))
     declarations.extend(_text_shadow_declarations(block))
+    declarations.extend(_filter_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -5206,6 +5234,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _text_shadow_declarations(
+                                block))
+                        declarations.extend(
+                            _filter_declarations(
                                 block))
                         declarations.extend(
                             _outline_declarations(

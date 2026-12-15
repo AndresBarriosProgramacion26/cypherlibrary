@@ -3190,7 +3190,40 @@ on the html/body page frame, an inline element, a
 table, or a table cell state nothing; the reader
 re-validates the canonical value before emitting
 it, and the print stylesheet's reset still wins
-over the emitted declaration), and hidden
+over the emitted declaration), a stated filter
+(``filter``, read inline and from stylesheets
+under the same cascade as the shadows, one to
+three functions each reduced to a bounded
+canonical form — ``blur`` clamped to 0–0.5em,
+other units converted as the sibling lengths are,
+``brightness``/``contrast``/``saturate`` clamped
+to 0–2, ``grayscale``/``sepia``/``invert``/
+``opacity`` to 0–1, and ``hue-rotate`` to
+±360deg, a percentage re-emitted as the number it
+means; ``drop-shadow()``, ``url()``, and any other
+function invalidate the whole declaration, as one
+invalid component does in CSS); in a browser the
+property does not inherit and applies to inline
+elements and images too, but this reader carries
+it at block level as it carries the shadows, so a
+container's filter is stamped on each text block
+inside it, the nearest stated filter winning
+whole over a container's, a stated
+``none``/``initial``/``unset`` or all-identity
+filter resetting it away while winning its
+cascade and ``inherit`` taking the enclosing
+container's stamped filter, neither undoing a
+filtered container, and a filter stated on an
+inline element or an image alone not read; a
+negative amount where CSS forbids one, a unitless
+blur, a functional or viewport-unit argument, a
+fourth function, one invalid component, and a
+filter stated on the html/body page frame, an
+inline element, an image, a table, or a table
+cell state nothing; the reader re-validates the
+canonical value before emitting it, and the print
+stylesheet's reset still wins over the emitted
+declaration), and hidden
 content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides

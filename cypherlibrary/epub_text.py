@@ -6012,6 +6012,57 @@ _OUTLINE_TAGS = _BOX_SHADOW_TAGS
 # invalidates the whole declaration, as in CSS.
 _TEXT_SHADOW_TAGS = _BOX_SHADOW_TAGS
 
+# The filter a block may carry, beside its shadows:
+# a stated CSS ``filter`` (the sepia a book ages a
+# facsimile passage with, the grayscale of a quoted
+# document, the soft blur or dimming of a dream or
+# flashback passage), reduced by
+# ``normalize_filter`` to one to three bounded
+# canonical functions — never the book's CSS text,
+# and clamped so no book can blur or blow out the
+# reader's whole column. Only the argument-only
+# functions are read: ``blur`` with a length clamped
+# to 0-0.5em, ``brightness``/``contrast``/
+# ``saturate`` with a number or percentage clamped
+# to 0-2, ``grayscale``/``sepia``/``invert``/
+# ``opacity`` clamped to 0-1, and ``hue-rotate``
+# with a degree angle clamped to ±360deg, each
+# re-emitted in its canonical form (a percentage as
+# the number it means, the blur in em). The
+# reference and shadow functions are not read:
+# ``drop-shadow()`` (the shadows already ride as
+# ``box-shadow``/``text-shadow``), ``url()`` (a
+# filter definition is a fetch or a reference this
+# reader never follows), and any other function
+# invalidate the whole declaration, as one invalid
+# component does in CSS. In a browser ``filter``
+# does not inherit and applies to inline elements
+# and images too; this reader carries it at block
+# level all the same, as it carries the shadows — a
+# container's filter is stamped on each text block
+# inside it, the nearest stated filter winning
+# whole, a block's own over its container's, and a
+# filter stated on an inline element or an image
+# alone is not read. That keeps one filter per
+# block instead of splitting every run, at the
+# honest cost that a filter stated for one
+# highlighted phrase inside a paragraph, or a reset
+# meant to switch a container's filter off for one
+# block inside it, does not ride. A stated ``none``,
+# ``initial``, or ``unset`` resets the filter away,
+# winning its cascade but stating no filter of its
+# own, and ``inherit`` takes the enclosing
+# container's filter where that is stamped the same
+# way; neither undoes a filtered container around
+# the block, as with the shadows. A negative amount
+# where CSS forbids one, a unitless blur, a
+# functional (``calc()``/``var()``) or viewport-unit
+# argument, a fourth function, and a filter on the
+# html/body page frame, an inline element, an
+# image, a scene break, a table, or a cell state
+# nothing.
+_FILTER_TAGS = _BOX_SHADOW_TAGS
+
 # The only page breaks a block may carry: a stated CSS
 # ``break-before``/``break-after`` (or the legacy
 # ``page-break-before``/``page-break-after`` aliases) of
@@ -11072,6 +11123,179 @@ def _text_shadow_value(value: str) -> str:
     return ", ".join(shadows)
 
 
+# The bounds a stated filter is clamped to, so no
+# book can make the reader's column unreadable: a
+# blur never softens past 0.5em, a brightness,
+# contrast, or saturation never doubles past 2, a
+# grayscale, sepia, invert, or opacity never passes
+# its whole 1, and a hue rotation never turns past
+# a full circle either way. A negative amount where
+# CSS forbids one (every function but hue-rotate)
+# is not a CSS value and refuses the whole
+# declaration rather than clamping to zero.
+_FILTER_BLUR_EM = (0.0, 0.5)
+_FILTER_FACTOR_BOUNDS = {
+    "brightness": 2.0, "contrast": 2.0,
+    "saturate": 2.0, "grayscale": 1.0,
+    "sepia": 1.0, "invert": 1.0, "opacity": 1.0}
+# What each function states when it changes nothing:
+# an all-identity filter shows the block as it is
+# and rides as none, as an all-zero shadow does.
+_FILTER_IDENTITY = {
+    "brightness": 1.0, "contrast": 1.0,
+    "saturate": 1.0, "grayscale": 0.0,
+    "sepia": 0.0, "invert": 0.0, "opacity": 1.0}
+_FILTER_FUNCTION = re.compile(r"([a-z-]+)\(([^()]*)\)")
+_FILTER_NUMBER = re.compile(
+    r"^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(%?)$")
+_FILTER_ANGLE = re.compile(
+    r"^([+-]?(?:\d+(?:\.\d*)?|\.\d+))deg$")
+
+
+def _filter_number(amount: float) -> str:
+    """One bounded filter amount in its canonical
+    form: at most four decimal places, no trailing
+    zeros, and a stated zero plain ``0`` however
+    written."""
+    rounded = round(amount, 4)
+    if rounded == 0:
+        rounded = 0.0
+    return f"{rounded:.4f}".rstrip("0").rstrip(".")
+
+
+def _one_filter_function(name: str,
+                         argument: str) -> tuple | None:
+    """One function of a ``filter`` value reduced to
+    its bounded canonical form and whether it is the
+    identity, or None when it states nothing this
+    reader honours: ``drop-shadow()``, ``url()``,
+    and every other unread function, a negative
+    amount where CSS forbids one, a unitless blur,
+    a non-degree hue rotation, and a functional or
+    viewport-unit argument are all such components,
+    and one invalid component invalidates the whole
+    declaration, as in CSS."""
+    if name == "blur":
+        # The blur length reckons as the sibling
+        # lengths do, but it must state its unit: a
+        # unitless blur states nothing here.
+        match = _BOX_SHADOW_LENGTH.match(argument)
+        if match is None or not match.group(2):
+            return None
+        reduced = _shadow_length(
+            argument, _FILTER_BLUR_EM)
+        if reduced is None:
+            return None
+        return (f"blur({reduced})", reduced == "0em")
+    if name == "hue-rotate":
+        match = _FILTER_ANGLE.match(argument)
+        if match is None:
+            return None
+        degrees = min(max(float(match.group(1)),
+                          -360.0), 360.0)
+        rounded = round(degrees, 2)
+        if rounded == 0:
+            rounded = 0.0
+        text = f"{rounded:.2f}".rstrip("0").rstrip(".")
+        return (f"hue-rotate({text}deg)", rounded == 0)
+    bound = _FILTER_FACTOR_BOUNDS.get(name)
+    if bound is None:
+        return None
+    match = _FILTER_NUMBER.match(argument)
+    if match is None:
+        return None
+    amount = float(match.group(1))
+    if amount < 0:
+        return None
+    if match.group(2):
+        amount /= 100.0
+    amount = min(amount, bound)
+    return (f"{name}({_filter_number(amount)})",
+            round(amount, 4) == _FILTER_IDENTITY[name])
+
+
+def _filter_functions(value: str) -> list | None:
+    """The one to three functions a ``filter`` value
+    states, each bounded canonical with its identity
+    flag, or None when the value states nothing this
+    reader honours. A fourth function refuses the
+    whole declaration, as one invalid component
+    does, and anything between the functions but
+    whitespace refuses it too."""
+    functions = []
+    position = 0
+    while position < len(value):
+        if value[position].isspace():
+            position += 1
+            continue
+        match = _FILTER_FUNCTION.match(value, position)
+        if match is None:
+            return None
+        reduced = _one_filter_function(
+            match.group(1), match.group(2).strip())
+        if reduced is None:
+            return None
+        functions.append(reduced)
+        position = match.end()
+    if not 1 <= len(functions) <= 3:
+        return None
+    return functions
+
+
+def normalize_filter(value: object) -> str:
+    """One stated ``filter`` value reduced to its
+    bounded canonical form — one to three functions,
+    each clamped to its bound and re-emitted
+    canonically (a percentage as the number it
+    means, the blur in em, the hue rotation in
+    degrees) — or "" when it states nothing this
+    reader honours (``none``, ``initial``,
+    ``unset``, and ``inherit`` included: the initial
+    filter is none, and an inherited one is the
+    enclosing container's, stamped there; an
+    all-identity filter shows the block unchanged
+    and rides as none too). The reader shares this
+    re-check before emitting a value, so a
+    hand-built block can only ever produce a bounded
+    canonical one, however hostile the value it
+    carries."""
+    if not isinstance(value, str):
+        return ""
+    value = value.strip().lower()
+    if len(value) > 256 or value in (
+            "none", "initial", "unset", "inherit"):
+        return ""
+    functions = _filter_functions(value)
+    if functions is None or all(
+            identity for _text, identity in functions):
+        return ""
+    return " ".join(text for text, _identity in functions)
+
+
+def _filter_value(value: str) -> str:
+    """One ``filter`` declaration's value reduced for
+    the cascade: the bounded canonical filter, or
+    the reset marker ``none`` for a stated ``none``,
+    ``initial``, ``unset``, or all-identity filter
+    (each winning its cascade while stating no
+    filter), or the marker ``inherit``, or "" when
+    the value states nothing this reader honours and
+    so takes no part in the cascade at all."""
+    value = value.strip().lower()
+    if value in ("none", "initial", "unset"):
+        return "none"
+    if value == "inherit":
+        return "inherit"
+    if len(value) > 256:
+        return ""
+    functions = _filter_functions(value)
+    if functions is None:
+        return ""
+    if all(identity for _text, identity in functions):
+        return "none"
+    return " ".join(text for text, _identity in functions)
+
+
 # The bounds a stated outline is clamped to, so no
 # book can break the reader's layout: a ring never
 # thicker than 0.5em, and never set more than 1em
@@ -15143,6 +15367,71 @@ def _stamp_text_shadow(blocks: list, shadow: str) -> None:
                 block.ordered_blocks, shadow)
 
 
+def _filter(style: str | None,
+            rules: list | None = None,
+            tag: str = "",
+            class_attr: str | None = None,
+            element_id: str | None = None) -> str:
+    """An element's own stated filter as one bounded
+    canonical ``filter`` value or "" when it states
+    none this reader honours, under the same cascade
+    as the shadows: a normal inline style beats
+    normal rules, a stylesheet ``!important`` beats
+    a normal inline style, an inline ``!important``
+    beats everything, and within one declaration
+    block the last valid statement wins unless an
+    ``!important`` one stands. A stated
+    ``none``/``initial``/``unset`` is no filter here
+    — it has already won its cascade over a
+    competing declaration — and a stated ``inherit``
+    is no filter the same way: the enclosing
+    container's filter reaches the block by
+    stamping, where the block states none of its
+    own."""
+    inline, inline_important = _decoration_declaration(
+        style or "", "filter", _filter_value)
+    sheet, sheet_important = _sheet_value(
+        rules or [], "filter", tag, class_attr,
+        element_id)
+    if inline and inline_important:
+        value = inline
+    elif sheet and sheet_important:
+        value = sheet
+    else:
+        value = inline or sheet
+    if value in ("", "none", "inherit"):
+        return ""
+    return normalize_filter(value)
+
+
+def _stamp_filter(blocks: list, stated: str) -> None:
+    """Stamp a container's (or the element's own)
+    filter on each text block it holds that states
+    none of its own — the reader carries the filter
+    at block level, so a container's filter rides
+    the blocks inside it, as its shadows do, and the
+    nearest stated filter wins whole where
+    containers nest. Scene breaks and table rows
+    carry none, and a section's or figure's inner
+    blocks are stamped through the group, whose own
+    element the reader rebuilds bare."""
+    if not stated:
+        return
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            if block.kind in ("hr", "tr"):
+                continue
+            if not block.filter:
+                block.filter = stated
+        elif isinstance(block, EpubDetails):
+            _stamp_filter(
+                [*block.summary_blocks, *block.blocks],
+                stated)
+        elif isinstance(block, EpubFigure):
+            _stamp_filter(
+                block.ordered_blocks, stated)
+
+
 def _outline(style: str | None,
              rules: list | None = None,
              tag: str = "",
@@ -15529,7 +15818,7 @@ class _CssAlignRule:
     corners it resets together, the logical names
     kept as stated until an element's writing mode
     and direction resolve them), ``box-shadow``,
-    ``text-shadow``,
+    ``text-shadow``, ``filter``,
     the ``outline-width``/
     ``outline-style``/``outline-color``/
     ``outline-offset`` longhands (the ``outline``
@@ -15977,6 +16266,12 @@ def _parse_css_rules(text: str, order: int) -> list:
             declarations, "text-shadow", _text_shadow_value)
         if value:
             stated.append(("text-shadow", value, important))
+        # Filter likewise: the rule keeps only the
+        # bounded canonical filter or reset marker.
+        value, important = _decoration_declaration(
+            declarations, "filter", _filter_value)
+        if value:
+            stated.append(("filter", value, important))
         # Outline likewise: the rule keeps only each
         # component's bounded canonical value or reset
         # marker, the shorthand already expanded to
@@ -19715,6 +20010,7 @@ class EpubParagraph(str):
     border_radius: str
     box_shadow: str
     text_shadow: str
+    filter: str
     outline: str
     outline_offset: str
     list_kind: str
@@ -19752,6 +20048,7 @@ class EpubParagraph(str):
                 border_radius: str = "",
                 box_shadow: str = "",
                 text_shadow: str = "",
+                filter: str = "",
                 outline: str = "",
                 outline_offset: str = ""):
         paragraph = super().__new__(cls, text)
@@ -19987,6 +20284,15 @@ class EpubParagraph(str):
         # see it.
         paragraph.text_shadow = normalize_text_shadow(
             text_shadow)
+        # Likewise the filter the book states for
+        # this block (``filter``, its own or the
+        # nearest container's stamped on it), bounded
+        # canonical only, so an aged or dimmed passage
+        # keeps the treatment it was set apart with
+        # instead of flattening to the reader's plain
+        # words; it carries no words, so search and
+        # the text cap never see it.
+        paragraph.filter = normalize_filter(filter)
         # Likewise the outline the book states for
         # this block (``outline`` and its longhands,
         # its own or the nearest container's stamped
@@ -23104,6 +23410,16 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"),
                 element.get("id")))
+        # A stated filter applies the same way
+        # (see _FILTER_TAGS), stamped on each text
+        # block the element produced that states
+        # none of its own.
+        if tag in _FILTER_TAGS \
+                and not _element_hidden(element, rules):
+            _stamp_filter(blocks, _filter(
+                element.get("style"), rules, tag,
+                element.get("class"),
+                element.get("id")))
         # A stated outline applies the same way
         # (see _OUTLINE_TAGS), stamped with its offset
         # on each text block the element produced that
@@ -24623,7 +24939,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -24640,7 +24956,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -24666,7 +24982,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -24869,7 +25185,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -24899,7 +25215,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -24926,7 +25242,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -25381,6 +25697,46 @@ class _TextHTMLParser(HTMLParser):
                 best_depth = depth + 1
                 shadow = entry[24]
         return shadow
+
+    def _stated_filter(self, tag: str,
+                       values: dict) -> str:
+        # One element's own stated filter, or "" for
+        # an element whose stated value is not read
+        # (inline, an image, a table part, a scene
+        # break, the html/body page frame).
+        if tag not in _FILTER_TAGS:
+            return ""
+        return _filter(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _effective_filter(self) -> str:
+        # The block carries the nearest stated filter
+        # among the open lists' and open blocks', as
+        # in the XML path — the block's own entry
+        # stands deepest, so it wins where it states
+        # one. A list's depth is the block-stack
+        # length where it opened, so an item's own
+        # entry ties its list and wins, and a
+        # container opened inside the list stands
+        # deeper than it. The aside/nav/header/
+        # footer/main containers this fallback reads
+        # as inline lend no filter here, as they lend
+        # no border. The html/body page frame is not
+        # read.
+        best_depth = -1
+        stated = ""
+        for ctx in self._list_stack:
+            if len(ctx) > 26 and ctx[26] \
+                    and ctx[15] + 1 >= best_depth:
+                best_depth = ctx[15] + 1
+                stated = ctx[26]
+        for depth, entry in enumerate(self._block_stack):
+            if len(entry) > 25 and entry[25] \
+                    and depth + 1 >= best_depth:
+                best_depth = depth + 1
+                stated = entry[25]
+        return stated
 
     def _stated_outline(self, tag: str,
                         values: dict) -> tuple:
@@ -26793,7 +27149,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_border_radius(tag, values),
             self._stated_box_shadow(tag, values),
             self._stated_outline(tag, values),
-            self._stated_text_shadow(tag, values)))
+            self._stated_text_shadow(tag, values),
+            self._stated_filter(tag, values)))
 
     def _flush(self, kind: str | None = None,
                direction: str | None = None,
@@ -26810,7 +27167,7 @@ class _TextHTMLParser(HTMLParser):
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -26893,6 +27250,9 @@ class _TextHTMLParser(HTMLParser):
             _stamp_text_shadow(
                 [paragraph],
                 self._effective_text_shadow())
+            _stamp_filter(
+                [paragraph],
+                self._effective_filter())
             _stamp_outline(
                 [paragraph],
                 *self._effective_outline())
@@ -28130,7 +28490,8 @@ class _TextHTMLParser(HTMLParser):
                 self._stated_border_radius(tag, values),
             self._stated_box_shadow(tag, values),
             self._stated_outline(tag, values),
-            self._stated_text_shadow(tag, values)))
+            self._stated_text_shadow(tag, values),
+            self._stated_filter(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
                 and not self._tables:
@@ -28216,6 +28577,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_outline(
                                              tag, values),
                                          self._stated_text_shadow(
+                                             tag, values),
+                                         self._stated_filter(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -28285,6 +28648,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_outline(
                                              tag, values),
                                          self._stated_text_shadow(
+                                             tag, values),
+                                         self._stated_filter(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -28330,7 +28695,8 @@ class _TextHTMLParser(HTMLParser):
                 self._stated_border_radius(tag, values),
             self._stated_box_shadow(tag, values),
             self._stated_outline(tag, values),
-            self._stated_text_shadow(tag, values)))
+            self._stated_text_shadow(tag, values),
+            self._stated_filter(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
                      "dl"):

@@ -2476,7 +2476,28 @@ that a work they care about has enough copies. Those are the product.
   viewport-unit value, a fourth shadow, and a shadow
   on the page frame, an inline element, a table, or
   a cell state nothing, and printing stays
-  shadowless.
+  shadowless. A stated
+  ``filter`` rides beside them: one to three
+  functions read inline and from stylesheets under
+  the same cascade, each reduced to a bounded
+  canonical form (``blur`` clamped to 0–0.5em,
+  ``brightness``/``contrast``/``saturate`` to 0–2,
+  ``grayscale``/``sepia``/``invert``/``opacity`` to
+  0–1, ``hue-rotate`` to ±360deg, a percentage
+  re-emitted as the number it means;
+  ``drop-shadow()``, ``url()``, and any other
+  function invalidating the declaration), a
+  container's filter stamped on each block inside
+  it with the nearest stated filter winning whole
+  — the filter riding at block level as the
+  shadows do — a stated ``none``/``initial``/
+  ``unset`` resetting it away and ``inherit``
+  taking the container's; a negative amount where
+  CSS forbids one, a unitless blur, a functional
+  or viewport-unit argument, a fourth function,
+  and a filter on the page frame, an inline
+  element, an image, a table, or a cell state
+  nothing, and printing stays unfiltered.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute
