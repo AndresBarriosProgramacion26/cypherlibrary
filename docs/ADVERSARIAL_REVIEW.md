@@ -1445,7 +1445,8 @@ independent review itself; v1.0 is complete software).
   "Continue reading", full-text search (paging it would re-run
   the bounded scan), work-page records/editions, and a curator
   page's collections section still show their first 100 with
-  the total and offer no paging.
+  the total and offer no paging (the collections section has
+  since paged too; see below).
 
 - **"Continue reading" ended at the cap (reader
   continue-reading paging, 2026-12-15).** Same gap on the home
@@ -1478,4 +1479,35 @@ independent review itself; v1.0 is complete software).
   Remaining: full-text search (paging it would re-run the
   bounded scan), work-page records/editions, and a curator
   page's collections section still show their first 100 with
-  the total and offer no paging.
+  the total and offer no paging (the collections section has
+  since paged too; see below).
+
+- **A curator's collections ended at the cap (reader
+  curator-collections paging, 2026-12-15).** Same gap in the
+  curator page's collections section: with 125 collections it
+  showed the first 100 by name and the rest were unreachable
+  from it -- the note only stated the total. Fix:
+  `/curator/<key>?collections_page=N` walks the same name
+  order in consecutive 100-collection slices, each page
+  stating which collections it shows of the total;
+  Previous/Next only where such a page exists. The parameter
+  is `collections_page`, not `page`, because the curator's
+  catalogued works below already page as `page`: the two page
+  independently, each pager's links carry the other's clamped
+  page so paging one never resets the other, and with no
+  collections paging in play the works hrefs are unchanged. A
+  malformed `collections_page` is reported in the section with
+  the header, key statement, and correctly asked-for works
+  still listed (mirroring "Continue reading" on the home
+  page); a malformed works `page` leaves the collections
+  listing, paged if their parameter was good, with its
+  recovery link keeping the collections page; both malformed
+  report both errors, each in its own section; numbers past
+  the end -- however many digits -- clamp, one shared parser
+  with the other listings, and an unknown curator is still
+  not found, parameters or not. No page dials or fetches
+  anything, and collection names are escaped exactly as before
+  (`tests/test_reader_curator_collections_paging.py`).
+  Remaining: full-text search (paging it would re-run the
+  bounded scan) and work-page records/editions still show
+  their first 100 with the total and offer no paging.

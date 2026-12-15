@@ -2592,8 +2592,9 @@ that a work they care about has enough copies. Those are the product.
   (`/curator/<key>?page=N`, same title order, distinct works
   deduplicated before slicing so the total counts works, not
   records; header, key statement, and the collections section
-  stay on every page, the collections section itself still
-  capped at its first 100 with its total). Reader
+  stay on every page, the collections section itself then
+  still capped at its first 100 with its total; it has since
+  paged too, below). Reader
   continue-reading paging done (2026-12-15,
   `tests/test_reader_continue_reading_paging.py`): the home
   "Continue reading" section pages the same way
@@ -2604,8 +2605,20 @@ that a work they care about has enough copies. Those are the product.
   skipped before slicing so they never eat a slot and the
   total counts resolvable works only; a malformed
   `reading_page` is reported in the section with the catalog
-  still listed). The other capped listings still show their
-  first 100 with the total and no paging. Per-sync fetch-byte
+  still listed). Reader curator-collections paging done
+  (2026-12-15,
+  `tests/test_reader_curator_collections_paging.py`): a curator
+  page's collections section pages the same way
+  (`/curator/<key>?collections_page=N` -- a separate parameter,
+  since the curator's works below already page as `page`; the
+  two page independently and each pager carries the other's
+  clamped page, same name order; a malformed
+  `collections_page` is reported in the section with the
+  header, key statement, and works still listed, a malformed
+  works `page` leaves the collections listing paged, and both
+  malformed report both errors). The other capped listings
+  (full-text search, work-page records/editions) still show
+  their first 100 with the total and no paging. Per-sync fetch-byte
   budget done (2026-12-14): item budgets bounded catalog growth
   but not download size, so newly fetched verified chunk bytes
   are capped per sync too (default 2 GiB, CLI

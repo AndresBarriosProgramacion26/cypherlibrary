@@ -13,8 +13,9 @@ page number is reported like a malformed search filter, never
 silently served as page one; a whole number past the end clamps
 to the last page, whose note says which page it is. The curator
 header, key statement, and collections section stay on every
-page; the collections section itself stays capped at its first
-MAX_RESULTS with its total, unpaged.
+page; the collections section pages independently as
+``collections_page`` (see
+``test_reader_curator_collections_paging.py``).
 """
 
 import http.client
@@ -163,9 +164,10 @@ def test_header_statement_and_collections_stay_on_later_pages():
     assert f"Work {TOTAL - 1:04d}" in page
 
 
-def test_collections_section_stays_capped_and_unpaged():
-    # Paging the works does not page the collections: the same
-    # first MAX_RESULTS by name, with their total, on page 2.
+def test_collections_section_pages_independently_of_works():
+    # Paging the works does not move the collections: still
+    # their first page by name on works page 2, with a Next
+    # link that carries the works page.
     node = _node_with_works()
     for j in range(TOTAL):
         node.collections[f"c{j}"] = Collection(
@@ -173,11 +175,13 @@ def test_collections_section_stays_capped_and_unpaged():
             signature="b" * 128, series="cl1ser-%032x" % j,
             version=1)
     page = Reader(node).curator_page(CURATOR, page=2).decode()
-    assert (f"Showing the first {MAX_RESULTS} of {TOTAL} "
-            "collections by name.") in page
+    assert (f"Showing 1–{MAX_RESULTS} of {TOTAL} "
+            "collections by name (page 1 of 2).") in page
     assert "List 0000" in page
     assert f"List {MAX_RESULTS:04d}" not in page
     assert page.count("/collection/") == MAX_RESULTS
+    assert (f'<a href="/curator/{CURATOR}?page=2'
+            '&amp;collections_page=2">Next page</a>') in page
     assert f"Work {TOTAL - 1:04d}" in page
 
 

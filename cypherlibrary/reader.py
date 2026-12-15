@@ -3262,10 +3262,12 @@ def _page_from_params(params: dict, name: str = "page") -> int:
     the last page, so a bookmark outlives a shrinking shelf. The
     digit count is capped before int() so an absurd digit string
     is just a page far past the end, never a crash. ``name`` is
-    the query parameter: the home page carries two paged
-    listings, so "Continue reading" pages as ``reading_page``
-    beside the catalog's ``page`` instead of colliding with it,
-    and the error names the parameter that was malformed."""
+    the query parameter: a page carrying two paged listings
+    gives the second its own parameter ("Continue reading" as
+    ``reading_page`` beside the home catalog's ``page``, a
+    curator's collections as ``collections_page`` beside their
+    works' ``page``) instead of colliding with the first, and
+    the error names the parameter that was malformed."""
     raw = params.get(name, [""])[0].strip()
     if not raw:
         return 1
@@ -3471,7 +3473,9 @@ class Reader:
         return). A malformed ``reading_page`` is reported in
         this section only -- the catalog was asked for correctly
         and still lists -- mirroring the curator page, where a
-        malformed page leaves the header and collections up.
+        malformed ``collections_page`` leaves the header and
+        works up (and a malformed works ``page`` leaves the
+        collections up).
         """
         if error:
             href = (f"/?page={catalog_page}"
@@ -4941,8 +4945,81 @@ class Reader:
             parts.append(pager)
         return self._render(collection.name, "".join(parts))
 
+    def _curator_collections(
+            self, curator: str, collections: list,
+            collections_page: int = 1, works_page: int = 1,
+            error: str = "") -> tuple[str, int]:
+        """The curator page's "Collections" section and its
+        clamped page.
+
+        Pages are consecutive MAX_RESULTS slices of the same
+        name order the capped listing always showed, so no
+        collection is skipped or repeated between pages, and
+        the note counts every collection this curator has
+        current here. A page past the end clamps to the last
+        page, whose note says which it is. Pager links carry
+        the works listing's page when it is not the first, so
+        paging the collections never resets the works below
+        them (and the works links do the same in return); with
+        no works paging in play the hrefs carry only
+        ``collections_page``. A malformed ``collections_page``
+        is reported in this section only -- the header, key
+        statement, and works were asked for correctly and
+        still list -- mirroring "Continue reading" on the home
+        page. ``works_page`` is the works listing's clamped
+        page, or 1 when its own parameter was malformed, so a
+        bad works page is never carried into these links.
+        """
+        if error:
+            href = f"/curator/{quote(curator)}"
+            if works_page > 1:
+                href += f"?page={works_page}"
+            return (
+                "<h2>Collections</h2>"
+                f"<p>That page number does not work: "
+                f"{_esc(error)}. Nothing was listed here; "
+                f"<a href=\"{href}\">go to the first page of "
+                "this curator's collections</a>.</p>"), 1
+        if not collections:
+            return "", 1
+        ordered = sorted(
+            collections, key=lambda item: item[1].name.lower())
+        last_page = max(1, -(-len(ordered) // MAX_RESULTS))
+        collections_page = min(
+            max(collections_page, 1), last_page)
+        start = (collections_page - 1) * MAX_RESULTS
+        shown = ordered[start:start + MAX_RESULTS]
+        note = ""
+        pager = ""
+        if last_page > 1:
+            note = (
+                f"<p class=\"meta\">Showing {start + 1}–"
+                f"{start + len(shown)} of {len(ordered)} "
+                "collections by name "
+                f"(page {collections_page} of {last_page}).</p>")
+            links = []
+            for target, label in (
+                    (collections_page - 1, "Previous page"),
+                    (collections_page + 1, "Next page")):
+                if not 1 <= target <= last_page:
+                    continue
+                href = (f"/curator/{quote(curator)}"
+                        f"?collections_page={target}")
+                if works_page > 1:
+                    href = (f"/curator/{quote(curator)}"
+                            f"?page={works_page}"
+                            f"&amp;collections_page={target}")
+                links.append(f"<a href=\"{href}\">{label}</a>")
+            pager = ("<p class=\"meta\">" + " · ".join(links)
+                     + "</p>")
+        return ("<h2>Collections</h2>" + note + "".join(
+            f"<div class=\"work\"><a href=\"/collection/{quote(cid)}\">"
+            f"{_esc(c.name)}</a></div>" for cid, c in shown
+        ) + pager), collections_page
+
     def curator_page(self, curator: str, page: int = 1,
-                     error: str = "") -> bytes | None:
+                     error: str = "", collections_page: int = 1,
+                     collections_error: str = "") -> bytes | None:
         records = self.node.records_for_curator(curator)
         # From the curator index, not a whole-shelf scan deriving
         # every fork to find this curator's lists (see Node).
@@ -4992,29 +5069,36 @@ class Reader:
             if statement.reason:
                 banner += f" Reason given: {_esc(statement.reason)}"
             parts.append(f"<p class=\"meta\">{banner}</p>")
-        if collections:
-            # Capped, unlike the paged works below: one curator
-            # can sign collections without bound across syncs, and
-            # listing them all made this page megabytes on every
-            # reload.
-            shown = sorted(
-                collections,
-                key=lambda item: item[1].name.lower(),
-            )[:MAX_RESULTS]
-            note = (
-                f"<p class=\"meta\">Showing the first "
-                f"{MAX_RESULTS} of {len(collections)} collections "
-                "by name.</p>"
-                if len(collections) > MAX_RESULTS else "")
-            parts.append("<h2>Collections</h2>" + note + "".join(
-                f"<div class=\"work\"><a href=\"/collection/{quote(cid)}\">"
-                f"{_esc(c.name)}</a></div>" for cid, c in shown
-            ))
+        # The works listing's clamped page is settled before
+        # either section renders: the collections page
+        # independently above the works (collections_page
+        # beside page), and each section's pager carries the
+        # other's clamped page when it is not the first, so
+        # paging one never resets the other. A malformed works
+        # page carries nothing into the collections links (page
+        # 1 here), and the collections still list -- paged, if
+        # their own parameter was good -- above its error; a
+        # malformed collections_page likewise leaves the works
+        # listing, and both malformed report both errors, each
+        # in its own section, under the header.
+        works = _dedupe_by_work(
+            sorted(records, key=lambda r: r.title.lower()))
+        works_last_page = max(1, -(-len(works) // MAX_RESULTS))
+        page = 1 if error else min(
+            max(page, 1), works_last_page)
+        collections_html, collections_page = \
+            self._curator_collections(
+                curator, collections, collections_page,
+                works_page=page, error=collections_error)
+        parts.append(collections_html)
         if error:
+            href = f"/curator/{quote(curator)}"
+            if collections_page > 1:
+                href += f"?collections_page={collections_page}"
             parts.append(
                 f"<p>That page number does not work: "
-                f"{_esc(error)}. Nothing was listed; "
-                f"<a href=\"/curator/{quote(curator)}\">"
+                f"{_esc(error)}. Nothing was listed here; "
+                f"<a href=\"{href}\">"
                 "go to the first page of this curator</a>.</p>")
             return self._render(pseudonym, "".join(parts))
         if records:
@@ -5025,12 +5109,12 @@ class Reader:
             # never eats two slots. Pages are consecutive
             # MAX_RESULTS slices of the same title order; a page
             # past the end clamps to the last page, whose note
-            # says which it is. The collections above stay capped
-            # at their first MAX_RESULTS on every page.
-            works = _dedupe_by_work(
-                sorted(records, key=lambda r: r.title.lower()))
-            last_page = max(1, -(-len(works) // MAX_RESULTS))
-            page = min(max(page, 1), last_page)
+            # says which it is (the clamp happened above, before
+            # the collections rendered). Pager links carry the
+            # collections page when it is not the first; with no
+            # collections paging in play the hrefs are exactly
+            # what they always were.
+            last_page = works_last_page
             start = (page - 1) * MAX_RESULTS
             shown = works[start:start + MAX_RESULTS]
             note = ""
@@ -5041,16 +5125,19 @@ class Reader:
                     f"{start + len(shown)} of {len(works)} works "
                     "catalogued by this curator, by title "
                     f"(page {page} of {last_page}).</p>")
+                suffix = (
+                    f"&amp;collections_page={collections_page}"
+                    if collections_page > 1 else "")
                 links = []
                 if page > 1:
                     links.append(
                         f"<a href=\"/curator/{quote(curator)}"
-                        f"?page={page - 1}\">"
+                        f"?page={page - 1}{suffix}\">"
                         "Previous page</a>")
                 if page < last_page:
                     links.append(
                         f"<a href=\"/curator/{quote(curator)}"
-                        f"?page={page + 1}\">"
+                        f"?page={page + 1}{suffix}\">"
                         "Next page</a>")
                 pager = ("<p class=\"meta\">" + " · ".join(links)
                          + "</p>")
@@ -5355,15 +5442,27 @@ def make_reader_server(
                 if not is_hex(curator, 64):
                     self._html(None)
                 else:
+                    # The two listings page independently, so
+                    # their parameters are parsed independently
+                    # and their errors reported separately,
+                    # each in its own section; neither bad
+                    # number suppresses the other listing.
+                    params = parse_qs(parsed.query)
+                    page, error = 1, ""
                     try:
-                        page = _page_from_params(
-                            parse_qs(parsed.query))
-                    except ValueError as error:
-                        self._html(reader.curator_page(
-                            curator, error=str(error)))
-                    else:
-                        self._html(reader.curator_page(
-                            curator, page))
+                        page = _page_from_params(params)
+                    except ValueError as exc:
+                        error = str(exc)
+                    collections_page, collections_error = 1, ""
+                    try:
+                        collections_page = _page_from_params(
+                            params, "collections_page")
+                    except ValueError as exc:
+                        collections_error = str(exc)
+                    self._html(reader.curator_page(
+                        curator, page, error=error,
+                        collections_page=collections_page,
+                        collections_error=collections_error))
             else:
                 self._html(None)
 

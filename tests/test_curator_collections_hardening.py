@@ -165,7 +165,8 @@ def test_curator_page_caps_collections_with_count():
             f"List {j:04d}", curator,
             series="cl1ser-%032x" % j, version=1)
     page = Reader(node).curator_page(curator).decode()
-    assert f"Showing the first {MAX_RESULTS} of {total}" in page
+    assert (f"Showing 1–{MAX_RESULTS} of {total} "
+            "collections by name (page 1 of 3).") in page
     assert "List 0000" in page
     assert f"List {MAX_RESULTS - 1:04d}" in page
     assert f"List {MAX_RESULTS:04d}" not in page
