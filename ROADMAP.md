@@ -2823,6 +2823,33 @@ that a work they care about has enough copies. Those are the product.
   snapped into view, so a padding on a plain
   block changes nothing visible at rest, and
   printing resets it.
+  A stated ``scrollbar-width`` rides beside it:
+  the canonical keyword ``thin`` or ``none`` —
+  how wide a scrolling panel or code block
+  asks its scrollbar to be, a slim bar or
+  none at all where the book hides it — read
+  inline and from stylesheets under the same
+  cascade, a container's width stamped on
+  each block inside it with the nearest
+  stated width winning whole — the width
+  riding at block level as the scroll
+  padding does — a stated ``auto`` (the
+  initial value) or ``initial`` resetting it
+  away, and ``inherit`` — or ``unset``,
+  which states the same for an inherited
+  property — taking the container's width; a
+  length, more than one keyword, ``revert``,
+  ``url()``, ``var()``, ``calc()``, any other
+  value, and a width on the page frame, an
+  inline element, an image, a table, or a
+  cell state nothing either; the width only
+  shows where the block is itself a scroll
+  container, a stated ``overflow: scroll``
+  or ``auto`` whose contents exceed its box,
+  so a width on a plain block changes
+  nothing visible and ``none`` hides the bar
+  only there, never the words, and printing
+  resets it.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

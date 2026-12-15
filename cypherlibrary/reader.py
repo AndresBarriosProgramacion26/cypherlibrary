@@ -111,6 +111,7 @@ from .epub_text import (
     normalize_scroll_snap_stop,
     normalize_scroll_margin,
     normalize_scroll_padding,
+    normalize_scrollbar_width,
     normalize_outline,
     normalize_outline_offset,
     normalize_list_style_position,
@@ -291,7 +292,8 @@ scroll-snap-type:none!important;
 scroll-snap-align:none!important;
 scroll-snap-stop:normal!important;
 scroll-margin:0!important;
-scroll-padding:auto!important}
+scroll-padding:auto!important;
+scrollbar-width:auto!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -3716,6 +3718,37 @@ def _scroll_padding_declarations(
     return []
 
 
+def _scrollbar_width_declarations(
+        block: object) -> list:
+    """The block's stated scrollbar width as one
+    fixed style declaration: the slim or hidden
+    bar a scrolling panel or code block asked
+    for, as the book stated it. Extraction
+    already reduces the width to the canonical
+    keyword (the nearest container's width
+    already stamped on the blocks inside it);
+    this re-checks it with the shared
+    normalizer so the declaration is
+    uninjectable by construction, whatever a
+    hand-built block carries, and a stated
+    auto/reset rides as nothing, leaving the
+    words plain. The width only shows where
+    the block is itself a scroll container — a
+    stated ``overflow: scroll`` or ``auto``
+    whose contents exceed its box — so a plain
+    block changes nothing visible, and
+    ``none`` hides the bar only there, never
+    the words. The print stylesheet's
+    ``scrollbar-width:auto!important`` still
+    wins over this declaration, so paper keeps
+    no bar at all."""
+    stated = normalize_scrollbar_width(
+        getattr(block, "scrollbar_width", ""))
+    if stated:
+        return [f"scrollbar-width:{stated}"]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -4176,6 +4209,8 @@ def _align_attr(block: object) -> str:
         _scroll_margin_declarations(block))
     declarations.extend(
         _scroll_padding_declarations(block))
+    declarations.extend(
+        _scrollbar_width_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -5673,6 +5708,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _scroll_padding_declarations(
+                                block))
+                        declarations.extend(
+                            _scrollbar_width_declarations(
                                 block))
                         declarations.extend(
                             _outline_declarations(

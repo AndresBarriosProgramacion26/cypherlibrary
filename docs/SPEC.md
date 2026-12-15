@@ -3640,6 +3640,42 @@ a padding on a plain block changes nothing
 visible at rest; the reader re-validates the
 canonical shorthand before emitting it, and the
 print stylesheet's reset still wins over the
+emitted declaration), a stated scrollbar width
+(``scrollbar-width``, read inline and from
+stylesheets under the same cascade as the
+scroll padding, reduced to the canonical
+keyword ``thin`` or ``none``, a stated
+``auto`` alone riding as the reset it is);
+in a browser the property inherits and
+applies to inline elements and images too,
+but this reader carries it at block level
+as it carries the scroll padding, so a
+container's width is stamped on each text
+block inside it, the nearest stated width
+winning whole over a container's, a stated
+``auto`` or ``initial`` resetting it away
+while winning its cascade, and ``inherit``
+— or ``unset``, which states the same for
+an inherited property — taking the
+enclosing container's stamped width,
+neither undoing a slim-barred container,
+and a width stated on an inline element or
+an image alone not read; a length, more
+than one keyword, ``revert``, ``url()``,
+``var()``, ``calc()``, any other value, and
+a width stated on the html/body page
+frame, an inline element, an image, a
+table, or a table cell state nothing
+either; the width only shows where the
+block is itself a scroll container — a
+stated ``overflow: scroll`` or ``auto``
+whose contents exceed the box the reader
+gives it — so a width on a plain block
+changes nothing visible and ``none`` hides
+the bar only there, never the words; the
+reader re-validates the canonical keyword
+before emitting it, and the print
+stylesheet's reset still wins over the
 emitted declaration), and
 hidden content (a
 stated CSS ``display: none``, inline or stylesheet class

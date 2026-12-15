@@ -6768,6 +6768,57 @@ _SCROLL_MARGIN_TAGS = _BOX_SHADOW_TAGS
 # states nothing.
 _SCROLL_PADDING_TAGS = _BOX_SHADOW_TAGS
 
+# The scrollbar width a block may carry, beside
+# its scroll padding: a stated CSS
+# ``scrollbar-width`` (how wide a scrolling
+# panel or code block asks its scrollbar to
+# be — a slim bar, or none at all where the
+# book hides it), reduced by
+# ``normalize_scrollbar_width`` to the one
+# canonical keyword ``thin`` or ``none``, never
+# the book's CSS text. ``auto`` is the initial
+# value and leaves the bar the browser's usual
+# width, so it rides as the reset it is. A
+# length, more than one keyword, ``revert``,
+# ``url()``, ``var()``, ``calc()``, and any
+# other value are invalid declarations and
+# take no part in the cascade. In a browser
+# ``scrollbar-width`` inherits and applies to
+# inline elements and images too; this reader
+# carries it at block level all the same, as
+# it carries the scroll padding — a container's
+# scrollbar width is stamped on each text
+# block inside it, the nearest stated width
+# winning whole, a block's own over its
+# container's, and a width stated on an inline
+# element or an image alone is not read. That
+# keeps one width per block instead of
+# splitting every run, at the honest cost that
+# a width stated for one highlighted phrase
+# inside a paragraph, or a reset meant to free
+# one block inside a slim-barred container,
+# does not ride. A stated ``auto`` or
+# ``initial`` resets the width away, winning
+# its cascade but stating no width of its own,
+# and ``inherit`` — or ``unset``, which states
+# the same for an inherited property — takes
+# the enclosing container's width where that
+# is stamped the same way; neither undoes a
+# slim-barred container around the block, as
+# with the scroll padding. The width only
+# shows where the block is itself a scroll
+# container — a stated ``overflow: scroll`` or
+# ``auto`` whose contents exceed the box the
+# reader gives it — so a width on a plain
+# block changes nothing visible, and ``none``
+# hides the bar only there, never the words;
+# printing resets it, as with the scroll
+# padding already carried; and a width on the
+# html/body page frame, an inline element, an
+# image, a scene break, a table, or a cell
+# states nothing.
+_SCROLLBAR_WIDTH_TAGS = _BOX_SHADOW_TAGS
+
 # The only page breaks a block may carry: a stated CSS
 # ``break-before``/``break-after`` (or the legacy
 # ``page-break-before``/``page-break-after`` aliases) of
@@ -13317,6 +13368,53 @@ def _scroll_padding_declarations(
                    key=lambda item: item[1][2])]
 
 
+def normalize_scrollbar_width(value: object) -> str:
+    """One stated ``scrollbar-width`` value
+    reduced to its canonical form — the keyword
+    ``thin`` or ``none``, lowercased — or ""
+    when it states nothing this reader honours
+    (``auto``, ``initial``, ``unset``, and
+    ``inherit`` included: the initial width is
+    auto, which leaves the bar the browser's
+    usual width, and an inherited one is the
+    enclosing container's, stamped there; a
+    length or more than one keyword states
+    nothing either). The reader shares this
+    re-check before emitting a value, so a
+    hand-built block can only ever produce the
+    canonical keyword, however hostile the
+    value it carries."""
+    if not isinstance(value, str):
+        return ""
+    value = value.strip().lower()
+    if value in ("thin", "none"):
+        return value
+    return ""
+
+
+def _scrollbar_width_value(value: str) -> str:
+    """One ``scrollbar-width`` declaration's
+    value reduced for the cascade: the canonical
+    keyword ``thin`` or ``none``, or the reset
+    marker ``auto`` for a stated ``auto`` or
+    ``initial`` (each winning its cascade while
+    stating no width), or the marker
+    ``inherit`` for a stated ``inherit`` or
+    ``unset`` (the property inherits, so
+    ``unset`` states the same), or "" when the
+    value states nothing this reader honours —
+    a length, more than one keyword,
+    ``revert``, and functional values included
+    — and so takes no part in the cascade at
+    all."""
+    value = value.strip().lower()
+    if value in ("auto", "initial"):
+        return "auto"
+    if value in ("inherit", "unset"):
+        return "inherit"
+    return normalize_scrollbar_width(value)
+
+
 # The bounds a stated outline is clamped to, so no
 # book can break the reader's layout: a ring never
 # thicker than 0.5em, and never set more than 1em
@@ -18702,6 +18800,77 @@ def _settle_scroll_padding(blocks: list) -> None:
                 block.ordered_blocks)
 
 
+def _scrollbar_width(style: str | None,
+                     rules: list | None = None,
+                     tag: str = "",
+                     class_attr: str | None = None,
+                     element_id: str | None = None) -> str:
+    """An element's own stated scrollbar width
+    as the canonical keyword ``thin`` or
+    ``none``, or "" when it states none this
+    reader honours, under the same cascade as
+    the scroll padding: a normal inline style
+    beats normal rules, a stylesheet
+    ``!important`` beats a normal inline style,
+    an inline ``!important`` beats everything,
+    and within one declaration block the last
+    valid statement wins unless an
+    ``!important`` one stands. A stated
+    ``auto``/``initial`` is no width here — it
+    has already won its cascade over a
+    competing declaration — and a stated
+    ``inherit``/``unset`` is no width the same
+    way: the enclosing container's width
+    reaches the block by stamping, where the
+    block states none of its own."""
+    inline, inline_important = _decoration_declaration(
+        style or "", "scrollbar-width",
+        _scrollbar_width_value)
+    sheet, sheet_important = _sheet_value(
+        rules or [], "scrollbar-width", tag,
+        class_attr, element_id)
+    if inline and inline_important:
+        value = inline
+    elif sheet and sheet_important:
+        value = sheet
+    else:
+        value = inline or sheet
+    if value in ("", "auto", "inherit"):
+        return ""
+    return normalize_scrollbar_width(value)
+
+
+def _stamp_scrollbar_width(blocks: list,
+                           stated: str) -> None:
+    """Stamp a container's (or the element's own)
+    scrollbar width on each text block it holds
+    that states none of its own — the reader
+    carries the width at block level, so a
+    container's width rides the blocks inside
+    it, as its scroll padding does, and the
+    nearest stated width wins whole where
+    containers nest. Scene breaks and table
+    rows carry none, and a section's or
+    figure's inner blocks are stamped through
+    the group, whose own element the reader
+    rebuilds bare."""
+    if not stated:
+        return
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            if block.kind in ("hr", "tr"):
+                continue
+            if not block.scrollbar_width:
+                block.scrollbar_width = stated
+        elif isinstance(block, EpubDetails):
+            _stamp_scrollbar_width(
+                [*block.summary_blocks, *block.blocks],
+                stated)
+        elif isinstance(block, EpubFigure):
+            _stamp_scrollbar_width(
+                block.ordered_blocks, stated)
+
+
 def _outline(style: str | None,
              rules: list | None = None,
              tag: str = "",
@@ -19103,6 +19272,7 @@ class _CssAlignRule:
     ``scroll-snap-stop``, ``scroll-margin``,
     ``scroll-padding`` and its
     ``scroll-padding-top`` and kin longhands,
+    ``scrollbar-width``,
     the ``outline-width``/
     ``outline-style``/``outline-color``/
     ``outline-offset`` longhands (the ``outline``
@@ -19650,6 +19820,15 @@ def _parse_css_rules(text: str, order: int) -> list:
         # in declaration order.
         stated.extend(
             _scroll_padding_declarations(declarations))
+        # Scrollbar width likewise: the rule
+        # keeps only the canonical keyword or
+        # reset marker.
+        value, important = _decoration_declaration(
+            declarations, "scrollbar-width",
+            _scrollbar_width_value)
+        if value:
+            stated.append(
+                ("scrollbar-width", value, important))
         # Outline likewise: the rule keeps only each
         # component's bounded canonical value or reset
         # marker, the shorthand already expanded to
@@ -23401,6 +23580,7 @@ class EpubParagraph(str):
     scroll_snap_stop: str
     scroll_margin: str
     scroll_padding: str
+    scrollbar_width: str
     outline: str
     outline_offset: str
     list_kind: str
@@ -23451,6 +23631,7 @@ class EpubParagraph(str):
                 scroll_snap_stop: str = "",
                 scroll_margin: str = "",
                 scroll_padding: str = "",
+                scrollbar_width: str = "",
                 outline: str = "",
                 outline_offset: str = ""):
         paragraph = super().__new__(cls, text)
@@ -23841,6 +24022,18 @@ class EpubParagraph(str):
         # it.
         paragraph.scroll_padding = (
             normalize_scroll_padding(scroll_padding))
+        # Likewise the scrollbar width the book
+        # states for this block
+        # (``scrollbar-width``, its own or the
+        # nearest container's stamped on it),
+        # the canonical keyword only, so a
+        # scrolling panel keeps the slim or
+        # hidden bar it asked for; it carries
+        # no words, so search and the text cap
+        # never see it.
+        paragraph.scrollbar_width = (
+            normalize_scrollbar_width(
+                scrollbar_width))
         # Likewise the outline the book states for
         # this block (``outline`` and its longhands,
         # its own or the nearest container's stamped
@@ -27102,6 +27295,17 @@ def _blocks_from_xml(root: ElementTree.Element,
                     element.get("style"), rules, tag,
                     element.get("class"),
                     element.get("id")))
+        # A stated scrollbar width applies the
+        # same way (see _SCROLLBAR_WIDTH_TAGS),
+        # stamped on each text block the element
+        # produced that states none of its own.
+        if tag in _SCROLLBAR_WIDTH_TAGS \
+                and not _element_hidden(element, rules):
+            _stamp_scrollbar_width(
+                blocks, _scrollbar_width(
+                    element.get("style"), rules, tag,
+                    element.get("class"),
+                    element.get("id")))
         # A stated outline applies the same way
         # (see _OUTLINE_TAGS), stamped with its offset
         # on each text block the element produced that
@@ -28621,7 +28825,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -28638,7 +28842,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -28664,7 +28868,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -28867,7 +29071,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -28897,7 +29101,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -28924,7 +29128,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -29995,6 +30199,49 @@ class _TextHTMLParser(HTMLParser):
                 else side
                 for index, side in enumerate(sides))
         return _assemble_scroll_padding(sides)
+
+
+    def _stated_scrollbar_width(self, tag: str,
+                                values: dict) -> str:
+        # One element's own stated scrollbar
+        # width, or "" for an element whose stated
+        # value is not read (inline, an image, a
+        # table part, a scene break, the html/body
+        # page frame).
+        if tag not in _SCROLLBAR_WIDTH_TAGS:
+            return ""
+        return _scrollbar_width(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _effective_scrollbar_width(self) -> str:
+        # The block carries the nearest stated
+        # scrollbar width among the open lists'
+        # and open blocks', as in the XML path —
+        # the block's own entry stands deepest, so
+        # it wins where it states one. A list's
+        # depth is the block-stack length where it
+        # opened, so an item's own entry ties its
+        # list and wins, and a container opened
+        # inside the list stands deeper than it.
+        # The aside/nav/header/footer/main
+        # containers this fallback reads as inline
+        # lend no width here, as they lend no
+        # scroll padding. The html/body page
+        # frame is not read.
+        best_depth = -1
+        stated = ""
+        for ctx in self._list_stack:
+            if len(ctx) > 39 and ctx[39] \
+                    and ctx[15] + 1 >= best_depth:
+                best_depth = ctx[15] + 1
+                stated = ctx[39]
+        for depth, entry in enumerate(self._block_stack):
+            if len(entry) > 38 and entry[38] \
+                    and depth + 1 >= best_depth:
+                best_depth = depth + 1
+                stated = entry[38]
+        return stated
 
     def _stated_outline(self, tag: str,
                         values: dict) -> tuple:
@@ -31427,6 +31674,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_scroll_margin(
                 tag, values),
             self._stated_scroll_padding(
+                tag, values),
+            self._stated_scrollbar_width(
                 tag, values)))
 
     def _flush(self, kind: str | None = None,
@@ -31444,7 +31693,7 @@ class _TextHTMLParser(HTMLParser):
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -31566,6 +31815,9 @@ class _TextHTMLParser(HTMLParser):
             _stamp_scroll_padding(
                 [paragraph],
                 self._effective_scroll_padding())
+            _stamp_scrollbar_width(
+                [paragraph],
+                self._effective_scrollbar_width())
             _stamp_outline(
                 [paragraph],
                 *self._effective_outline())
@@ -32823,6 +33075,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_scroll_margin(
                 tag, values),
             self._stated_scroll_padding(
+                tag, values),
+            self._stated_scrollbar_width(
                 tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
@@ -32935,6 +33189,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_scroll_margin(
                                              tag, values),
                                          self._stated_scroll_padding(
+                                             tag, values),
+                                         self._stated_scrollbar_width(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -33030,6 +33286,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_scroll_margin(
                                              tag, values),
                                          self._stated_scroll_padding(
+                                             tag, values),
+                                         self._stated_scrollbar_width(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -33095,6 +33353,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_scroll_margin(
                 tag, values),
             self._stated_scroll_padding(
+                tag, values),
+            self._stated_scrollbar_width(
                 tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",

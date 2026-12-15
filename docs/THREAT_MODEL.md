@@ -2665,6 +2665,24 @@ says plainly which is which.
   shows where the block
   is itself a scroll container and its contents
   are scrolled or snapped into view, and
+  printing resets it); the scrollbar width a scroll
+  container asks for is read beside it as
+  ``scrollbar-width`` declarations reduced to
+  the canonical keyword ``thin`` or ``none``
+  (no length, ``url()``, ``var()``, or
+  ``calc()``; the reader re-validates the
+  keyword with the shared normalizer before
+  emitting it, so a book cannot make the
+  reader fetch a width definition or smuggle
+  a declaration through a scrollbar-width
+  token; a container's width stamps each
+  block inside it with the nearest stated
+  width winning whole, and a length, more
+  than one keyword, and any other value
+  state nothing and fetch nothing; the width
+  only shows where the block is itself a
+  scroll container, so ``none`` can hide a
+  bar there but never the words, and
   printing resets it), the snapping
   only shows where the block is a scroll
   container, and printing resets it), and
