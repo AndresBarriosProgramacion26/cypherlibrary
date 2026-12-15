@@ -555,6 +555,7 @@ says plainly which is which.
   ``object-position``/
   ``aspect-ratio``/
   ``image-orientation``/
+  ``box-sizing``/
   ``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
@@ -635,6 +636,7 @@ says plainly which is which.
   ``object-position:<value>``,
   ``aspect-ratio:<value>``,
   ``image-orientation:<value>``,
+  ``box-sizing:<value>``,
   ``lang:<tag>``}
   parsed
   out of
@@ -1589,6 +1591,56 @@ says plainly which is which.
   orientation metadata, and a
   browser without support for the
   property, is unaffected),
+  and ``box-sizing`` declarations
+  reduced to one allowlisted
+  keyword — ``content-box`` or
+  ``border-box``, lowercase however
+  the book cased it — whether a
+  stated width or height covers the
+  content alone or the padding and
+  border too, the
+  universal-selector reset many
+  books state for every box
+  (``content-box`` — the initial
+  value, a stated ``initial``
+  stating the same — riding as
+  stated as the explicit reset over
+  a carried value, though the
+  property does not inherit and the
+  carried value rides only inside
+  the element stating it,
+  ``inherit``/``unset`` stating
+  nothing and keeping the enclosing
+  value; a keyword beside another,
+  a keyword twice, ``revert``,
+  quoted and functional values, and
+  vendor-prefixed spellings not
+  read, an unread value stating
+  nothing while the images beside
+  it still show, and no shorthand
+  read as resetting it; the value
+  is stamped on each image inside
+  the passage, the image's own
+  stated value winning, and the
+  reader re-validates it and emits
+  only the one fixed ``box-sizing``
+  declaration it names, on the run
+  and on the image it already
+  renders, so a forged marker value
+  never reaches the page; the value
+  only governs how a stated width
+  or height is counted for boxes
+  the reader already renders with
+  width, border, or padding — no
+  box, width, border, or padding is
+  invented by the reader, and the
+  container box itself is not
+  recreated — so where a box states
+  no width or height, or has no
+  padding or border to count, and
+  in a browser without support for
+  the property, it may change
+  nothing shown),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and

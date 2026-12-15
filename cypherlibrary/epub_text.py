@@ -363,6 +363,22 @@ class EpubImage:
     # container stated ``none`` keeps
     # its own orientation handling.
     image_orientation: str = ""
+    # The book's stated CSS
+    # ``box-sizing`` for this image —
+    # its own stated value, or the one
+    # carried from the container, link,
+    # cell, or list item around it —
+    # reduced to one allowlisted
+    # keyword (see
+    # ``normalize_box_sizing``), or ""
+    # when none was stated.
+    # ``content-box``, the initial
+    # value a stated ``initial`` also
+    # states, rides as stated, so an
+    # image stated back to it inside a
+    # container stated ``border-box``
+    # keeps its own sizing.
+    box_sizing: str = ""
 
     def __post_init__(self) -> None:
         if self.columns not in _COLUMN_KINDS:
@@ -379,6 +395,8 @@ class EpubImage:
         self.image_orientation = (
             normalize_image_orientation(
                 self.image_orientation))
+        self.box_sizing = normalize_box_sizing(
+            self.box_sizing)
 
 
 @dataclass
@@ -858,7 +876,26 @@ class EpubEmphasis:
     ``from-image`` again, so an image
     stated back to it inside a
     container stated ``none`` keeps
-    its own orientation handling),
+    its own orientation handling), one
+    ``box-sizing:<value>`` entry for a
+    stated CSS ``box-sizing`` (whether
+    a stated width or height covers
+    the content alone or the padding
+    and border too — kept only as
+    that one allowlisted keyword,
+    ``content-box`` or ``border-box``;
+    the entry rides the runs inside
+    the element stating it, as the
+    property does not inherit, and an
+    image inside the passage is
+    stamped with it, and
+    ``content-box`` is the initial
+    value and rides as stated,
+    ``initial`` stating that same
+    ``content-box`` again, so an
+    image stated back to it inside a
+    container stated ``border-box``
+    keeps its own sizing),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -929,9 +966,10 @@ class EpubEmphasis:
     allowlisted object-fit setting, the
     one canonical object-position
     setting, the one canonical
-    aspect-ratio setting, and the one
+    aspect-ratio setting, the one
     allowlisted image-orientation
-    setting can ride here — the book's
+    setting, and the one allowlisted
+    box-sizing setting can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
 
@@ -1934,6 +1972,60 @@ def _segment_text(segment) -> str:
 # metadata, and a browser without
 # support for the property, is
 # unaffected;
+# and a stated CSS ``box-sizing``
+# (whether a stated width or height
+# covers the content alone or the
+# padding and border too — the
+# universal-selector reset many
+# books state for every box) as one
+# ``box-sizing:<value>`` entry
+# carrying only that one
+# allowlisted keyword,
+# ``content-box`` or ``border-box``,
+# lowercase however the book cased
+# it (see ``normalize_box_sizing``).
+# ``content-box`` is the initial
+# value and rides as stated, a
+# stated ``initial`` stating that
+# same ``content-box`` again, so an
+# image stated back to it inside a
+# container stated ``border-box``
+# keeps its own sizing; the entry
+# rides the runs inside the element
+# stating it — ``box-sizing`` does
+# not inherit, so, as with
+# ``float``, the carried value
+# rides only inside that element —
+# and is stamped on each image
+# inside the passage, the image's
+# own stated value winning, so the
+# reader can emit it on the
+# ``<img>`` it already shows.
+# ``inherit``/``unset`` state
+# nothing and keep the enclosing
+# value, and a keyword beside
+# another, a keyword twice,
+# ``revert``, quoted or functional
+# values (``var()``, ``calc()``,
+# ``url()``), and vendor-prefixed
+# spellings are not read: an unread
+# value states nothing, so the
+# images beside it still show with
+# the value already carried. No
+# shorthand is read as resetting
+# it. The value only governs how a
+# stated width or height is counted
+# for boxes the reader already
+# renders with width, border, or
+# padding — no box, width, border,
+# or padding is invented by the
+# reader, and the container box
+# itself is not recreated — so
+# where a box states no width or
+# height, or has no padding or
+# border to count, and in a browser
+# without support for the property,
+# it may change nothing shown;
 # and a
 # stated positive CSS ``letter-spacing`` (the chapter heading
 # tracked out by class) as ``spaced`` and a stated positive CSS
@@ -3742,6 +3834,23 @@ def _clean_emphasis(emphasis) -> frozenset:
         cleaned = cleaned | {
             f"{_IMAGE_ORIENTATION_PREFIX}"
             f"{image_orientation}"}
+    # At most one stated box-sizing
+    # setting rides a run, as its
+    # canonical ``box-sizing:<value>``
+    # entry; a hand-built set carrying
+    # several or an unusable setting
+    # keeps only the first usable one,
+    # so nothing else can ride along.
+    # The initial ``content-box``
+    # rides as stated, like every
+    # other value.
+    box_sizing = (
+        _stated_box_sizing(
+            frozenset(emphasis)))
+    if box_sizing:
+        cleaned = cleaned | {
+            f"{_BOX_SIZING_PREFIX}"
+            f"{box_sizing}"}
     return cleaned
 
 
@@ -3803,6 +3912,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   object_position: str = "",
                   aspect_ratio: str = "",
                   image_orientation: str = "",
+                  box_sizing: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -4100,6 +4210,21 @@ def _emphasis_for(tag: str, current: frozenset,
     ``image-orientation`` does not
     inherit and rides only inside
     the element stating it), and a
+    stated CSS ``box-sizing`` the
+    same way (an allowlisted keyword
+    asks for that counting of a
+    stated width or height — the
+    content alone, or the padding
+    and border too — as stated,
+    replacing any enclosing value;
+    ``content-box`` — the initial
+    value, ``initial`` stating the
+    same — rides as stated, the
+    explicit reset back to the
+    browser's own counting, though
+    ``box-sizing`` does not inherit
+    and rides only inside the
+    element stating it), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -4290,6 +4415,10 @@ def _emphasis_for(tag: str, current: frozenset,
     one allowlisted keyword
     (``from-image`` the stated
     reset, riding as stated),
+    ``box_sizing`` is "" or one
+    allowlisted keyword
+    (``content-box`` the stated
+    reset, riding as stated),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -4460,6 +4589,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if image_orientation:
         result = _with_image_orientation(
             result, image_orientation)
+    if box_sizing:
+        result = _with_box_sizing(
+            result, box_sizing)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -6468,6 +6600,65 @@ _ASPECT_RATIO_PREFIX = "aspect-ratio:"
 _IMAGE_ORIENTATION_VALUES = {
     "none", "from-image"}
 _IMAGE_ORIENTATION_PREFIX = "image-orientation:"
+# The only box-sizing value a run may
+# carry: whether a stated width or
+# height covers the content alone or
+# the padding and border too, inline
+# or by class — the universal-
+# selector reset many books state
+# for every box — on the image
+# itself, a container, a cell, or an
+# inline span, a nested passage
+# stating its own the same way.
+# ``box-sizing`` does not inherit,
+# so — as with ``float`` — the value
+# rides the runs inside the element
+# stating it until that element
+# closes. Only ``content-box`` and
+# ``border-box`` are read, lowercase
+# however the book cased them, so
+# nothing of the book's CSS text
+# itself reaches the page.
+# ``content-box`` is the initial
+# value and rides as stated, a
+# stated ``initial`` stating that
+# same ``content-box`` again, so an
+# image stated back to it inside a
+# container stated ``border-box``
+# keeps its own sizing. The entry
+# rides the runs as the carried
+# value and is stamped on each
+# image inside the passage, the
+# image's own stated value winning.
+# ``inherit``/``unset`` state
+# nothing (the enclosing value is
+# kept), and a keyword beside
+# another, a keyword twice,
+# ``revert``, quoted or functional
+# values (``var()``, ``calc()``,
+# ``url()``), and vendor-prefixed
+# spellings are not read: an unread
+# value states nothing, so the
+# images beside it still show with
+# the value already carried. No
+# shorthand is read as resetting
+# it. The value only governs how a
+# stated width or height is counted
+# for boxes the reader already
+# renders with width, border, or
+# padding — no box, width, border,
+# or padding is invented by the
+# reader, and the container box
+# itself is not recreated — so
+# where a box states no width or
+# height, or has no padding or
+# border to count, and in a browser
+# without support for the property,
+# it may change nothing shown
+# (documented limit).
+_BOX_SIZING_VALUES = {
+    "content-box", "border-box"}
+_BOX_SIZING_PREFIX = "box-sizing:"
 
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
@@ -7647,6 +7838,36 @@ def normalize_image_orientation(
         return (words[0]
                 if words[0]
                 in _IMAGE_ORIENTATION_VALUES
+                else "")
+    return ""
+
+
+def normalize_box_sizing(
+        value: object) -> str:
+    """One stated box-sizing value
+    reduced to its canonical form —
+    ``content-box`` (the initial
+    value, which a stated ``initial``
+    also states) or ``border-box``,
+    lowercase however the book cased
+    it — or "" when it states nothing
+    this reader honours (a keyword
+    beside another, a keyword twice,
+    and ``inherit``/``unset``
+    included). The reader shares this
+    re-check before emitting a value,
+    so a hand-built run or image can
+    only ever produce an allowlisted
+    one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["initial"]:
+        return "content-box"
+    if len(words) == 1:
+        return (words[0]
+                if words[0]
+                in _BOX_SIZING_VALUES
                 else "")
     return ""
 
@@ -9670,6 +9891,80 @@ def _stamp_image_orientation(image, emphasis: frozenset,
     return image
 
 
+def _stated_box_sizing(
+        emphasis: frozenset) -> str:
+    """The box-sizing value an
+    emphasis set carries, or "".
+    Extraction states at most one; a
+    hand-built set carrying several
+    or an unusable value keeps only
+    the first usable one in sorted
+    order, re-checked here so only
+    an allowlisted value can ride.
+    The initial ``content-box``
+    rides as stated, like every
+    other value."""
+    values = sorted(
+        value for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(
+            _BOX_SIZING_PREFIX)
+        for value in [
+            normalize_box_sizing(
+                entry[len(
+                    _BOX_SIZING_PREFIX):])]
+        if value)
+    return values[0] if values else ""
+
+
+def _with_box_sizing(
+        emphasis: frozenset, value: str) -> frozenset:
+    """``emphasis`` with its
+    box-sizing value replaced by a
+    stated one ("" keeps the
+    enclosing value, until a nested
+    element states its own —
+    ``content-box``, the initial
+    value a stated ``initial`` also
+    states, and ``border-box``
+    riding as stated, so an image
+    stated back to ``content-box``
+    inside a container stated
+    ``border-box`` keeps its own
+    sizing)."""
+    reduced = normalize_box_sizing(value)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _BOX_SIZING_PREFIX)))
+    return result | {
+        f"{_BOX_SIZING_PREFIX}{reduced}"}
+
+
+def _stamp_box_sizing(image, emphasis: frozenset,
+                      own: str = ""):
+    """``image`` stamped with the
+    box-sizing value it shows with:
+    its own stated value when it
+    states one, else the value
+    carried from the passage around
+    it (the entry the runs carry),
+    else "". None passes through, so
+    a refused image stays refused.
+    The stamp is re-checked by
+    ``EpubImage`` itself and again by
+    the reader before it is
+    emitted."""
+    if image is not None:
+        image.box_sizing = (
+            normalize_box_sizing(own)
+            or _stated_box_sizing(emphasis))
+    return image
+
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -10419,7 +10714,7 @@ class _CssAlignRule:
     ``text-autospace``, ``unicode-bidi``,
     ``image-rendering``, ``object-fit``,
     ``object-position``, ``aspect-ratio``,
-    ``image-orientation``,
+    ``image-orientation``, ``box-sizing``,
     ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -10610,7 +10905,8 @@ def _parse_css_rules(text: str, order: int) -> list:
         # unicode-bidi,
         # image-rendering, object-fit,
         # object-position, aspect-ratio,
-        # and image-orientation longhands
+        # image-orientation, and
+        # box-sizing longhands
         # likewise:
         # their values are not single
         # allowlisted words (``initial`` states
@@ -10678,7 +10974,9 @@ def _parse_css_rules(text: str, order: int) -> list:
                 ("aspect-ratio",
                  normalize_aspect_ratio),
                 ("image-orientation",
-                 normalize_image_orientation)):
+                 normalize_image_orientation),
+                ("box-sizing",
+                 normalize_box_sizing)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
@@ -12794,6 +13092,34 @@ def _image_orientation(
     return _cascaded_decoration(
         style, "image-orientation",
         normalize_image_orientation, rules, tag,
+        class_attr, element_id)
+
+
+def _box_sizing(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``box-sizing``, reduced to one
+    allowlisted keyword or "" when
+    it states none this reader
+    honours, under the same cascade
+    as alignment. ``content-box``
+    (and ``initial``, the same
+    value) is stated, not absent: it
+    is the explicit reset, replacing
+    a value an enclosing element
+    stated, though ``box-sizing``
+    does not inherit — the carried
+    value rides only inside the
+    element stating it, as ``float``
+    does; ``inherit``/``unset`` state
+    nothing, so the enclosing value
+    is kept."""
+    return _cascaded_decoration(
+        style, "box-sizing",
+        normalize_box_sizing, rules, tag,
         class_attr, element_id)
 
 
@@ -15934,6 +16260,8 @@ def _inline_flow(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")), image_orientation=_image_orientation(
             element.get("style"), rules, tag,
+            element.get("class"), element.get("id")), box_sizing=_box_sizing(
+            element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
@@ -15959,7 +16287,7 @@ def _inline_flow(
         elif tag in ("img", "image"):
             image = (None if _element_hidden(child, rules)
                      or not child_visible
-                     else _stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
+                     else _stamp_box_sizing(_stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
                          _stamp_object_fit(
                              _stamp_image_rendering(
                                  _raw_image(child), emphasis,
@@ -15982,13 +16310,15 @@ def _inline_flow(
                              child.get("class"),
                              child.get("id"))), emphasis, _image_orientation(
                              child.get("style"), rules, tag,
+                             child.get("class"), child.get("id"))), emphasis, _box_sizing(
+                             child.get("style"), rules, tag,
                              child.get("class"), child.get("id"))))
             if image is not None:
                 buffer.append(image)
         elif tag == "svg":
             image = (None if _element_hidden(child, rules)
                      or not child_visible
-                     else _stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
+                     else _stamp_box_sizing(_stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
                          _stamp_object_fit(
                              _stamp_image_rendering(
                                  _raw_inline_svg(child), emphasis,
@@ -16010,6 +16340,8 @@ def _inline_flow(
                              child.get("style"), rules, tag,
                              child.get("class"),
                              child.get("id"))), emphasis, _image_orientation(
+                             child.get("style"), rules, tag,
+                             child.get("class"), child.get("id"))), emphasis, _box_sizing(
                              child.get("style"), rules, tag,
                              child.get("class"), child.get("id"))))
             if image is not None:
@@ -16216,6 +16548,8 @@ def _cell_runs(element, images: list, href: str | None = None,
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")), image_orientation=_image_orientation(
                 node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")), box_sizing=_box_sizing(
+                node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
@@ -16241,7 +16575,7 @@ def _cell_runs(element, images: list, href: str | None = None,
             elif tag in ("img", "image"):
                 image = (None if _element_hidden(child, rules)
                          or not child_visible
-                         else _stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
+                         else _stamp_box_sizing(_stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
                              _stamp_object_fit(
                                  _stamp_image_rendering(
                                      _raw_image(child), emphasis,
@@ -16264,13 +16598,15 @@ def _cell_runs(element, images: list, href: str | None = None,
                                  tag, child.get("class"),
                                  child.get("id"))), emphasis, _image_orientation(
                                  child.get("style"), rules, tag,
+                                 child.get("class"), child.get("id"))), emphasis, _box_sizing(
+                                 child.get("style"), rules, tag,
                                  child.get("class"), child.get("id"))))
                 if image is not None:
                     images.append(image)
             elif tag == "svg":
                 image = (None if _element_hidden(child, rules)
                          or not child_visible
-                         else _stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
+                         else _stamp_box_sizing(_stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
                              _stamp_object_fit(
                                  _stamp_image_rendering(
                                      _raw_inline_svg(child),
@@ -16293,6 +16629,8 @@ def _cell_runs(element, images: list, href: str | None = None,
                                  child.get("style"), rules,
                                  tag, child.get("class"),
                                  child.get("id"))), emphasis, _image_orientation(
+                                 child.get("style"), rules, tag,
+                                 child.get("class"), child.get("id"))), emphasis, _box_sizing(
                                  child.get("style"), rules, tag,
                                  child.get("class"), child.get("id"))))
                 if image is not None:
@@ -16481,12 +16819,14 @@ def _row_cells_xml(tr, images: list,
         emphasis, _object_fit(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
-    emphasis = _with_image_orientation(_with_aspect_ratio(_with_object_position(
+    emphasis = _with_box_sizing(_with_image_orientation(_with_aspect_ratio(_with_object_position(
         emphasis, _object_position(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id"))), _aspect_ratio(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id"))), _image_orientation(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id"))), _box_sizing(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -16566,7 +16906,7 @@ def _row_cells_xml(tr, images: list,
         elif tag in _SKIP_TAGS:
             pass
         elif tag in ("img", "image"):
-            image = (_stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
+            image = (_stamp_box_sizing(_stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
                 _stamp_object_fit(
                     _stamp_image_rendering(
                         _raw_image(child), emphasis,
@@ -16585,6 +16925,8 @@ def _row_cells_xml(tr, images: list,
                     child.get("style"), rules, tag,
                     child.get("class"), child.get("id"))), emphasis, _image_orientation(
                     child.get("style"), rules, tag,
+                    child.get("class"), child.get("id"))), emphasis, _box_sizing(
+                    child.get("style"), rules, tag,
                     child.get("class"), child.get("id")))
                 if _effective_visible(
                     _element_visibility(child, rules), visible)
@@ -16592,7 +16934,7 @@ def _row_cells_xml(tr, images: list,
             if image is not None:
                 images.append(image)
         elif tag == "svg":
-            image = (_stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
+            image = (_stamp_box_sizing(_stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
                 _stamp_object_fit(
                     _stamp_image_rendering(
                         _raw_inline_svg(child), emphasis,
@@ -16610,6 +16952,8 @@ def _row_cells_xml(tr, images: list,
                     child.get("class"), child.get("id"))), emphasis, _aspect_ratio(
                     child.get("style"), rules, tag,
                     child.get("class"), child.get("id"))), emphasis, _image_orientation(
+                    child.get("style"), rules, tag,
+                    child.get("class"), child.get("id"))), emphasis, _box_sizing(
                     child.get("style"), rules, tag,
                     child.get("class"), child.get("id")))
                 if _effective_visible(
@@ -16817,12 +17161,14 @@ def _table_parts_xml(table,
             current, _object_fit(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
-        current = _with_image_orientation(_with_aspect_ratio(_with_object_position(
+        current = _with_box_sizing(_with_image_orientation(_with_aspect_ratio(_with_object_position(
             current, _object_position(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id"))), _aspect_ratio(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id"))), _image_orientation(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id"))), _box_sizing(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -17428,6 +17774,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")), image_orientation=_image_orientation(
                 element.get("style"), rules, tag,
+                element.get("class"), element.get("id")), box_sizing=_box_sizing(
+                element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
                 element.get("style"), rules, tag,
@@ -17774,7 +18122,7 @@ def _blocks_from_xml(root: ElementTree.Element,
                              or not _effective_visible(
                                  _element_visibility(child, rules),
                                  visible)
-                             else _stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
+                             else _stamp_box_sizing(_stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
                                  _stamp_object_fit(
                                      _stamp_image_rendering(
                                          _raw_image(child),
@@ -17801,6 +18149,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                                      child.get("class"),
                                      child.get("id"))), emphasis, _image_orientation(
                                      child.get("style"), rules, child_tag,
+                                     child.get("class"), child.get("id"))), emphasis, _box_sizing(
+                                     child.get("style"), rules, child_tag,
                                      child.get("class"), child.get("id"))))
                     if image is not None:
                         buffer.append(image)
@@ -17811,7 +18161,7 @@ def _blocks_from_xml(root: ElementTree.Element,
                             visible)):
                     pass
                 elif child_tag == "svg":
-                    image = _stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
+                    image = _stamp_box_sizing(_stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
                         _stamp_object_fit(
                             _stamp_image_rendering(
                                 _raw_inline_svg(child),
@@ -17834,6 +18184,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                             child.get("style"), rules,
                             child_tag, child.get("class"),
                             child.get("id"))), emphasis, _image_orientation(
+                            child.get("style"), rules, child_tag,
+                            child.get("class"), child.get("id"))), emphasis, _box_sizing(
                             child.get("style"), rules, child_tag,
                             child.get("class"), child.get("id")))
                     if image is not None:
@@ -18135,7 +18487,7 @@ def _blocks_from_xml(root: ElementTree.Element,
                          or not _effective_visible(
                              _element_visibility(child, rules),
                              visible)
-                         else _stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
+                         else _stamp_box_sizing(_stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
                              _stamp_object_fit(
                                  _stamp_image_rendering(
                                      _raw_image(child), emphasis,
@@ -18161,6 +18513,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                                  child.get("class"),
                                  child.get("id"))), emphasis, _image_orientation(
                                  child.get("style"), rules, child_tag,
+                                 child.get("class"), child.get("id"))), emphasis, _box_sizing(
+                                 child.get("style"), rules, child_tag,
                                  child.get("class"), child.get("id"))))
                 if image is not None:
                     buffer.append(image)
@@ -18170,7 +18524,7 @@ def _blocks_from_xml(root: ElementTree.Element,
                         _element_visibility(child, rules), visible)):
                 pass
             elif child_tag == "svg":
-                image = _stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
+                image = _stamp_box_sizing(_stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
                     _stamp_object_fit(
                         _stamp_image_rendering(
                             _raw_inline_svg(child), emphasis,
@@ -18191,6 +18545,8 @@ def _blocks_from_xml(root: ElementTree.Element,
                         child.get("style"), rules,
                         child_tag, child.get("class"),
                         child.get("id"))), emphasis, _image_orientation(
+                        child.get("style"), rules, child_tag,
+                        child.get("class"), child.get("id"))), emphasis, _box_sizing(
                         child.get("style"), rules, child_tag,
                         child.get("class"), child.get("id")))
                 if image is not None:
@@ -19471,6 +19827,10 @@ class _TextHTMLParser(HTMLParser):
                     "imageorientation-"):
                 result = _with_image_orientation(
                     result, kind[17:])
+            elif kind.startswith(
+                    "boxsizing-"):
+                result = _with_box_sizing(
+                    result, kind[10:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -19828,6 +20188,14 @@ class _TextHTMLParser(HTMLParser):
                 (tag,
                  "imageorientation-"
                  f"{image_orientation}"))
+        box_sizing = _box_sizing(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if box_sizing:
+            self._emphasis_stack.append(
+                (tag,
+                 "boxsizing-"
+                 f"{box_sizing}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),
@@ -20716,8 +21084,8 @@ class _TextHTMLParser(HTMLParser):
         # The drawing (or the raster a cover shape
         # wraps) shows with the image-rendering,
         # object-fit, object-position,
-        # aspect-ratio, and image-orientation
-        # stated
+        # aspect-ratio, image-orientation, and
+        # box-sizing stated
         # on it, on the ``<svg>`` around it, or
         # carried from the passage around that,
         # as in the XML path.
@@ -20736,7 +21104,10 @@ class _TextHTMLParser(HTMLParser):
         svg_orientation = _image_orientation(
             root.get("style"), self._css_rules, "svg",
             root.get("class"), root.get("id"))
-        image = _stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
+        svg_sizing = _box_sizing(
+            root.get("style"), self._css_rules, "svg",
+            root.get("class"), root.get("id"))
+        image = _stamp_box_sizing(_stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
             _stamp_object_fit(
                 _stamp_image_rendering(
                     _raw_inline_svg(root),
@@ -20744,7 +21115,8 @@ class _TextHTMLParser(HTMLParser):
                 self._current_emphasis(), svg_fit),
             self._current_emphasis(),
             svg_position), self._current_emphasis(), svg_ratio),
-            self._current_emphasis(), svg_orientation)
+            self._current_emphasis(), svg_orientation),
+            self._current_emphasis(), svg_sizing)
         if image is not None:
             self._emit_image(image)
             return
@@ -20752,7 +21124,7 @@ class _TextHTMLParser(HTMLParser):
         # points at is the picture, as in the XML path.
         for descendant in root.iter():
             if _svg_local(descendant.tag) == "image":
-                raster = _stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
+                raster = _stamp_box_sizing(_stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
                     _stamp_object_fit(
                         _stamp_image_rendering(
                             _raw_image(descendant),
@@ -20787,6 +21159,14 @@ class _TextHTMLParser(HTMLParser):
                         self._current_emphasis(),
                         svg_orientation),
                     _image_orientation(
+                        descendant.get("style"),
+                        self._css_rules, "image",
+                        descendant.get("class"),
+                        descendant.get("id"))),
+                    _with_box_sizing(
+                        self._current_emphasis(),
+                        svg_sizing),
+                    _box_sizing(
                         descendant.get("style"),
                         self._css_rules, "image",
                         descendant.get("class"),
@@ -21273,7 +21653,7 @@ class _TextHTMLParser(HTMLParser):
                    or values.get("xlink:href") or "")
             if src:
                 alt = values.get("alt") or values.get("title") or ""
-                self._emit_image(_stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
+                self._emit_image(_stamp_box_sizing(_stamp_image_orientation(_stamp_aspect_ratio(_stamp_object_position(
                     _stamp_object_fit(
                         _stamp_image_rendering(
                             EpubImage(
@@ -21302,6 +21682,8 @@ class _TextHTMLParser(HTMLParser):
                         self._css_rules, tag,
                         values.get("class"),
                         values.get("id"))), self._current_emphasis(), _image_orientation(
+                        values.get("style"), self._css_rules, tag,
+                        values.get("class"), values.get("id"))), self._current_emphasis(), _box_sizing(
                         values.get("style"), self._css_rules, tag,
                         values.get("class"), values.get("id"))))
         elif tag == "link":
@@ -22481,6 +22863,9 @@ def extract_epub_text(data: bytes) -> EpubText:
                                 "aspect_ratio", ""),
                         getattr(image,
                                 "image_orientation",
+                                ""),
+                        getattr(image,
+                                "box_sizing",
                                 ""))
                     vetted.append(vetted_image)
                     vetted_by_raw[id(image)] = vetted_image
@@ -22507,6 +22892,9 @@ def extract_epub_text(data: bytes) -> EpubText:
                         image, "object_position", ""), aspect_ratio=getattr(image, "aspect_ratio", ""),
                     image_orientation=getattr(
                         image, "image_orientation",
+                        ""),
+                    box_sizing=getattr(
+                        image, "box_sizing",
                         ""))
                 vetted.append(vetted_image)
                 vetted_by_raw[id(image)] = vetted_image

@@ -107,6 +107,7 @@ from .epub_text import (
     normalize_object_position,
     normalize_aspect_ratio,
     normalize_image_orientation,
+    normalize_box_sizing,
     normalize_tab_size,
     normalize_text_color,
     normalize_text_justify,
@@ -388,6 +389,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     entry whose value re-validates as
     canonical, and at most
     one ``image-orientation:<value>``
+    entry whose value re-validates as
+    allowlisted, and at most
+    one ``box-sizing:<value>``
     entry whose value re-validates as
     allowlisted;
     this checks again so the tags
@@ -2056,6 +2060,64 @@ def _emphasized_html(escaped: str, emphasis: object,
             '<span style="image-orientation: '
             f'{image_orientation_settings[0]}">'
             f'{escaped}</span>')
+    # A stated box-sizing value is
+    # shown the same way, as the one
+    # fixed ``box-sizing`` declaration
+    # it names, composing with every
+    # other stated setting as the book
+    # stated them. Extraction states
+    # at most one; a hand-built run
+    # carrying several gets the first
+    # usable one in sorted order,
+    # re-validated here to one
+    # allowlisted keyword, lowercase
+    # however it was cased or padded —
+    # a keyword beside another, a
+    # keyword twice, and a hostile
+    # kind are never emitted, while
+    # each allowlisted value is
+    # emitted as stated,
+    # ``content-box`` — the initial
+    # value a stated ``initial`` also
+    # states — included, and no CSS
+    # text from the book reaches the
+    # page. The declaration on the run
+    # carries the value stated for the
+    # passage; where it also takes
+    # effect is the image itself,
+    # stamped at extraction and
+    # emitted on the ``<img>`` (see
+    # ``_image_style``). It only
+    # governs how a stated width or
+    # height is counted for boxes the
+    # reader already renders with
+    # width, border, or padding — no
+    # box, width, border, or padding
+    # is invented here, and the
+    # container box itself is not
+    # recreated — so where a box
+    # states no width or height, or
+    # has no padding or border to
+    # count, it may change nothing
+    # shown.
+    box_sizing_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("box-sizing:")
+        for setting in [
+            normalize_box_sizing(
+                entry[len("box-sizing:"):])]
+        if setting)
+    if box_sizing_settings:
+        escaped = (
+            '<span style="box-sizing: '
+            f'{box_sizing_settings[0]}">'
+            f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.
@@ -2410,23 +2472,29 @@ def _image_style(image: object) -> str:
     the one fixed ``aspect-ratio``
     declaration it stated the same way, and
     the one fixed ``image-orientation``
+    declaration it stated the same way, and
+    the one fixed ``box-sizing``
     declaration it stated the same way, each
     when that value re-validates here as
     allowlisted or canonical — ``auto``,
     ``fill``, ``50% 50%``, ``auto`` again
     for the shape, and ``from-image``, the
     initial values a stated ``initial``
-    also states, included, so an image
+    also states, included, and
+    ``content-box`` likewise, so an image
     stated back to ``auto`` inside a
     container stated ``pixelated``, back to
     ``fill`` inside one stated ``cover``,
     back to ``50% 50%`` inside one stated
     ``left top``, back to ``auto`` inside
-    one stated ``4 / 3``, or back to
+    one stated ``4 / 3``, back to
     ``from-image`` inside one stated
-    ``none``, keeps its own scaling,
-    fitting, placing, shape, and
-    orientation handling. A hand-built or
+    ``none``, or back to
+    ``content-box`` inside one stated
+    ``border-box``, keeps its own
+    scaling, fitting, placing, shape,
+    orientation handling, and sizing.
+    A hand-built or
     mutated image carrying a keyword beside
     another, a keyword twice, a length or
     offset form, a ratio stated twice, a
@@ -2440,8 +2508,11 @@ def _image_style(image: object) -> str:
     smaller than its own size, how it fits
     the image into its box, where inside
     that box it places it, the shape it
-    gives that box, and whether it applies
-    the image's EXIF orientation metadata;
+    gives that box, whether it applies
+    the image's EXIF orientation metadata,
+    and how a stated width or height is
+    counted against the padding and
+    border of the box it already renders;
     no image is invented, upscaled,
     cropped, resized, or rotated here, the
     container box itself is not recreated,
@@ -2472,6 +2543,11 @@ def _image_style(image: object) -> str:
     if orientation:
         declarations.append(
             f"image-orientation: {orientation}")
+    sizing = normalize_box_sizing(
+        getattr(image, "box_sizing", ""))
+    if sizing:
+        declarations.append(
+            f"box-sizing: {sizing}")
     return ' style="' + ";".join(declarations) + '"'
 
 

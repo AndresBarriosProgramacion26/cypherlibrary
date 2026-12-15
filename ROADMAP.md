@@ -1568,6 +1568,54 @@ that a work they care about has enough copies. Those are the product.
   orientation metadata — and a
   browser without support for the
   property — is unaffected.
+  A stated CSS ``box-sizing``
+  (whether a stated width or height
+  covers the content alone or the
+  padding and border too — the
+  universal-selector reset many
+  books state for every box; only
+  one allowlisted keyword —
+  ``content-box`` or ``border-box``,
+  lowercase however the book cased
+  it — read; inline or stylesheet
+  class, same cascade;
+  ``content-box`` is the initial
+  value and rides as stated,
+  stating it — or ``initial`` —
+  resetting a carried value, though
+  the property does not inherit and
+  the carried value rides only
+  inside the element stating it,
+  while ``inherit``/``unset`` state
+  nothing and keep the enclosing
+  value; a keyword beside another,
+  a keyword twice, ``revert``,
+  quoted and functional values, and
+  vendor-prefixed spellings not
+  read, and no shorthand read as
+  resetting it) is shown the same
+  way, as one
+  ``box-sizing:<value>`` entry on
+  the run — the carried value,
+  stamped on each image inside the
+  passage, the image's own stated
+  value winning — and the one fixed
+  ``box-sizing`` declaration it
+  names, on the run and on the
+  image the reader already renders
+  — the value only governs how a
+  stated width or height is counted
+  for boxes the reader already
+  renders with width, border, or
+  padding, no box, width, border,
+  or padding invented by the reader
+  and the container box itself not
+  recreated, so where a box states
+  no width or height, or has no
+  padding or border to count — and
+  in a browser without support for
+  the property — it may change
+  nothing shown.
   A
   stated CSS ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same

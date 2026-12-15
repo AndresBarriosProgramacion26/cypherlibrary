@@ -1868,6 +1868,61 @@ image without EXIF orientation
 metadata, and a browser without
 support for the property, is
 unaffected),
+and a stated CSS ``box-sizing``
+(inline or stylesheet class under
+the same cascade; whether a stated
+width or height covers the content
+alone or the padding and border
+too — the universal-selector reset
+many books state for every box —
+only one allowlisted keyword,
+``content-box`` or ``border-box``,
+lowercase however the book cased
+it, read — carried as
+``box-sizing:<value>`` on the run,
+links, table cells, and list items
+included, and stamped on each
+image inside the passage, the
+image's own stated value winning,
+shown as the one fixed
+``box-sizing`` declaration it
+names, on the run and on the image
+the reader already renders, no CSS
+text from the book kept; carried
+from a container around the prose
+until a nested element states its
+own and restored after it, a
+stated ``content-box`` — the
+initial value, a stated
+``initial`` stating the same —
+riding as stated as the explicit
+reset, while ``inherit``/``unset``
+state nothing and keep the
+enclosing value, though the
+property does not inherit and the
+carried value rides only inside
+the element stating it; a keyword
+beside another, a keyword twice,
+``revert``, quoted and functional
+values, and vendor-prefixed
+spellings are not read — an unread
+value states nothing while the
+images beside it still show with
+the value already carried, and no
+shorthand is read as resetting it;
+the value only governs how a
+stated width or height is counted
+for boxes the reader already
+renders with width, border, or
+padding — no box, width, border,
+or padding is invented by the
+reader, and the container box
+itself is not recreated — so where
+a box states no width or height,
+or has no padding or border to
+count, and in a browser without
+support for the property, it may
+change nothing shown),
 and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over
