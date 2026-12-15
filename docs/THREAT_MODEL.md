@@ -496,7 +496,14 @@ says plainly which is which.
   derived IDs, malformed empty sections, forked history,
   invisible license text), deeply nested JSON is reported rather
   than crashing the parser, and the refusal report is bounded so
-  a hostile file cannot flood the terminal. Adopt refuses
+  a hostile file cannot flood the terminal. The embedded
+  sections are capped by what the package describes (one record
+  and one manifest per listed work, one collection per version
+  up to the header's) and entries that cannot belong are refused
+  before any signature verification or Merkle recomputation, so
+  a small package cannot make verify burn CPU on a flood of
+  forged material it was never going to accept; material that
+  could belong is still verified exactly as before. Adopt refuses
   a problem package whole — nothing imported or pledged — and
   dials nothing; it also refuses a package the shelf has already
   moved past or holds one fork branch of, since the pledge would

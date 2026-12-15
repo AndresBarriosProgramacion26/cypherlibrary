@@ -31,7 +31,16 @@ Three verbs, in the order a volunteer meets them:
   record and collection signature-verified, the header identity
   matched against the signed collection, every listed work matched
   against its verified record (license and provenance included),
-  totals recomputed. It never dials, pins, or imports.
+  totals recomputed. It never dials, pins, or imports. Cheap
+  refusals come before expensive ones: the embedded sections are
+  capped by what the package describes (one record and one
+  manifest per listed work, one collection per version up to the
+  header's), and an entry that cannot belong — a record for an
+  unlisted or already-described work, a collection from another
+  curator or series, a repeated or newer-than-header version —
+  is refused without spending a signature
+  verification on it, so a package listing one work cannot make
+  the verifier check a hundred thousand forged signatures.
 - ``adopt_commons`` verifies first and refuses a problem package
   whole, then imports the embedded bundle (catalog-only, exactly
   as ``import-catalog``) and pledges the collection, so the next
@@ -62,8 +71,6 @@ from typing import TYPE_CHECKING
 from .bundle import (
     BUNDLE_FORMAT,
     MAX_BUNDLE_COLLECTIONS,
-    MAX_BUNDLE_MANIFESTS,
-    MAX_BUNDLE_RECORDS,
     BundleError,
     import_bundle,
 )
@@ -624,10 +631,28 @@ def _verify_payload(data: object) -> tuple[dict | None, dict]:
                     "smuggle in addresses, holder claims, or key "
                     "statements")
 
+    # Cheap refusals before expensive ones, here and below: a
+    # valid package carries at most one collection per version up
+    # to the header's (exactly one for a legacy collection), one
+    # record and one manifest per listed work. Capping the
+    # embedded sections by what the package describes — not by
+    # the generic bundle caps — and refusing entries that cannot
+    # belong before verifying their signatures keeps a package
+    # listing one work from spending a hundred thousand signature
+    # verifications on forged material it was never going to
+    # accept. Every refusal below is a problem the old order
+    # reported too, just after paying for the verification.
+    # One past what the package describes, so the first extra
+    # entry is named for what it is (a fork, a duplicate, an
+    # unlisted work) instead of only counted past the cap.
+    collections_cap = (
+        min(version + 1, MAX_BUNDLE_COLLECTIONS)
+        if series and _is_int(version) and version >= 1 else 2)
     collections: list[Collection] = []
     seen_collections: set[str] = set()
+    seen_versions: set[int] = set()
     for entry in _parse_bundle_section(
-            problems, bundle, "collections", MAX_BUNDLE_COLLECTIONS):
+            problems, bundle, "collections", collections_cap):
         if not isinstance(entry, dict):
             problems.append("an embedded collection is not an object")
             continue
@@ -637,6 +662,34 @@ def _verify_payload(data: object) -> tuple[dict | None, dict]:
             collection = Collection.from_dict(entry)
         except TypeError:
             problems.append("an embedded collection is malformed")
+            continue
+        if collection.curator != curator \
+                or collection.series != series:
+            problems.append(
+                f"embedded collection {_clean(collection.name)!r} "
+                "is not part of this collection; the bundle must "
+                "be filtered to it alone")
+            continue
+        if series and _is_int(collection.version) \
+                and _is_int(version) \
+                and collection.version > version:
+            problems.append(
+                "the bundle carries a newer version than the "
+                "header names; package the current version")
+            continue
+        if collection.collection_id in seen_collections:
+            problems.append("an embedded collection is repeated")
+            continue
+        if series and _is_int(collection.version) \
+                and collection.version in seen_versions:
+            # Two entries claim one version: a forked history if
+            # both are signed, a forgery beside the real one if
+            # not — refused either way, unverified either way.
+            problems.append(
+                "the collection's history is forked in this "
+                "package (two collections claim version "
+                f"{collection.version}); it selects nothing until "
+                "the curator publishes a new series")
             continue
         if not collection.verify():
             problems.append(
@@ -649,10 +702,9 @@ def _verify_payload(data: object) -> tuple[dict | None, dict]:
                 "an embedded collection's stated collection_id does "
                 "not match its signed content")
             continue
-        if collection.collection_id in seen_collections:
-            problems.append("an embedded collection is repeated")
-            continue
         seen_collections.add(collection.collection_id)
+        if _is_int(collection.version):
+            seen_versions.add(collection.version)
         collections.append(collection)
     current = next(
         (c for c in collections if c.collection_id == collection_id),
@@ -711,7 +763,7 @@ def _verify_payload(data: object) -> tuple[dict | None, dict]:
 
     records: dict[str, CatalogRecord] = {}
     for entry in _parse_bundle_section(
-            problems, bundle, "records", MAX_BUNDLE_RECORDS):
+            problems, bundle, "records", len(listed_order) + 1):
         if not isinstance(entry, dict):
             problems.append("an embedded record is not an object")
             continue
@@ -721,6 +773,19 @@ def _verify_payload(data: object) -> tuple[dict | None, dict]:
             record = CatalogRecord.from_dict(entry)
         except TypeError:
             problems.append("an embedded record is malformed")
+            continue
+        if not isinstance(record.work_id, str) \
+                or record.work_id not in listed:
+            problems.append(
+                f"embedded record for {_clean(record.work_id)} "
+                "describes a work the collection does not list; "
+                "the bundle must be filtered to this collection "
+                "alone")
+            continue
+        if record.work_id in records:
+            problems.append(
+                f"{record.work_id} has more than one embedded "
+                "record; a package stands behind one record per work")
             continue
         if not record.verify():
             problems.append(
@@ -732,17 +797,6 @@ def _verify_payload(data: object) -> tuple[dict | None, dict]:
             problems.append(
                 "an embedded record's stated record_id does not "
                 "match its signed content")
-            continue
-        if record.work_id not in listed:
-            problems.append(
-                f"embedded record for {record.work_id} describes "
-                "a work the collection does not list; the bundle "
-                "must be filtered to this collection alone")
-            continue
-        if record.work_id in records:
-            problems.append(
-                f"{record.work_id} has more than one embedded "
-                "record; a package stands behind one record per work")
             continue
         records[record.work_id] = record
     for work_id in listed_order:
@@ -769,22 +823,28 @@ def _verify_payload(data: object) -> tuple[dict | None, dict]:
 
     manifested: set[str] = set()
     for entry in _parse_bundle_section(
-            problems, bundle, "manifests", MAX_BUNDLE_MANIFESTS):
+            problems, bundle, "manifests", len(listed_order) + 1):
         if not isinstance(entry, dict):
             problems.append("an embedded manifest is not an object")
             continue
         _check_unknown(problems, "an embedded manifest", entry,
                        _MANIFEST_FIELDS)
+        # The vouched-for check reads the raw entry first:
+        # Manifest.from_dict validates structure and recomputes
+        # the Merkle root over every chunk ID, work a manifest
+        # nobody vouched for has not earned.
+        claimed_work = entry.get("work_id")
+        record = records.get(claimed_work) \
+            if isinstance(claimed_work, str) else None
+        if record is None:
+            problems.append(
+                f"embedded manifest for {_clean(claimed_work)} has "
+                "no verified record in this package vouching for it")
+            continue
         try:
             manifest = Manifest.from_dict(entry)
         except IntegrityError:
             problems.append("an embedded manifest is malformed")
-            continue
-        record = records.get(manifest.work_id)
-        if record is None:
-            problems.append(
-                f"embedded manifest for {manifest.work_id} has no "
-                "verified record in this package vouching for it")
             continue
         if manifest.work_id in manifested:
             problems.append(

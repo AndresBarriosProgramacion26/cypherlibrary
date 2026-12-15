@@ -2787,7 +2787,17 @@ whether the world uses it is the next goal, not this one.
   branch of instead of pledging a different list than described,
   and seed preflights a blocked/revoked own key and a
   forked/duplicated starter collection before touching anything
-  while repairing wrong-rights records and tampered chunks. Still missing:
+  while repairing wrong-rights records and tampered chunks.
+  Verify-budget hardening done (2026-12-15,
+  `tests/test_commons_verify_budget.py`): the embedded sections
+  are capped by what the package describes (one record/manifest
+  per listed work, one collection per version up to the
+  header's, each plus one so the first extra entry is named)
+  and entries that cannot belong are refused before signature
+  verification or Merkle recomputation — a one-work package
+  carrying thousands of forged records/collections previously
+  cost thousands of verifications before refusal, now only its
+  own material is verified. Still missing:
   a curated collection of public-domain classics — choosing the
   works and checking their rights is the remaining work, so this
   item stays open; the seed is a starting point, not that

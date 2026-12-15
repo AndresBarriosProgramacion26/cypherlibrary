@@ -1094,3 +1094,33 @@ independent review itself; v1.0 is complete software).
   each, bounded by the per-sync ingest caps; loading a shelf from
   disk still verifies its catalog, since the disk copy is not
   trusted the way an in-memory accepted copy is.
+
+- **A small commons package could spend a hundred thousand
+  signature verifications (commons verify-budget hardening,
+  2026-12-15).** `verify_commons` capped the embedded bundle
+  sections by the generic bundle caps (100,000 records, 10,000
+  collections, 100,000 manifests) and verified every entry's
+  signature before the checks that say it cannot belong to the
+  one collection the package describes; unvouched manifests also
+  paid structural validation and a Merkle recomputation before
+  the voucher check. Reproduced: a package listing one work,
+  carrying 2,000 forged records for unlisted works and 2,000
+  forged collections from an unrelated series, cost 4,002
+  signature verifications before refusal (under the pure-Python
+  fallback, minutes of CPU for a file that describes one book).
+  Fix: the embedded sections are capped by what the package
+  describes -- one record and one manifest per listed work, one
+  collection per version up to the header's, each plus one so
+  the first extra entry is named for what it is (a fork, a
+  duplicate, an unlisted work) instead of only counted -- and
+  entries that cannot belong (unlisted or already-described
+  work, another curator or series, a repeated or
+  newer-than-header version, an unvouched manifest) are refused
+  before any signature verification or Merkle recomputation.
+  The same package now costs 2 verifications, its own material.
+  Tests count verifications
+  (`tests/test_commons_verify_budget.py`). Remaining: forged
+  material that *could* belong -- a record for a listed work, a
+  collection in the named series at an unclaimed version --
+  still costs one verification each, bounded by the described
+  size of the package; that verification is the point of verify.

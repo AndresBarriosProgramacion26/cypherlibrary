@@ -3639,7 +3639,18 @@ asserts the at-risk flag, not knowledge of the loss itself.
   broken predecessor chain, boolean totals, and license or
   provenance text with no visible character are all problems;
   deeply nested JSON is reported, not crashed on, and the
-  problem/warning report is bounded. A missing manifest or a
+  problem/warning report is bounded. Cheap refusals precede
+  expensive ones: the embedded sections are capped by what the
+  package describes — one record and one manifest per listed
+  work, one collection per version up to the header's, each plus
+  one so the first extra entry is named for what it is — and an
+  entry that cannot belong (a record for an unlisted or
+  already-described work, a collection from another curator or
+  series, a repeated or newer-than-header version, a manifest
+  no verified record vouches for) is refused without a signature
+  verification or a Merkle recomputation, so a package listing
+  one work cannot spend a hundred thousand verifications on
+  forged material it would never accept. A missing manifest or a
   record signed by another curator is a warning. Exit 1 on
   problems, 0 otherwise. Nothing is dialed, pinned, or imported.
 - **Adopt** verifies first and refuses a problem package whole —
