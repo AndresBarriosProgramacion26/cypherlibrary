@@ -431,9 +431,11 @@ so sync regularly to keep the picture current. Counts are of
 sources seen, not proven independent nodes: one operator behind
 many addresses inflates them. The shown rows page like `list`
 (100 by default; `--limit` / `--offset` walk them, `--limit 0`
-shows all remaining shown works), while the summary counts,
-pledge warnings, and closing explanation still cover every row
-and print on every page.
+shows all remaining shown works), while the summary counts and
+closing explanation still cover every row and print on every
+page. Its pledge warnings page independently with
+`--pledge-limit` / `--pledge-offset` (same defaults), so many
+unkept pledges cannot flood every health page.
 
 Shelves you never met can still appear as *claimed* holders, if
 they chose to publish a signed holder statement and gossip relayed

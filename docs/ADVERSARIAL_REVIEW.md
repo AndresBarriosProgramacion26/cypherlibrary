@@ -1637,14 +1637,16 @@ independent review itself; v1.0 is complete software).
   known copies then title then work ID. A multi-line entry --
   a pledge's target/state lines, a health row's work-ID and
   adopt/keep-pinning lines -- is never split across pages.
-  Health pages its shown rows only (orphans/at-risk, or every
-  known work with `--all`): the summary counts, pledge
-  warnings, and closing explanation still cover every row and
-  print on every page, the offset-past-the-end answer included;
+  Health pages its shown rows (orphans/at-risk, or every
+  known work with `--all`): the summary counts and closing
+  explanation still cover every row and print on every page,
+  the offset-past-the-end answer included;
   the holders and reputation closing lines likewise print on
   every page. Bare `reputation` and `reputation list` both
   page, including `--limit` given before the subcommand
-  (`tests/test_cli_listing_paging_rest.py`). Honest limit:
-  health's pledge warnings are not paged -- a shelf with very
-  many unkept pledges still prints one warning line per pledge
-  on every health page.
+  (`tests/test_cli_listing_paging_rest.py`). Health's pledge
+  warnings page independently too (`--pledge-limit` /
+  `--pledge-offset`, same defaults and refusals), so a shelf
+  with very many unkept pledges no longer prints one warning
+  line per pledge on every health page
+  (`tests/test_health_pledge_warning_paging.py`).

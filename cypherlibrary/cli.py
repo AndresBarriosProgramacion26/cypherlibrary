@@ -289,41 +289,54 @@ def _add_paging_arguments(parser, noun: str, walk: str,
              f"combine with --limit to walk {walk}")
 
 
-def _paging_refused(args, command: str, noun: str) -> bool:
-    """True (after printing why) when --limit/--offset is negative:
-    refused like search's --limit, exit 2 at the call site."""
-    if args.limit < 0:
-        print(f"Invalid {command} option: --limit must not be "
+def _paging_refused(args, command: str, noun: str,
+                    limit_attr: str = "limit",
+                    offset_attr: str = "offset",
+                    limit_flag: str = "--limit",
+                    offset_flag: str = "--offset") -> bool:
+    """True (after printing why) when the limit/offset pair is
+    negative: refused like search's --limit, exit 2 at the call
+    site. The flag names differ only for health's pledge warnings,
+    which page independently of its shown works."""
+    if getattr(args, limit_attr) < 0:
+        print(f"Invalid {command} option: {limit_flag} must not be "
               f"negative (0 shows all remaining {noun})",
               file=sys.stderr)
         return True
-    if args.offset < 0:
-        print(f"Invalid {command} option: --offset must not be "
+    if getattr(args, offset_attr) < 0:
+        print(f"Invalid {command} option: {offset_flag} must not be "
               "negative", file=sys.stderr)
         return True
     return False
 
 
-def _page_of(ordered, args):
+def _page_of(ordered, args, limit_attr: str = "limit",
+             offset_attr: str = "offset"):
     """The requested slice of an already-ordered listing."""
-    if args.limit == 0:
-        return ordered[args.offset:]
-    return ordered[args.offset:args.offset + args.limit]
+    limit = getattr(args, limit_attr)
+    offset = getattr(args, offset_attr)
+    if limit == 0:
+        return ordered[offset:]
+    return ordered[offset:offset + limit]
 
 
 def _print_page_note(args, shown: int, total: int, noun: str,
-                     command: str, remaining_noun: str = "") -> None:
+                     command: str, remaining_noun: str = "",
+                     limit_flag: str = "--limit",
+                     offset_flag: str = "--offset",
+                     offset_attr: str = "offset") -> None:
     """State which slice a partial page shows of the total and how
     to reach the rest; a page that is the whole listing stays
     quiet, exactly as the listing always read."""
-    first = args.offset + 1
-    last = args.offset + shown
+    offset = getattr(args, offset_attr)
+    first = offset + 1
+    last = offset + shown
     if first > 1 or last < total:
         note = f"Showing {first}–{last} of {total} {noun}."
         if last < total:
-            note += (f" Run '{command} --offset {last}' to see the "
-                     f"next page, or '{command} --limit 0' for all "
-                     f"remaining {remaining_noun or noun}.")
+            note += (f" Run '{command} {offset_flag} {last}' to see "
+                     f"the next page, or '{command} {limit_flag} 0' "
+                     f"for all remaining {remaining_noun or noun}.")
         print(note)
 
 
@@ -890,6 +903,16 @@ def main(argv: list[str] | None = None) -> int:
         "--all", action="store_true",
         help="list every known work, not only orphans and at-risk ones")
     _add_paging_arguments(health, "shown works", "the shown works")
+    health.add_argument(
+        "--pledge-limit", type=int, default=100,
+        help="show at most this many pledge warnings (default 100; "
+             "0 shows all remaining pledge warnings); pages "
+             "independently of the shown works")
+    health.add_argument(
+        "--pledge-offset", type=int, default=0,
+        help="skip this many pledge warnings before showing "
+             "(default 0); combine with --pledge-limit to walk "
+             "the pledge warnings")
 
     holders = sub.add_parser(
         "holders",
@@ -2600,14 +2623,21 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "health":
         if _paging_refused(args, "health", "shown works"):
             return 2
+        if _paging_refused(args, "health", "pledge warnings",
+                           limit_attr="pledge_limit",
+                           offset_attr="pledge_offset",
+                           limit_flag="--pledge-limit",
+                           offset_flag="--pledge-offset"):
+            return 2
         if args.min_copies < 1:
             print("--min-copies must be at least 1", file=sys.stderr)
             return 1
         rows = node.replication_health(min_copies=args.min_copies)
         # Paging bounds the shown rows (orphans/at-risk, or every
-        # known work with --all); the summary counts, pledge
-        # warnings, and closing explanation below still cover
-        # every row and print on every page. replication_health
+        # known work with --all) and, independently, the pledge
+        # warnings below; the summary counts and closing
+        # explanation still cover every row and print on every
+        # page. replication_health
         # orders by (known_copies, title, work_id), so the order
         # is already total and pages never overlap or skip a work.
         shown = rows if args.all else [
@@ -2643,13 +2673,30 @@ def main(argv: list[str] | None = None) -> int:
         at_risk = sum(1 for row in rows if row["status"] == "at-risk")
         print(f"Health: {len(rows)} known work(s), {orphans} orphan(s), "
               f"{at_risk} at risk (below {args.min_copies} known copies).")
-        for pledge_row in node.pledge_status():
-            if pledge_row["state"] == "keeping":
-                continue
+        # pledge_status orders by (pledged_at, target), so warning
+        # pages never overlap or skip; keeping pledges warn about
+        # nothing and are not part of the paged set.
+        warnings = [row for row in node.pledge_status()
+                    if row["state"] != "keeping"]
+        warning_page = _page_of(warnings, args,
+                                limit_attr="pledge_limit",
+                                offset_attr="pledge_offset")
+        if warnings and not warning_page:
+            print(f"No pledge warnings at --pledge-offset "
+                  f"{args.pledge_offset}; health lists "
+                  f"{len(warnings)} pledge warning(s). "
+                  "Use a smaller --pledge-offset.")
+        for pledge_row in warning_page:
             print(f"Pledge {pledge_row['state']}: "
                   f"{_printable(pledge_row['collection_name']) or pledge_row['target']}"
                   f" ({pledge_row['held']}/{pledge_row['works']} held) "
                   "— see 'pledge list'.")
+        if warning_page:
+            _print_page_note(args, len(warning_page), len(warnings),
+                             "pledge warnings", "health",
+                             limit_flag="--pledge-limit",
+                             offset_flag="--pledge-offset",
+                             offset_attr="pledge_offset")
         print("Counts are sources this shelf has seen serving verified "
               "chunks in the last 30 days, plus itself — not proven "
               "independent nodes. Claimed holders include signed "
