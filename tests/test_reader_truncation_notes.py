@@ -118,8 +118,8 @@ def test_collections_list_caps_with_total():
         node.collections[f"s{j}"] = _collection(
             f"List {j:04d}", series="cl1ser-%032x" % j, version=1)
     page = Reader(node).collections_page().decode()
-    assert (f"Showing the first {MAX_RESULTS} of {TOTAL} "
-            "collections by name.") in page
+    assert (f"Showing 1–{MAX_RESULTS} of {TOTAL} "
+            "collections by name (page 1 of 2).") in page
     assert page.count("/collection/") == MAX_RESULTS
     assert f"List {MAX_RESULTS:04d}" not in page
 

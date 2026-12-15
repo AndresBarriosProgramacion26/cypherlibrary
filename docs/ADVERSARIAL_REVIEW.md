@@ -1371,3 +1371,23 @@ independent review itself; v1.0 is complete software).
   records/editions) still show their first 100 with the total
   and offer no paging -- search or narrowing is the way to the
   rest there.
+
+- **Collections list ended at the cap (reader collections paging,
+  2026-12-15).** Same gap as the home catalog, one listing over:
+  with 125 current collections the collections page showed the
+  first 100 by name and the remaining 25 were unreachable from
+  it. Fix: `/collections?page=N` walks the same name order in
+  consecutive 100-collection slices, each page stating which
+  collections it shows of the current-collection total and which
+  page it is, Previous/Next only where such a page exists;
+  malformed page numbers are reported and numbers past the end
+  clamp, exactly as on the home catalog (one shared parser).
+  Forked series are not part of the paged current list: they
+  stay capped on the first page, and later pages state how many
+  forked series are listed there instead of repeating or hiding
+  them; the fork count never inflates the paged total
+  (`tests/test_reader_collections_paging.py`). Remaining: the
+  other capped listings (a collection's works, a curator's
+  works, "Continue reading", both searches, work-page
+  records/editions) still show their first 100 with the total
+  and offer no paging.

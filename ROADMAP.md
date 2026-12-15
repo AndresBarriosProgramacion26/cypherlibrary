@@ -2568,8 +2568,13 @@ that a work they care about has enough copies. Those are the product.
   the distinct-work total, Previous/Next only where such a page
   exists; a malformed page number is reported like a malformed
   search filter and a number past the end clamps to the last
-  page). The other capped listings still show their first 100
-  with the total and no paging. Per-sync fetch-byte
+  page). Reader collections paging done (2026-12-15,
+  `tests/test_reader_collections_paging.py`): the collections
+  list pages the same way (`/collections?page=N`, same name
+  order, current-collection total; forked series stay on the
+  first page and later pages say where they are). The other
+  capped listings still show their first 100 with the total and
+  no paging. Per-sync fetch-byte
   budget done (2026-12-14): item budgets bounded catalog growth
   but not download size, so newly fetched verified chunk bytes
   are capped per sync too (default 2 GiB, CLI

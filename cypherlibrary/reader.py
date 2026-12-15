@@ -3252,14 +3252,14 @@ def _search_form(
     )
 
 
-def _catalog_page_from_params(params: dict) -> int:
-    """Home catalog page from the query string, 1-based. Absent
+def _page_from_params(params: dict) -> int:
+    """Listing page from the query string, 1-based. Absent
     means the first page; anything malformed (not a plain whole
     number, zero, negative) raises ValueError for the page to
     report, like a malformed search filter -- never a silent
     first page that looks like the one asked for. A whole number
-    past the last page is not malformed: home() clamps it to the
-    last page, so a bookmark outlives a shrinking catalog. The
+    past the last page is not malformed: the listing clamps it to
+    the last page, so a bookmark outlives a shrinking shelf. The
     digit count is capped before int() so an absurd digit string
     is just a page far past the end, never a crash."""
     raw = params.get("page", [""])[0].strip()
@@ -4639,19 +4639,48 @@ class Reader:
             return None
         return extract_pdf_image(data, index)
 
-    def collections_page(self) -> bytes:
+    def collections_page(self, page: int = 1,
+                         error: str = "") -> bytes:
+        if error:
+            body = ("<h1>Collections</h1>"
+                    f"<p>That page number does not work: "
+                    f"{_esc(error)}. Nothing was listed; "
+                    "<a href=\"/collections\">go to the first page "
+                    "of collections</a>.</p>")
+            return self._render("Collections", body)
         # Current version of each series only: older versions are
         # history on the collection's own page, not rival lists.
         # IDs come from the node's dict keys, never re-hashed from
         # each shown collection's whole work list (see Node).
+        # Pages are consecutive MAX_RESULTS slices of the same
+        # name order, like the home catalog; a page past the end
+        # clamps to the last page, whose note says which it is.
         current = sorted(
             self.node.current_collection_items(),
             key=lambda item: item[1].name.lower())
-        collections = current[:MAX_RESULTS]
-        items = (
-            f"<p class=\"meta\">Showing the first {MAX_RESULTS} of "
-            f"{len(current)} collections by name.</p>"
-            if len(current) > MAX_RESULTS else "")
+        last_page = max(1, -(-len(current) // MAX_RESULTS))
+        page = min(max(page, 1), last_page)
+        start = (page - 1) * MAX_RESULTS
+        collections = current[start:start + MAX_RESULTS]
+        items = ""
+        pager = ""
+        if last_page > 1:
+            items = (
+                f"<p class=\"meta\">Showing {start + 1}–"
+                f"{start + len(collections)} of {len(current)} "
+                "collections by name "
+                f"(page {page} of {last_page}).</p>")
+            links = []
+            if page > 1:
+                links.append(
+                    f"<a href=\"/collections?page={page - 1}\">"
+                    "Previous page</a>")
+            if page < last_page:
+                links.append(
+                    f"<a href=\"/collections?page={page + 1}\">"
+                    "Next page</a>")
+            pager = ("<p class=\"meta\">" + " · ".join(links)
+                     + "</p>")
         items += "".join(
             "<div class=\"work\">"
             f"<a href=\"/collection/{quote(cid)}\">{_esc(c.name)}</a>"
@@ -4665,8 +4694,12 @@ class Reader:
         # hostile curator can fork thousands of series (and sign
         # thousands of leaders at one version), and rendering
         # them all made this page megabytes on every reload.
+        # Forked series are not part of the paged current list;
+        # they stay on the first page so paging the current
+        # collections never repeats them, and later pages say
+        # where they are instead of hiding them silently.
         forks = self.node.collection_fork_items()
-        for leaders in forks[:MAX_RESULTS]:
+        for leaders in (forks[:MAX_RESULTS] if page == 1 else []):
             links = ", ".join(
                 f"<a href=\"/collection/{quote(cid)}\">"
                 f"v{c.version} ({len(c.work_ids)} work(s))</a>"
@@ -4684,10 +4717,16 @@ class Reader:
                 "claim to be the newest; neither is shown as current. "
                 f"{links}</div></div>"
             )
-        if len(forks) > MAX_RESULTS:
+        if page == 1 and len(forks) > MAX_RESULTS:
             items += (
                 f"<p class=\"meta\">Showing the first "
                 f"{MAX_RESULTS} of {len(forks)} forked series.</p>")
+        if page > 1 and forks:
+            items += (
+                f"<p class=\"meta\">{len(forks)} forked series "
+                "are listed on the "
+                "<a href=\"/collections\">first page</a>.</p>")
+        items += pager
         return self._render("Collections",
                      "<h1>Collections</h1><p class=\"meta\">Signed reading lists. "
                      "Following one is your choice; none is canonical.</p>"
@@ -5048,7 +5087,7 @@ def make_reader_server(
             path = parsed.path
             if path == "/":
                 try:
-                    page = _catalog_page_from_params(
+                    page = _page_from_params(
                         parse_qs(parsed.query))
                 except ValueError as error:
                     self._html(reader.home(error=str(error)))
@@ -5074,7 +5113,13 @@ def make_reader_server(
             elif path == "/display":
                 self._html(reader.display_page())
             elif path == "/collections":
-                self._html(reader.collections_page())
+                try:
+                    page = _page_from_params(parse_qs(parsed.query))
+                except ValueError as error:
+                    self._html(reader.collections_page(
+                        error=str(error)))
+                else:
+                    self._html(reader.collections_page(page))
             elif path.startswith("/work/"):
                 work_id = path.removeprefix("/work/")
                 self._html(reader.work_page(work_id)
