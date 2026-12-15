@@ -2361,7 +2361,16 @@ nested element states the other direction, and back again
 after it; carried as ``rtl``/``ltr`` on the block and the
 table cell as well as the inline run, the reader emitting
 one fixed ``dir`` attribute per allowlisted word;
-``dir="auto"`` — a guess from the first strong character —
+``direction`` inherits with ``ltr`` its initial value, so
+a stated ``initial`` states that ``ltr`` again, carried so
+a nested reset inside an ``rtl`` container keeps its own
+direction, a stated ``inherit``/``unset`` keeps the
+enclosing value over a ``dir`` hint beside it, and
+``revert``, a keyword beside another or twice, quoted or
+functional values, and vendor-prefixed spellings state
+nothing; the value only governs the directionality of
+content the reader already renders, the bidirectional
+algorithm itself being the browser's; ``dir="auto"`` — a guess from the first strong character —
 and invalid values state nothing, and ``<bdi>``/``<bdo>``
 are not read), and a stated CSS
 ``text-indent`` (inline or stylesheet class under the same

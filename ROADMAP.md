@@ -1905,7 +1905,19 @@ that a work they care about has enough copies. Those are the product.
   until a nested passage states the other direction) is kept
   as ``rtl``/``ltr`` on the block, the table cell, and the
   inline run, so a right-to-left chapter reads
-  right-to-left; ``dir="auto"``/invalid values and
+  right-to-left — ``direction`` inherits with ``ltr``
+  its initial value, so a stated ``initial`` states
+  that ``ltr`` again, carried so a nested reset
+  inside an ``rtl`` container keeps its own
+  direction, a stated ``inherit``/``unset`` keeps
+  the enclosing value over a ``dir`` hint beside
+  it, and ``revert``, a keyword beside another or
+  twice, quoted or functional values, and
+  vendor-prefixed spellings state nothing; the
+  value only governs the directionality of content
+  the reader already renders, the bidirectional
+  algorithm itself being the browser's;
+  ``dir="auto"``/invalid values and
   ``<bdi>``/``<bdo>`` are not read. A stated
   CSS ``text-indent`` (the classic book paragraph's first-line
   indent by class, or a bibliography's negative hanging indent;

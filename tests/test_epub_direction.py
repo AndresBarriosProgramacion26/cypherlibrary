@@ -9,7 +9,16 @@ the block, the table cell, and the inline run — inherited
 from containers until a nested element states the other
 direction, and back again after it. ``dir="auto"`` (a guess
 from the first strong character) and invalid values state
-nothing; a stated CSS ``unicode-bidi`` is read (see
+nothing. ``direction`` inherits with ``ltr`` its initial
+value: a stated ``initial`` states that ``ltr`` again,
+carried so a nested reset inside an ``rtl`` container
+works, a stated ``inherit``/``unset`` keeps the enclosing
+value (beating a ``dir`` hint beside it, as CSS), and
+``revert``, a keyword beside another or twice, quoted or
+functional values, and vendor-prefixed spellings state
+nothing. The value only governs the directionality of
+content the reader already renders; the bidirectional
+algorithm itself is the browser's; a stated CSS ``unicode-bidi`` is read (see
 ``test_epub_unicode_bidi``), but ``<bdi>``/``<bdo>`` are
 not read. Plain text for search is unchanged, and no book-supplied
 string reaches the page."""
@@ -194,3 +203,169 @@ def test_reader_rechecks_the_allowlist():
     assert _dir_attr(EpubParagraph("x", direction="rtl")) == (
         ' dir="rtl"')
     assert _dir_attr(object()) == ""
+
+
+def test_initial_resets_inside_rtl_inline_and_stylesheet():
+    book = linked(
+        '<div style="direction: rtl"><p>'
+        '<span style="direction: initial">a</span> b '
+        '<span style="direction: INITIAL">c</span></p></div>'
+        '<div class="r"><p><span class="i">d</span> e</p></div>'
+        '<p style="direction: initial">f</p>',
+        ".r { direction: rtl; }"
+        ".i { direction: initial; }")
+    inline, sheet, top = book.chapters[0].blocks
+    # ``ltr`` is the initial value and ``initial``
+    # states it again, carried like a stated ``ltr``
+    # so the nested reset inside the ``rtl``
+    # container keeps its own direction, inline or
+    # by class, and the enclosing value resumes
+    # after it; at the top it rides as stated too.
+    assert shapes(inline) == [
+        ("EpubEmphasis", "a", frozenset({"ltr"})),
+        ("str", " ", frozenset()),
+        ("EpubEmphasis", "b", frozenset({"rtl"})),
+        ("str", " ", frozenset()),
+        ("EpubEmphasis", "c", frozenset({"ltr"})),
+    ]
+    assert shapes(sheet) == [
+        ("EpubEmphasis", "d", frozenset({"ltr"})),
+        ("str", " ", frozenset()),
+        ("EpubEmphasis", "e", frozenset({"rtl"})),
+    ]
+    assert top.direction == "ltr"
+    assert _segments_html(inline.segments) == (
+        '<span dir="ltr">a</span> '
+        '<span dir="rtl">b</span> '
+        '<span dir="ltr">c</span>')
+
+
+def test_inherit_and_unset_keep_the_enclosing_direction():
+    book = linked(
+        '<div style="direction: rtl"><p>'
+        '<span style="direction: inherit">a</span> '
+        '<span style="direction: unset">b</span></p>'
+        '<p dir="ltr" style="direction: inherit">c</p>'
+        '<p dir="ltr" class="u">d</p>'
+        '<p class="h" style="direction: ltr">e</p></div>',
+        ".u { direction: unset; }"
+        ".h { direction: inherit !important; }")
+    block, hint, sheet_hint, important = (
+        book.chapters[0].blocks)
+    # ``direction`` inherits, so ``inherit`` and
+    # ``unset`` both keep the enclosing ``rtl``;
+    # as CSS they beat the ``dir`` hint beside
+    # them, and a sheet ``inherit !important``
+    # beats a normal inline ``ltr``.
+    assert shapes(block) == [
+        ("EpubEmphasis", "a b", frozenset({"rtl"}))]
+    assert [hint.direction, sheet_hint.direction,
+            important.direction] == ["rtl", "rtl", "rtl"]
+
+
+def test_initial_cascade_specificity_and_important():
+    book = linked(
+        '<p class="r" style="direction: initial">a</p>'
+        '<p class="i" style="direction: initial">b</p>'
+        '<p class="r" style="direction: '
+        'initial !important">c</p>'
+        '<p style="direction: rtl; direction: bogus; '
+        'direction: initial">d</p>',
+        ".r { direction: rtl; }"
+        ".i { direction: rtl !important; }")
+    # Inline ``initial`` beats the normal rule (a);
+    # sheet ``rtl !important`` beats it (b); inline
+    # ``initial !important`` beats everything (c);
+    # the last valid declaration wins (d).
+    assert [block.direction
+            for block in book.chapters[0].blocks] == [
+                "ltr", "rtl", "ltr", "ltr"]
+
+
+def test_unread_direction_values_state_nothing():
+    book = linked(
+        '<div style="direction: rtl"><p>'
+        '<span style="direction: revert">a</span> '
+        '<span style="direction: var(--evil)">b</span> '
+        '<span style="direction: calc(rtl)">c</span> '
+        '<span style="direction: rtl rtl">d</span> '
+        '<span style="direction: rtl ltr">e</span> '
+        '<span style="-webkit-direction: ltr">f</span> '
+        "<span style=\"direction: 'ltr'\">g</span> "
+        '<span style="direction: sideways">h</span>'
+        "</p></div>",
+        "")
+    block = book.chapters[0].blocks[0]
+    # ``revert``, functional or quoted values, a
+    # keyword beside another or twice, a
+    # vendor-prefixed spelling, and an unknown
+    # keyword state nothing: the enclosing
+    # ``rtl`` stands through them all, and no
+    # book CSS text reaches the page.
+    assert shapes(block) == [
+        ("EpubEmphasis", "a b c d e f g h",
+         frozenset({"rtl"}))]
+    html = _segments_html(block.segments)
+    assert "evil" not in html and "var(" not in html
+    assert "calc(" not in html
+
+
+def test_initial_in_lists_cells_links_and_html_fallback():
+    book = linked(
+        '<ul style="direction: rtl"><li>item '
+        '<span style="direction: initial">in</span>'
+        "</li></ul>"
+        '<table style="direction: rtl"><tr><td>cel '
+        '<span style="direction: initial">in</span>'
+        "</td></tr></table>"
+        '<p>Texto <a style="direction: rtl" '
+        'href="cap1.xhtml">link</a> fim.</p>',
+        "")
+    item, row, block = book.chapters[0].blocks
+    # The reset rides inside list items and table
+    # cells the same way, and a link stated
+    # ``rtl`` carries it on the link run.
+    assert ("EpubEmphasis", "in",
+            frozenset({"ltr"})) in shapes(item)
+    assert [cell.direction for cell in row.cells] == ["rtl"]
+    assert ("EpubEmphasis", "in",
+            frozenset({"ltr"})) in shapes(row.cells[0])
+    links = [s for s in block.segments
+             if type(s).__name__ == "EpubLink"]
+    assert [(link.text, link.emphasis) for link in links] == [
+        ("link", frozenset({"rtl"}))]
+    # The HTML fallback carries the same way: the
+    # block keeps the container's ``rtl`` and the
+    # class-stated ``initial`` resets its run.
+    html = ("<html><head><title>Capítulo</title>"
+            "<style>.r { direction: rtl; }"
+            ".i { direction: initial; }</style></head>"
+            '<body><div class="r"><p>um '
+            '<span class="i">dois</span> três'
+            "</div></body></html>")
+    book = extract_epub_text(make_book(
+        [("c1", "cap1.xhtml", html)]))
+    block = book.chapters[0].blocks[0]
+    assert block.direction == "rtl"
+    assert ("EpubEmphasis", "dois",
+            frozenset({"ltr"})) in shapes(block)
+
+
+def test_reader_rechecks_direction_keywords():
+    # The shared re-check: a forged ``initial``
+    # marker states ``ltr`` again on the block,
+    # while ``inherit``/``unset``/hostile values
+    # emit nothing; runs only ever produce the
+    # one fixed ``dir`` attribute.
+    assert _dir_attr(EpubParagraph(
+        "x", direction="initial")) == ' dir="ltr"'
+    assert _dir_attr(EpubParagraph(
+        "x", direction=" RTL ")) == ' dir="rtl"'
+    assert _dir_attr(EpubParagraph(
+        "x", direction="inherit")) == ""
+    assert _dir_attr(EpubParagraph(
+        "x", direction="unset")) == ""
+    assert _dir_attr(EpubParagraph(
+        "x", direction="rtl rtl")) == ""
+    assert _dir_attr(EpubParagraph(
+        "x", direction="var(--evil)")) == ""

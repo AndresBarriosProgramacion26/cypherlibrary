@@ -108,6 +108,7 @@ from .epub_text import (
     normalize_aspect_ratio,
     normalize_image_orientation,
     normalize_box_sizing,
+    normalize_direction,
     normalize_tab_size,
     normalize_text_color,
     normalize_text_justify,
@@ -3057,11 +3058,15 @@ def _align_attr(block: object) -> str:
 def _dir_attr(block: object) -> str:
     """The block's (or cell's) stated text direction as a
     ``dir`` attribute, or "". Extraction already reduces
-    direction to one of two words; this checks again so the
-    attribute is uninjectable by construction, whatever a
-    hand-built block carries."""
-    direction = getattr(block, "direction", "")
-    if direction in ("rtl", "ltr"):
+    direction to one of two words; this re-checks it with
+    the shared ``normalize_direction`` (a forged
+    ``initial`` stating ``ltr`` again, ``inherit``/
+    ``unset`` and every hostile value stating nothing) so
+    the attribute is uninjectable by construction,
+    whatever a hand-built block carries."""
+    direction = normalize_direction(
+        getattr(block, "direction", ""))
+    if direction:
         return f' dir="{direction}"'
     return ""
 

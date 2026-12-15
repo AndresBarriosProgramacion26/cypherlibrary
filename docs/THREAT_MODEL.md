@@ -519,7 +519,19 @@ says plainly which is which.
   and a stated text direction only as ``rtl``/``ltr``, parsed
   out of a ``dir`` attribute or a CSS ``direction``
   declaration under the same cascade (CSS beating the hint;
-  ``dir="auto"`` and invalid values state nothing, and
+  ``direction`` inherits with ``ltr`` its initial value,
+  so a stated ``initial`` states that ``ltr`` again,
+  carried so a nested reset inside an ``rtl`` container
+  keeps its own direction, a stated ``inherit``/``unset``
+  keeps the enclosing value over a ``dir`` hint beside
+  it, and ``revert``, a keyword beside another or twice,
+  quoted or functional values, and vendor-prefixed
+  spellings state nothing — only the two fixed words are
+  ever kept, so no book CSS text reaches the page; the
+  value only governs the directionality of content the
+  reader already renders, the bidirectional algorithm
+  itself being the browser's; ``dir="auto"`` and invalid
+  values state nothing, and
   ``<bdi>``/``<bdo>`` are never read), the
   reader emitting one fixed ``dir`` attribute on the block,
   cell, or run, and a stated first-line indent only as

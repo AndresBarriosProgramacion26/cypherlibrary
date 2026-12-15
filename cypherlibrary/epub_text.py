@@ -7872,6 +7872,73 @@ def normalize_box_sizing(
     return ""
 
 
+def normalize_direction(value: object) -> str:
+    """One stated direction value
+    reduced to its canonical form —
+    ``ltr`` (the initial value, which
+    a stated ``initial`` also states)
+    or ``rtl``, lowercase however the
+    book cased it — or "" when it
+    states nothing this reader
+    honours (a keyword beside
+    another, a keyword twice, and
+    ``inherit``/``unset`` included:
+    ``direction`` inherits, so those
+    keep the enclosing value and
+    state no value of their own).
+    The reader shares this re-check
+    before emitting a direction, so
+    a hand-built run or block can
+    only ever produce an allowlisted
+    one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["initial"]:
+        return "ltr"
+    if len(words) == 1:
+        return (words[0]
+                if words[0] in _DIRECTIONS
+                else "")
+    return ""
+
+
+def _direction_value(value: object) -> str:
+    """One stated ``direction``
+    declaration reduced for the
+    cascade: ``normalize_direction``
+    for a stated value (``initial``
+    stating ``ltr`` again, so a
+    passage stated back to it inside
+    a container stated ``rtl`` keeps
+    its own direction), the marker
+    ``inherit`` for a stated
+    ``inherit``/``unset`` — the
+    property inherits, so both keep
+    the enclosing value, and the
+    marker lets that stated choice
+    win the cascade (over a ``dir``
+    attribute hint and over a
+    competing declaration it beats)
+    while still stating no value of
+    its own — or "" for ``revert``,
+    a keyword beside another or
+    twice, quoted or functional
+    values (``var()``, ``calc()``,
+    ``url()``), vendor-prefixed
+    spellings, and every other
+    unread value, which state
+    nothing at all."""
+    reduced = normalize_direction(value)
+    if reduced:
+        return reduced
+    if isinstance(value, str) and (
+            value.strip().lower()
+            in ("inherit", "unset")):
+        return "inherit"
+    return ""
+
+
 def _list_style_shorthand_pair(value: str) -> tuple:
     """One ``list-style`` shorthand value reduced
     to the (type, position) pair it states, or
@@ -10817,7 +10884,6 @@ def _parse_css_rules(text: str, order: int) -> list:
                                _DECORATION_SKIP_INK_VALUES),
                               ("text-transform",
                                _TEXT_TRANSFORMS),
-                              ("direction", _DIRECTIONS),
                               ("writing-mode", _WRITING_MODES),
                               ("text-orientation",
                                _TEXT_ORIENTATION_VALUES),
@@ -10906,7 +10972,8 @@ def _parse_css_rules(text: str, order: int) -> list:
         # image-rendering, object-fit,
         # object-position, aspect-ratio,
         # image-orientation, and
-        # box-sizing longhands
+        # box-sizing, and direction
+        # longhands
         # likewise:
         # their values are not single
         # allowlisted words (``initial`` states
@@ -10976,7 +11043,9 @@ def _parse_css_rules(text: str, order: int) -> list:
                 ("image-orientation",
                  normalize_image_orientation),
                 ("box-sizing",
-                 normalize_box_sizing)):
+                 normalize_box_sizing),
+                ("direction",
+                 _direction_value)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
@@ -14231,6 +14300,15 @@ def _effective_visible(stated: str,
 # nested left-to-right passage states ``ltr`` the same way;
 # either way only one of these two words survives, so nothing
 # of the book's markup or CSS text itself reaches the page.
+# ``direction`` inherits, with ``ltr`` its initial value: a
+# stated ``initial`` states that ``ltr`` again (carried, so a
+# nested reset inside a container stated ``rtl`` works), a
+# stated ``inherit``/``unset`` keeps the enclosing value, and
+# ``revert``, a keyword beside another or twice, quoted or
+# functional values, and vendor-prefixed spellings state
+# nothing. The value only governs the directionality of
+# content the reader already renders; the bidirectional
+# algorithm itself is the browser's (documented limit).
 # ``dir="auto"`` is not read: it asks the browser to guess the
 # direction from the first strong character, a guess this
 # reader does not make — unstated direction stays unstated.
@@ -14251,7 +14329,12 @@ def _direction(style: str | None, dir_attr: str | None,
     browser cascade: the ``dir`` attribute is a presentational
     hint any CSS ``direction`` declaration beats (inline or
     stylesheet, ``!important`` as usual, the same cascade as
-    alignment); with no CSS stated, a ``dir`` of exactly
+    alignment) — ``initial`` stating ``ltr`` again, so a
+    passage stated back to it inside a container stated
+    ``rtl`` keeps its own direction, and a stated
+    ``inherit``/``unset`` keeping the enclosing direction
+    over the hint, as the property inherits; with no CSS
+    stated, a ``dir`` of exactly
     ``rtl``/``ltr`` (any case) holds. ``dir="auto"`` and any
     other value state nothing here, and neither does a
     ``<bdi>``/``<bdo>`` element: its ``dir`` means isolation
@@ -14260,8 +14343,16 @@ def _direction(style: str | None, dir_attr: str | None,
     not mean."""
     if tag in ("bdi", "bdo"):
         return ""
-    stated = _cascaded(style, "direction", _DIRECTIONS,
-                       rules, tag, class_attr, element_id)
+    stated = _cascaded_decoration(
+        style, "direction", _direction_value,
+        rules, tag, class_attr, element_id)
+    if stated == "inherit":
+        # A stated ``inherit``/``unset`` keeps the
+        # enclosing direction (the property
+        # inherits) and, as CSS, beats the ``dir``
+        # hint beside it, so it states no value of
+        # its own here.
+        return ""
     if stated:
         return stated
     attr = (dir_attr or "").strip().lower()
@@ -14389,8 +14480,8 @@ class EpubCell:
     align_last: str = ""
 
     def __post_init__(self) -> None:
-        if self.direction not in _DIRECTIONS:
-            self.direction = ""
+        self.direction = normalize_direction(
+            self.direction)
         self.language = normalize_language_tag(self.language) or ""
         if self.writing_mode not in _WRITING_MODES:
             self.writing_mode = ""
@@ -14500,8 +14591,8 @@ class EpubParagraph(str):
         # container), so the reader sets the whole block —
         # not only its inline runs — right-to-left or
         # left-to-right as stated. Never book markup.
-        paragraph.direction = (
-            direction if direction in _DIRECTIONS else "")
+        paragraph.direction = normalize_direction(
+            direction)
         # The normalized language tag the book states for
         # this block (its own, or inherited from a container
         # or the chapter), or "" when it states none usable,
