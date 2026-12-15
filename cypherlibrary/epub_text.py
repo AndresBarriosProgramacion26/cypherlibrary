@@ -5840,8 +5840,14 @@ _VERTICAL_SPACING_TAGS = _WIDTH_TAGS
 
 # The corner radius a block may carry, beside its border:
 # a stated CSS ``border-radius`` (the rounded corners a
-# book gives a boxed aside or callout) and its four corner
-# longhands, each corner reduced to one bounded canonical
+# book gives a boxed aside or callout), its four physical
+# corner longhands, and its four logical corner longhands
+# (``border-start-start-radius`` and kin — the same corner
+# named by the block/inline axes, resolved to the physical
+# corner the element's writing mode and direction give it,
+# cascading against the physical name and the shorthand as
+# one property, as in a browser), each corner reduced to
+# one bounded canonical
 # length or percentage per axis by
 # ``normalize_border_radius`` — never the book's CSS text,
 # and clamped so no book can round a block into a pill
@@ -10416,6 +10422,62 @@ _BORDER_RADIUS_CORNERS = (
     "border-bottom-left-radius",
 )
 
+# The logical corner longhands: the corner where a block
+# side meets an inline side, block named first. Which
+# physical corner each one is depends on the element's
+# writing mode and direction, so they are kept under
+# their own names until the element is known and only
+# then resolved (see ``_logical_radius_corners``).
+_BORDER_RADIUS_LOGICAL_CORNERS = (
+    "border-start-start-radius",
+    "border-start-end-radius",
+    "border-end-end-radius",
+    "border-end-start-radius",
+)
+
+
+def _logical_radius_corners(writing_mode: str = "",
+                            direction: str = "") -> tuple:
+    """The logical corner longhand naming each physical
+    corner, in ``_BORDER_RADIUS_CORNERS`` order
+    (top-left, top-right, bottom-right, bottom-left),
+    under the element's writing mode and direction, as
+    CSS maps them: in horizontal text the block axis
+    runs top to bottom and the inline axis left to
+    right (right to left under ``rtl``); in
+    ``vertical-rl`` the block axis runs right to left
+    and the inline axis top to bottom (bottom to top
+    under ``rtl``); in ``vertical-lr`` the block axis
+    runs left to right with the same inline axis. An
+    unstated mode or direction is the initial
+    horizontal, left-to-right one. The stated pair
+    itself is not turned: a logical longhand maps to
+    the physical longhand, value unchanged, its first
+    component the horizontal axis and its second the
+    vertical, as in a browser."""
+    rtl = direction == "rtl"
+    corners = []
+    for vertical, horizontal in (
+            ("top", "left"), ("top", "right"),
+            ("bottom", "right"), ("bottom", "left")):
+        if writing_mode == "vertical-rl":
+            block = "start" if horizontal == "right" \
+                else "end"
+            inline = "start" if (vertical == "bottom") \
+                == rtl else "end"
+        elif writing_mode == "vertical-lr":
+            block = "start" if horizontal == "left" \
+                else "end"
+            inline = "start" if (vertical == "bottom") \
+                == rtl else "end"
+        else:
+            block = "start" if vertical == "top" else "end"
+            inline = "start" if (horizontal == "right") \
+                == rtl else "end"
+        corners.append(
+            f"border-{block}-{inline}-radius")
+    return tuple(corners)
+
 
 def _radius_component(token: str) -> str | None:
     """One radius component reduced to its bounded
@@ -10532,16 +10594,21 @@ def normalize_border_radius(value: object) -> str:
 def _radius_declarations(declarations: str) -> list:
     """The corner-radius declarations one declaration
     block states, as [(longhand, value, important)]
-    with at most one entry per corner — the
-    ``border-radius`` shorthand expanded to the four
-    corner longhands it resets together, read in
-    declaration order, so a later shorthand overrides
-    an earlier longhand and a later longhand overrides
-    the shorthand's corner beside it, an ``!important``
-    declaration winning wherever it sits and an unread
-    value stating nothing. Each corner's value is its
-    bounded canonical ``<horizontal> <vertical>`` pair,
-    the reset marker ``0em 0em`` for a stated zero,
+    with at most one entry per stated name, in the
+    order their winning declarations were stated —
+    the ``border-radius`` shorthand expanded to the
+    four physical corner longhands it resets together,
+    the logical corner longhands kept under their own
+    names (which physical corner each names is the
+    element's writing mode and direction to say, at
+    the cascade), read in declaration order, so a
+    later shorthand overrides an earlier longhand and
+    a later longhand overrides the shorthand's corner
+    beside it, an ``!important`` declaration winning
+    wherever it sits and an unread value stating
+    nothing. Each corner's value is its bounded
+    canonical ``<horizontal> <vertical>`` pair, the
+    reset marker ``0em 0em`` for a stated zero,
     ``initial``, or ``unset``, or the marker ``inherit``
     for a stated ``inherit``. The same reading serves
     an inline style and a stylesheet rule's block, so
@@ -10549,18 +10616,21 @@ def _radius_declarations(declarations: str) -> list:
     browser's in both."""
     winners: dict = {}
 
-    def state(prop: str, value: str, important: bool) -> None:
+    def state(prop: str, value: str, important: bool,
+              position: int) -> None:
         held = winners.get(prop)
         if held is None or important or not held[1]:
-            winners[prop] = (value, important)
+            winners[prop] = (value, important, position)
 
-    for declaration in declarations[:8192].split(";"):
+    for position, declaration in enumerate(
+            declarations[:8192].split(";")):
         name, sep, value = declaration.partition(":")
         if not sep:
             continue
         name = name.strip().lower()
         if name != "border-radius" \
-                and name not in _BORDER_RADIUS_CORNERS:
+                and name not in _BORDER_RADIUS_CORNERS \
+                and name not in _BORDER_RADIUS_LOGICAL_CORNERS:
             continue
         value = value.strip().lower()
         important = value.endswith("!important")
@@ -10573,7 +10643,7 @@ def _radius_declarations(declarations: str) -> list:
                        if name == "border-radius"
                        else (name,))
             for prop in targets:
-                state(prop, marker, important)
+                state(prop, marker, important, position)
             continue
         if name == "border-radius":
             corners = _radius_corners(value)
@@ -10581,7 +10651,8 @@ def _radius_declarations(declarations: str) -> list:
                 continue
             for prop, pair in zip(
                     _BORDER_RADIUS_CORNERS, corners):
-                state(prop, f"{pair[0]} {pair[1]}", important)
+                state(prop, f"{pair[0]} {pair[1]}",
+                      important, position)
         else:
             tokens = value.split()
             if not 1 <= len(tokens) <= 2:
@@ -10591,9 +10662,11 @@ def _radius_declarations(declarations: str) -> list:
             if None in reduced:
                 continue
             state(name, f"{reduced[0]} {reduced[-1]}",
-                  important)
+                  important, position)
     return [(prop, value, important)
-            for prop, (value, important) in winners.items()]
+            for prop, (value, important, _position) in
+            sorted(winners.items(),
+                   key=lambda item: item[1][2])]
 
 
 # Every size property a declaration block may state,
@@ -14148,29 +14221,69 @@ def _border_radius(style: str | None,
                    rules: list | None = None,
                    tag: str = "",
                    class_attr: str | None = None,
-                   element_id: str | None = None) -> str:
+                   element_id: str | None = None,
+                   flow=None) -> str:
     """An element's own stated corner radius as one
     bounded canonical ``border-radius`` value or ""
     when it states none this reader honours, under the
     same cascade as the border, each corner cascading
     on its own — the shorthand already expanded to its
     longhands in declaration order, inline and
-    stylesheet alike. A stated zero/``initial``/
-    ``unset`` corner is square here — it has already
-    won its cascade over a competing declaration — and
-    a stated ``inherit`` is square the same way: the
-    enclosing container's radius reaches the block by
-    stamping, combined by the rounder corner."""
+    stylesheet alike, and each logical longhand
+    resolved to the physical corner the element's
+    writing mode and direction give it, cascading
+    against that corner's physical name as one
+    property: declaration order decides between the
+    two names in one block or rule, specificity and
+    source order between rules, ``!important`` over
+    either. ``flow`` is a callable returning the
+    element's (direction, writing mode), asked only
+    when a logical name is actually stated inline or
+    in the chapter's rules, so a book stating no
+    logical corner pays nothing for the resolution.
+    A stated zero/``initial``/``unset`` corner
+    is square here — it has already won its cascade
+    over a competing declaration — and a stated
+    ``inherit`` is square the same way: the enclosing
+    container's radius reaches the block by stamping,
+    combined by the rounder corner."""
     if not style and not rules:
         return ""
-    inline = {prop: (value, important) for prop, value,
-              important in _radius_declarations(style or "")}
+    inline = _radius_declarations(style or "")
+    if any(name in _BORDER_RADIUS_LOGICAL_CORNERS
+           for name, _value, _important in inline) or \
+            _sheet_has_any(
+                rules or [],
+                _BORDER_RADIUS_LOGICAL_CORNERS):
+        direction, writing_mode = flow() if flow \
+            else ("", "")
+        logical = _logical_radius_corners(
+            writing_mode, direction)
+    else:
+        logical = (None, None, None, None)
     corners = []
-    for prop in _BORDER_RADIUS_CORNERS:
-        inline_value, inline_important = inline.get(
-            prop, ("", False))
-        sheet, sheet_important = _sheet_value(
-            rules or [], prop, tag, class_attr, element_id)
+    for prop, alias in zip(_BORDER_RADIUS_CORNERS,
+                           logical):
+        inline_value, inline_important = "", False
+        inline_rank = None
+        for position, (name, value, important) in \
+                enumerate(inline):
+            if name not in (prop, alias):
+                continue
+            rank = (important, position)
+            if inline_rank is None or rank > inline_rank:
+                inline_rank = rank
+                inline_value, inline_important = (
+                    value, important)
+        sheet, sheet_important, sheet_key = "", False, None
+        for name in (prop, alias) if alias else (prop,):
+            value, important, key = _sheet_value_keyed(
+                rules or [], name, tag, class_attr,
+                element_id)
+            if value and (sheet_key is None
+                          or key > sheet_key):
+                sheet, sheet_important, sheet_key = (
+                    value, important, key)
         if inline_value and inline_important:
             value = inline_value
         elif sheet and sheet_important:
@@ -14551,9 +14664,12 @@ class _CssAlignRule:
     ``text-orientation``,
     ``text-combine-upright``, ``line-height``,
     ``background-color``, ``border``,
-    the four ``border-*-radius`` corner longhands
-    (the ``border-radius`` shorthand expanded to
-    the corners it resets together), ``float``,
+    the four physical and four logical
+    ``border-*-radius`` corner longhands (the
+    ``border-radius`` shorthand expanded to the
+    corners it resets together, the logical names
+    kept as stated until an element's writing mode
+    and direction resolve them), ``float``,
     ``clear``, ``break-before``, ``break-after``,
     ``break-inside`` (the legacy ``page-break-*`` aliases
     read as the same properties), ``orphans``, ``widows``,
@@ -14978,7 +15094,9 @@ def _parse_css_rules(text: str, order: int) -> list:
         # Corner radius likewise: the rule keeps only
         # each corner's bounded canonical pair or reset
         # marker, the shorthand already expanded to the
-        # four longhands in declaration order.
+        # four physical longhands and the logical
+        # longhands kept under their own names, all in
+        # declaration order.
         stated.extend(_radius_declarations(declarations))
         position = closing + 1
         if not stated:
@@ -15331,6 +15449,22 @@ def _sheet_value_keyed(rules: list, prop: str, tag: str,
         _css_index_cache = index
     return index.value_keyed(prop, tag, class_attr,
                              element_id)
+
+
+def _sheet_has_any(rules: list, props: tuple) -> bool:
+    """Whether the chapter's stylesheets state any of
+    ``props`` at all, for any element — so a resolution
+    only a stated logical name needs (which physical
+    corner it names) is paid only by books stating
+    one."""
+    global _css_index_cache
+    if not rules:
+        return False
+    index = _css_index_cache
+    if index is None or not index.matches(rules):
+        index = _CssRuleIndex(rules)
+        _css_index_cache = index
+    return any(prop in index._props for prop in props)
 
 
 def _cascaded_size(style: str | None, props: tuple,
@@ -22006,12 +22140,23 @@ def _blocks_from_xml(root: ElementTree.Element,
         # A stated corner radius applies the same way
         # (see _BORDER_RADIUS_TAGS), stamped on each
         # text block the element produced, as its border
-        # is shown around each.
+        # is shown around each. The element's own stated
+        # direction, else the inherited one the emphasis
+        # carries, and its writing mode above say which
+        # physical corner a logical longhand names.
         if tag in _BORDER_RADIUS_TAGS \
                 and not _element_hidden(element, rules):
             _stamp_border_radius(blocks, _border_radius(
                 element.get("style"), rules, tag,
-                element.get("class"), element.get("id")))
+                element.get("class"), element.get("id"),
+                flow=lambda: (
+                    _direction(
+                        element.get("style"),
+                        element.get("dir"), rules, tag,
+                        element.get("class"),
+                        element.get("id"))
+                    or _stated_direction(emphasis),
+                    size_writing_mode)))
         if after:
             page_break_holder[0] = True
         return blocks
@@ -24155,12 +24300,27 @@ class _TextHTMLParser(HTMLParser):
         # One element's own stated corner radius, or ""
         # for an element whose stated value is not read
         # (inline, a table part, a scene break, the
-        # html/body page frame).
+        # html/body page frame). The element's own
+        # stated direction and writing mode, else the
+        # enclosing ones in force where it opens, say
+        # which physical corner a logical longhand
+        # names, as in the XML path.
         if tag not in _BORDER_RADIUS_TAGS:
             return ""
         return _border_radius(
             values.get("style"), self._css_rules, tag,
-            values.get("class"), values.get("id"))
+            values.get("class"), values.get("id"),
+            flow=lambda: (
+                _direction(
+                    values.get("style"), values.get("dir"),
+                    self._css_rules, tag,
+                    values.get("class"), values.get("id"))
+                or self._effective_direction(),
+                _writing_mode(
+                    values.get("style"), self._css_rules,
+                    tag, values.get("class"),
+                    values.get("id"))
+                or self._effective_writing_mode()))
 
     def _effective_border_radius(self) -> str:
         # A corner radius does not inherit, but every

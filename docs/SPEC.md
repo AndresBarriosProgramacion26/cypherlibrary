@@ -3070,9 +3070,19 @@ inside a bordered container does not remove the
 container's rule; the html/body page frame, images,
 ``var()``, an unrecognized token, and a border stated on
 an inline element, a table, or a table cell state
-nothing), a stated corner radius (``border-radius`` and
-its four corner longhands, read inline and from
-stylesheets under the same cascade as the border, each
+nothing), a stated corner radius (``border-radius``,
+its four physical corner longhands, and its four
+logical corner longhands (``border-start-start-radius``
+and kin, kept under their own names in a stylesheet
+rule and resolved at the element to the physical corner
+its writing mode and direction give it — start-start
+the top-left in horizontal left-to-right text, the
+top-right right-to-left or in ``vertical-rl``, the
+top-left again in ``vertical-lr``, the stated pair
+itself never turned — cascading against that corner's
+physical name and the shorthand as one property), read
+inline and from stylesheets under the same cascade as
+the border, each
 corner reduced to one bounded canonical length or
 percentage per axis — clamped to 0–3em or 0–50%, other
 units converted as the sibling lengths are — the

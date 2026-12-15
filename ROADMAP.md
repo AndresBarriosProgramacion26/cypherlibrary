@@ -50,7 +50,7 @@ height/max-height/min-height/
 inline-size/max-inline-size/min-inline-size/
 block-size/max-block-size/min-block-size/
 margin-top/margin-bottom/padding-top/padding-bottom/
-border-radius and its corner longhands/
+border-radius and its physical/logical corner longhands/
 columns/font-stretch/hyphens/
 overflow-wrap/word-break/
 text-decoration-style/text-decoration-thickness/
@@ -2398,8 +2398,18 @@ that a work they care about has enough copies. Those are the product.
   not remove the container's rule; the html/body page
   frame, images, ``var()``, an unrecognized token,
   and a border on an inline element, a table, or a cell
-  are not read. A stated ``border-radius`` and its four
-  corner longhands ride beside the border: each corner
+  are not read. A stated ``border-radius``, its four
+  physical corner longhands, and its four logical
+  corner longhands (``border-start-start-radius`` and
+  kin, resolved to the physical corner the element's
+  writing mode and direction give it — top-left in
+  horizontal left-to-right text, top-right
+  right-to-left or in ``vertical-rl`` — and cascading
+  against that corner's physical name and the
+  shorthand as one property, declaration order within
+  a block or rule and specificity/source order between
+  rules deciding between the two names) ride beside
+  the border: each corner
   clamped to 0–3em or 0–50% per axis, the shorthand's
   one-to-four values and the slash form's elliptical
   corners expanded as CSS states them, corners

@@ -2395,8 +2395,11 @@ says plainly which is which.
   are not read and nothing is fetched for them), and
   ``border-radius`` declarations reduced to one bounded
   canonical radius (each corner clamped to 0–3em or
-  0–50% per axis, the shorthand and corner longhands
-  expanded in declaration order; the reader
+  0–50% per axis, the shorthand and the physical and
+  logical corner longhands expanded in declaration
+  order, a logical name resolving only to which
+  physical corner its bounded pair rounds under the
+  element's writing mode and direction; the reader
   re-validates the value with the shared normalizer
   before emitting it, so a book cannot round a block
   into a pill that swallows its words or smuggle a
