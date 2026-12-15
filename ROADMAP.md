@@ -2553,7 +2553,14 @@ that a work they care about has enough copies. Those are the product.
   125 did) -- now carry the same shown-of-total note, counted
   in distinct works where records dedupe and in resolvable
   entries where reading entries without a record are skipped;
-  ordering, caps, and what is shown unchanged. Per-sync fetch-byte
+  ordering, caps, and what is shown unchanged. CLI search
+  truncation notes done (2026-12-15,
+  `tests/test_cli_search_truncation.py`): `search --limit` and
+  `search --full-text --limit` likewise state shown-of-total
+  when more matched than the limit shows (records for the
+  catalog listing, which lists one block per record; matches
+  found for full-text, so the count stays honest when the scan
+  itself hit its cap), and stay quiet at or above the total. Per-sync fetch-byte
   budget done (2026-12-14): item budgets bounded catalog growth
   but not download size, so newly fetched verified chunk bytes
   are capped per sync too (default 2 GiB, CLI

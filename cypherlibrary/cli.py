@@ -1725,6 +1725,16 @@ def main(argv: list[str] | None = None) -> int:
                   f"{hit.occurrences} matching word(s)")
             print(f"  {record.work_id}")
             print(f"  {hit.snippet}")
+        if report.total_hits > len(report.hits):
+            # The scan counted every match it found before --limit
+            # cut the list; presenting the first page as the whole
+            # answer would hide works the shelf actually holds.
+            # "Found" stays honest when the scan itself hit its cap:
+            # total_hits then counts matches in the works searched,
+            # and the line below says not every work was searched.
+            print(f"Showing the first {len(report.hits)} of "
+                  f"{report.total_hits} match(es) found inside held "
+                  "works; raise --limit to see more.")
         print(f"Searched {report.scanned} held work(s)"
               f"{f', skipped {report.skipped}' if report.skipped else ''}"
               f"{'; scan stopped at its cap, not every held work was '
@@ -1732,8 +1742,19 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "search":
-        results = node.search(args.query, limit=args.limit,
-                              filters=filters)
+        # The search already scores every record before its limit
+        # cuts the list, so asking for all matches costs no extra
+        # scan and lets the closing line count matching records
+        # honestly instead of presenting the first --limit as the
+        # whole answer. What is shown is unchanged: the first
+        # --limit matching records, one block per record (several
+        # records can describe the same work, so the denominator
+        # counts records, which is what this listing lists).
+        matches = node.search(
+            args.query,
+            limit=max(len(node.records), args.limit),
+            filters=filters)
+        results = matches[:args.limit]
         if not results:
             print("No matches in the local catalog.")
             return 0
@@ -1746,6 +1767,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {record.work_id}")
             print(f"  catalogued by {record.curator_pseudonym} "
                   f"({record.curator})")
+        if len(matches) > len(results):
+            print(f"Showing {len(results)} of {len(matches)} matching "
+                  "record(s) in the local catalog; raise --limit to "
+                  "see more.")
         return 0
 
     if args.command == "get":

@@ -1321,3 +1321,23 @@ independent review itself; v1.0 is complete software).
   the cap still offer no paging -- search is the way to the
   rest -- and the CLI search prints only its `--limit` (chosen
   by the operator, but still without a total).
+
+- **CLI search truncated silently at `--limit` (CLI search
+  truncation notes, 2026-12-15).** The reader listings learned
+  shown-of-total counts (above), but `search --limit 2` over five
+  matching records printed two blocks and stopped, and
+  `search --full-text --limit 2` printed two hits plus only the
+  scanned count -- an operator could conclude a work was absent
+  from the shelf when it was merely past the cut. Fix: both modes
+  state shown-of-total when more matched than the limit shows
+  and stay quiet at or above the total. The catalog denominator
+  counts records, because the CLI lists one block per record
+  (several can describe the same work); asking for all matches
+  costs no extra scan, since the search already scores every
+  record before the limit cut. The full-text denominator counts
+  matches found (`FullTextReport.total_hits`, already counted
+  before the cut), wording that stays honest when the scan
+  itself hit its cap and not every held work was searched
+  (`tests/test_cli_search_truncation.py`). Remaining: listings
+  past the cap still offer no paging -- raising `--limit` (or
+  narrowing the search) is the way to the rest.
