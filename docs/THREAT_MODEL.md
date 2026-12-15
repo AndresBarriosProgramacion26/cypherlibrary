@@ -2683,7 +2683,29 @@ says plainly which is which.
   only shows where the block is itself a
   scroll container, so ``none`` can hide a
   bar there but never the words, and
-  printing resets it), the snapping
+  printing resets it); the scrollbar
+  colours a scroll container asks for are
+  read beside the width as
+  ``scrollbar-color`` declarations reduced
+  to two canonical colours (thumb then
+  track: allowlisted named, ``transparent``,
+  ``currentcolor``, or lowercase
+  ``#rrggbb``; no functional/system colour,
+  alpha hex, ``url()``, ``var()``, or
+  ``calc()``; the reader re-validates the
+  pair with the shared normalizer before
+  emitting it, so a book cannot make the
+  reader fetch a colour definition or
+  smuggle a declaration through a
+  scrollbar-color token; a container's
+  pair stamps each block inside it with
+  the nearest stated pair winning whole,
+  and one or three colours and any other
+  value state nothing and fetch nothing;
+  the colours only show where the block
+  is itself a scroll container and can
+  never hide the words, and printing
+  resets them), the snapping
   only shows where the block is a scroll
   container, and printing resets it), and
   ``display`` declarations reduced to hidden or shown (only

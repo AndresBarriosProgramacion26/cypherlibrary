@@ -3676,7 +3676,42 @@ the bar only there, never the words; the
 reader re-validates the canonical keyword
 before emitting it, and the print
 stylesheet's reset still wins over the
-emitted declaration), and
+emitted declaration), a stated scrollbar
+colour (``scrollbar-color``, read inline
+and from stylesheets under the same
+cascade as the scrollbar width, reduced
+to two canonical colours — thumb then
+track, each an allowlisted named colour,
+``transparent``, ``currentcolor``, or
+lowercase ``#rrggbb`` — a stated ``auto``
+alone riding as the reset it is); in a
+browser the property inherits, but this
+reader carries it at block level as it
+carries the width, so a container's pair
+is stamped on each text block inside it,
+the nearest stated pair winning whole, a
+stated ``auto`` or ``initial`` resetting
+it away while winning its cascade, and
+``inherit`` — or ``unset``, which states
+the same for an inherited property —
+taking the enclosing container's stamped
+pair, neither undoing a coloured
+container, and colours stated on an
+inline element or an image alone not
+read; one or three colours, functional
+or system colours, alpha hex forms,
+``revert``, any other value, and colours
+stated on the html/body page frame, an
+inline element, an image, a table, or a
+table cell state nothing either; the
+colours only show where the block is
+itself a scroll container, so colours
+on a plain block change nothing visible
+and never hide the words; the reader
+re-validates the canonical pair before
+emitting it, and the print stylesheet's
+reset still wins over the emitted
+declaration), and
 hidden content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides

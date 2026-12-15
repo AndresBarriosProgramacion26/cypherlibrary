@@ -2850,6 +2850,27 @@ that a work they care about has enough copies. Those are the product.
   nothing visible and ``none`` hides the bar
   only there, never the words, and printing
   resets it.
+  A stated ``scrollbar-color`` rides beside
+  the width: two canonical colours (thumb
+  then track — allowlisted named,
+  ``transparent``, ``currentcolor``, or
+  lowercase ``#rrggbb``) read inline and
+  from stylesheets under the same cascade,
+  a container's pair stamped on each block
+  inside it with the nearest stated pair
+  winning whole, a stated ``auto`` (the
+  initial value) or ``initial`` resetting
+  it away, and ``inherit``/``unset`` taking
+  the container's pair; one or three
+  colours, functional/system colours, alpha
+  hex, ``revert``, any other value, and
+  colours on the page frame, an inline
+  element, an image, a table, or a cell
+  state nothing either; the colours only
+  show where the block is itself a scroll
+  container, so colours on a plain block
+  change nothing visible and never hide the
+  words, and printing resets them.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute
