@@ -2540,7 +2540,11 @@ that a work they care about has enough copies. Those are the product.
   went from ~22.3 s to ~0.001 s), and the curator collections,
   forked-series/leaders, and history-link listings cap at 100
   with an honest shown-of-total count where they previously
-  rendered megabytes. Per-sync fetch-byte
+  rendered megabytes. Work-page hardening done (2026-12-15,
+  `tests/test_work_page_hardening.py`): the work page's record
+  blocks and other-editions listing cap at 100 with the same
+  honest count (5,000 records + 5,000 editions previously made
+  a 5.9 MB page). Per-sync fetch-byte
   budget done (2026-12-14): item budgets bounded catalog growth
   but not download size, so newly fetched verified chunk bytes
   are capped per sync too (default 2 GiB, CLI

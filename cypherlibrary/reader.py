@@ -3718,7 +3718,15 @@ class Reader:
                 "pins it (<code>sync</code> / <code>sync-known</code>); opening "
                 "this page never dials anyone.</p>"
             )
-        for record in records:
+        # Capped like every other listing: anyone can sign a record
+        # for the same work, and rendering each full metadata block
+        # made this page megabytes on every reload. Title/readable
+        # above still consider every record.
+        if len(records) > MAX_RESULTS:
+            parts.append(
+                f"<p class=\"meta\">Showing the first {MAX_RESULTS} of "
+                f"{len(records)} catalog records for this work.</p>")
+        for record in records[:MAX_RESULTS]:
             rows = [
                 ("Author", record.author), ("Year", record.year),
                 ("Language", record.language), ("Edition", record.edition),
@@ -3737,10 +3745,14 @@ class Reader:
                 f"{_esc(record.curator_pseudonym)}</a></div></div>"
             )
         parts.append("<h2>Your reading</h2>" + self._progress_form(work_id))
-        editions = self.node.editions_of(work_id)
+        editions = _dedupe_by_work(self.node.editions_of(work_id))
         if editions:
-            parts.append("<h2>Other editions</h2>" + "".join(
-                _record_line(self.node, r) for r in _dedupe_by_work(editions)
+            note = (
+                f"<p class=\"meta\">Showing the first {MAX_RESULTS} of "
+                f"{len(editions)} other editions.</p>"
+                if len(editions) > MAX_RESULTS else "")
+            parts.append("<h2>Other editions</h2>" + note + "".join(
+                _record_line(self.node, r) for r in editions[:MAX_RESULTS]
             ))
         parts.append(f"<p class=\"meta\">Work ID: <code>{_esc(work_id)}</code></p>")
         return self._render(title, "".join(parts))

@@ -1276,7 +1276,21 @@ independent review itself; v1.0 is complete software).
   ~0.001 s, and the two hostile pages ~61 KB and ~82 KB
   (`tests/test_curator_collections_hardening.py`). Remaining:
   whole-shelf listings (collections page, `collection list`)
-  remain linear in collections held by design, the work page
-  still lists every record and edition of one work, and
-  mutating a stored collection's `curator` in place is not
-  tracked, as with the other indexes.
+  remain linear in collections held by design, and mutating a
+  stored collection's `curator` in place is not tracked, as
+  with the other indexes. (The work page's own unbounded
+  listings were capped the same day; see below.)
+
+- **Work page rendered every record and edition of one work
+  (work-page hardening, 2026-12-15).** Anyone can sign a catalog
+  record for the same work and link editions to it, and the work
+  page rendered each record's full metadata block plus every
+  edition, without the cap every other listing has. Reproduced:
+  5,000 records and 5,000 editions made a 5.9 MB page, paid again
+  on every reload. Fix: both listings cap at the usual 100 with
+  an honest shown-of-total count (editions counted as distinct
+  edition works); the title and readable-format decision still
+  consider every record (`tests/test_work_page_hardening.py`).
+  Remaining: records/editions past the cap are not reachable
+  from this page (search and curator pages still find them), and
+  whole-shelf listings remain linear by design.
