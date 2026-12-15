@@ -2497,7 +2497,29 @@ that a work they care about has enough copies. Those are the product.
   or viewport-unit argument, a fourth function,
   and a filter on the page frame, an inline
   element, an image, a table, or a cell state
-  nothing, and printing stays unfiltered.
+  nothing, and printing stays unfiltered. A stated
+  ``transform`` rides beside them: one to three flat
+  functions read inline and from stylesheets under
+  the same cascade, each reduced to a bounded
+  canonical form (``rotate`` clamped to ±45deg,
+  ``scale`` to 0.5–2 with a stated equal pair
+  re-emitted as the one factor it means,
+  ``translate`` to ±2em in em-converted lengths;
+  ``matrix()``, ``skew()``, ``perspective()``, the
+  three-dimensional functions, ``url()``, ``var()``,
+  ``calc()``, and any other function invalidating
+  the declaration), a container's transform stamped
+  on each block inside it with the nearest stated
+  transform winning whole — the transform riding at
+  block level as the filter does — a stated
+  ``none``/``initial``/``unset`` resetting it away
+  and ``inherit`` taking the container's; a
+  non-degree angle, a percentage scale or length, a
+  unitless nonzero length, a functional or
+  viewport-unit argument, a fourth function, and a
+  transform on the page frame, an inline element,
+  an image, a table, or a cell state nothing, and
+  printing stays untilted.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

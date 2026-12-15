@@ -6063,6 +6063,57 @@ _TEXT_SHADOW_TAGS = _BOX_SHADOW_TAGS
 # nothing.
 _FILTER_TAGS = _BOX_SHADOW_TAGS
 
+# The transform a block may carry, beside its filter:
+# a stated CSS ``transform`` (the tilt a book sets a
+# callout or note box at, the slight scale of a
+# display passage, the nudge that sets an aside off
+# the column's line), reduced by
+# ``normalize_transform`` to one to three bounded
+# canonical functions — never the book's CSS text,
+# and clamped so no book can swing or throw the
+# reader's whole column. Only the flat functions are
+# read: ``rotate`` with a degree angle clamped to
+# ±45deg, ``scale`` with one number or a comma pair
+# clamped to 0.5-2 (a stated pair of equal factors
+# re-emitted as the one it means), and ``translate``
+# with one length or a comma pair in em-converted
+# lengths clamped to ±2em, each re-emitted in its
+# canonical form. The rest of the transform family
+# is not read: ``matrix()``, ``skew()``,
+# ``perspective()``, the three-dimensional
+# ``rotateX()``/``rotateY()``/``translateZ()`` and
+# their kin, ``url()``, ``var()``, ``calc()``, and
+# any other function invalidate the whole
+# declaration, as one invalid component does in CSS.
+# In a browser ``transform`` does not inherit and
+# applies to inline elements and images too; this
+# reader carries it at block level all the same, as
+# it carries the filter — a container's transform is
+# stamped on each text block inside it, the nearest
+# stated transform winning whole, a block's own over
+# its container's, and a transform stated on an
+# inline element or an image alone is not read. That
+# keeps one transform per block instead of splitting
+# every run, at the honest cost that a transform
+# stated for one highlighted phrase inside a
+# paragraph, or a reset meant to straighten one
+# block inside a tilted container, does not ride. A
+# stated ``none``, ``initial``, or ``unset`` resets
+# the transform away, winning its cascade but
+# stating no transform of its own, and ``inherit``
+# takes the enclosing container's transform where
+# that is stamped the same way; neither undoes a
+# transformed container around the block, as with
+# the filter. A non-degree angle, a percentage or
+# unitless nonzero length, a functional or
+# viewport-unit argument, a fourth function, and a
+# transform on the html/body page frame, an inline
+# element, an image, a scene break, a table, or a
+# cell state nothing. A flip stated as a negative
+# scale is clamped into the scale bound like any
+# other factor, so the mirror itself is not read.
+_TRANSFORM_TAGS = _BOX_SHADOW_TAGS
+
 # The only page breaks a block may carry: a stated CSS
 # ``break-before``/``break-after`` (or the legacy
 # ``page-break-before``/``page-break-after`` aliases) of
@@ -11296,6 +11347,185 @@ def _filter_value(value: str) -> str:
     return " ".join(text for text, _identity in functions)
 
 
+# The bounds a stated transform is clamped to, so no
+# book can swing or throw the reader's column: a
+# rotation never tilts past 45 degrees either way, a
+# scale never shrinks below half or grows past
+# double, and a translation never nudges the block
+# more than 2em either way. The three-dimensional
+# and matrix functions are not read at all, and one
+# invalid component invalidates the whole
+# declaration, as in CSS.
+_TRANSFORM_ROTATE_DEG = 45.0
+_TRANSFORM_SCALE_BOUNDS = (0.5, 2.0)
+_TRANSFORM_TRANSLATE_EM = (-2.0, 2.0)
+_TRANSFORM_FUNCTION = re.compile(r"([a-z-]+)\(([^()]*)\)")
+_TRANSFORM_NUMBER = re.compile(
+    r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$")
+_TRANSFORM_ANGLE = re.compile(
+    r"^([+-]?(?:\d+(?:\.\d*)?|\.\d+))deg$")
+
+
+def _transform_number(amount: float) -> str:
+    """One bounded transform amount in its canonical
+    form: at most four decimal places, no trailing
+    zeros, and a stated zero plain ``0`` however
+    written."""
+    rounded = round(amount, 4)
+    if rounded == 0:
+        rounded = 0.0
+    return f"{rounded:.4f}".rstrip("0").rstrip(".")
+
+
+def _one_transform_function(name: str,
+                            argument: str) -> tuple | None:
+    """One function of a ``transform`` value reduced
+    to its bounded canonical form and whether it is
+    the identity, or None when it states nothing
+    this reader honours: ``matrix()``, ``skew()``,
+    ``perspective()``, the three-dimensional
+    functions, ``url()``, ``var()``, ``calc()``, and
+    every other unread function, a non-degree angle,
+    a percentage or unitless nonzero length, and a
+    functional or viewport-unit argument are all
+    such components, and one invalid component
+    invalidates the whole declaration, as in CSS."""
+    if name == "rotate":
+        match = _TRANSFORM_ANGLE.match(argument)
+        if match is None:
+            return None
+        degrees = min(max(float(match.group(1)),
+                          -_TRANSFORM_ROTATE_DEG),
+                      _TRANSFORM_ROTATE_DEG)
+        rounded = round(degrees, 2)
+        if rounded == 0:
+            rounded = 0.0
+        text = f"{rounded:.2f}".rstrip("0").rstrip(".")
+        return (f"rotate({text}deg)", rounded == 0)
+    if name == "scale":
+        parts = [part.strip()
+                 for part in argument.split(",")]
+        if not 1 <= len(parts) <= 2 or any(
+                _TRANSFORM_NUMBER.match(part) is None
+                for part in parts):
+            return None
+        factors = [
+            min(max(float(part),
+                    _TRANSFORM_SCALE_BOUNDS[0]),
+                _TRANSFORM_SCALE_BOUNDS[1])
+            for part in parts]
+        if len(factors) == 2 and round(
+                factors[0], 4) == round(factors[1], 4):
+            factors = factors[:1]
+        text = ", ".join(
+            _transform_number(factor)
+            for factor in factors)
+        return (f"scale({text})", all(
+            round(factor, 4) == 1.0
+            for factor in factors))
+    if name == "translate":
+        parts = [part.strip()
+                 for part in argument.split(",")]
+        if not 1 <= len(parts) <= 2:
+            return None
+        lengths = []
+        for part in parts:
+            # The lengths reckon as the sibling
+            # lengths do, in em, a stated zero plain
+            # ``0em`` however written.
+            reduced = _shadow_length(
+                part, _TRANSFORM_TRANSLATE_EM)
+            if reduced is None:
+                return None
+            lengths.append(reduced)
+        return (f"translate({', '.join(lengths)})",
+                all(length == "0em"
+                    for length in lengths))
+    return None
+
+
+def _transform_functions(value: str) -> list | None:
+    """The one to three functions a ``transform``
+    value states, each bounded canonical with its
+    identity flag, or None when the value states
+    nothing this reader honours. A fourth function
+    refuses the whole declaration, as one invalid
+    component does, and anything between the
+    functions but whitespace refuses it too."""
+    functions = []
+    position = 0
+    while position < len(value):
+        if value[position].isspace():
+            position += 1
+            continue
+        match = _TRANSFORM_FUNCTION.match(value, position)
+        if match is None:
+            return None
+        reduced = _one_transform_function(
+            match.group(1), match.group(2).strip())
+        if reduced is None:
+            return None
+        functions.append(reduced)
+        position = match.end()
+    if not 1 <= len(functions) <= 3:
+        return None
+    return functions
+
+
+def normalize_transform(value: object) -> str:
+    """One stated ``transform`` value reduced to its
+    bounded canonical form — one to three functions,
+    each clamped to its bound and re-emitted
+    canonically (the rotation in degrees, the scale
+    as plain factors, the translation in em) — or
+    "" when it states nothing this reader honours
+    (``none``, ``initial``, ``unset``, and
+    ``inherit`` included: the initial transform is
+    none, and an inherited one is the enclosing
+    container's, stamped there; an all-identity
+    transform shows the block unchanged and rides
+    as none too). The reader shares this re-check
+    before emitting a value, so a hand-built block
+    can only ever produce a bounded canonical one,
+    however hostile the value it carries."""
+    if not isinstance(value, str):
+        return ""
+    value = value.strip().lower()
+    if len(value) > 256 or value in (
+            "none", "initial", "unset", "inherit"):
+        return ""
+    functions = _transform_functions(value)
+    if functions is None or all(
+            identity for _text, identity in functions):
+        return ""
+    return " ".join(text for text, _identity in functions)
+
+
+def _transform_value(value: str) -> str:
+    """One ``transform`` declaration's value reduced
+    for the cascade: the bounded canonical
+    transform, or the reset marker ``none`` for a
+    stated ``none``, ``initial``, ``unset``, or
+    all-identity transform (each winning its cascade
+    while stating no transform), or the marker
+    ``inherit``, or "" when the value states nothing
+    this reader honours and so takes no part in the
+    cascade at all."""
+    value = value.strip().lower()
+    if value in ("none", "initial", "unset"):
+        return "none"
+    if value == "inherit":
+        return "inherit"
+    if len(value) > 256:
+        return ""
+    functions = _transform_functions(value)
+    if functions is None:
+        return ""
+    if all(identity for _text, identity in functions):
+        return "none"
+    return " ".join(text for text, _identity in functions)
+
+
 # The bounds a stated outline is clamped to, so no
 # book can break the reader's layout: a ring never
 # thicker than 0.5em, and never set more than 1em
@@ -15432,6 +15662,72 @@ def _stamp_filter(blocks: list, stated: str) -> None:
                 block.ordered_blocks, stated)
 
 
+def _transform(style: str | None,
+               rules: list | None = None,
+               tag: str = "",
+               class_attr: str | None = None,
+               element_id: str | None = None) -> str:
+    """An element's own stated transform as one
+    bounded canonical ``transform`` value or "" when
+    it states none this reader honours, under the
+    same cascade as the filter: a normal inline
+    style beats normal rules, a stylesheet
+    ``!important`` beats a normal inline style, an
+    inline ``!important`` beats everything, and
+    within one declaration block the last valid
+    statement wins unless an ``!important`` one
+    stands. A stated ``none``/``initial``/``unset``
+    is no transform here — it has already won its
+    cascade over a competing declaration — and a
+    stated ``inherit`` is no transform the same way:
+    the enclosing container's transform reaches the
+    block by stamping, where the block states none
+    of its own."""
+    inline, inline_important = _decoration_declaration(
+        style or "", "transform", _transform_value)
+    sheet, sheet_important = _sheet_value(
+        rules or [], "transform", tag, class_attr,
+        element_id)
+    if inline and inline_important:
+        value = inline
+    elif sheet and sheet_important:
+        value = sheet
+    else:
+        value = inline or sheet
+    if value in ("", "none", "inherit"):
+        return ""
+    return normalize_transform(value)
+
+
+def _stamp_transform(blocks: list, stated: str) -> None:
+    """Stamp a container's (or the element's own)
+    transform on each text block it holds that
+    states none of its own — the reader carries the
+    transform at block level, so a container's
+    transform rides the blocks inside it, as its
+    filter does, and the nearest stated transform
+    wins whole where containers nest. Scene breaks
+    and table rows carry none, and a section's or
+    figure's inner blocks are stamped through the
+    group, whose own element the reader rebuilds
+    bare."""
+    if not stated:
+        return
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            if block.kind in ("hr", "tr"):
+                continue
+            if not block.transform:
+                block.transform = stated
+        elif isinstance(block, EpubDetails):
+            _stamp_transform(
+                [*block.summary_blocks, *block.blocks],
+                stated)
+        elif isinstance(block, EpubFigure):
+            _stamp_transform(
+                block.ordered_blocks, stated)
+
+
 def _outline(style: str | None,
              rules: list | None = None,
              tag: str = "",
@@ -15818,7 +16114,7 @@ class _CssAlignRule:
     corners it resets together, the logical names
     kept as stated until an element's writing mode
     and direction resolve them), ``box-shadow``,
-    ``text-shadow``, ``filter``,
+    ``text-shadow``, ``filter``, ``transform``,
     the ``outline-width``/
     ``outline-style``/``outline-color``/
     ``outline-offset`` longhands (the ``outline``
@@ -16272,6 +16568,12 @@ def _parse_css_rules(text: str, order: int) -> list:
             declarations, "filter", _filter_value)
         if value:
             stated.append(("filter", value, important))
+        # Transform likewise: the rule keeps only the
+        # bounded canonical transform or reset marker.
+        value, important = _decoration_declaration(
+            declarations, "transform", _transform_value)
+        if value:
+            stated.append(("transform", value, important))
         # Outline likewise: the rule keeps only each
         # component's bounded canonical value or reset
         # marker, the shorthand already expanded to
@@ -20011,6 +20313,7 @@ class EpubParagraph(str):
     box_shadow: str
     text_shadow: str
     filter: str
+    transform: str
     outline: str
     outline_offset: str
     list_kind: str
@@ -20049,6 +20352,7 @@ class EpubParagraph(str):
                 box_shadow: str = "",
                 text_shadow: str = "",
                 filter: str = "",
+                transform: str = "",
                 outline: str = "",
                 outline_offset: str = ""):
         paragraph = super().__new__(cls, text)
@@ -20293,6 +20597,17 @@ class EpubParagraph(str):
         # words; it carries no words, so search and
         # the text cap never see it.
         paragraph.filter = normalize_filter(filter)
+        # Likewise the transform the book states for
+        # this block (``transform``, its own or the
+        # nearest container's stamped on it), bounded
+        # canonical only, so a tilted callout or a
+        # scaled display passage keeps the set-apart
+        # stance it was given instead of flattening
+        # to the reader's plain column; it carries no
+        # words, so search and the text cap never see
+        # it.
+        paragraph.transform = normalize_transform(
+            transform)
         # Likewise the outline the book states for
         # this block (``outline`` and its longhands,
         # its own or the nearest container's stamped
@@ -23420,6 +23735,16 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"),
                 element.get("id")))
+        # A stated transform applies the same way
+        # (see _TRANSFORM_TAGS), stamped on each text
+        # block the element produced that states
+        # none of its own.
+        if tag in _TRANSFORM_TAGS \
+                and not _element_hidden(element, rules):
+            _stamp_transform(blocks, _transform(
+                element.get("style"), rules, tag,
+                element.get("class"),
+                element.get("id")))
         # A stated outline applies the same way
         # (see _OUTLINE_TAGS), stamped with its offset
         # on each text block the element produced that
@@ -24939,7 +25264,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -24956,7 +25281,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -24982,7 +25307,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -25185,7 +25510,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -25215,7 +25540,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -25242,7 +25567,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -25736,6 +26061,46 @@ class _TextHTMLParser(HTMLParser):
                     and depth + 1 >= best_depth:
                 best_depth = depth + 1
                 stated = entry[25]
+        return stated
+
+    def _stated_transform(self, tag: str,
+                          values: dict) -> str:
+        # One element's own stated transform, or ""
+        # for an element whose stated value is not
+        # read (inline, an image, a table part, a
+        # scene break, the html/body page frame).
+        if tag not in _TRANSFORM_TAGS:
+            return ""
+        return _transform(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _effective_transform(self) -> str:
+        # The block carries the nearest stated
+        # transform among the open lists' and open
+        # blocks', as in the XML path — the block's
+        # own entry stands deepest, so it wins where
+        # it states one. A list's depth is the
+        # block-stack length where it opened, so an
+        # item's own entry ties its list and wins,
+        # and a container opened inside the list
+        # stands deeper than it. The aside/nav/
+        # header/footer/main containers this fallback
+        # reads as inline lend no transform here, as
+        # they lend no border. The html/body page
+        # frame is not read.
+        best_depth = -1
+        stated = ""
+        for ctx in self._list_stack:
+            if len(ctx) > 27 and ctx[27] \
+                    and ctx[15] + 1 >= best_depth:
+                best_depth = ctx[15] + 1
+                stated = ctx[27]
+        for depth, entry in enumerate(self._block_stack):
+            if len(entry) > 26 and entry[26] \
+                    and depth + 1 >= best_depth:
+                best_depth = depth + 1
+                stated = entry[26]
         return stated
 
     def _stated_outline(self, tag: str,
@@ -27150,7 +27515,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_box_shadow(tag, values),
             self._stated_outline(tag, values),
             self._stated_text_shadow(tag, values),
-            self._stated_filter(tag, values)))
+            self._stated_filter(tag, values),
+            self._stated_transform(tag, values)))
 
     def _flush(self, kind: str | None = None,
                direction: str | None = None,
@@ -27167,7 +27533,7 @@ class _TextHTMLParser(HTMLParser):
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -27253,6 +27619,9 @@ class _TextHTMLParser(HTMLParser):
             _stamp_filter(
                 [paragraph],
                 self._effective_filter())
+            _stamp_transform(
+                [paragraph],
+                self._effective_transform())
             _stamp_outline(
                 [paragraph],
                 *self._effective_outline())
@@ -28491,7 +28860,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_box_shadow(tag, values),
             self._stated_outline(tag, values),
             self._stated_text_shadow(tag, values),
-            self._stated_filter(tag, values)))
+            self._stated_filter(tag, values),
+            self._stated_transform(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
                 and not self._tables:
@@ -28579,6 +28949,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_text_shadow(
                                              tag, values),
                                          self._stated_filter(
+                                             tag, values),
+                                         self._stated_transform(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -28650,6 +29022,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_text_shadow(
                                              tag, values),
                                          self._stated_filter(
+                                             tag, values),
+                                         self._stated_transform(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -28696,7 +29070,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_box_shadow(tag, values),
             self._stated_outline(tag, values),
             self._stated_text_shadow(tag, values),
-            self._stated_filter(tag, values)))
+            self._stated_filter(tag, values),
+            self._stated_transform(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
                      "dl"):

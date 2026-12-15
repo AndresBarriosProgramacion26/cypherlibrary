@@ -2467,6 +2467,22 @@ says plainly which is which.
   functional, and viewport-unit value states
   nothing and fetches nothing; printing resets
   it), and
+  ``transform`` declarations reduced to one bounded
+  canonical function list (one to three flat
+  functions, each amount clamped to its bound and
+  re-emitted canonically, no ``matrix()``, no
+  three-dimensional function, and no ``url()``; the
+  reader re-validates the value with the shared
+  normalizer before emitting it, so a book cannot
+  swing, blow up, or throw the reader's column,
+  make the reader fetch a transform definition, or
+  smuggle a declaration through a transform token;
+  a container's transform stamps each block inside
+  it with the nearest stated transform winning
+  whole, and a non-degree, percentage, unitless,
+  functional, and viewport-unit value states
+  nothing and fetches nothing; printing resets
+  it), and
   ``display`` declarations reduced to hidden or shown (only
   ``none`` and the common one-word values are read, so a
   book cannot smuggle layout through it; hidden subtrees are

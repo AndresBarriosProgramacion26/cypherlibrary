@@ -99,6 +99,7 @@ from .epub_text import (
     normalize_box_shadow,
     normalize_text_shadow,
     normalize_filter,
+    normalize_transform,
     normalize_outline,
     normalize_outline_offset,
     normalize_list_style_position,
@@ -268,7 +269,7 @@ body.text-large{font-size:13pt}
 body.text-extra-large{font-size:15pt}
 *{color:#000!important;background:transparent!important;
 box-shadow:none!important;text-shadow:none!important;
-filter:none!important}
+filter:none!important;transform:none!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -3340,6 +3341,32 @@ def _filter_declarations(block: object) -> list:
     return []
 
 
+def _transform_declarations(block: object) -> list:
+    """The block's stated transform as one fixed
+    style declaration: a tilted callout, a scaled
+    display passage, or a nudged aside shows with
+    the stance the book set it apart with instead
+    of flattening to the reader's plain column.
+    Extraction already reduces the transform to one
+    bounded canonical value (one to three flat
+    functions, each clamped to its bound, no
+    ``matrix()`` or three-dimensional function, the
+    nearest container's transform already stamped
+    on the blocks inside it); this re-checks it
+    with the shared normalizer so the declaration
+    is uninjectable by construction, whatever a
+    hand-built block carries, and a stated
+    none/reset rides as nothing, leaving the words
+    plain. The print stylesheet's
+    ``transform:none!important`` still wins over
+    this declaration, so paper stays untilted."""
+    stated = normalize_transform(
+        getattr(block, "transform", ""))
+    if stated:
+        return [f"transform:{stated}"]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -3776,6 +3803,8 @@ def _align_attr(block: object) -> str:
     declarations.extend(_box_shadow_declarations(block))
     declarations.extend(_text_shadow_declarations(block))
     declarations.extend(_filter_declarations(block))
+    declarations.extend(
+        _transform_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -5237,6 +5266,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _filter_declarations(
+                                block))
+                        declarations.extend(
+                            _transform_declarations(
                                 block))
                         declarations.extend(
                             _outline_declarations(
