@@ -314,7 +314,17 @@ that a work they care about has enough copies. Those are the product.
   `punch-sync --invite <file>` and the serving side takes the
   token from its own invite (`punch-serve <reader-host:port>
   --invite <file>`); expired/altered/hostile invites are refused
-  before anything dials, and the token is never printed. Still
+  before anything dials, and the token is never printed.
+  Punch invite check done (2026-12-15): `punch-invite-check
+  <file> [--expect-inviter KEY]` inspects an invite before
+  punch-sync — signature/window verified, inviter pseudonym and
+  full key, serving address, issue/expiry and time remaining
+  printed with the bearer-credential warning — dialing and
+  resolving nothing and opening or creating no shelf, so the
+  reader can compare the inviter key with the operator they
+  expected (anyone can sign with their own key; an
+  `--expect-inviter` mismatch, full key or 8+ hex prefix, is
+  refused instead of reported as ok). Still
   missing: a rendezvous/signaling server (invite delivery is out
   of band, both operators must still run at roughly the same
   time inside the window, and the serving side still needs the

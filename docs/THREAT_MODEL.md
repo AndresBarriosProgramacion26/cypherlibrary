@@ -373,9 +373,18 @@ says plainly which is which.
   verify), and reading one dials and resolves nothing; only the
   explicit punch command sends datagrams, to the address the
   signed invite names. That still means accepting an invite is
-  accepting to punch toward its address: check the inviter key
-  the command prints against the operator you meant to sync
-  from, because anyone can sign an invite with their own key.
+  accepting to punch toward its address: inspect it first with
+  `punch-invite-check <file> [--expect-inviter KEY]`, which
+  applies the same refusal, prints the inviter pseudonym and
+  full key, address, window and time remaining with the bearer
+  warning, and dials/resolves nothing and opens or creates no
+  shelf; a mismatch against `--expect-inviter` (full key or
+  its first 8+ hex characters) is refused rather than
+  reported as ok, because anyone can sign an invite with
+  their own key. The check proves only that that key signed
+  it — the key still has to be the operator's, learned out of
+  band — and a valid invite does not prove the address is
+  still reachable.
 - **Relay carrier.** A shelf behind carrier-grade/double NAT may
   serve through a relay (`relay-serve` / `serve --via-relay`): it
   dials out, long-polls for peer requests, and answers through the

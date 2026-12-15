@@ -1697,6 +1697,13 @@ independent review itself; v1.0 is complete software).
   messages. Remaining limits: the invite is a bearer secret
   until expiry (a leak is usable; no revocation), anyone can
   sign an invite with their own key so the inviter key must be
-  checked against the operator meant, delivery is out of band
-  (no signaling server), and symmetric/carrier-grade NAT may
-  still fail (`tests/test_punch_invite.py`).
+  checked against the operator meant — `punch-invite-check
+  <file> [--expect-inviter KEY]` now does that inspection
+  before any dial, with the same hostile-input refusal,
+  printing inviter/address/window and the bearer warning,
+  dialing/resolving nothing, opening or creating no shelf,
+  and refusing an expected-key mismatch instead of reporting
+  ok — delivery is out of band (no signaling server), and
+  symmetric/carrier-grade NAT may still fail
+  (`tests/test_punch_invite.py`,
+  `tests/test_punch_invite_check.py`).

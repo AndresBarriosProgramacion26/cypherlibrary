@@ -16,6 +16,11 @@ The flow: the serving operator learns their reflexive address
 and hands the file to the reader however they already talk. The
 reader then needs only ``punch-sync --invite <file>`` (plus their
 own ``--local-port``): the address and token come from the invite.
+Before that, ``punch-invite-check <file> [--expect-inviter KEY]``
+inspects the invite without dialing, resolving, or opening a
+shelf, so the reader can verify who signed it first — anyone can
+sign an invite with their own key, and the signature alone does
+not say the inviter is the operator the reader meant.
 The serving side still names the reader's reflexive address —
 an invite cannot know it — but takes the token from its own invite
 with ``punch-serve <reader-host:port> --invite <file>``, so nobody

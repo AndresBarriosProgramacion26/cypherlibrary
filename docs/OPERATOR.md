@@ -620,6 +620,10 @@ pledges), a pledge's lines never split across pages.
   .venv/bin/python -m cypherlibrary.cli --data ./shelf \
       punch-invite <shelf-reflexive-host:port> invite.json \
       --minutes 60
+  # reader side, before anything dials: who signed this?
+  .venv/bin/python -m cypherlibrary.cli \
+      punch-invite-check invite.json \
+      --expect-inviter <shelf operator's curator key>
   # reader side, inside the window: only the file is needed
   .venv/bin/python -m cypherlibrary.cli --data ./shelf \
       punch-sync --invite invite.json \
@@ -636,8 +640,16 @@ pledges), a pledge's lines never split across pages.
   (at most 24 hours; expired or altered invites are refused
   before anything is sent), and is written owner-only because
   it is a bearer secret until it expires — treat it like a
-  password, never publish it, and check the inviter key the
-  reader's command prints is the operator you meant. Giving a
+  password, never publish it, and have the reader check it
+  first with `punch-invite-check` (above): it verifies the
+  signature and window and prints the inviter pseudonym and
+  full key, address, and time remaining while dialing and
+  resolving nothing and opening or creating no shelf, and
+  `--expect-inviter` (full key or its first 8+ hex characters)
+  refuses a mismatch instead of reporting the invite as ok —
+  anyone can sign an invite with their own key, so the
+  signature alone does not say the inviter is the operator
+  meant. Giving a
   peer address or `--token` alongside `--invite` is refused
   rather than overriding the signed file. There is still no
   rendezvous/signaling server — delivery is out of band — so

@@ -524,8 +524,9 @@ multiline), and a name with no visible character is refused.
   signatures and hashes as over plain HTTP.
 - **Punch invites** (`punchinvite.py`, CLI `punch-invite
   <host:port> <file> [--minutes N] [--note TEXT] [--force]`,
-  consumed by `punch-sync --invite <file>` and `punch-serve
-  <host:port> --invite <file>`) package the serving side's half
+  inspected by `punch-invite-check <file>
+  [--expect-inviter KEY]`, consumed by `punch-sync --invite
+  <file>` and `punch-serve <host:port> --invite <file>`) package the serving side's half
   of the rendezvous so nobody hand-copies an address and token:
   format `cypherlibrary-punch-invite/1`, one JSON object with
   exactly the fields `format`, `inviter` (curator public key),
@@ -544,7 +545,21 @@ multiline), and a name with no visible character is refused.
   `--invite` is a reported conflict, never an override); the
   serving side still names the reader's reflexive address —
   the invite cannot know it — and takes only the token from its
-  own invite. The file is written owner-only (0600, exclusively
+  own invite. `punch-invite-check` is the reader's pre-flight:
+  the same hostile-input refusal, then the inviter pseudonym and
+  full key, serving address, issue/expiry (UTC) and time
+  remaining, and the note (through the terminal printable
+  filter) are printed with the warnings that the signature
+  proves only that that key signed it — anyone can sign an
+  invite with their own key — and that the file is a bearer
+  credential until it expires; checking dials and resolves
+  nothing and opens or creates no shelf, so it works before the
+  reader has a node. `--expect-inviter` takes the full 64-hex
+  key or its first 8+ hex characters (the `search --curator`
+  convention, case-insensitive); a malformed expectation is a
+  usage error before the file is read, and a mismatch is
+  refused naming expected versus the full actual key, never
+  reported as ok. The file is written owner-only (0600, exclusively
   created, symlink refused; `--force` replaces a plain regular
   file) because it is a bearer secret until expiry: whoever
   holds it holds the token. Limits: delivery is out of band

@@ -100,7 +100,7 @@ from .portmap import (
 from .ratelimit import RateLimiter
 from .reader import serve_reader
 from .relay import Relay, RelayClient, RelayError, make_relay_server
-from .search import SearchFilters
+from .search import MIN_CURATOR_PREFIX, SearchFilters
 from .starter import seed_starter
 from .socks import parse_proxy
 from .holepunch import PunchError, run_punch_probe
@@ -286,6 +286,45 @@ def _invite_expiry_text(invite) -> str:
     moment = datetime.datetime.fromtimestamp(
         invite.expires_at, datetime.timezone.utc)
     return moment.strftime("%Y-%m-%d %H:%M UTC")
+
+
+def _invite_time_text(timestamp: int) -> str:
+    moment = datetime.datetime.fromtimestamp(
+        timestamp, datetime.timezone.utc)
+    return moment.strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
+def _remaining_text(seconds: int) -> str:
+    """A validity window left, in the two largest units that apply,
+    so 'about 1 hour 5 minutes' reads at a glance; the caller also
+    prints the exact second count."""
+    seconds = max(0, seconds)
+    hours, rest = divmod(seconds, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return (f"{hours} hour{'s' if hours != 1 else ''} "
+                f"{minutes} minute{'s' if minutes != 1 else ''}")
+    if minutes:
+        return (f"{minutes} minute{'s' if minutes != 1 else ''} "
+                f"{secs} second{'s' if secs != 1 else ''}")
+    return f"{secs} second{'s' if secs != 1 else ''}"
+
+
+def _checked_expect_inviter(spec: str) -> str:
+    """The normalized --expect-inviter value, or ValueError.
+
+    Same convention as ``search --curator``: the full 64-hex key or
+    its first 8+ hex characters, case-insensitive — a prefix is a
+    typing shortcut for a key the operator already knows from
+    elsewhere, never a way to discover one."""
+    expected = spec.strip().lower()
+    if (len(expected) < MIN_CURATOR_PREFIX or len(expected) > 64
+            or any(char not in "0123456789abcdef"
+                   for char in expected)):
+        raise ValueError(
+            "--expect-inviter must be a curator public key or its "
+            f"first {MIN_CURATOR_PREFIX}+ hex characters")
+    return expected
 
 
 def _add_proxy_argument(parser, what: str) -> None:
@@ -1330,6 +1369,31 @@ def main(argv: list[str] | None = None) -> int:
         help="replace an existing regular file at the invite "
              "path (a symlink is still refused)")
 
+    punch_invite_check = sub.add_parser(
+        "punch-invite-check",
+        help="inspect a punch invite before punch-sync, without "
+             "dialing or resolving anything and without opening "
+             "or creating a shelf: verifies the signature and "
+             "window, prints the inviter pseudonym and full key, "
+             "the serving address, issue/expiry and time "
+             "remaining, and warns that the file is a bearer "
+             "credential until it expires; the token is never "
+             "printed. Anyone can sign an invite with their own "
+             "key, so compare the inviter key with the operator "
+             "you expected — or pass --expect-inviter and let "
+             "the check refuse a mismatch",
+    )
+    punch_invite_check.add_argument(
+        "file",
+        help="punch invite file to inspect (read only; nothing "
+             "is dialed, resolved, or written)")
+    punch_invite_check.add_argument(
+        "--expect-inviter", default=None, metavar="KEY",
+        help="the inviter key you expected (full 64 hex, or its "
+             "first 8+ characters, as with search --curator); a "
+             "mismatch is refused with a nonzero exit instead "
+             "of being reported as ok")
+
     map_cmd = sub.add_parser(
         "map-port",
         help="ask the home router (UPnP, or NAT-PMP/PCP with "
@@ -1611,6 +1675,72 @@ def main(argv: list[str] | None = None) -> int:
                       "Nothing was dialed, pinned, or imported.",
                       file=sys.stderr)
         return 0 if report["ok"] else 1
+    if args.command == "punch-invite-check":
+        # No shelf is opened, read, or created, like commons
+        # verify: checking an invite a stranger handed you must
+        # work before you have a node, must not mint a curator
+        # key just to look, and dials/resolves nothing — the
+        # point is to verify who signed it before punch-sync
+        # sends the first datagram. A malformed expectation is
+        # refused before the file is even read, so it can never
+        # be mistaken for a successful check.
+        expected = None
+        if args.expect_inviter is not None:
+            try:
+                expected = _checked_expect_inviter(
+                    args.expect_inviter)
+            except ValueError as error:
+                print(f"Invalid punch-invite-check option: {error}",
+                      file=sys.stderr)
+                return 2
+        invite = _read_punch_invite(args.file)
+        if invite is None:
+            return 1
+        if expected is not None \
+                and not invite.inviter.startswith(expected):
+            print(f"Punch invite inviter mismatch: expected "
+                  f"inviter {expected}, but {args.file} was "
+                  f"signed by {pseudonym_for(invite.inviter)} "
+                  f"({invite.inviter}). This invite is NOT ok "
+                  "for the operator you expected — anyone can "
+                  "sign an invite with their own key. Do not "
+                  "punch-sync with it unless that full key is "
+                  "the operator you meant. Checking dialed and "
+                  "resolved nothing, and the token was not "
+                  "printed.", file=sys.stderr)
+            return 1
+        remaining = invite.expires_at - int(time.time())
+        print("Punch invite OK: the signature verifies and it "
+              "has not expired.")
+        print(f"  inviter: {pseudonym_for(invite.inviter)} "
+              f"({invite.inviter})")
+        print(f"  serving address: {invite.address}")
+        print(f"  issued: {_invite_time_text(invite.issued_at)}")
+        print(f"  expires: {_invite_time_text(invite.expires_at)} "
+              f"(about {_remaining_text(remaining)} remaining; "
+              f"{max(0, remaining)} seconds)")
+        if invite.note:
+            print(f"  note: {_printable(invite.note)}")
+        if expected is not None:
+            print(f"  expected inviter: matches {expected}")
+        print("The signature proves only that the inviter key "
+              "above signed this invite; anyone can sign an "
+              "invite with their own key, so compare that key "
+              "with the operator you expected (or re-run with "
+              "--expect-inviter KEY) before punch-sync. A valid "
+              "invite also does not prove the serving address "
+              "is still reachable — it may be stale, and "
+              "endpoint-dependent or carrier-grade NAT may "
+              "still defeat the punch.")
+        print("This invite is a bearer credential until it "
+              "expires: anyone holding the file can sync with "
+              "it, so keep it private and do not publish it. "
+              "The token is not printed here.")
+        print("Checking dialed and resolved nothing: no "
+              "datagram was sent, the serving address was not "
+              "looked up, and no shelf was opened or created. "
+              "Only an explicit punch-sync sends anything.")
+        return 0
     if args.command == "doctor":
         # Audited directly on disk, before any Node is constructed:
         # loading a node creates the directory, rewrites derived
@@ -3271,7 +3401,9 @@ def main(argv: list[str] | None = None) -> int:
               "Hand it to the reader out of band — there is no "
               "signaling server — and do not publish it.")
         print("Next, at roughly the same time inside the window: "
-              "the reader runs 'punch-sync --invite <file> "
+              "the reader can first run 'punch-invite-check "
+              "<file> --expect-inviter <your key above>' (it "
+              "dials nothing), then 'punch-sync --invite <file> "
               "--local-port <their reflexive port>' and you run "
               "'punch-serve <reader-reflexive-host:port> "
               f"--invite {args.file} --local-port "
