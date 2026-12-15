@@ -6335,6 +6335,57 @@ _ISOLATION_TAGS = _BOX_SHADOW_TAGS
 # states nothing.
 _OVERFLOW_TAGS = _BOX_SHADOW_TAGS
 
+# The scroll behaviour a block may carry, beside
+# its overflow: a stated CSS ``scroll-behavior``
+# (the scrolling panel a book asks to glide to a
+# linked passage inside it instead of jumping),
+# reduced by ``normalize_scroll_behavior`` to the
+# one canonical keyword ``smooth`` — never the
+# book's CSS text. ``smooth`` is the only stated
+# value that changes anything; ``auto`` is the
+# initial value and scrolls instantly, so it
+# rides as the reset it is. ``none`` is not a
+# value of this property in CSS, so a stated
+# ``none`` is an invalid declaration and takes
+# no part in the cascade, and ``url()``,
+# ``var()``, ``calc()``, and any other value
+# likewise state nothing. In a browser
+# ``scroll-behavior`` does not inherit and
+# applies to inline elements and images too;
+# this reader carries it at block level all the
+# same, as it carries the isolation — a
+# container's scroll behaviour is stamped on
+# each text block inside it, the nearest stated
+# scroll behaviour winning whole, a block's own
+# over its container's, and a scroll behaviour
+# stated on an inline element or an image alone
+# is not read. That keeps one scroll behaviour
+# per block instead of splitting every run, at
+# the honest cost that a scroll behaviour stated
+# for one highlighted phrase inside a paragraph,
+# or a reset meant to still one block inside a
+# gliding container, does not ride. A stated
+# ``auto``, ``initial``, or ``unset`` resets the
+# scroll behaviour away, winning its cascade but
+# stating no scroll behaviour of its own, and
+# ``inherit`` takes the enclosing container's
+# scroll behaviour where that is stamped the
+# same way; neither undoes a gliding container
+# around the block, as with the isolation. The
+# glide only shows where the block is a scroll
+# container — a stated ``overflow: scroll`` or
+# ``auto`` whose contents exceed the box the
+# reader gives it — so a scroll behaviour on a
+# plain block changes nothing visible; a
+# reader's reduced-motion preference is the
+# browser's and the user's setting, not modeled
+# or overridden here; printing resets it, as
+# with the overflow already carried; and a
+# scroll behaviour on the html/body page frame,
+# an inline element, an image, a scene break, a
+# table, or a cell states nothing.
+_SCROLL_BEHAVIOR_TAGS = _BOX_SHADOW_TAGS
+
 # The only page breaks a block may carry: a stated CSS
 # ``break-before``/``break-after`` (or the legacy
 # ``page-break-before``/``page-break-after`` aliases) of
@@ -12071,6 +12122,50 @@ def _overflow_declarations(declarations: str) -> list:
                    key=lambda item: item[1][2])]
 
 
+def normalize_scroll_behavior(value: object) -> str:
+    """One stated ``scroll-behavior`` value
+    reduced to its canonical keyword —
+    ``smooth``, lowercased — or "" when it
+    states nothing this reader honours (``auto``,
+    ``initial``, ``unset``, and ``inherit``
+    included: the initial scroll behaviour is
+    auto, which scrolls instantly, and an
+    inherited one is the enclosing container's,
+    stamped there; ``none`` is not a value of
+    this property and states nothing either).
+    The reader shares this re-check before
+    emitting a value, so a hand-built block can
+    only ever produce the canonical keyword,
+    however hostile the value it carries."""
+    if not isinstance(value, str):
+        return ""
+    value = value.strip().lower()
+    if value == "smooth":
+        return value
+    return ""
+
+
+def _scroll_behavior_value(value: str) -> str:
+    """One ``scroll-behavior`` declaration's
+    value reduced for the cascade: the canonical
+    ``smooth``, or the reset marker ``auto`` for
+    a stated ``auto``, ``initial``, or ``unset``
+    (each winning its cascade while stating no
+    scroll behaviour), or the marker ``inherit``,
+    or "" when the value states nothing this
+    reader honours — ``none`` included, as it is
+    not a value of this property — and so takes
+    no part in the cascade at all."""
+    value = value.strip().lower()
+    if value in ("auto", "initial", "unset"):
+        return "auto"
+    if value == "inherit":
+        return "inherit"
+    if value == "smooth":
+        return value
+    return ""
+
+
 # The bounds a stated outline is clamped to, so no
 # book can break the reader's layout: a ring never
 # thicker than 0.5em, and never set more than 1em
@@ -16640,6 +16735,76 @@ def _settle_overflow(blocks: list) -> None:
             _settle_overflow(block.ordered_blocks)
 
 
+def _scroll_behavior(style: str | None,
+                     rules: list | None = None,
+                     tag: str = "",
+                     class_attr: str | None = None,
+                     element_id: str | None = None) -> str:
+    """An element's own stated scroll behaviour
+    as the canonical ``smooth`` keyword or ""
+    when it states none this reader honours,
+    under the same cascade as the isolation: a
+    normal inline style beats normal rules, a
+    stylesheet ``!important`` beats a normal
+    inline style, an inline ``!important`` beats
+    everything, and within one declaration block
+    the last valid statement wins unless an
+    ``!important`` one stands. A stated ``auto``/
+    ``initial``/``unset`` is no scroll behaviour
+    here — it has already won its cascade over a
+    competing declaration — and a stated
+    ``inherit`` is no scroll behaviour the same
+    way: the enclosing container's scroll
+    behaviour reaches the block by stamping,
+    where the block states none of its own."""
+    inline, inline_important = _decoration_declaration(
+        style or "", "scroll-behavior",
+        _scroll_behavior_value)
+    sheet, sheet_important = _sheet_value(
+        rules or [], "scroll-behavior", tag,
+        class_attr, element_id)
+    if inline and inline_important:
+        value = inline
+    elif sheet and sheet_important:
+        value = sheet
+    else:
+        value = inline or sheet
+    if value in ("", "auto", "inherit"):
+        return ""
+    return normalize_scroll_behavior(value)
+
+
+def _stamp_scroll_behavior(blocks: list,
+                           stated: str) -> None:
+    """Stamp a container's (or the element's own)
+    scroll behaviour on each text block it holds
+    that states none of its own — the reader
+    carries the scroll behaviour at block level,
+    so a container's scroll behaviour rides the
+    blocks inside it, as its isolation does, and
+    the nearest stated scroll behaviour wins
+    whole where containers nest. Scene breaks
+    and table rows carry none, and a section's
+    or figure's inner blocks are stamped through
+    the group, whose own element the reader
+    rebuilds bare."""
+    if not stated:
+        return
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            if block.kind in ("hr", "tr"):
+                continue
+            if not block.scroll_behavior:
+                block.scroll_behavior = stated
+        elif isinstance(block, EpubDetails):
+            _stamp_scroll_behavior(
+                [*block.summary_blocks, *block.blocks],
+                stated)
+        elif isinstance(block, EpubFigure):
+            _stamp_scroll_behavior(
+                block.ordered_blocks, stated)
+
+
 def _outline(style: str | None,
              rules: list | None = None,
              tag: str = "",
@@ -17032,6 +17197,7 @@ class _CssAlignRule:
     the ``overflow-x``/``overflow-y`` longhands
     (the ``overflow`` shorthand expanded to the
     two longhands it states together),
+    ``scroll-behavior``,
     the ``outline-width``/
     ``outline-style``/``outline-color``/
     ``outline-offset`` longhands (the ``outline``
@@ -17521,6 +17687,15 @@ def _parse_css_rules(text: str, order: int) -> list:
         # the two longhands, all in declaration
         # order.
         stated.extend(_overflow_declarations(declarations))
+        # Scroll behaviour likewise: the rule
+        # keeps only the canonical keyword or
+        # reset marker.
+        value, important = _decoration_declaration(
+            declarations, "scroll-behavior",
+            _scroll_behavior_value)
+        if value:
+            stated.append(
+                ("scroll-behavior", value, important))
         # Outline likewise: the rule keeps only each
         # component's bounded canonical value or reset
         # marker, the shorthand already expanded to
@@ -21265,6 +21440,7 @@ class EpubParagraph(str):
     background_blend_mode: str
     isolation: str
     overflow: str
+    scroll_behavior: str
     outline: str
     outline_offset: str
     list_kind: str
@@ -21308,6 +21484,7 @@ class EpubParagraph(str):
                 background_blend_mode: str = "",
                 isolation: str = "",
                 overflow: str = "",
+                scroll_behavior: str = "",
                 outline: str = "",
                 outline_offset: str = ""):
         paragraph = super().__new__(cls, text)
@@ -21611,6 +21788,18 @@ class EpubParagraph(str):
         # text cap never see it.
         paragraph.overflow = normalize_overflow(
             overflow)
+        # Likewise the scroll behaviour the book
+        # states for this block
+        # (``scroll-behavior``, its own or the
+        # nearest container's stamped on it), the
+        # one canonical keyword only, so a
+        # scrolling panel glides to a linked
+        # passage inside it instead of jumping;
+        # it carries no words, so search and the
+        # text cap never see it.
+        paragraph.scroll_behavior = (
+            normalize_scroll_behavior(
+                scroll_behavior))
         # Likewise the outline the book states for
         # this block (``outline`` and its longhands,
         # its own or the nearest container's stamped
@@ -24793,6 +24982,17 @@ def _blocks_from_xml(root: ElementTree.Element,
                     element.get("style"), rules, tag,
                     element.get("class"),
                     element.get("id")))
+        # A stated scroll behaviour applies the
+        # same way (see _SCROLL_BEHAVIOR_TAGS),
+        # stamped on each text block the element
+        # produced that states none of its own.
+        if tag in _SCROLL_BEHAVIOR_TAGS \
+                and not _element_hidden(element, rules):
+            _stamp_scroll_behavior(
+                blocks, _scroll_behavior(
+                    element.get("style"), rules, tag,
+                    element.get("class"),
+                    element.get("id")))
         # A stated outline applies the same way
         # (see _OUTLINE_TAGS), stamped with its offset
         # on each text block the element produced that
@@ -26312,7 +26512,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -26329,7 +26529,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -26355,7 +26555,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -26558,7 +26758,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -26588,7 +26788,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -26615,7 +26815,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -27329,6 +27529,48 @@ class _TextHTMLParser(HTMLParser):
                 else axis
                 for index, axis in enumerate(axes))
         return _assemble_overflow(axes)
+
+    def _stated_scroll_behavior(self, tag: str,
+                                values: dict) -> str:
+        # One element's own stated scroll
+        # behaviour, or "" for an element whose
+        # stated value is not read (inline, an
+        # image, a table part, a scene break, the
+        # html/body page frame).
+        if tag not in _SCROLL_BEHAVIOR_TAGS:
+            return ""
+        return _scroll_behavior(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _effective_scroll_behavior(self) -> str:
+        # The block carries the nearest stated
+        # scroll behaviour among the open lists'
+        # and open blocks', as in the XML path —
+        # the block's own entry stands deepest, so
+        # it wins where it states one. A list's
+        # depth is the block-stack length where it
+        # opened, so an item's own entry ties its
+        # list and wins, and a container opened
+        # inside the list stands deeper than it.
+        # The aside/nav/header/footer/main
+        # containers this fallback reads as inline
+        # lend no scroll behaviour here, as they
+        # lend no isolation. The html/body page
+        # frame is not read.
+        best_depth = -1
+        stated = ""
+        for ctx in self._list_stack:
+            if len(ctx) > 32 and ctx[32] \
+                    and ctx[15] + 1 >= best_depth:
+                best_depth = ctx[15] + 1
+                stated = ctx[32]
+        for depth, entry in enumerate(self._block_stack):
+            if len(entry) > 31 and entry[31] \
+                    and depth + 1 >= best_depth:
+                best_depth = depth + 1
+                stated = entry[31]
+        return stated
 
     def _stated_outline(self, tag: str,
                         values: dict) -> tuple:
@@ -28748,7 +28990,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_background_blend_mode(
                 tag, values),
             self._stated_isolation(tag, values),
-            self._stated_overflow(tag, values)))
+            self._stated_overflow(tag, values),
+            self._stated_scroll_behavior(tag, values)))
 
     def _flush(self, kind: str | None = None,
                direction: str | None = None,
@@ -28765,7 +29008,7 @@ class _TextHTMLParser(HTMLParser):
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -28866,6 +29109,9 @@ class _TextHTMLParser(HTMLParser):
             _stamp_overflow(
                 [paragraph],
                 self._effective_overflow())
+            _stamp_scroll_behavior(
+                [paragraph],
+                self._effective_scroll_behavior())
             _stamp_outline(
                 [paragraph],
                 *self._effective_outline())
@@ -30110,7 +30356,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_background_blend_mode(
                 tag, values),
             self._stated_isolation(tag, values),
-            self._stated_overflow(tag, values)))
+            self._stated_overflow(tag, values),
+            self._stated_scroll_behavior(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
                 and not self._tables:
@@ -30208,6 +30455,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_isolation(
                                              tag, values),
                                          self._stated_overflow(
+                                             tag, values),
+                                         self._stated_scroll_behavior(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -30289,6 +30538,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_isolation(
                                              tag, values),
                                          self._stated_overflow(
+                                             tag, values),
+                                         self._stated_scroll_behavior(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -30341,7 +30592,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_background_blend_mode(
                 tag, values),
             self._stated_isolation(tag, values),
-            self._stated_overflow(tag, values)))
+            self._stated_overflow(tag, values),
+            self._stated_scroll_behavior(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
                      "dl"):

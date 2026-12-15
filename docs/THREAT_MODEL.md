@@ -2536,6 +2536,20 @@ says plainly which is which.
   where the box bounds it, but the words stay in the page
   and in search, as with the opacity and visibility
   already carried, and printing resets it), and
+  ``scroll-behavior`` declarations reduced to the one
+  canonical keyword ``smooth`` (no ``url()``, ``var()``,
+  or ``calc()``; the reader re-validates the keyword
+  with the shared normalizer before emitting it, so a
+  book cannot make the reader fetch a scroll definition
+  or smuggle a declaration through a scroll-behaviour
+  token; a container's scroll behaviour stamps each
+  block inside it with the nearest stated scroll
+  behaviour winning whole, and ``none`` and any other
+  value state nothing and fetch nothing; the glide only
+  shows where the block is a scroll container, a
+  reader's reduced-motion preference stays the browser's
+  and the user's setting, not modeled or overridden, and
+  printing resets it), and
   ``display`` declarations reduced to hidden or shown (only
   ``none`` and the common one-word values are read, so a
   book cannot smuggle layout through it; hidden subtrees are

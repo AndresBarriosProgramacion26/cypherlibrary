@@ -104,6 +104,7 @@ from .epub_text import (
     normalize_background_blend_mode,
     normalize_isolation,
     normalize_overflow,
+    normalize_scroll_behavior,
     normalize_outline,
     normalize_outline_offset,
     normalize_list_style_position,
@@ -277,7 +278,8 @@ filter:none!important;transform:none!important;
 mix-blend-mode:normal!important;
 background-blend-mode:normal!important;
 isolation:auto!important;
-overflow:visible!important}
+overflow:visible!important;
+scroll-behavior:auto!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -3478,6 +3480,37 @@ def _overflow_declarations(block: object) -> list:
     return []
 
 
+def _scroll_behavior_declarations(block: object) -> list:
+    """The block's stated scroll behaviour as one
+    fixed style declaration: a scrolling panel
+    glides to a linked passage inside it instead
+    of jumping, as the book asked. Extraction
+    already reduces the scroll behaviour to the
+    one canonical keyword (the nearest
+    container's scroll behaviour already stamped
+    on the blocks inside it); this re-checks it
+    with the shared normalizer so the declaration
+    is uninjectable by construction, whatever a
+    hand-built block carries, and a stated
+    auto/reset rides as nothing, leaving the
+    words plain. The glide only shows where the
+    block is a scroll container — a stated
+    ``overflow: scroll`` or ``auto`` whose
+    contents exceed its box — so a plain block
+    changes nothing visible, and a reader's
+    reduced-motion preference stays the
+    browser's and the user's setting, never
+    modeled or overridden here. The print
+    stylesheet's ``scroll-behavior:auto!important``
+    still wins over this declaration, so paper
+    stays still."""
+    stated = normalize_scroll_behavior(
+        getattr(block, "scroll_behavior", ""))
+    if stated:
+        return [f"scroll-behavior:{stated}"]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -3924,6 +3957,8 @@ def _align_attr(block: object) -> str:
         _isolation_declarations(block))
     declarations.extend(
         _overflow_declarations(block))
+    declarations.extend(
+        _scroll_behavior_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -5400,6 +5435,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _overflow_declarations(
+                                block))
+                        declarations.extend(
+                            _scroll_behavior_declarations(
                                 block))
                         declarations.extend(
                             _outline_declarations(

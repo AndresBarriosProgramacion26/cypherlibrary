@@ -3379,8 +3379,37 @@ a pair not modeled in the carried value; the reader
 re-validates the canonical keywords before emitting
 them, and the print
 stylesheet's reset still wins over the emitted
-declaration), and hidden
-content (a
+declaration), a stated scroll behaviour
+(``scroll-behavior``, read inline and from stylesheets
+under the same cascade as the isolation, reduced to the
+one canonical keyword ``smooth``, the only stated value
+that changes anything); in a browser the property does
+not inherit and applies to inline elements and images
+too, but this reader carries it at block level as it
+carries the isolation, so a container's scroll
+behaviour is stamped on each text block inside it, the
+nearest stated scroll behaviour winning whole over a
+container's, a stated ``auto``/``initial``/``unset``
+resetting it away while winning its cascade and
+``inherit`` taking the enclosing container's stamped
+scroll behaviour, neither undoing a gliding container,
+and a scroll behaviour stated on an inline element or
+an image alone not read; ``none`` is not a value of
+this property, so it states nothing and takes no part
+in the cascade, and ``url()``, ``var()``, ``calc()``,
+any other value, and a scroll behaviour stated on the
+html/body page frame, an inline element, an image, a
+table, or a table cell state nothing either; the glide
+only shows where the block is a scroll container — a
+stated ``overflow: scroll`` or ``auto`` whose contents
+exceed the box the reader gives it — so a scroll
+behaviour on a plain block changes nothing visible,
+and a reader's reduced-motion preference is the
+browser's and the user's setting, not modeled or
+overridden; the reader re-validates the canonical
+keyword before emitting it, and the print stylesheet's
+reset still wins over the emitted declaration), and
+hidden content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides
 the element and its whole subtree from the extracted text —

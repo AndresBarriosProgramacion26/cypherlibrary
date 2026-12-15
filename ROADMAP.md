@@ -2611,6 +2611,28 @@ that a work they care about has enough copies. Those are the product.
   the ``overflow-x``/``overflow-y`` longhands the shorthand
   slice left unread now cascade with it axis by axis, in
   the XHTML and HTML-fallback paths alike.
+  A stated ``scroll-behavior`` rides beside it: the one
+  canonical keyword ``smooth`` (the only stated value
+  that changes anything, the scrolling panel a book asks
+  to glide to a linked passage inside it instead of
+  jumping) read inline and from stylesheets under the
+  same cascade, a container's scroll behaviour stamped
+  on each block inside it with the nearest stated scroll
+  behaviour winning whole — the scroll behaviour riding
+  at block level as the isolation does — a stated
+  ``auto``/``initial``/``unset`` resetting it away and
+  ``inherit`` taking the container's; ``none`` is not a
+  value of this property, so it states nothing, and
+  ``url()``, ``var()``, ``calc()``, any other value, and
+  a scroll behaviour on the page frame, an inline
+  element, an image, a table, or a cell state nothing
+  either; the glide only shows where the block is a
+  scroll container — a stated ``overflow: scroll`` or
+  ``auto`` whose contents exceed its box — so a scroll
+  behaviour on a plain block changes nothing visible, a
+  reader's reduced-motion preference stays the browser's
+  and the user's setting, not modeled or overridden, and
+  printing resets it.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute
