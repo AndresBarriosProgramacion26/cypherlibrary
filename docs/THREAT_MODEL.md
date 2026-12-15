@@ -2483,6 +2483,17 @@ says plainly which is which.
   functional, and viewport-unit value states
   nothing and fetches nothing; printing resets
   it), and
+  ``mix-blend-mode`` declarations reduced to one canonical
+  keyword from the fifteen blending keywords (no
+  ``url()``, ``var()``, or ``calc()``; the reader
+  re-validates the keyword with the shared normalizer
+  before emitting it, so a book cannot make the reader
+  fetch a blend definition or smuggle a declaration
+  through a blend token; a container's blend mode stamps
+  each block inside it with the nearest stated blend mode
+  winning whole, and ``none``, the newer compositing
+  keywords, and any other value state nothing and fetch
+  nothing; printing resets it), and
   ``display`` declarations reduced to hidden or shown (only
   ``none`` and the common one-word values are read, so a
   book cannot smuggle layout through it; hidden subtrees are

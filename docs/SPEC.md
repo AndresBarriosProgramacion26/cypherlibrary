@@ -3256,7 +3256,34 @@ html/body page frame, an inline element, an image,
 a table, or a table cell state nothing; the reader
 re-validates the canonical value before emitting
 it, and the print stylesheet's reset still wins
-over the emitted declaration), and hidden
+over the emitted declaration), a stated blend mode
+(``mix-blend-mode``, read inline and from stylesheets under the same cascade as the transform,
+reduced to one canonical keyword from the fifteen blending
+keywords — ``multiply``, ``screen``, ``overlay``,
+``darken``, ``lighten``, ``color-dodge``, ``color-burn``,
+``hard-light``, ``soft-light``, ``difference``,
+``exclusion``, ``hue``, ``saturation``, ``color``, and
+``luminosity``); in a browser the property does not
+inherit and applies to inline elements and images too, but
+this reader carries it at block level as it carries the
+transform, so a container's blend mode is stamped on each
+text block inside it, the nearest stated blend mode
+winning whole over a container's, a stated
+``normal``/``initial``/``unset`` resetting it away while
+winning its cascade and ``inherit`` taking the enclosing
+container's stamped blend mode, neither undoing a blended
+container, and a blend mode stated on an inline element or
+an image alone not read; ``none`` is not a value of this
+property, so it states nothing and takes no part in the
+cascade, and the newer compositing keywords, ``url()``,
+``var()``, ``calc()``, any other value, and a blend mode
+stated on the html/body page frame, an inline element, an
+image, a table, or a table cell state nothing either; the
+blend is against whatever the reader shows beneath the
+block, so a book's backdrop is not reproduced exactly; the
+reader re-validates the canonical keyword before emitting
+it, and the print stylesheet's reset still wins over the
+emitted declaration), and hidden
 content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides

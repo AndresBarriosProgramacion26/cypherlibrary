@@ -2520,6 +2520,26 @@ that a work they care about has enough copies. Those are the product.
   transform on the page frame, an inline element,
   an image, a table, or a cell state nothing, and
   printing stays untilted.
+  A stated ``mix-blend-mode`` rides beside them: one
+  canonical keyword from the fifteen blending keywords
+  (``multiply``, ``screen``, ``overlay``, ``darken``,
+  ``lighten``, ``color-dodge``, ``color-burn``,
+  ``hard-light``, ``soft-light``, ``difference``,
+  ``exclusion``, ``hue``, ``saturation``, ``color``, and
+  ``luminosity``) read inline and from stylesheets under
+  the same cascade, a container's blend mode stamped on
+  each block inside it with the nearest stated blend mode
+  winning whole — the blend mode riding at block level as
+  the transform does — a stated
+  ``normal``/``initial``/``unset`` resetting it away and
+  ``inherit`` taking the container's; ``none`` is not a
+  value of this property, so it states nothing, and the
+  newer compositing keywords, ``url()``, ``var()``,
+  ``calc()``, any other value, and a blend mode on the
+  page frame, an inline element, an image, a table, or a
+  cell state nothing either; the blend is against whatever
+  the reader shows beneath the block, so a book's backdrop
+  is not reproduced exactly, and printing stays unblended.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

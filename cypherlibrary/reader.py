@@ -100,6 +100,7 @@ from .epub_text import (
     normalize_text_shadow,
     normalize_filter,
     normalize_transform,
+    normalize_mix_blend_mode,
     normalize_outline,
     normalize_outline_offset,
     normalize_list_style_position,
@@ -269,7 +270,8 @@ body.text-large{font-size:13pt}
 body.text-extra-large{font-size:15pt}
 *{color:#000!important;background:transparent!important;
 box-shadow:none!important;text-shadow:none!important;
-filter:none!important;transform:none!important}
+filter:none!important;transform:none!important;
+mix-blend-mode:normal!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -3367,6 +3369,30 @@ def _transform_declarations(block: object) -> list:
     return []
 
 
+def _mix_blend_mode_declarations(block: object) -> list:
+    """The block's stated blend mode as one fixed
+    style declaration: an overprinted note box or
+    a display passage laid over a shaded panel
+    shows with the blend the book gave it instead
+    of flattening to the reader's plain column.
+    Extraction already reduces the blend mode to
+    one canonical keyword (the nearest container's
+    blend mode already stamped on the blocks
+    inside it); this re-checks it with the shared
+    normalizer so the declaration is uninjectable
+    by construction, whatever a hand-built block
+    carries, and a stated normal/reset rides as
+    nothing, leaving the words plain. The print
+    stylesheet's ``mix-blend-mode:normal!important``
+    still wins over this declaration, so paper
+    stays unblended."""
+    stated = normalize_mix_blend_mode(
+        getattr(block, "mix_blend_mode", ""))
+    if stated:
+        return [f"mix-blend-mode:{stated}"]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -3805,6 +3831,8 @@ def _align_attr(block: object) -> str:
     declarations.extend(_filter_declarations(block))
     declarations.extend(
         _transform_declarations(block))
+    declarations.extend(
+        _mix_blend_mode_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -5269,6 +5297,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _transform_declarations(
+                                block))
+                        declarations.extend(
+                            _mix_blend_mode_declarations(
                                 block))
                         declarations.extend(
                             _outline_declarations(
