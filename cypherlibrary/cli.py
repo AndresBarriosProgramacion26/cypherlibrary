@@ -270,6 +270,58 @@ def _add_proxy_argument(parser, what: str) -> None:
     )
 
 
+def _add_paging_arguments(parser, noun: str, walk: str) -> None:
+    """The shared --limit/--offset pair for CLI listings: one page
+    of 100 by default (the reader page size), 0 for all remaining,
+    same wording everywhere it appears."""
+    parser.add_argument(
+        "--limit", type=int, default=100,
+        help=f"show at most this many {noun} (default 100; "
+             f"0 shows all remaining {noun})")
+    parser.add_argument(
+        "--offset", type=int, default=0,
+        help=f"skip this many {noun} before showing (default 0); "
+             f"combine with --limit to walk {walk}")
+
+
+def _paging_refused(args, command: str, noun: str) -> bool:
+    """True (after printing why) when --limit/--offset is negative:
+    refused like search's --limit, exit 2 at the call site."""
+    if args.limit < 0:
+        print(f"Invalid {command} option: --limit must not be "
+              f"negative (0 shows all remaining {noun})",
+              file=sys.stderr)
+        return True
+    if args.offset < 0:
+        print(f"Invalid {command} option: --offset must not be "
+              "negative", file=sys.stderr)
+        return True
+    return False
+
+
+def _page_of(ordered, args):
+    """The requested slice of an already-ordered listing."""
+    if args.limit == 0:
+        return ordered[args.offset:]
+    return ordered[args.offset:args.offset + args.limit]
+
+
+def _print_page_note(args, shown: int, total: int, noun: str,
+                     command: str, remaining_noun: str = "") -> None:
+    """State which slice a partial page shows of the total and how
+    to reach the rest; a page that is the whole listing stays
+    quiet, exactly as the listing always read."""
+    first = args.offset + 1
+    last = args.offset + shown
+    if first > 1 or last < total:
+        note = f"Showing {first}–{last} of {total} {noun}."
+        if last < total:
+            note += (f" Run '{command} --offset {last}' to see the "
+                     f"next page, or '{command} --limit 0' for all "
+                     f"remaining {remaining_noun or noun}.")
+        print(note)
+
+
 def _checked_tls_ca(spec):
     """None for system trust, the CA path, or False after printing why
     the operator's --tls-ca value is refused (before anything dials)."""
@@ -636,8 +688,10 @@ def main(argv: list[str] | None = None) -> int:
         "status", help="show the revocation/rotation this shelf has "
         "learned for a curator key (default: your own)")
     key_status.add_argument("curator_key", nargs="?", default="")
-    key_sub.add_parser(
-        "list", help="list every revocation/rotation this shelf has learned")
+    key_list = key_sub.add_parser(
+        "list", help="list every revocation/rotation this shelf has "
+        "learned, one page at a time")
+    _add_paging_arguments(key_list, "key statements", "the whole list")
     key_revoke = key_sub.add_parser(
         "revoke", help="sign a revocation of your own curator key "
         "(leaked or compromised): irreversible, shelves that learn "
@@ -664,9 +718,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     collection_sub = collection_cmd.add_subparsers(
         dest="collection_command", required=True)
-    collection_sub.add_parser(
+    collection_list = collection_sub.add_parser(
         "list", help="list current collections (newest version of "
-        "each series; forked series are flagged, not guessed)")
+        "each series; forked series are flagged, not guessed), "
+        "one page at a time")
+    _add_paging_arguments(
+        collection_list, "collection listings", "the whole list")
     collection_publish = collection_sub.add_parser(
         "publish", help="sign version 1 of a new collection series "
         "from work IDs already known or not")
@@ -709,14 +766,7 @@ def main(argv: list[str] | None = None) -> int:
     list_catalog = sub.add_parser(
         "list", help="list catalog records on this node, one page "
         "at a time in title order")
-    list_catalog.add_argument(
-        "--limit", type=int, default=100,
-        help="show at most this many records (default 100; "
-             "0 shows all remaining records)")
-    list_catalog.add_argument(
-        "--offset", type=int, default=0,
-        help="skip this many records before showing (default 0); "
-             "combine with --limit to walk the whole catalog")
+    _add_paging_arguments(list_catalog, "records", "the whole catalog")
     sub.add_parser("stats", help="show node statistics")
 
     doctor = sub.add_parser(
@@ -953,7 +1003,11 @@ def main(argv: list[str] | None = None) -> int:
              "system trust store; verification is never skipped",
     )
 
-    sub.add_parser("peers", help="list peer announcements this node has learned")
+    peers_cmd = sub.add_parser(
+        "peers", help="list peer announcements this node has "
+        "learned, one page at a time")
+    _add_paging_arguments(
+        peers_cmd, "peer announcements", "the whole list")
 
     reputation_cmd = sub.add_parser(
         "reputation",
@@ -2008,12 +2062,27 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  Reason given: {_printable(statement.reason)}")
 
         if args.key_command == "list":
+            if _paging_refused(args, "key list", "key statements"):
+                return 2
             if not node.key_statements:
                 print("This shelf has learned no key revocations or rotations.")
                 return 0
-            for statement in sorted(node.key_statements.values(),
-                                    key=lambda s: s.curator):
+            # Curator-key order as always; keys are unique in the
+            # dict, so the order is already total and pages never
+            # overlap or skip a statement.
+            ordered = sorted(node.key_statements.values(),
+                             key=lambda s: s.curator)
+            total = len(ordered)
+            page = _page_of(ordered, args)
+            if not page:
+                print(f"No key statements at offset {args.offset}; "
+                      f"this shelf has learned {total} key "
+                      "statement(s). Use a smaller --offset.")
+                return 0
+            for statement in page:
                 describe(statement)
+            _print_page_note(args, len(page), total,
+                             "key statements", "key list")
             return 0
         if args.key_command == "status":
             if args.curator_key:
@@ -2114,34 +2183,67 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "collection":
         if args.collection_command == "list":
+            if _paging_refused(args, "collection list",
+                               "collection listings"):
+                return 2
             # IDs from the node's dict keys, never re-hashed from
             # each listed collection's whole work list (see Node).
+            # Name order as always, with deterministic tie-breaks
+            # (curator, series, version ID) so pages never overlap
+            # or skip a listing when names tie.
             currents = sorted(
                 node.current_collection_items(),
-                key=lambda item: item[1].name.lower())
-            for collection_id, collection in currents:
-                version = (f"v{collection.version}"
-                           if collection.series else "unversioned")
-                print(f"{_printable(collection.name)} ({version}, "
-                      f"{len(collection.work_ids)} work(s), by "
-                      f"{collection.curator_pseudonym})")
-                if collection.series:
-                    print(f"  series: {collection.series}")
-                    print(f"  follow: {collection.follow_id}  "
-                          f"(put this in 'policy set --collection')")
-                print(f"  version id: {collection_id}")
-            forks = node.collection_fork_items()
-            for leaders in forks:
-                print(f"FORKED: {_printable(leaders[0][1].name)} series "
-                      f"{leaders[0][1].series} has {len(leaders)} "
-                      f"different signed v{leaders[0][1].version} "
-                      "collections; none counts as current until the "
-                      "curator publishes a new series.")
-                for leader_id, leader in leaders:
-                    print(f"  fork: {leader_id} "
-                          f"({len(leader.work_ids)} work(s))")
-            if not currents and not forks:
+                key=lambda item: (item[1].name.lower(),
+                                  item[1].curator,
+                                  item[1].series,
+                                  item[0]))
+            forks = sorted(
+                node.collection_fork_items(),
+                key=lambda leaders: (leaders[0][1].name.lower(),
+                                     leaders[0][1].curator,
+                                     leaders[0][1].series,
+                                     leaders[0][0]))
+            # One listing entry per current collection and per
+            # forked series, currents first as always; a page
+            # never splits an entry's lines.
+            entries = ([("current", item) for item in currents]
+                       + [("fork", leaders) for leaders in forks])
+            if not entries:
                 print("No collections on this shelf yet.")
+                return 0
+            total = len(entries)
+            page = _page_of(entries, args)
+            if not page:
+                print(f"No collection listings at offset "
+                      f"{args.offset}; this shelf holds {total} "
+                      "collection listing(s). "
+                      "Use a smaller --offset.")
+                return 0
+            for kind, entry in page:
+                if kind == "current":
+                    collection_id, collection = entry
+                    version = (f"v{collection.version}"
+                               if collection.series else "unversioned")
+                    print(f"{_printable(collection.name)} ({version}, "
+                          f"{len(collection.work_ids)} work(s), by "
+                          f"{collection.curator_pseudonym})")
+                    if collection.series:
+                        print(f"  series: {collection.series}")
+                        print(f"  follow: {collection.follow_id}  "
+                              f"(put this in 'policy set --collection')")
+                    print(f"  version id: {collection_id}")
+                else:
+                    leaders = entry
+                    print(f"FORKED: {_printable(leaders[0][1].name)} series "
+                          f"{leaders[0][1].series} has {len(leaders)} "
+                          f"different signed v{leaders[0][1].version} "
+                          "collections; none counts as current until the "
+                          "curator publishes a new series.")
+                    for leader_id, leader in leaders:
+                        print(f"  fork: {leader_id} "
+                              f"({len(leader.work_ids)} work(s))")
+            _print_page_note(args, len(page), total,
+                             "collection listings", "collection list")
             return 0
         if args.collection_command == "publish":
             identity = _load_or_create_identity(data_dir)
@@ -2217,13 +2319,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "list":
-        if args.limit < 0:
-            print("Invalid list option: --limit must not be negative "
-                  "(0 shows all remaining records)", file=sys.stderr)
-            return 2
-        if args.offset < 0:
-            print("Invalid list option: --offset must not be negative",
-                  file=sys.stderr)
+        if _paging_refused(args, "list", "records"):
             return 2
         if not node.records:
             print("Catalog is empty. Add a work or sync from a peer.")
@@ -2240,8 +2336,7 @@ def main(argv: list[str] | None = None) -> int:
                               item[1].curator,
                               item[0]))]
         total = len(ordered)
-        page = (ordered[args.offset:] if args.limit == 0
-                else ordered[args.offset:args.offset + args.limit])
+        page = _page_of(ordered, args)
         if not page:
             print(f"No catalog records at offset {args.offset}; "
                   f"the catalog holds {total} record(s). "
@@ -2251,19 +2346,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{_printable(record.title)} — "
                   f"{_printable(record.author) or 'unknown author'}  "
                   f"{record.work_id}  by {record.curator_pseudonym}")
-        first = args.offset + 1
-        last = args.offset + len(page)
-        if first > 1 or last < total:
-            # A page is not the whole catalog; say which slice this
-            # is and how to reach the rest, like search's
-            # shown-of-total note.
-            note = (f"Showing {first}–{last} of {total} "
-                    "catalog records.")
-            if last < total:
-                note += (f" Run 'list --offset {last}' to see the "
-                         "next page, or 'list --limit 0' for all "
-                         "remaining records.")
-            print(note)
+        _print_page_note(args, len(page), total,
+                         "catalog records", "list",
+                         remaining_noun="records")
         return 0
 
     if args.command == "stats":
@@ -2549,13 +2634,28 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "peers":
-        peers = node.known_peers()
+        if _paging_refused(args, "peers", "peer announcements"):
+            return 2
+        # Oldest first as always, with the node key breaking
+        # same-second ties so pages never overlap or skip a peer.
+        peers = sorted(node.known_peers(),
+                       key=lambda peer: (peer.created_at,
+                                         peer.node_key))
         if not peers:
             print("No known peers yet. Sync from a peer or read a directory to learn some.")
             return 0
-        for peer in peers:
+        total = len(peers)
+        page = _page_of(peers, args)
+        if not page:
+            print(f"No peer announcements at offset {args.offset}; "
+                  f"this shelf knows {total} peer announcement(s). "
+                  "Use a smaller --offset.")
+            return 0
+        for peer in page:
             print(f"{_printable(peer.name)} ({peer.pseudonym}) -> "
                   f"{', '.join(peer.addresses)}")
+        _print_page_note(args, len(page), total,
+                         "peer announcements", "peers")
         return 0
 
     if args.command == "reputation":

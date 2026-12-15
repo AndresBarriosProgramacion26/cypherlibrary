@@ -60,7 +60,9 @@ Two filters deserve care:
 - **`--curator <public-key-hex>` and `--collection <follow-id>`
   cannot be faked that way.** Only records actually signed by that
   curator, or works actually listed in that signed collection, get
-  pinned. For a collection, `collection list` shows two IDs: the
+  pinned. For a collection, `collection list` shows two IDs
+  (one page of collections at a time; `--limit`/`--offset` walk
+  it, `--limit 0` shows all remaining): the
   follow ID (`cl1ser-...@<curator-key>`) tracks the curator's
   current version as they sign updates (`collection publish` /
   `collection update --add/--remove`), while a version ID
@@ -208,7 +210,10 @@ can be packaged and handed on the same way.
 .venv/bin/python -m cypherlibrary.cli --data ./shelf import-catalog backup.json
 ```
 
-Announcing publishes where your shelf lives, under a node key
+`peers` lists the announcements you know one page at a time
+(100 by default; `--limit`/`--offset` walk the list,
+`--limit 0` shows all remaining), like `list`. Announcing
+publishes where your shelf lives, under a node key
 separate from your curator key; do it only if you want to be found.
 Learning a peer's announcement never dials it — `sync-known` is the
 explicit action, and it refuses loopback/private addresses unless
@@ -702,8 +707,10 @@ will keep saying *incomplete* until it does.
   catalogue welcome and refuses only later-dated material from the
   old key; then put the successor's private key in `curator.key`
   and keep the old key backed up offline in case you later need to
-  revoke it outright. `key status` / `key list` show what this
-  shelf has learned. Whoever holds a key can revoke or rotate it,
+  revoke it outright. `key status` shows one key; `key list`
+  shows what this shelf has learned, one page at a time
+  (`--limit`/`--offset`, `--limit 0` for all remaining).
+  Whoever holds a key can revoke or rotate it,
   so act before a thief does.
 - Serving is rate-limited by default: each client IP and all
   clients together get a small catalog budget and a generous

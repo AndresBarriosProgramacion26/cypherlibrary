@@ -1588,4 +1588,30 @@ independent review itself; v1.0 is complete software).
   (`tests/test_cli_list_paging.py`). Remaining: other CLI
   listings (`collection list`, `key list`, `peers`) are still
   unbounded, though their underlying sets are far smaller
-  than the catalog.
+  than the catalog (they have since paged too; see below).
+
+- **The other CLI listings flooded too (CLI listing paging,
+  2026-12-15).** The `list` fix left its three siblings
+  unbounded: with 125 seeded items each, `collection list`
+  printed 500 lines, `key list` and `peers` 125 each, and
+  `--limit` was not accepted by any of them. Their sets are
+  smaller than the catalog but not tiny -- up to 1,000 known
+  peers and 100,000 key statements -- so a flooded shelf
+  still buried the operator. Fix: all three page exactly as
+  `list` does (shared helpers, so the semantics cannot drift
+  apart): 100 by default, `--limit`/`--offset` walk the
+  listing, `--limit 0` shows all remaining items, each
+  partial page states which items it shows of the total and
+  the next offset, an offset past the end says so with the
+  total and exits 0, negative values are refused with exit
+  2, and the empty-state messages are unchanged. Existing
+  orders and item lines are byte-identical, with
+  deterministic tie-breaks so pages never overlap or skip:
+  collections by name then curator/series/version (forked
+  series after the currents, as always, each counting as
+  one listing), key statements by curator key, peers oldest
+  first then node key for same-second announcements. A
+  multi-line entry -- a collection's series/follow/version
+  lines, a fork's leader lines, a key statement's
+  successor/reason lines -- is never split across pages
+  (`tests/test_cli_listing_paging.py`).

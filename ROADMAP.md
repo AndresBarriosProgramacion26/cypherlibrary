@@ -2652,7 +2652,18 @@ that a work they care about has enough copies. Those are the product.
   remaining records, each partial page stating which records
   it shows of the total and the next offset, an offset past
   the end saying so with the total, and negative values
-  refused like search's. Per-sync fetch-byte
+  refused like search's. CLI listing paging done (2026-12-15,
+  `tests/test_cli_listing_paging.py`): the remaining unbounded
+  CLI listings — `collection list`, `key list`, `peers` — page
+  the same way (100 by default, `--limit`/`--offset`,
+  `--limit 0` for all remaining, shown-of-total note with the
+  next offset, offset past the end and negatives handled as
+  `list` handles them) in their existing orders with
+  deterministic tie-breaks (collection name then curator/
+  series/version, curator key, peer announcement time then
+  node key); a collection entry — current or forked series —
+  and a key statement's successor/reason lines are never split
+  across pages. Per-sync fetch-byte
   budget done (2026-12-14): item budgets bounded catalog growth
   but not download size, so newly fetched verified chunk bytes
   are capped per sync too (default 2 GiB, CLI
