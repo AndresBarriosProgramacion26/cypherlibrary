@@ -480,7 +480,8 @@ will keep saying *incomplete* until it does.
   to announce.
   Nothing maps a port on its own. Behind carrier-grade NAT or a
   second router it cannot help — the result warns instead of
-  claiming success. There is no hole punching yet, but a shelf
+  claiming success. There is no integrated hole punching
+  carrying shelf traffic yet, but a shelf
   no inbound connection can reach can serve through a relay
   someone reachable runs: the relay operator starts
   `relay-serve` (HTTPS with `--tls-cert/--tls-key` if the path
@@ -535,7 +536,29 @@ will keep saying *incomplete* until it does.
   diagnosis, not hole punching — the mapping may be
   endpoint-dependent, nothing keeps it alive, and it is not an
   address to announce for the TCP shelf. The reply is
-  unauthenticated, so cross-check it before trusting it. While a mapping
+  unauthenticated, so cross-check it before trusting it. To
+  test whether a UDP hole-punch path would open between two
+  NATted machines, both operators exchange reflexive addresses
+  and run, at roughly the same time:
+
+  ```bash
+  .venv/bin/python -m cypherlibrary.cli --data ./shelf \
+      punch-probe <peer-reflexive-host:port> \
+      --local-port <port reflexive-address reported> \
+      --token <token agreed with the other operator>
+  ```
+
+  It sends tiny probes for up to 30 seconds by default (at most
+  120) and reports whether the peer's probes arrived from the
+  exact address asked; a probe arriving from the peer's IP on a
+  different port is named, which is the symmetric-NAT tell. The
+  token is optional but recommended: only its hash travels, and
+  it filters stray datagrams — it does not authenticate the
+  peer. Success proves a UDP path existed during the window
+  only: it does not make the TCP shelf reachable, nothing keeps
+  the mapping alive afterwards, and it fails under symmetric or
+  carrier-grade NAT. For a reachable shelf today, `map-port`
+  or a relay is still the path. While a mapping
   lasts anyone on the internet can reach the sync port; the lease
   expires on its own (re-run `map-port` to renew), and UPnP,
   NAT-PMP, and PCP are unauthenticated — any LAN device can ask the

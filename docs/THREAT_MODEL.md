@@ -294,6 +294,29 @@ says plainly which is which.
   address), never as proof, and never announce it as the
   shelf's address: it is a UDP mapping that may be
   endpoint-dependent and is not kept alive.
+- **Hole-punch probe exposure.** `punch-probe` is an explicit
+  operator action toward one named peer, with no default: for
+  its capped window (at most 120 seconds) it binds a local UDP
+  port, sends tiny fixed-shape probes at a capped rate, and
+  thereby opens a temporary inbound UDP path to that port and
+  tells the peer address this machine is here. It never replies
+  to anything it receives, so it cannot be used as a reflector
+  or amplifier, and received datagrams are only counted under
+  size and total caps (wrong source, wrong shape, and token
+  mismatch ignored and counted; the first unexpected source of
+  a probe-shaped datagram is named, which is also the
+  symmetric-NAT diagnostic). An agreed `--token` rides only as
+  a truncated hash and is never printed or logged, but it
+  filters strays rather than authenticating the peer: an
+  observer can replay the hash inside the window, and without
+  a token any probe-shaped datagram from the peer address
+  counts, with UDP source spoofing possible where networks
+  allow it — so a success is evidence a path opened, not proof
+  of who is at the other end. Multicast/unspecified/broadcast
+  peers are refused, so the probe cannot be aimed at spraying
+  third parties; the hostname is resolved once. The window
+  ending closes the socket and nothing keeps the NAT mapping
+  alive.
 - **Relay carrier.** A shelf behind carrier-grade/double NAT may
   serve through a relay (`relay-serve` / `serve --via-relay`): it
   dials out, long-polls for peer requests, and answers through the

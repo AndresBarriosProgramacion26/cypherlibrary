@@ -408,6 +408,43 @@ multiline), and a name with no visible character is refused.
   NAT), nothing keeps it alive or punches through it, and a UDP
   mapping from an ephemeral port gives the TCP shelf no
   reachable address to announce.
+- **UDP hole-punch probe** (`holepunch.py`, CLI
+  `punch-probe <host:port> [--local-port N] [--seconds S]
+  [--interval S] [--token T]`) tests whether a UDP path opens
+  between two NATted machines: both operators run it toward each
+  other's reflexive address at roughly the same time, sending
+  fixed-shape 28-byte probes (magic, truncated token hash,
+  sequence) from a fixed local UDP port — `--local-port` 0 lets
+  the OS pick, otherwise unprivileged only, ideally the port
+  `reflexive-address` reported so the NAT mapping can coincide
+  with the peer's target — for a window capped at 120 seconds at
+  a capped rate (interval 0.1–10 seconds). Explicit operator
+  action only, no default peer, nothing probes on serve,
+  announce, or sync. The hostname is resolved once and only the
+  first usable address is probed and named; multicast,
+  unspecified, and broadcast peers are refused; a private/
+  loopback peer is allowed with a LAN-only warning and a
+  carrier-grade-NAT peer with an expect-timeout warning. A
+  datagram counts only from the exact resolved peer IP and port
+  with the exact probe shape and, when a token was agreed
+  (8–64 letters/digits/`-`/`_`, validated without echoing it),
+  a matching token hash compared in constant time; the token
+  itself never travels or is logged. Wrong-source, wrong-shape,
+  and token-mismatch datagrams are ignored and counted under a
+  receive-size and total-datagram cap, and the first unexpected
+  source of a probe-shaped datagram is named (the
+  endpoint-dependent/symmetric-NAT tell). Received probes are
+  never answered, so the probe cannot reflect or amplify;
+  sending continues for two intervals after the first valid
+  probe (within the window) so the peer's filter can open too.
+  Send failures are counted, not fatal; a timeout is a result,
+  not an error. The token filters strays, it does not
+  authenticate (an observed probe hash can be replayed inside
+  the window), and without one any probe-shaped datagram from
+  the peer address counts. Success proves a UDP path existed
+  during the window only: it does not make the TCP shelf
+  reachable, keeps no mapping alive past the window, and fails
+  under endpoint-dependent or carrier-grade NAT.
 
 ## 7. Search
 
@@ -3613,7 +3650,9 @@ asserts the at-risk flag, not knowledge of the loss itself.
 
 ## 23. What the protocol does not do yet
 
-No hole punching (UPnP/NAT-PMP/PCP port mapping traverses one
+No integrated hole punching carrying shelf traffic (the
+`punch-probe` UDP path test above only reports whether a path
+opened during its window; UPnP/NAT-PMP/PCP port mapping traverses one
 NAT; a shelf carrier-grade/double NAT still defeats can serve
 through a relay instead — `relay-serve` run by someone reachable,
 registration token shared with shelf owners it carries,

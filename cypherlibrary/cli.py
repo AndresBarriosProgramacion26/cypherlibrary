@@ -95,6 +95,7 @@ from .relay import Relay, RelayClient, RelayError, make_relay_server
 from .search import SearchFilters
 from .starter import seed_starter
 from .socks import parse_proxy
+from .holepunch import PunchError, run_punch_probe
 from .stun import StunError, discover_reflexive_address
 from .tls import (
     TlsConfigError,
@@ -983,6 +984,38 @@ def main(argv: list[str] | None = None) -> int:
     reflexive.add_argument("--timeout", type=float, default=5.0,
                            help="seconds to wait overall, "
                                 "retransmits included (default 5)")
+
+
+    punch = sub.add_parser(
+        "punch-probe",
+        help="test whether a UDP hole-punch path opens to a peer: "
+        "both operators run it toward each other's reflexive "
+        "address (from reflexive-address) at roughly the same "
+        "time; it sends small probes from a fixed local UDP port "
+        "and reports whether the peer's probes arrived. Explicit "
+        "action only, no default peer; a UDP path is not shelf "
+        "reachability (sync is TCP)",
+    )
+    punch.add_argument(
+        "peer",
+        help="peer reflexive host:port, e.g. 203.0.113.9:40000 "
+             "or [2001:db8::1]:40000")
+    punch.add_argument(
+        "--local-port", type=int, default=0,
+        help="local UDP port to probe from (0: OS picks; use the "
+             "port reflexive-address reported so the NAT mapping "
+             "can coincide with the one the peer targets)")
+    punch.add_argument(
+        "--seconds", type=float, default=30.0,
+        help="probe window, at most 120 seconds (default 30)")
+    punch.add_argument(
+        "--interval", type=float, default=1.0,
+        help="seconds between probes, 0.1-10 (default 1)")
+    punch.add_argument(
+        "--token", default=None,
+        help="token agreed with the other operator (8-64 "
+             "letters/digits/-/_); only probes carrying its hash "
+             "count, and the token itself is never sent or printed")
 
     map_cmd = sub.add_parser(
         "map-port",
@@ -2591,6 +2624,72 @@ def main(argv: list[str] | None = None) -> int:
               "against map-port's external address) before "
               "trusting it.")
         return 0
+
+
+    if args.command == "punch-probe":
+        print(f"Probing {args.peer} for up to {args.seconds:g}s: "
+              "the other operator must run punch-probe toward "
+              "your reflexive address at roughly the same time, "
+              "or nothing will arrive.")
+        try:
+            result = run_punch_probe(
+                args.peer, local_port=args.local_port,
+                seconds=args.seconds, interval=args.interval,
+                token=args.token)
+        except PunchError as error:
+            print(f"Punch probe not run: {error}", file=sys.stderr)
+            return 1
+        for warning in result.warnings:
+            print(f"  warning: {warning}")
+        counts = (f"sent {result.sent} probe(s) from local UDP "
+                  f"port {result.local_port} to "
+                  f"{result.peer_address}, received "
+                  f"{result.received} valid probe(s) from that "
+                  f"exact address")
+        ignored = (result.ignored_wrong_source
+                   + result.ignored_bad_shape
+                   + result.ignored_token_mismatch)
+        if ignored:
+            counts += (f"; ignored {ignored} datagram(s) "
+                       f"({result.ignored_wrong_source} wrong "
+                       f"source, {result.ignored_bad_shape} wrong "
+                       f"shape, {result.ignored_token_mismatch} "
+                       f"token mismatch)")
+        if result.send_errors:
+            counts += f"; {result.send_errors} send(s) failed"
+        if result.truncated:
+            counts += "; stopped early at the datagram cap"
+        print(f"  {counts}.")
+        if result.first_unexpected_source:
+            print(f"  note: a probe-shaped datagram arrived from "
+                  f"{result.first_unexpected_source}, not the "
+                  f"address asked — that is the "
+                  f"endpoint-dependent (symmetric) NAT tell: the "
+                  f"mapping toward you differs from the reflexive "
+                  f"address the peer reported.")
+        if result.path_open:
+            print(f"UDP path open: the peer's probe arrived "
+                  f"{result.first_received_after:.1f}s into the "
+                  f"window. Honest limits: this proves a UDP path "
+                  f"existed between the two reflexive addresses "
+                  f"during the window only — it does not make "
+                  f"the TCP shelf reachable, nothing keeps the "
+                  f"mapping alive past the window (NAT mappings "
+                  f"expire), and no shelf traffic rides this path "
+                  f"yet. For a reachable shelf today, map-port "
+                  f"or a relay is the path.")
+            return 0
+        print("No valid probe arrived before the window ended: "
+              "the path did not open. Either side may be behind "
+              "endpoint-dependent (symmetric) or carrier-grade "
+              "NAT, the reflexive address/port may not match the "
+              "mapping toward this machine (bind --local-port to "
+              "the port reflexive-address reported), the other "
+              "operator may not have been probing at the same "
+              "time, or a firewall dropped the datagrams. "
+              "map-port or a relay remains the reachable-shelf "
+              "path.", file=sys.stderr)
+        return 1
 
     if args.command in ("map-port", "unmap-port"):
         if args.timeout <= 0:

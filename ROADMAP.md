@@ -279,11 +279,28 @@ that a work they care about has enough copies. Those are the product.
   replies are ignored and counted, an error response naming the
   transaction is reported with its sanitized code. A
   loopback/LAN server is allowed (the operator typed it) with a
-  warning that it only proves the LAN side. Still missing: hole
-  punching itself (learning the reflexive UDP mapping is
-  diagnosis, not traversal — the mapping may be
-  endpoint-dependent under symmetric NAT, is not kept alive, and
-  gives the TCP shelf no reachable address); and a probe from
+  warning that it only proves the LAN side. UDP hole-punch
+  probe done (2026-12-14): `punch-probe <host:port>` — both
+  operators run it toward each other's reflexive address at
+  roughly the same time; tiny probes from a fixed local UDP port
+  (`--local-port`, ideally the port `reflexive-address`
+  reported) for a capped window (at most 120 seconds, capped
+  rate), counting only probe-shaped datagrams from the exact
+  resolved peer address/port, an optional agreed `--token`
+  riding as a truncated hash (never the token itself, never
+  logged) to filter strays, wrong-source/wrong-shape/token
+  mismatches ignored and counted (a probe from the peer's IP on
+  a different port is named as the symmetric-NAT tell), sending
+  continuing briefly after the first valid probe so the peer's
+  side can open too, and no replies ever (no reflector/
+  amplifier). Private/loopback peers allowed with a LAN-only
+  warning; multicast/unspecified/broadcast refused; hostname
+  resolved once. Still missing: integrated hole punching
+  carrying shelf traffic (the probe only tests whether a UDP
+  path opens during its window — it does not make the TCP shelf
+  reachable, keeps no mapping alive, fails under
+  endpoint-dependent or carrier-grade NAT, and learning the
+  reflexive UDP mapping remains diagnosis, not traversal); and a probe from
   the same LAN cannot prove the internet path (hairpin), so the
   honest check is from another network.
 - [~] A reader: browse/search the local catalog, follow curators and
