@@ -706,7 +706,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     allow.add_argument("work_id")
 
-    sub.add_parser("list", help="list catalog records on this node")
+    list_catalog = sub.add_parser(
+        "list", help="list catalog records on this node, one page "
+        "at a time in title order")
+    list_catalog.add_argument(
+        "--limit", type=int, default=100,
+        help="show at most this many records (default 100; "
+             "0 shows all remaining records)")
+    list_catalog.add_argument(
+        "--offset", type=int, default=0,
+        help="skip this many records before showing (default 0); "
+             "combine with --limit to walk the whole catalog")
     sub.add_parser("stats", help="show node statistics")
 
     doctor = sub.add_parser(
@@ -2207,13 +2217,53 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "list":
+        if args.limit < 0:
+            print("Invalid list option: --limit must not be negative "
+                  "(0 shows all remaining records)", file=sys.stderr)
+            return 2
+        if args.offset < 0:
+            print("Invalid list option: --offset must not be negative",
+                  file=sys.stderr)
+            return 2
         if not node.records:
             print("Catalog is empty. Add a work or sync from a peer.")
             return 0
-        for record in sorted(node.records.values(), key=lambda r: r.title.lower()):
+        # Title order as always, with deterministic tie-breaks so
+        # pages never overlap or skip a record when titles tie:
+        # author, then work, curator, and finally the record ID
+        # (the dict key, so no payload is re-hashed to sort).
+        ordered = [record for _record_id, record in sorted(
+            node.records.items(),
+            key=lambda item: (item[1].title.lower(),
+                              item[1].author.lower(),
+                              item[1].work_id,
+                              item[1].curator,
+                              item[0]))]
+        total = len(ordered)
+        page = (ordered[args.offset:] if args.limit == 0
+                else ordered[args.offset:args.offset + args.limit])
+        if not page:
+            print(f"No catalog records at offset {args.offset}; "
+                  f"the catalog holds {total} record(s). "
+                  "Use a smaller --offset.")
+            return 0
+        for record in page:
             print(f"{_printable(record.title)} — "
                   f"{_printable(record.author) or 'unknown author'}  "
                   f"{record.work_id}  by {record.curator_pseudonym}")
+        first = args.offset + 1
+        last = args.offset + len(page)
+        if first > 1 or last < total:
+            # A page is not the whole catalog; say which slice this
+            # is and how to reach the rest, like search's
+            # shown-of-total note.
+            note = (f"Showing {first}–{last} of {total} "
+                    "catalog records.")
+            if last < total:
+                note += (f" Run 'list --offset {last}' to see the "
+                         "next page, or 'list --limit 0' for all "
+                         "remaining records.")
+            print(note)
         return 0
 
     if args.command == "stats":

@@ -1567,3 +1567,25 @@ independent review itself; v1.0 is complete software).
   note stay on every page, snippets are escaped exactly as
   before, and nothing is fetched to search
   (`tests/test_reader_fulltext_paging.py`).
+
+- **`list` flooded the terminal (CLI list paging,
+  2026-12-15).** Every reader listing and CLI `search` had
+  learned to page or state shown-of-total, but `list` still
+  printed every catalog record unbounded -- with 125 records
+  it printed 125 lines, and near the 100k-record catalog cap
+  an operator got the whole catalog in the terminal with no
+  total and no way to walk it in slices (`--limit` was not
+  even accepted). Fix: `list` shows one page in the same
+  title order, 100 by default like the reader listings,
+  `--limit`/`--offset` walk the catalog, and `--limit 0`
+  shows all remaining records for whoever wants the flood.
+  Tied titles get deterministic author/work/curator/record
+  tie-breaks so pages never overlap or skip a record; each
+  partial page states which records it shows of the total
+  and the next offset, an offset past the end says so with
+  the total and exits 0, negative values are refused like
+  search's `--limit`, and the record line format is unchanged
+  (`tests/test_cli_list_paging.py`). Remaining: other CLI
+  listings (`collection list`, `key list`, `peers`) are still
+  unbounded, though their underlying sets are far smaller
+  than the catalog.

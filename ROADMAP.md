@@ -2641,7 +2641,18 @@ that a work they care about has enough copies. Those are the product.
   costs no extra scan; the scanned/skipped/truncated and
   catalog-only notes stay on every page, a malformed page
   number is reported, and a number past the end clamps to the
-  last page). Per-sync fetch-byte
+  last page). CLI list paging done (2026-12-15,
+  `tests/test_cli_list_paging.py`): `list` printed every catalog
+  record unbounded — up to the 100k-record cap, with no total
+  and no way to walk the catalog in slices; it now shows one
+  page in the same title order (deterministic author/work/
+  curator/record tie-breaks, so tied titles never overlap or
+  skip across pages), 100 by default like the reader listings,
+  `--limit`/`--offset` to walk it, `--limit 0` for all
+  remaining records, each partial page stating which records
+  it shows of the total and the next offset, an offset past
+  the end saying so with the total, and negative values
+  refused like search's. Per-sync fetch-byte
   budget done (2026-12-14): item budgets bounded catalog growth
   but not download size, so newly fetched verified chunk bytes
   are capped per sync too (default 2 GiB, CLI
