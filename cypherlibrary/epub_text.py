@@ -6162,6 +6162,59 @@ _TRANSFORM_TAGS = _BOX_SHADOW_TAGS
 # nothing.
 _MIX_BLEND_MODE_TAGS = _BOX_SHADOW_TAGS
 
+# The background blend mode a block may carry,
+# beside its blend mode: a stated CSS
+# ``background-blend-mode`` (the multiply a book
+# sets between the layered backgrounds of a note
+# box, the screen or overlay of a display panel's
+# stacked washes), reduced by
+# ``normalize_background_blend_mode`` to one
+# canonical comma-separated list of one to three
+# keywords — never the book's CSS text. Each layer
+# is one of the fifteen blending keywords of
+# ``mix-blend-mode`` or ``normal`` (a layer left
+# unblended beside blended ones); a list of
+# ``normal`` alone, or ``normal`` on every layer,
+# is the initial value and shows the backgrounds
+# unblended, so it rides as the reset it is.
+# ``none`` is not a value of this property in CSS,
+# so a stated ``none`` is an invalid declaration
+# and takes no part in the cascade, and the newer
+# compositing keywords, ``url()``, ``var()``,
+# ``calc()``, an empty layer, more than three
+# layers, and any other value likewise state
+# nothing — one invalid layer invalidates the
+# whole declaration, as in CSS. In a browser
+# ``background-blend-mode`` does not inherit and
+# applies to inline elements and images too; this
+# reader carries it at block level all the same,
+# as it carries the blend mode — a container's
+# background blend mode is stamped on each text
+# block inside it, the nearest stated list winning
+# whole, a block's own over its container's, and
+# a background blend mode stated on an inline
+# element or an image alone is not read. That
+# keeps one list per block instead of splitting
+# every run, at the honest cost that a background
+# blend mode stated for one highlighted phrase
+# inside a paragraph, or a reset meant to unblend
+# one block inside a blended container, does not
+# ride. A stated all-``normal`` list, ``initial``,
+# or ``unset`` resets the background blend mode
+# away, winning its cascade but stating no blend
+# of its own, and ``inherit`` takes the enclosing
+# container's background blend mode where that is
+# stamped the same way; neither undoes a blended
+# container around the block, as with the blend
+# mode. The blend only shows where the book also
+# states layered backgrounds the reader carries,
+# so a background blend mode on a plain block
+# changes nothing visible; and a background blend
+# mode on the html/body page frame, an inline
+# element, an image, a scene break, a table, or a
+# cell states nothing.
+_BACKGROUND_BLEND_MODE_TAGS = _BOX_SHADOW_TAGS
+
 # The only page breaks a block may carry: a stated CSS
 # ``break-before``/``break-after`` (or the legacy
 # ``page-break-before``/``page-break-after`` aliases) of
@@ -11633,6 +11686,70 @@ def _mix_blend_mode_value(value: str) -> str:
     return ""
 
 
+def normalize_background_blend_mode(
+        value: object) -> str:
+    """One stated ``background-blend-mode`` value
+    reduced to its canonical list — one to three
+    comma-separated keywords, lowercased and joined
+    with a comma and a space, each one of the
+    fifteen blending keywords or ``normal`` for a
+    layer left unblended — or "" when it states
+    nothing this reader honours (an all-``normal``
+    list, ``initial``, ``unset``, and ``inherit``
+    included: the initial background blend mode is
+    normal on every layer, which shows the
+    backgrounds unblended, and an inherited one is
+    the enclosing container's, stamped there;
+    ``none`` is not a value of this property and
+    states nothing either, and one invalid layer
+    — a newer compositing keyword, ``url()``,
+    ``var()``, ``calc()``, an empty layer, a
+    fourth layer — invalidates the whole list).
+    The reader shares this re-check before emitting
+    a value, so a hand-built block can only ever
+    produce a canonical list, however hostile the
+    value it carries."""
+    if not isinstance(value, str):
+        return ""
+    layers = [layer.strip().lower()
+              for layer in value.split(",")]
+    if not 1 <= len(layers) <= 3:
+        return ""
+    if any(layer != "normal"
+           and layer not in _MIX_BLEND_MODES
+           for layer in layers):
+        return ""
+    if all(layer == "normal" for layer in layers):
+        return ""
+    return ", ".join(layers)
+
+
+def _background_blend_mode_value(value: str) -> str:
+    """One ``background-blend-mode`` declaration's
+    value reduced for the cascade: the canonical
+    list, or the reset marker ``normal`` for a
+    stated all-``normal`` list, ``initial``, or
+    ``unset`` (each winning its cascade while
+    stating no background blend mode), or the
+    marker ``inherit``, or "" when the value
+    states nothing this reader honours — ``none``
+    included, as it is not a value of this
+    property, and one invalid layer invalidating
+    the whole declaration — and so takes no part
+    in the cascade at all."""
+    value = value.strip().lower()
+    if value in ("initial", "unset"):
+        return "normal"
+    if value == "inherit":
+        return "inherit"
+    layers = [layer.strip()
+              for layer in value.split(",")]
+    if 1 <= len(layers) <= 3 and all(
+            layer == "normal" for layer in layers):
+        return "normal"
+    return normalize_background_blend_mode(value)
+
+
 # The bounds a stated outline is clamped to, so no
 # book can break the reader's layout: a ring never
 # thicker than 0.5em, and never set more than 1em
@@ -15904,6 +16021,76 @@ def _stamp_mix_blend_mode(blocks: list,
                 block.ordered_blocks, stated)
 
 
+def _background_blend_mode(style: str | None,
+                           rules: list | None = None,
+                           tag: str = "",
+                           class_attr: str | None = None,
+                           element_id: str | None = None) -> str:
+    """An element's own stated background blend
+    mode as one canonical ``background-blend-mode``
+    list or "" when it states none this reader
+    honours, under the same cascade as the blend
+    mode: a normal inline style beats normal rules,
+    a stylesheet ``!important`` beats a normal
+    inline style, an inline ``!important`` beats
+    everything, and within one declaration block
+    the last valid statement wins unless an
+    ``!important`` one stands. A stated
+    all-``normal`` list/``initial``/``unset`` is
+    no background blend mode here — it has already
+    won its cascade over a competing declaration —
+    and a stated ``inherit`` is no background blend
+    mode the same way: the enclosing container's
+    background blend mode reaches the block by
+    stamping, where the block states none of its
+    own."""
+    inline, inline_important = _decoration_declaration(
+        style or "", "background-blend-mode",
+        _background_blend_mode_value)
+    sheet, sheet_important = _sheet_value(
+        rules or [], "background-blend-mode", tag,
+        class_attr, element_id)
+    if inline and inline_important:
+        value = inline
+    elif sheet and sheet_important:
+        value = sheet
+    else:
+        value = inline or sheet
+    if value in ("", "normal", "inherit"):
+        return ""
+    return normalize_background_blend_mode(value)
+
+
+def _stamp_background_blend_mode(blocks: list,
+                                 stated: str) -> None:
+    """Stamp a container's (or the element's own)
+    background blend mode on each text block it
+    holds that states none of its own — the reader
+    carries the background blend mode at block
+    level, so a container's background blend mode
+    rides the blocks inside it, as its blend mode
+    does, and the nearest stated list wins whole
+    where containers nest. Scene breaks and table
+    rows carry none, and a section's or figure's
+    inner blocks are stamped through the group,
+    whose own element the reader rebuilds bare."""
+    if not stated:
+        return
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            if block.kind in ("hr", "tr"):
+                continue
+            if not block.background_blend_mode:
+                block.background_blend_mode = stated
+        elif isinstance(block, EpubDetails):
+            _stamp_background_blend_mode(
+                [*block.summary_blocks, *block.blocks],
+                stated)
+        elif isinstance(block, EpubFigure):
+            _stamp_background_blend_mode(
+                block.ordered_blocks, stated)
+
+
 def _outline(style: str | None,
              rules: list | None = None,
              tag: str = "",
@@ -16291,7 +16478,7 @@ class _CssAlignRule:
     kept as stated until an element's writing mode
     and direction resolve them), ``box-shadow``,
     ``text-shadow``, ``filter``, ``transform``,
-    ``mix-blend-mode``,
+    ``mix-blend-mode``, ``background-blend-mode``,
     the ``outline-width``/
     ``outline-style``/``outline-color``/
     ``outline-offset`` longhands (the ``outline``
@@ -16759,6 +16946,16 @@ def _parse_css_rules(text: str, order: int) -> list:
         if value:
             stated.append(
                 ("mix-blend-mode", value, important))
+        # Background blend mode likewise: the rule
+        # keeps only the canonical list or reset
+        # marker.
+        value, important = _decoration_declaration(
+            declarations, "background-blend-mode",
+            _background_blend_mode_value)
+        if value:
+            stated.append(
+                ("background-blend-mode", value,
+                 important))
         # Outline likewise: the rule keeps only each
         # component's bounded canonical value or reset
         # marker, the shorthand already expanded to
@@ -20500,6 +20697,7 @@ class EpubParagraph(str):
     filter: str
     transform: str
     mix_blend_mode: str
+    background_blend_mode: str
     outline: str
     outline_offset: str
     list_kind: str
@@ -20540,6 +20738,7 @@ class EpubParagraph(str):
                 filter: str = "",
                 transform: str = "",
                 mix_blend_mode: str = "",
+                background_blend_mode: str = "",
                 outline: str = "",
                 outline_offset: str = ""):
         paragraph = super().__new__(cls, text)
@@ -20807,6 +21006,19 @@ class EpubParagraph(str):
         # see it.
         paragraph.mix_blend_mode = (
             normalize_mix_blend_mode(mix_blend_mode))
+        # Likewise the background blend mode the
+        # book states for this block
+        # (``background-blend-mode``, its own or the
+        # nearest container's stamped on it), one
+        # canonical list only, so a note box's
+        # layered backgrounds keep the blend they
+        # were given instead of flattening to the
+        # reader's plain column; it carries no
+        # words, so search and the text cap never
+        # see it.
+        paragraph.background_blend_mode = (
+            normalize_background_blend_mode(
+                background_blend_mode))
         # Likewise the outline the book states for
         # this block (``outline`` and its longhands,
         # its own or the nearest container's stamped
@@ -23955,6 +24167,18 @@ def _blocks_from_xml(root: ElementTree.Element,
                     element.get("style"), rules, tag,
                     element.get("class"),
                     element.get("id")))
+        # A stated background blend mode applies
+        # the same way (see
+        # _BACKGROUND_BLEND_MODE_TAGS), stamped on
+        # each text block the element produced that
+        # states none of its own.
+        if tag in _BACKGROUND_BLEND_MODE_TAGS \
+                and not _element_hidden(element, rules):
+            _stamp_background_blend_mode(
+                blocks, _background_blend_mode(
+                    element.get("style"), rules, tag,
+                    element.get("class"),
+                    element.get("id")))
         # A stated outline applies the same way
         # (see _OUTLINE_TAGS), stamped with its offset
         # on each text block the element produced that
@@ -25474,7 +25698,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -25491,7 +25715,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -25517,7 +25741,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -25720,7 +25944,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -25750,7 +25974,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -25777,7 +26001,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -26351,6 +26575,47 @@ class _TextHTMLParser(HTMLParser):
                     and depth + 1 >= best_depth:
                 best_depth = depth + 1
                 stated = entry[27]
+        return stated
+
+    def _stated_background_blend_mode(
+            self, tag: str, values: dict) -> str:
+        # One element's own stated background blend
+        # mode, or "" for an element whose stated
+        # value is not read (inline, an image, a
+        # table part, a scene break, the html/body
+        # page frame).
+        if tag not in _BACKGROUND_BLEND_MODE_TAGS:
+            return ""
+        return _background_blend_mode(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _effective_background_blend_mode(self) -> str:
+        # The block carries the nearest stated
+        # background blend mode among the open lists'
+        # and open blocks', as in the XML path — the
+        # block's own entry stands deepest, so it
+        # wins where it states one. A list's depth is
+        # the block-stack length where it opened, so
+        # an item's own entry ties its list and wins,
+        # and a container opened inside the list
+        # stands deeper than it. The aside/nav/
+        # header/footer/main containers this fallback
+        # reads as inline lend no background blend
+        # mode here, as they lend no blend mode. The
+        # html/body page frame is not read.
+        best_depth = -1
+        stated = ""
+        for ctx in self._list_stack:
+            if len(ctx) > 29 and ctx[29] \
+                    and ctx[15] + 1 >= best_depth:
+                best_depth = ctx[15] + 1
+                stated = ctx[29]
+        for depth, entry in enumerate(self._block_stack):
+            if len(entry) > 28 and entry[28] \
+                    and depth + 1 >= best_depth:
+                best_depth = depth + 1
+                stated = entry[28]
         return stated
 
     def _stated_outline(self, tag: str,
@@ -27767,7 +28032,9 @@ class _TextHTMLParser(HTMLParser):
             self._stated_text_shadow(tag, values),
             self._stated_filter(tag, values),
             self._stated_transform(tag, values),
-            self._stated_mix_blend_mode(tag, values)))
+            self._stated_mix_blend_mode(tag, values),
+            self._stated_background_blend_mode(
+                tag, values)))
 
     def _flush(self, kind: str | None = None,
                direction: str | None = None,
@@ -27784,7 +28051,7 @@ class _TextHTMLParser(HTMLParser):
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -27876,6 +28143,9 @@ class _TextHTMLParser(HTMLParser):
             _stamp_mix_blend_mode(
                 [paragraph],
                 self._effective_mix_blend_mode())
+            _stamp_background_blend_mode(
+                [paragraph],
+                self._effective_background_blend_mode())
             _stamp_outline(
                 [paragraph],
                 *self._effective_outline())
@@ -29116,7 +29386,9 @@ class _TextHTMLParser(HTMLParser):
             self._stated_text_shadow(tag, values),
             self._stated_filter(tag, values),
             self._stated_transform(tag, values),
-            self._stated_mix_blend_mode(tag, values)))
+            self._stated_mix_blend_mode(tag, values),
+            self._stated_background_blend_mode(
+                tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
                 and not self._tables:
@@ -29208,6 +29480,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_transform(
                                              tag, values),
                                          self._stated_mix_blend_mode(
+                                             tag, values),
+                                         self._stated_background_blend_mode(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -29283,6 +29557,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_transform(
                                              tag, values),
                                          self._stated_mix_blend_mode(
+                                             tag, values),
+                                         self._stated_background_blend_mode(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -29331,7 +29607,9 @@ class _TextHTMLParser(HTMLParser):
             self._stated_text_shadow(tag, values),
             self._stated_filter(tag, values),
             self._stated_transform(tag, values),
-            self._stated_mix_blend_mode(tag, values)))
+            self._stated_mix_blend_mode(tag, values),
+            self._stated_background_blend_mode(
+                tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
                      "dl"):

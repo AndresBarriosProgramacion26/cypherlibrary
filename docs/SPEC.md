@@ -3283,7 +3283,33 @@ blend is against whatever the reader shows beneath the
 block, so a book's backdrop is not reproduced exactly; the
 reader re-validates the canonical keyword before emitting
 it, and the print stylesheet's reset still wins over the
-emitted declaration), and hidden
+emitted declaration), a stated background blend mode
+(``background-blend-mode``, read inline and from stylesheets under the same cascade as the blend mode,
+reduced to one canonical comma-separated list of one to
+three keywords — the fifteen blending keywords, with
+``normal`` allowed per layer beside blended ones); in a
+browser the property does not inherit and applies to inline
+elements and images too, but this reader carries it at
+block level as it carries the blend mode, so a container's
+background blend mode is stamped on each text block inside
+it, the nearest stated list winning whole over a
+container's, a stated all-``normal`` list/``initial``/
+``unset`` resetting it away while winning its cascade and
+``inherit`` taking the enclosing container's stamped
+background blend mode, neither undoing a blended container,
+and a background blend mode stated on an inline element or
+an image alone not read; ``none`` is not a value of this
+property, so it states nothing and takes no part in the
+cascade, and the newer compositing keywords, ``url()``,
+``var()``, ``calc()``, an empty layer, a fourth layer, any
+other value, and a background blend mode stated on the
+html/body page frame, an inline element, an image, a table,
+or a table cell state nothing either, one invalid layer
+invalidating the whole declaration; the blend only shows
+where the book also states layered backgrounds the reader
+carries; the reader re-validates the canonical list before
+emitting it, and the print stylesheet's reset still wins
+over the emitted declaration), and hidden
 content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides

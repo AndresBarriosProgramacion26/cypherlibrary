@@ -101,6 +101,7 @@ from .epub_text import (
     normalize_filter,
     normalize_transform,
     normalize_mix_blend_mode,
+    normalize_background_blend_mode,
     normalize_outline,
     normalize_outline_offset,
     normalize_list_style_position,
@@ -271,7 +272,8 @@ body.text-extra-large{font-size:15pt}
 *{color:#000!important;background:transparent!important;
 box-shadow:none!important;text-shadow:none!important;
 filter:none!important;transform:none!important;
-mix-blend-mode:normal!important}
+mix-blend-mode:normal!important;
+background-blend-mode:normal!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -3393,6 +3395,32 @@ def _mix_blend_mode_declarations(block: object) -> list:
     return []
 
 
+def _background_blend_mode_declarations(
+        block: object) -> list:
+    """The block's stated background blend mode as
+    one fixed style declaration: a note box's
+    layered backgrounds show with the blend the
+    book gave them instead of flattening to the
+    reader's plain column. Extraction already
+    reduces the background blend mode to one
+    canonical list (the nearest container's
+    background blend mode already stamped on the
+    blocks inside it); this re-checks it with the
+    shared normalizer so the declaration is
+    uninjectable by construction, whatever a
+    hand-built block carries, and a stated
+    all-normal/reset rides as nothing, leaving the
+    words plain. The print stylesheet's
+    ``background-blend-mode:normal!important``
+    still wins over this declaration, so paper
+    stays unblended."""
+    stated = normalize_background_blend_mode(
+        getattr(block, "background_blend_mode", ""))
+    if stated:
+        return [f"background-blend-mode:{stated}"]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -3833,6 +3861,8 @@ def _align_attr(block: object) -> str:
         _transform_declarations(block))
     declarations.extend(
         _mix_blend_mode_declarations(block))
+    declarations.extend(
+        _background_blend_mode_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -5300,6 +5330,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _mix_blend_mode_declarations(
+                                block))
+                        declarations.extend(
+                            _background_blend_mode_declarations(
                                 block))
                         declarations.extend(
                             _outline_declarations(

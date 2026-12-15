@@ -2494,6 +2494,20 @@ says plainly which is which.
   winning whole, and ``none``, the newer compositing
   keywords, and any other value state nothing and fetch
   nothing; printing resets it), and
+  ``background-blend-mode`` declarations reduced to one
+  canonical comma-separated list of one to three keywords
+  (the fifteen blending keywords, with ``normal`` allowed
+  per layer; no ``url()``, ``var()``, or ``calc()``; the
+  reader re-validates the list with the shared normalizer
+  before emitting it, so a book cannot make the reader
+  fetch a blend definition or smuggle a declaration
+  through a blend token; a container's background blend
+  mode stamps each block inside it with the nearest stated
+  list winning whole, and ``none``, the newer compositing
+  keywords, an empty layer, a fourth layer, and any other
+  value state nothing and fetch nothing, one invalid layer
+  invalidating the whole declaration; printing resets it),
+  and
   ``display`` declarations reduced to hidden or shown (only
   ``none`` and the common one-word values are read, so a
   book cannot smuggle layout through it; hidden subtrees are

@@ -2540,6 +2540,25 @@ that a work they care about has enough copies. Those are the product.
   cell state nothing either; the blend is against whatever
   the reader shows beneath the block, so a book's backdrop
   is not reproduced exactly, and printing stays unblended.
+  A stated ``background-blend-mode`` rides beside them: one
+  canonical comma-separated list of one to three keywords
+  (the fifteen blending keywords, with ``normal`` allowed
+  per layer beside blended ones) read inline and from
+  stylesheets under the same cascade, a container's
+  background blend mode stamped on each block inside it
+  with the nearest stated list winning whole — the
+  background blend mode riding at block level as the blend
+  mode does — a stated all-``normal`` list/``initial``/
+  ``unset`` resetting it away and ``inherit`` taking the
+  container's; ``none`` is not a value of this property, so
+  it states nothing, and the newer compositing keywords,
+  ``url()``, ``var()``, ``calc()``, an empty layer, a fourth
+  layer, any other value, and a background blend mode on
+  the page frame, an inline element, an image, a table, or
+  a cell state nothing either, one invalid layer
+  invalidating the whole declaration; the blend only shows
+  where the book also states layered backgrounds the reader
+  carries, and printing stays unblended.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute
