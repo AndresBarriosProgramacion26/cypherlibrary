@@ -1898,6 +1898,48 @@ that a work they care about has enough copies. Those are the product.
   screen, and in a browser without
   support for the property, it
   changes nothing shown.
+  A stated CSS ``accent-color`` (the
+  colour the book states for the form
+  controls inside a passage — a
+  checkbox, a radio button, a progress
+  bar in a workbook or a form the book
+  carries; only ``auto`` or one
+  allowlisted colour read, an
+  allowlisted named colour,
+  ``currentcolor``, or a
+  ``#rgb``/``#rrggbb`` hex value
+  re-emitted as lowercase ``#rrggbb``,
+  the same bounded subset the text and
+  decoration colours are read in,
+  lowercase however the book cased it;
+  inline or stylesheet class, same
+  cascade; ``auto`` is the initial
+  value and rides as stated, stating
+  it — or ``initial`` — resetting a
+  carried colour, while
+  ``inherit``/``unset`` state nothing
+  and keep the enclosing value, as the
+  property inherits; a colour beside
+  another word or twice,
+  ``transparent``, ``revert``, quoted
+  and functional values, alpha hex
+  forms, system colours, and
+  vendor-prefixed spellings not read,
+  and no shorthand read as resetting
+  it) is shown the same way, as one
+  ``accent-color:<value>`` entry on
+  the run and the one fixed
+  ``accent-color`` declaration that
+  value names — the value only colours
+  form controls and progress bars
+  rendered inside the passage, no
+  colour invented by the reader beyond
+  what the book states, and the
+  reader's own controls outside the
+  passage unaffected, so where the
+  passage holds no such control, and
+  in a browser without support for the
+  property, it changes nothing shown.
   A
   stated CSS ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same

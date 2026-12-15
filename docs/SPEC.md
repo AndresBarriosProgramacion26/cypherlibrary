@@ -2403,6 +2403,53 @@ which ``exact`` does not undo —
 so on screen, and in a browser
 without support for the property,
 it changes nothing shown),
+and a stated CSS ``accent-color``
+(inline or stylesheet class under the
+same cascade; the colour the book
+states for the form controls inside a
+passage — a checkbox, a radio button,
+a progress bar in a workbook or a form
+the book carries — only ``auto`` or
+one allowlisted colour read, an
+allowlisted named colour,
+``currentcolor``, or a
+``#rgb``/``#rrggbb`` hex value
+re-emitted as lowercase ``#rrggbb``,
+the same bounded subset the text and
+decoration colours are read in,
+lowercase however the book cased it —
+carried as ``accent-color:<value>`` on
+the run, links, table cells, and list
+items included, shown as the one fixed
+``accent-color`` declaration that
+value names, no CSS text from the book
+kept; carried from a container around
+the prose until a nested element
+states its own and restored after it,
+a stated ``auto`` — the initial value,
+a stated ``initial`` stating the same
+— riding as stated as the explicit
+reset, while ``inherit``/``unset``
+state nothing and keep the enclosing
+value, as the property inherits; a
+colour beside another word or twice,
+``transparent``, ``revert``, quoted
+and functional values, alpha hex
+forms, system colours, and
+vendor-prefixed spellings are not read
+— an unread value states nothing while
+the words beside it still show with
+the value already carried, and no
+shorthand is read as resetting it; the
+value only colours form controls and
+progress bars rendered inside the
+passage — no colour is invented by the
+reader beyond what the book states,
+and the reader's own controls outside
+the passage are unaffected — so where
+the passage holds no such control, and
+in a browser without support for the
+property, it changes nothing shown),
 and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over

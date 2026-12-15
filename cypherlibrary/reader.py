@@ -112,6 +112,7 @@ from .epub_text import (
     normalize_quotes,
     normalize_forced_color_adjust,
     normalize_print_color_adjust,
+    normalize_accent_color,
     normalize_direction,
     normalize_tab_size,
     normalize_text_color,
@@ -410,6 +411,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     allowlisted, and at most one
     ``print-color-adjust:<value>``
     entry whose value re-validates as
+    allowlisted, and at most one
+    ``accent-color:<value>`` entry
+    whose value re-validates as
     allowlisted;
     this checks again so the tags
     are uninjectable by construction, whatever a hand-built
@@ -2369,6 +2373,70 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="print-color-adjust: '
             f'{print_color_adjust_settings[0]}">'
+            f'{escaped}</span>')
+    # A stated accent-color value is
+    # shown the same way, as the one
+    # fixed ``accent-color``
+    # declaration its allowlisted
+    # value names, composing with
+    # every other stated setting as
+    # the book stated them — the
+    # span wraps the run, and the
+    # property inherits, so it
+    # governs the form controls
+    # inside the run. Extraction
+    # states at most one; a
+    # hand-built run carrying
+    # several gets the first usable
+    # one in sorted order,
+    # re-validated here to ``auto``
+    # or one allowlisted colour, an
+    # allowlisted named colour,
+    # ``currentcolor``, or lowercase
+    # ``#rrggbb``, however it was
+    # cased or padded — a colour
+    # beside another word, a colour
+    # twice, ``transparent``, and a
+    # hostile kind are never
+    # emitted, while each
+    # allowlisted value is emitted
+    # as stated, ``auto`` — the
+    # initial value a stated
+    # ``initial`` also states —
+    # included, and no CSS text
+    # from the book reaches the
+    # page. It only colours form
+    # controls and progress bars
+    # rendered inside the passage —
+    # no colour is invented here
+    # beyond what the book states,
+    # and the reader's own controls
+    # outside the passage are
+    # unaffected — so where the
+    # passage holds no such
+    # control, and in a browser
+    # without support for the
+    # property, it changes nothing
+    # shown.
+    accent_color_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith(
+            "accent-color:")
+        for setting in [
+            normalize_accent_color(
+                entry[len(
+                    "accent-color:"):])]
+        if setting)
+    if accent_color_settings:
+        escaped = (
+            '<span style="accent-color: '
+            f'{accent_color_settings[0]}">'
             f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that

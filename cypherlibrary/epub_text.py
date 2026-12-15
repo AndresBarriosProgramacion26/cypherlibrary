@@ -970,7 +970,24 @@ class EpubEmphasis:
     does not inherit, so a passage
     stated back to ``auto`` inside
     one stated ``exact`` keeps its
-    own showing),
+    own showing), one
+    ``accent-color:<value>`` entry
+    for a stated CSS
+    ``accent-color`` (the colour
+    the book states for the form
+    controls inside the passage —
+    a checkbox, a radio button, a
+    progress bar in a workbook or
+    a form the book carries:
+    ``auto`` leaves the choice to
+    the browser, a colour states
+    that colour; ``auto`` is the
+    initial value and rides as
+    stated, ``initial`` stating
+    that same ``auto`` again, so a
+    passage stated back to
+    ``auto`` inside one stated a
+    colour keeps its own showing),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -1049,8 +1066,10 @@ class EpubEmphasis:
     setting, the one allowlisted
     quotes setting, the one
     allowlisted forced-color-adjust
-    setting, and the one
+    setting, the one
     allowlisted print-color-adjust
+    setting, and the one
+    allowlisted accent-color
     setting can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -2300,6 +2319,66 @@ def _segment_text(segment) -> str:
 # the reader beyond what the
 # passage already states — so on
 # screen, and in a browser
+# without support for the
+# property, it changes nothing
+# shown;
+# and a stated CSS
+# ``accent-color`` (the colour
+# the book states for the form
+# controls inside the passage —
+# a checkbox, a radio button, a
+# progress bar in a workbook or
+# a form the book carries) as
+# one ``accent-color:<value>``
+# entry carrying only ``auto``
+# or one allowlisted colour, an
+# allowlisted named colour,
+# ``currentcolor``, or a
+# ``#rgb`` / ``#rrggbb`` hex
+# value re-emitted as lowercase
+# ``#rrggbb``, the same bounded
+# subset the text and decoration
+# colours are read in, lowercase
+# however the book cased it (see
+# ``normalize_accent_color``).
+# ``auto`` is the initial value
+# and rides as stated, a stated
+# ``initial`` stating that same
+# ``auto`` again, so a passage
+# stated back to ``auto`` inside
+# one stated a colour keeps its
+# own showing; the entry rides
+# the runs inside the element
+# stating it until that element
+# closes, ``inherit`` and
+# ``unset`` state nothing and
+# keep the carried (enclosing)
+# value, as the property
+# inherits, and a colour beside
+# another word, a colour twice,
+# ``transparent`` (a stated
+# control's state must not be
+# made invisible), ``revert``,
+# quoted or functional values
+# (``rgb()``, ``hsl()``,
+# ``var()``, ``url()``), alpha
+# hex forms, system colours,
+# and vendor-prefixed spellings
+# are not read: an unread value
+# states nothing, so the words
+# beside it still show with the
+# value already carried. No
+# shorthand is read as resetting
+# it. The value only colours
+# form controls and progress
+# bars the reader renders inside
+# the passage — no colour is
+# invented by the reader beyond
+# what the book states, and the
+# reader's own controls outside
+# the passage are unaffected —
+# so where the passage holds no
+# such control, and in a browser
 # without support for the
 # property, it changes nothing
 # shown;
@@ -4195,6 +4274,25 @@ def _clean_emphasis(emphasis) -> frozenset:
         cleaned = cleaned | {
             f"{_PRINT_COLOR_ADJUST_PREFIX}"
             f"{print_color_adjust}"}
+    # At most one stated
+    # accent-color setting rides a
+    # run, as its canonical
+    # ``accent-color:<value>``
+    # entry; a hand-built set
+    # carrying several or an
+    # unusable setting keeps only
+    # the first usable one, so
+    # nothing else can ride along.
+    # The initial ``auto`` rides as
+    # stated, like every other
+    # value.
+    accent_color = (
+        _stated_accent_color(
+            frozenset(emphasis)))
+    if accent_color:
+        cleaned = cleaned | {
+            f"{_ACCENT_COLOR_PREFIX}"
+            f"{accent_color}"}
     return cleaned
 
 
@@ -4261,6 +4359,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   quotes: str = "",
                   forced_color_adjust: str = "",
                   print_color_adjust: str = "",
+                  accent_color: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -4625,6 +4724,22 @@ def _emphasis_for(tag: str, current: frozenset,
     choice, and the value rides
     only inside the element stating
     it), and a
+    stated CSS ``accent-color`` the
+    same way (``auto`` or one
+    allowlisted colour asks for
+    that accent colour on the form
+    controls inside the passage as
+    stated, replacing any
+    enclosing value; ``auto`` —
+    the initial value, ``initial``
+    stating the same — rides as
+    stated, the explicit reset
+    back to the browser's own
+    choice, ``inherit``/``unset``
+    keeping the enclosing value,
+    as the property inherits, and
+    the value rides only inside
+    the element stating it), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -4836,6 +4951,10 @@ def _emphasis_for(tag: str, current: frozenset,
     one allowlisted keyword
     (``auto`` the stated reset,
     riding as stated),
+    ``accent_color`` is "" or
+    ``auto`` or one allowlisted
+    colour (``auto`` the stated
+    reset, riding as stated),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -5021,6 +5140,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if print_color_adjust:
         result = _with_print_color_adjust(
             result, print_color_adjust)
+    if accent_color:
+        result = _with_accent_color(
+            result, accent_color)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -7316,6 +7438,75 @@ _PRINT_COLOR_ADJUST_VALUES = {
     "auto", "economy", "exact"}
 _PRINT_COLOR_ADJUST_PREFIX = (
     "print-color-adjust:")
+# The only accent-color value a
+# run may carry: the colour the
+# book states for the form
+# controls inside a passage — a
+# checkbox, a radio button, a
+# progress bar in a workbook or
+# a form the book carries —
+# inline or by class, on a
+# container, a cell, or an
+# inline span, a nested passage
+# stating its own the same way.
+# ``accent-color`` inherits, so
+# the value rides the runs
+# inside the element stating it
+# until that element closes.
+# Only ``auto`` or one
+# allowlisted colour is read —
+# an allowlisted named colour,
+# ``currentcolor``, or a
+# ``#rgb`` / ``#rrggbb`` hex
+# value re-emitted as lowercase
+# ``#rrggbb``, the same bounded
+# subset the text and decoration
+# colours are read in (see
+# ``normalize_accent_color``) —
+# lowercase however the book
+# cased it, so nothing of the
+# book's CSS text itself reaches
+# the page. ``auto`` is the
+# initial value and rides as
+# stated, a stated ``initial``
+# stating that same ``auto``
+# again, so a passage stated
+# back to ``auto`` inside one
+# stated a colour keeps its own
+# showing. ``inherit`` and
+# ``unset`` state nothing (the
+# carried enclosing value is
+# kept, as the property
+# inherits), and a colour beside
+# another word, a colour twice,
+# ``transparent`` (a stated
+# control's state must not be
+# made invisible), ``revert``,
+# quoted or functional values
+# (``rgb()``, ``hsl()``,
+# ``var()``, ``url()``), alpha
+# hex forms, system colours,
+# and vendor-prefixed spellings
+# are not read: an unread value
+# states nothing, so the words
+# beside it still show with the
+# value already carried. No
+# shorthand is read as resetting
+# it. The value only colours
+# form controls and progress
+# bars the reader renders inside
+# the passage — no colour is
+# invented by the reader beyond
+# what the book states, and the
+# reader's own controls outside
+# the passage are unaffected —
+# so where the passage holds no
+# such control, and in a browser
+# without support for the
+# property, it changes nothing
+# shown (documented limit).
+_ACCENT_COLOR_PREFIX = (
+    "accent-color:")
 
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
@@ -8907,6 +9098,81 @@ def _print_color_adjust_value(
     if isinstance(value, str) and (
             value.strip().lower()
             == "inherit"):
+        return "inherit"
+    return ""
+
+
+def normalize_accent_color(
+        value: object) -> str:
+    """One stated accent-color value
+    reduced to its canonical form
+    — ``auto`` (the initial value,
+    which a stated ``initial``
+    also states) or one
+    allowlisted colour, an
+    allowlisted named colour,
+    ``currentcolor``, or lowercase
+    ``#rrggbb``, the same bounded
+    subset the text and decoration
+    colours are read in — or ""
+    when it states nothing this
+    reader honours (``transparent``,
+    a colour beside another word,
+    a colour twice, and
+    ``inherit``/``unset``
+    included). The reader shares
+    this re-check before emitting
+    a value, so a hand-built run
+    can only ever produce an
+    allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    value = value.strip().lower()
+    if value in ("auto", "initial"):
+        return "auto"
+    if value in ("transparent", "inherit",
+                 "unset", "revert"):
+        return ""
+    return normalize_decoration_color(value)
+
+
+def _accent_color_value(
+        value: object) -> str:
+    """One stated ``accent-color``
+    declaration reduced for the
+    cascade:
+    ``normalize_accent_color`` for
+    a stated value (``initial``
+    stating ``auto`` again, so a
+    passage stated back to it
+    inside a container stated a
+    colour keeps its own
+    showing), the marker
+    ``inherit`` for a stated
+    ``inherit``/``unset`` — the
+    property inherits, so both
+    keep the enclosing value, and
+    the marker lets that stated
+    choice win the cascade over a
+    competing declaration it beats
+    while still stating no value
+    of its own — or "" for
+    ``revert``, ``transparent``, a
+    colour beside another word or
+    twice, quoted or functional
+    values (``rgb()``, ``hsl()``,
+    ``var()``, ``url()``), alpha
+    hex forms, system colours,
+    vendor-prefixed spellings, and
+    every other unread value,
+    which state nothing at all."""
+    reduced = normalize_accent_color(
+        value)
+    if reduced:
+        return reduced
+    if isinstance(value, str) and (
+            value.strip().lower()
+            in ("inherit", "unset")):
         return "inherit"
     return ""
 
@@ -11286,6 +11552,61 @@ def _with_print_color_adjust(
         f"{_PRINT_COLOR_ADJUST_PREFIX}{reduced}"}
 
 
+def _stated_accent_color(
+        emphasis: frozenset) -> str:
+    """The accent-color value an
+    emphasis set carries, or "".
+    Extraction states at most one;
+    a hand-built set carrying
+    several or an unusable value
+    keeps only the first usable
+    one in sorted order,
+    re-checked here so only an
+    allowlisted value can ride.
+    The initial ``auto`` rides as
+    stated, like every other
+    value."""
+    values = sorted(
+        value for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(
+            _ACCENT_COLOR_PREFIX)
+        for value in [
+            normalize_accent_color(
+                entry[len(
+                    _ACCENT_COLOR_PREFIX):])]
+        if value)
+    return values[0] if values else ""
+
+
+def _with_accent_color(
+        emphasis: frozenset, value: str) -> frozenset:
+    """``emphasis`` with its
+    accent-color value replaced
+    by a stated one ("" keeps the
+    carried value, until a nested
+    element states its own —
+    ``auto``, the initial value a
+    stated ``initial`` also
+    states, and an allowlisted
+    colour riding as stated, so a
+    passage stated back to
+    ``auto`` inside a container
+    stated a colour keeps its own
+    showing)."""
+    reduced = normalize_accent_color(
+        value)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _ACCENT_COLOR_PREFIX)))
+    return result | {
+        f"{_ACCENT_COLOR_PREFIX}{reduced}"}
+
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -12039,6 +12360,7 @@ class _CssAlignRule:
     ``text-size-adjust``, ``quotes``,
     ``forced-color-adjust``,
     ``print-color-adjust``,
+    ``accent-color``,
     ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -12231,8 +12553,8 @@ def _parse_css_rules(text: str, order: int) -> list:
         # image-orientation,
         # box-sizing, text-size-adjust,
         # quotes, forced-color-adjust,
-        # print-color-adjust, and
-        # direction
+        # print-color-adjust,
+        # accent-color, and direction
         # longhands
         # likewise:
         # their values are not single
@@ -12312,6 +12634,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                  _forced_color_adjust_value),
                 ("print-color-adjust",
                  _print_color_adjust_value),
+                ("accent-color",
+                 _accent_color_value),
                 ("direction",
                  _direction_value)):
             value, important = _decoration_declaration(
@@ -14609,6 +14933,47 @@ def _print_color_adjust(
         # the carried enclosing value,
         # so it states no value of its
         # own here.
+        return ""
+    return stated
+
+
+def _accent_color(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``accent-color``, reduced to
+    ``auto`` or one allowlisted
+    colour or "" when it states
+    none this reader honours,
+    under the same cascade as
+    alignment. ``auto`` (and
+    ``initial``, the same value)
+    is stated, not absent: it is
+    the explicit reset, replacing
+    a value an enclosing element
+    stated, as ``accent-color``
+    inherits — the carried value
+    rides inside the element
+    stating it until that element
+    closes; ``inherit``/``unset``
+    state no value of their own,
+    so the carried enclosing
+    value is kept, and that stated
+    choice still wins the cascade
+    over a competing declaration
+    it beats."""
+    stated = _cascaded_decoration(
+        style, "accent-color",
+        _accent_color_value, rules, tag,
+        class_attr, element_id)
+    if stated == "inherit":
+        # A stated ``inherit``/``unset``
+        # keeps the carried enclosing
+        # value (the property
+        # inherits), so it states no
+        # value of its own here.
         return ""
     return stated
 
@@ -17787,6 +18152,9 @@ def _inline_flow(
         print_color_adjust=_print_color_adjust(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        accent_color=_accent_color(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -18087,6 +18455,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             print_color_adjust=_print_color_adjust(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            accent_color=_accent_color(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -18379,6 +18750,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_print_color_adjust(
         emphasis, _print_color_adjust(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_accent_color(
+        emphasis, _accent_color(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -18737,6 +19112,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_print_color_adjust(
             current, _print_color_adjust(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_accent_color(
+            current, _accent_color(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -19355,6 +19734,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             print_color_adjust=_print_color_adjust(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            accent_color=_accent_color(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -21426,6 +21808,10 @@ class _TextHTMLParser(HTMLParser):
                     "printcoloradjust-"):
                 result = _with_print_color_adjust(
                     result, kind[17:])
+            elif kind.startswith(
+                    "accentcolor-"):
+                result = _with_accent_color(
+                    result, kind[12:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -21821,6 +22207,14 @@ class _TextHTMLParser(HTMLParser):
                 (tag,
                  "printcoloradjust-"
                  f"{print_color_adjust}"))
+        accent_color = _accent_color(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if accent_color:
+            self._emphasis_stack.append(
+                (tag,
+                 "accentcolor-"
+                 f"{accent_color}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),
