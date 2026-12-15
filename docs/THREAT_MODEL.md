@@ -2616,7 +2616,26 @@ says plainly which is which.
   where the block sits inside a scroll container
   that states a scroll snap type and the block
   states a scroll snap alignment, and printing
-  resets it), the snapping
+  resets it; the clear space its contents ask
+  to keep when scrolled or snapped into view is
+  read beside it as ``scroll-margin``
+  declarations reduced to one to four bounded
+  canonical lengths in em, each clamped to
+  0–6em (no percentage component, ``url()``,
+  ``var()``, or ``calc()``; the reader
+  re-validates the shorthand with the shared
+  normalizer before emitting it, so a book
+  cannot make the reader fetch a margin
+  definition or smuggle a declaration through a
+  scroll-margin token; a container's margin
+  stamps each block inside it with the nearest
+  stated margin winning whole, and ``auto``,
+  ``none``, more than four components, and any
+  other value state nothing and fetch nothing,
+  and the longhands and ``scroll-padding`` are
+  not read; the margin only shows where the
+  block is scrolled or snapped into view, and
+  printing resets it), the snapping
   only shows where the block is a scroll
   container, and printing resets it), and
   ``display`` declarations reduced to hidden or shown (only

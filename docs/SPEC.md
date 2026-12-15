@@ -3470,8 +3470,9 @@ and a scroll snap type stated on the html/body page
 frame, an inline element, an image, a table, or a
 table cell state nothing either; the snap
 positions of its contents are read beside it
-(``scroll-snap-align`` and ``scroll-snap-stop``
-below; their kin are not) — so the snapping
+(``scroll-snap-align``, ``scroll-snap-stop``,
+and ``scroll-margin`` below; their kin are not)
+— so the snapping
 only shows where the block is a
 scroll container — a stated ``overflow: scroll`` or
 ``auto`` whose contents exceed the box the reader
@@ -3540,7 +3541,44 @@ a scroll snap alignment, so a stop on a plain
 block changes nothing visible; the reader
 re-validates the canonical keyword before
 emitting it, and the print stylesheet's reset
-still wins over the emitted declaration), and
+still wins over the emitted declaration), a
+stated scroll margin (``scroll-margin``, read
+inline and from stylesheets under the same
+cascade as the scroll snap stop, reduced to
+one to four canonical lengths in em, each
+clamped to 0–6em and collapsed as CSS
+collapses the shorthand, a stated all-zero
+margin alone riding as the reset it is); in a
+browser the property does not inherit and
+applies to inline elements and images too, but
+this reader carries it at block level as it
+carries the scroll snap stop, so a container's
+margin is stamped on each text block inside
+it, the nearest stated margin winning whole
+over a container's, a stated all-zero margin,
+``initial``, or ``unset`` resetting it away
+while winning its cascade, and ``inherit``
+taking the enclosing container's stamped
+margin, neither undoing a margined container,
+and a margin stated on an inline element or an
+image alone not read; a percentage component
+(not a scroll margin value in CSS), a negative
+or unitless nonzero length, more than four
+components, a keyword component, ``auto``,
+``none``, ``revert``, ``url()``, ``var()``,
+``calc()``, any other value, and a margin
+stated on the html/body page frame, an inline
+element, an image, a table, or a table cell
+state nothing either, and the
+``scroll-margin-top`` and kin longhands and
+the ``scroll-padding`` shorthand are not read;
+the margin only shows where the block is
+scrolled or snapped into view, so a margin on
+a plain block changes nothing visible at rest;
+the reader re-validates the canonical
+shorthand before emitting it, and the print
+stylesheet's reset still wins over the emitted
+declaration), and
 hidden content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides

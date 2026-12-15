@@ -309,7 +309,7 @@ def test_hostile_and_unread_values_state_nothing():
         "calculado</p>"
         '<p style="-webkit-scroll-snap-stop: always">'
         "prefixo</p>"
-        '<p style="scroll-margin: 1em">'
+        '<p style="scroll-padding: 1em">'
         "margem</p>"
         '<p style="scroll-snap-stop: ">vazio</p>'
         '<p style="scroll-snap-stop: bogus">'
@@ -336,7 +336,7 @@ def test_hostile_and_unread_values_state_nothing():
         ("variável", ""),
         ("calculado", ""),
         ("prefixo", ""),
-        # The scroll margin of the contents is not
+        # The scroll padding of the contents is not
         # read; only the stop is.
         ("margem", ""),
         ("vazio", ""),

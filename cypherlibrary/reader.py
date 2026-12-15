@@ -109,6 +109,7 @@ from .epub_text import (
     normalize_scroll_snap_type,
     normalize_scroll_snap_align,
     normalize_scroll_snap_stop,
+    normalize_scroll_margin,
     normalize_outline,
     normalize_outline_offset,
     normalize_list_style_position,
@@ -287,7 +288,8 @@ scroll-behavior:auto!important;
 overscroll-behavior:auto!important;
 scroll-snap-type:none!important;
 scroll-snap-align:none!important;
-scroll-snap-stop:normal!important}
+scroll-snap-stop:normal!important;
+scroll-margin:0!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -3571,8 +3573,9 @@ def _scroll_snap_type_declarations(
     ``overflow: scroll`` or ``auto`` whose
     contents exceed its box — and where its
     contents state snap positions of their own
-    (``scroll-snap-align`` and
-    ``scroll-snap-stop``, carried beside this),
+    (``scroll-snap-align``,
+    ``scroll-snap-stop``, and ``scroll-margin``,
+    carried beside this),
     so a plain
     block changes nothing visible. The print
     stylesheet's
@@ -3642,6 +3645,36 @@ def _scroll_snap_stop_declarations(
         getattr(block, "scroll_snap_stop", ""))
     if stated:
         return [f"scroll-snap-stop:{stated}"]
+    return []
+
+
+def _scroll_margin_declarations(
+        block: object) -> list:
+    """The block's stated scroll margin as one
+    fixed style declaration: the clear space the
+    book asked to keep around the block when it
+    is scrolled or snapped into view, so it does
+    not land flush against the edge of its scroll
+    container or under a fixed header.
+    Extraction already reduces the margin to the
+    bounded canonical shorthand (the nearest
+    container's margin already stamped on the
+    blocks inside it); this re-checks it with the
+    shared normalizer so the declaration is
+    uninjectable by construction, whatever a
+    hand-built block carries, and a stated
+    all-zero/reset rides as nothing, leaving the
+    words plain. The margin only shows where the
+    block is scrolled or snapped into view, so a
+    plain block changes nothing visible at rest.
+    The print stylesheet's
+    ``scroll-margin:0!important`` still wins over
+    this declaration, so paper keeps no clear
+    space for a scroll that never happens."""
+    stated = normalize_scroll_margin(
+        getattr(block, "scroll_margin", ""))
+    if stated:
+        return [f"scroll-margin:{stated}"]
     return []
 
 
@@ -4101,6 +4134,8 @@ def _align_attr(block: object) -> str:
         _scroll_snap_align_declarations(block))
     declarations.extend(
         _scroll_snap_stop_declarations(block))
+    declarations.extend(
+        _scroll_margin_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -5592,6 +5627,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _scroll_snap_stop_declarations(
+                                block))
+                        declarations.extend(
+                            _scroll_margin_declarations(
                                 block))
                         declarations.extend(
                             _outline_declarations(

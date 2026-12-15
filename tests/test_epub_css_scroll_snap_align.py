@@ -319,7 +319,7 @@ def test_hostile_and_unread_values_state_nothing():
         "prefixo</p>"
         '<p style="scroll-snap-stop: always">'
         "parada</p>"
-        '<p style="scroll-margin: 1em">'
+        '<p style="scroll-padding: 1em">'
         "margem</p>"
         '<p style="scroll-snap-align: ">vazio</p>'
         '<p style="scroll-snap-align: bogus">'
@@ -346,7 +346,7 @@ def test_hostile_and_unread_values_state_nothing():
         ("prefixo", ""),
         # The snap stop of the contents is read
         # beside this; it states no alignment. The
-        # scroll margin is not read.
+        # scroll padding is not read.
         ("parada", ""),
         ("margem", ""),
         ("vazio", ""),

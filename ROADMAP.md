@@ -2681,8 +2681,9 @@ that a work they care about has enough copies. Those are the product.
   type on the page frame, an inline element, an
   image, a table, or a cell state nothing either;
   the snap positions of its contents are read
-  beside it (``scroll-snap-align`` and
-  ``scroll-snap-stop`` below; their kin are not)
+  beside it (``scroll-snap-align``,
+  ``scroll-snap-stop``, and ``scroll-margin``
+  below; their kin are not)
   — so the snapping only shows
   where the block is a scroll container — a stated
   ``overflow: scroll`` or ``auto`` whose contents
@@ -2735,6 +2736,37 @@ that a work they care about has enough copies. Those are the product.
   a scroll snap alignment, so a stop on a plain
   block changes nothing visible, and printing
   resets it.
+  A stated ``scroll-margin`` rides beside it:
+  one to four canonical lengths in em, each
+  clamped to 0–6em and collapsed as CSS
+  collapses the shorthand, where a panel, page,
+  or anchored heading asks to keep clear space
+  around itself when it is scrolled or snapped
+  into view instead of landing flush against
+  the edge of its scroll container or under a
+  fixed header — read inline and from
+  stylesheets under the same cascade, a
+  container's margin stamped on each block
+  inside it with the nearest stated margin
+  winning whole — the margin riding at block
+  level as the scroll snap stop does — a stated
+  all-zero margin (the initial value),
+  ``initial``, or ``unset`` resetting it away,
+  and ``inherit`` taking the container's; a
+  percentage component (not a scroll margin
+  value in CSS), a negative or unitless nonzero
+  length, more than four components, a keyword
+  component, ``auto``, ``none``, ``revert``,
+  ``url()``, ``var()``, ``calc()``, any other
+  value, and a margin on the page frame, an
+  inline element, an image, a table, or a cell
+  state nothing either, and the
+  ``scroll-margin-top`` and kin longhands and
+  the ``scroll-padding`` shorthand are not
+  read; the margin only shows where the block
+  is scrolled or snapped into view, so a margin
+  on a plain block changes nothing visible at
+  rest, and printing resets it.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute
