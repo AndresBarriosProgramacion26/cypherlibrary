@@ -115,6 +115,8 @@ from .epub_text import (
     normalize_accent_color,
     normalize_color_scheme,
     normalize_caret_color,
+    normalize_max_width,
+    normalize_min_width,
     normalize_direction,
     normalize_tab_size,
     normalize_text_color,
@@ -3239,6 +3241,35 @@ def _clear_declarations(block: object) -> list:
     return []
 
 
+def _width_declarations(block: object) -> list:
+    """The block's stated width constraints as fixed style
+    declarations: a poem set to a narrow measure keeps
+    that measure instead of flattening to the reader's
+    whole column, and a stanza asking for a least width
+    keeps it where the column allows. Extraction already
+    reduces each constraint to one bounded canonical
+    length (a maximum clamped to 8–60em or 15–100%, a
+    minimum to 0–32em or 0–100%); this re-checks both
+    with the shared normalizers so the declarations are
+    uninjectable by construction, whatever a hand-built
+    block carries. A minimum is further capped at the
+    column it sits in — ``min(<value>,100%)`` — so it can
+    never force horizontal overflow on a narrow screen,
+    where a stated maximum simply gives way to the
+    screen the same way."""
+    declarations = []
+    max_width = normalize_max_width(
+        getattr(block, "max_width", ""))
+    if max_width:
+        declarations.append(f"max-width:{max_width}")
+    min_width = normalize_min_width(
+        getattr(block, "min_width", ""))
+    if min_width:
+        declarations.append(
+            f"min-width:min({min_width},100%)")
+    return declarations
+
+
 def _page_break_declarations(block: object) -> list:
     """The block's stated page break as fixed style
     declarations: the part title the book starts on a
@@ -3503,6 +3534,7 @@ def _align_attr(block: object) -> str:
     declarations.extend(_shaded_declarations(block))
     declarations.extend(_bordered_declarations(block))
     declarations.extend(_clear_declarations(block))
+    declarations.extend(_width_declarations(block))
     declarations.extend(_page_break_declarations(block))
     declarations.extend(_break_inside_declarations(block))
     declarations.extend(_orphans_widows_declarations(block))
@@ -4949,6 +4981,8 @@ class Reader:
                             _bordered_declarations(block))
                         declarations.extend(
                             _clear_declarations(block))
+                        declarations.extend(
+                            _width_declarations(block))
                         declarations.extend(
                             _page_break_declarations(block))
                         declarations.extend(

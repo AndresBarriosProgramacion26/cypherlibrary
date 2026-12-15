@@ -2712,6 +2712,35 @@ the inherited one; ``match-parent``, unknown,
 expression, and vendor-prefixed values state nothing,
 and a value on an inline element or on a block inside
 a cell is not read), a stated
+CSS ``max-width``/``min-width`` (inline or stylesheet
+class under the same cascade, each property cascading
+on its own; the narrow measure a book sets a poem,
+letter, or sidebar to, the least width a stanza asks
+for, or the whole chapter's measure stated on the
+html/body; carried as one bounded canonical length on
+the block — lengths in em/rem/px/pt/pc/in/cm/mm/q/ex/ch
+converted approximately to em and clamped, a maximum
+to 8–60em or 15–100% of the reader's column, a minimum
+to 0–32em or 0–100%, written with at most two decimal
+places — and shown as that one declaration, a minimum
+further capped at the column it sits in
+(``min(<value>,100%)``) so it cannot force horizontal
+overflow; neither property inherits and the reader has
+no container box, so a container's constraint is
+stamped on each text block inside it, combined with
+the block's own — the tighter maximum, the larger
+minimum, percentages reckoned nominally against a
+46em column and not compounded through nesting — a
+stated ``none``/``auto``/``initial``/``unset``/zero
+winning its own cascade but not widening a block past
+a constrained container, and ``inherit`` taking the
+enclosing constraint; negative, unitless nonzero,
+viewport-unit, intrinsic-keyword, and functional
+values state nothing, the logical
+``max-inline-size``/``min-inline-size`` spellings are
+not read, and a value on an inline element, an image,
+a scene break, or inside a table — the table, a row,
+a cell, or the caption's own — is not read), a stated
 CSS multi-column layout (``column-count`` of 2, 3, or 4
 — a stated 5-12 clamped to 4 — ``column-width``
 converted approximately to em and bucketed to a few
