@@ -779,6 +779,7 @@ says plainly which is which.
   ``color-scheme``/
   ``caret-color``/
   ``width``/``max-width``/``min-width``/
+  ``height``/``max-height``/``min-height``/
   ``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
@@ -2189,6 +2190,31 @@ says plainly which is which.
   inside it combined with the block's own, so no
   stated width can hide, move, or resize anything
   outside the block that carries it),
+  and ``height``/``max-height``/``min-height``
+  declarations reduced to one bounded canonical
+  length each — lengths converted approximately to
+  em and clamped, an exact height to 2–40em or
+  10–100%, a maximum to 6–80em or 15–100%, a minimum
+  to 0–24em or 0–100% — so a hostile book cannot
+  squeeze a block to a sliver or force a screenful of
+  blank space (the reader shows a stated exact height
+  only as a floor the block may grow past, caps either
+  floor at 60% of the viewport height, caps a stated
+  maximum at 80% of the viewport height with scrolling
+  inside the panel so words are neither clipped nor
+  spilled, and re-validates the values with the shared
+  normalizers before emitting the declarations they
+  name, so a forged block value never reaches the page
+  as CSS text; negative, unitless, viewport-unit,
+  intrinsic-keyword, and functional values —
+  ``calc()``, ``var()``, ``url()`` — state nothing and
+  fetch nothing, the logical spellings are not read,
+  and a value on an inline element, an image, a scene
+  break, or inside a table is not read; none of them
+  inherits, a container's constraint stamping each
+  text block inside it combined with the block's own,
+  so no stated height can hide, move, or resize
+  anything outside the block that carries it),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and

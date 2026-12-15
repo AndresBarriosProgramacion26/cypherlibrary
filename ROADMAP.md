@@ -45,7 +45,8 @@ maintained curator indexes instead of rescanning the whole
 catalog per key, dropping only pending partials that purge
 itself unvouched, and EPUB
 float/clear/page-break/break-inside/orphans/widows/
-text-align-last/width/max-width/min-width/columns/font-stretch/hyphens/
+text-align-last/width/max-width/min-width/
+height/max-height/min-height/columns/font-stretch/hyphens/
 overflow-wrap/word-break/
 text-decoration-style/text-decoration-thickness/
 text-decoration-color/text-decoration-skip-ink/
@@ -2210,6 +2211,38 @@ that a work they care about has enough copies. Those are the product.
   ``inline-size``/``max-inline-size``/
   ``min-inline-size`` spellings are not read, and a
   value on an inline element, an
+  image, a scene break, or inside a table is not
+  read. A stated CSS
+  ``height``/``max-height``/``min-height`` (the exact
+  height a book sets a sidebar or title block to, the
+  most height a boxed panel asks for, the least height
+  a panel asks for; inline or stylesheet class, same
+  cascade, each property cascading on its own) is
+  carried as one bounded canonical length on the
+  block — lengths converted approximately to em and
+  clamped, an exact height to 2–40em or 10–100%, a
+  maximum to 6–80em or 15–100%, a minimum to 0–24em
+  or 0–100% — and shown capped against the viewport:
+  a stated exact height as a floor the block may grow
+  past (never clipped or spilled), either floor capped
+  at 60% of the viewport height so no book forces a
+  screenful of blank space, a stated maximum capped
+  at 80% of the viewport height with scrolling inside
+  the panel. None of them inherits and the reader has
+  no container box, so a container's constraint is
+  stamped on each text block inside it, combined with
+  the block's own (the narrower height, the tighter
+  maximum, the larger minimum, percentages reckoned
+  nominally against a 40em container height and not
+  compounded through nesting); a stated
+  ``none``/``auto``/``initial``/``unset`` inside a
+  constrained container does not free the block from
+  it, and ``inherit`` takes the enclosing constraint.
+  Negative, unitless, viewport-unit, intrinsic-keyword
+  (``fit-content`` and kin), and functional values
+  state nothing, the logical ``block-size``/
+  ``max-block-size``/``min-block-size`` spellings are
+  not read, and a value on an inline element, an
   image, a scene break, or inside a table is not
   read. Multi-column
   layout done (2026-12-14): a stated CSS ``column-count``

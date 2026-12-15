@@ -118,6 +118,9 @@ from .epub_text import (
     normalize_max_width,
     normalize_min_width,
     normalize_width,
+    normalize_max_height,
+    normalize_min_height,
+    normalize_height,
     normalize_direction,
     normalize_tab_size,
     normalize_text_color,
@@ -3276,6 +3279,54 @@ def _width_declarations(block: object) -> list:
     return declarations
 
 
+def _height_declarations(block: object) -> list:
+    """The block's stated height constraints as fixed style
+    declarations: a boxed panel keeps the height the book
+    states instead of flattening to its words alone.
+    Extraction already reduces each constraint to one
+    bounded canonical length (an exact height clamped to
+    2–40em or 10–100%, a maximum to 6–80em or 15–100%, a
+    minimum to 0–24em or 0–100%); this re-checks each
+    with the shared normalizers so the declarations are
+    uninjectable by construction, whatever a hand-built
+    block carries. A stated exact height is shown as a
+    floor — ``min-height`` — never as ``height`` itself,
+    so a block whose words need more room grows instead
+    of clipping them or spilling them over what follows;
+    beside a stated minimum the larger floor stands, as
+    in a browser. Either floor is further capped at
+    60% of the viewport height, so no book can force a
+    screenful of blank space. A stated maximum is
+    further capped at 80% of the viewport height and
+    shown with ``overflow:auto``, so words past the
+    maximum scroll inside the panel instead of spilling
+    over what follows or being clipped away."""
+    declarations = []
+    floors = []
+    min_height = normalize_min_height(
+        getattr(block, "min_height", ""))
+    if min_height:
+        floors.append(min_height)
+    height = normalize_height(
+        getattr(block, "height", ""))
+    if height:
+        floors.append(height)
+    if len(floors) == 2:
+        declarations.append(
+            f"min-height:min(max({floors[0]},"
+            f"{floors[1]}),60vh)")
+    elif floors:
+        declarations.append(
+            f"min-height:min({floors[0]},60vh)")
+    max_height = normalize_max_height(
+        getattr(block, "max_height", ""))
+    if max_height:
+        declarations.append(
+            f"max-height:min({max_height},80vh)")
+        declarations.append("overflow:auto")
+    return declarations
+
+
 def _page_break_declarations(block: object) -> list:
     """The block's stated page break as fixed style
     declarations: the part title the book starts on a
@@ -3541,6 +3592,7 @@ def _align_attr(block: object) -> str:
     declarations.extend(_bordered_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
+    declarations.extend(_height_declarations(block))
     declarations.extend(_page_break_declarations(block))
     declarations.extend(_break_inside_declarations(block))
     declarations.extend(_orphans_widows_declarations(block))
@@ -4989,6 +5041,8 @@ class Reader:
                             _clear_declarations(block))
                         declarations.extend(
                             _width_declarations(block))
+                        declarations.extend(
+                            _height_declarations(block))
                         declarations.extend(
                             _page_break_declarations(block))
                         declarations.extend(

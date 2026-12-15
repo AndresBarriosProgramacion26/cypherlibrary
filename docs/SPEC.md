@@ -2744,6 +2744,43 @@ spellings are not read, and a value on an inline
  element, an image,
 a scene break, or inside a table — the table, a row,
 a cell, or the caption's own — is not read), a stated
+CSS ``height``/``max-height``/``min-height`` (inline or
+stylesheet class under the same cascade, each property
+cascading on its own; the exact height a book sets a
+sidebar or title block to, the most height a boxed
+panel asks for, the least height a panel asks for, or
+the whole chapter's constraint stated on the html/body;
+carried as one bounded canonical length on the block —
+lengths in em/rem/px/pt/pc/in/cm/mm/q/ex/ch converted
+approximately to em and clamped, an exact height to
+2–40em or 10–100%, a maximum to 6–80em or 15–100%, a
+minimum to 0–24em or 0–100%, written with at most two
+decimal places — and shown capped against the viewport:
+a stated exact height as a ``min-height`` floor the
+block may grow past, so its words are never clipped or
+spilled over what follows, beside a stated minimum the
+larger floor standing, either floor further capped at
+60% of the viewport height so it cannot force a
+screenful of blank space, a stated maximum further
+capped at 80% of the viewport height and shown with
+``overflow:auto`` so words past it scroll inside the
+panel; none of them inherits and the reader has no
+container box, so a container's constraint is stamped
+on each text block inside it, combined with the
+block's own — the narrower height, the tighter
+maximum, the larger minimum, percentages reckoned
+nominally against a 40em container height and not
+compounded through nesting — a stated
+``none``/``auto``/``initial``/``unset``/zero winning
+its own cascade but not freeing a block from a
+constrained container, and ``inherit`` taking the
+enclosing constraint; negative, unitless nonzero,
+viewport-unit, intrinsic-keyword, and functional
+values state nothing, the logical ``block-size``/
+``max-block-size``/``min-block-size`` spellings are
+not read, and a value on an inline element, an image,
+a scene break, or inside a table — the table, a row, a
+cell, or the caption's own — is not read), a stated
 CSS multi-column layout (``column-count`` of 2, 3, or 4
 — a stated 5-12 clamped to 4 — ``column-width``
 converted approximately to em and bucketed to a few

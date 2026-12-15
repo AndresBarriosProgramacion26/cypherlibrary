@@ -5752,6 +5752,39 @@ _WIDTH_TAGS = (_BLOCK_TAGS - {"tr", "caption"}) | {
     "figure", "body", "html",
 }
 
+# The height a block may carry, beside its width: a stated
+# CSS ``height`` (the exact height a book sets a sidebar, a
+# title block, or a verse panel to), a stated ``max-height``
+# (the most height a boxed aside or a scrollable panel asks
+# for), and a stated ``min-height`` (the least height a
+# title block or signature panel asks for), each reduced to
+# one bounded canonical length in em or one bounded
+# percentage by ``normalize_height``/
+# ``normalize_max_height``/``normalize_min_height`` — never
+# the book's CSS text, and clamped so a hostile book cannot
+# squeeze a block to a sliver or force a screenful of blank
+# space. None of them inherits, and the reader has no
+# container box, so — as with width — a container's
+# constraint is stamped on each text block inside it,
+# combined with the block's own (the tighter maximum, the
+# larger minimum, the narrower stated height, percentages
+# reckoned nominally against a 40em container height and
+# not compounded through nesting); a stated ``none``/
+# ``auto``/``initial``/``unset`` on a block inside a
+# constrained container therefore does not free it from
+# the container, as in a browser, and a stated ``inherit``
+# takes the enclosing constraint the same way. The reader
+# shows a stated exact height as a floor the block may
+# grow past (see the reader), so words are never clipped
+# or spilled over what follows. A height stated on an
+# inline element, an image, a scene break, or inside a
+# table is not read, as with width. The logical
+# ``block-size``/``max-block-size``/``min-block-size``
+# spellings, the intrinsic keywords (``fit-content``,
+# ``min-content``, ``max-content``), and viewport units
+# are not read.
+_HEIGHT_TAGS = _WIDTH_TAGS
+
 # The only page breaks a block may carry: a stated CSS
 # ``break-before``/``break-after`` (or the legacy
 # ``page-break-before``/``page-break-after`` aliases) of
@@ -9951,6 +9984,147 @@ def _min_width_value(value: object) -> str:
     return ""
 
 
+# The bounds a stated height is clamped to, so no book can
+# break the reader's layout: an exact height is never
+# shorter than two lines (2em, or 10%) and never taller
+# than a long panel (40em, or the whole container); a
+# maximum is never narrower than a readable panel (6em,
+# or 15%) and never taller than 80em or the whole
+# container, and the reader further caps it at most of
+# the viewport with scrolling inside it; a minimum is
+# never taller than 24em or the whole container, and the
+# reader further caps it at part of the viewport, so it
+# cannot force a screenful of blank space.
+_HEIGHT_EM = (2.0, 40.0)
+_HEIGHT_PERCENT = (10.0, 100.0)
+_MAX_HEIGHT_EM = (6.0, 80.0)
+_MAX_HEIGHT_PERCENT = (15.0, 100.0)
+_MIN_HEIGHT_EM = (0.0, 24.0)
+_MIN_HEIGHT_PERCENT = (0.0, 100.0)
+
+
+def normalize_height(value: object) -> str:
+    """One stated height value reduced to its bounded
+    canonical form — a length in em clamped to 2–40em or
+    a percentage clamped to 10–100% — or "" when it states
+    nothing this reader honours (``auto``, ``initial``,
+    ``unset``, and ``inherit`` included: the initial value
+    is the block's own height, and an inherited height is
+    the enclosing container's, stamped there). The reader
+    shares this re-check before emitting a value, so a
+    hand-built block can only ever produce a bounded
+    canonical one, however hostile the value it carries."""
+    return _canonical_width(
+        value, _HEIGHT_EM, _HEIGHT_PERCENT)
+
+
+def normalize_max_height(value: object) -> str:
+    """One stated max-height value reduced to its bounded
+    canonical form — a length in em clamped to 6–80em or
+    a percentage clamped to 15–100% — or "" when it states
+    nothing this reader honours (``none``, ``initial``,
+    ``unset``, and ``inherit`` included: the initial value
+    is no maximum, and an inherited maximum is the
+    enclosing container's, stamped there). The reader
+    shares this re-check before emitting a value, so a
+    hand-built block can only ever produce a bounded
+    canonical one, however hostile the value it carries."""
+    return _canonical_width(
+        value, _MAX_HEIGHT_EM, _MAX_HEIGHT_PERCENT)
+
+
+def normalize_min_height(value: object) -> str:
+    """One stated min-height value reduced to its bounded
+    canonical form — a length in em clamped to 0–24em or
+    a percentage clamped to 0–100% — or "" when it states
+    nothing this reader honours (``auto``, ``initial``,
+    ``unset``, and ``inherit`` included, and a stated
+    zero, which asks for no minimum the reader need
+    show). The reader shares this re-check before
+    emitting a value, so a hand-built block can only
+    ever produce a bounded canonical one."""
+    reduced = _canonical_width(
+        value, _MIN_HEIGHT_EM, _MIN_HEIGHT_PERCENT)
+    return "" if reduced in ("0em", "0%") else reduced
+
+
+def _height_value(value: object) -> str:
+    """One stated ``height`` declaration reduced for the
+    cascade: ``normalize_height`` for a stated length, the
+    marker ``auto`` for a stated ``auto``/``initial``/
+    ``unset`` — the initial value, stated not absent, so
+    it wins the cascade over a competing declaration it
+    beats while stating no height of its own — the marker
+    ``inherit`` for a stated ``inherit``, which takes the
+    enclosing container's height when that is stamped, or
+    "" for ``revert``, ``none`` (not a height value), the
+    intrinsic keywords, viewport units, functional
+    values, and every other unread value."""
+    reduced = normalize_height(value)
+    if reduced:
+        return reduced
+    if isinstance(value, str):
+        word = value.strip().lower()
+        if word in ("auto", "initial", "unset"):
+            return "auto"
+        if word == "inherit":
+            return "inherit"
+    return ""
+
+
+def _max_height_value(value: object) -> str:
+    """One stated ``max-height`` declaration reduced for
+    the cascade: ``normalize_max_height`` for a stated
+    length, the marker ``none`` for a stated ``none``/
+    ``initial``/``unset`` — the initial value, stated
+    not absent, so it wins the cascade over a competing
+    declaration it beats while stating no maximum of its
+    own — the marker ``inherit`` for a stated
+    ``inherit``, which takes the enclosing container's
+    constraint when that is stamped, or "" for
+    ``revert``, the intrinsic keywords, viewport units,
+    functional values, and every other unread value,
+    which state nothing at all."""
+    reduced = normalize_max_height(value)
+    if reduced:
+        return reduced
+    if isinstance(value, str):
+        word = value.strip().lower()
+        if word in ("none", "initial", "unset"):
+            return "none"
+        if word == "inherit":
+            return "inherit"
+    return ""
+
+
+def _min_height_value(value: object) -> str:
+    """One stated ``min-height`` declaration reduced for
+    the cascade: ``normalize_min_height`` for a stated
+    length, the marker ``auto`` for a stated ``auto``/
+    ``initial``/``unset`` and ``0em`` for a stated zero
+    — each the initial no-minimum, stated not absent,
+    so it wins the cascade over a competing declaration
+    it beats while stating no minimum of its own — the
+    marker ``inherit`` for a stated ``inherit``, or ""
+    for ``revert``, ``none`` (not a min-height value),
+    the intrinsic keywords, viewport units, functional
+    values, and every other unread value."""
+    reduced = normalize_min_height(value)
+    if reduced:
+        return reduced
+    if isinstance(value, str):
+        word = value.strip().lower()
+        if word in ("auto", "initial", "unset"):
+            return "auto"
+        if word == "inherit":
+            return "inherit"
+        if _canonical_width(
+                word, _MIN_HEIGHT_EM,
+                _MIN_HEIGHT_PERCENT) in ("0em", "0%"):
+            return "0em"
+    return ""
+
+
 def normalize_direction(value: object) -> str:
     """One stated direction value
     reduced to its canonical form —
@@ -13065,6 +13239,104 @@ def _stamp_width(blocks: list, pair: tuple) -> None:
             _stamp_width(block.ordered_blocks, pair)
 
 
+def _height_pair(style: str | None,
+                 rules: list | None = None, tag: str = "",
+                 class_attr: str | None = None,
+                 element_id: str | None = None) -> tuple:
+    """An element's own stated height as
+    (max_height, min_height, height), each a bounded
+    canonical length or "" when it states none this reader
+    honours, under the same cascade as width, each
+    property cascading on its own. A stated ``none``/
+    ``auto``/``initial``/``unset``/zero is "" here — it
+    has already won its cascade over a competing
+    declaration, and it does not undo a constrained
+    container around the element, whose constraint is
+    stamped separately, as in a browser. A stated
+    ``inherit`` is "" the same way: the enclosing
+    constraint reaches the block by that stamping."""
+    max_height = _cascaded_decoration(
+        style, "max-height", _max_height_value, rules, tag,
+        class_attr, element_id)
+    min_height = _cascaded_decoration(
+        style, "min-height", _min_height_value, rules, tag,
+        class_attr, element_id)
+    height = _cascaded_decoration(
+        style, "height", _height_value, rules, tag,
+        class_attr, element_id)
+    return (normalize_max_height(max_height),
+            normalize_min_height(min_height),
+            normalize_height(height))
+
+
+def _height_nominal_em(value: str) -> float:
+    """A canonical height reckoned in em against a nominal
+    40em container height, for comparing a length with a
+    percentage when a container's constraint and a block's
+    own combine. Percentages are not compounded through
+    nesting; this nominal reckoning is the documented
+    approximation."""
+    if value.endswith("%"):
+        return float(value[:-1]) * 0.4
+    return float(value[:-2])
+
+
+def _combine_height(first: str, second: str,
+                    maximum: bool) -> str:
+    """Two height constraints combined: the tighter of two
+    maxima, the larger of two minima, "" stating no
+    constraint and adding nothing. A length and a
+    percentage compare at the nominal container reckoning;
+    the winner rides in its own stated form."""
+    values = [value for value in (first, second) if value]
+    if not values:
+        return ""
+    if len(values) == 1:
+        return values[0]
+    pick = min if maximum else max
+    return pick(values, key=_height_nominal_em)
+
+
+def _combine_height_pair(first: tuple, second: tuple) -> tuple:
+    """Two (max_height, min_height, height) triples
+    combined, as a container's height and a block's own
+    combine: the tighter maximum, the larger minimum, and
+    the narrower stated height — a block taller than its
+    container is held to the container's height, as the
+    reader has no container box to overflow."""
+    return (_combine_height(first[0], second[0], True),
+            _combine_height(first[1], second[1], False),
+            _combine_height(first[2], second[2], True))
+
+
+def _stamp_height(blocks: list, pair: tuple) -> None:
+    """Stamp a container's (or the element's own) height
+    constraints on each text block it holds, combined
+    with any constraint an inner element already stamped
+    — the reader has no container box, so the constraint
+    rides the blocks inside it, as a container's width
+    does. Scene breaks and table rows carry none, and a
+    section's or figure's inner blocks are stamped
+    through the group, whose own element the reader
+    rebuilds bare."""
+    if not any(pair):
+        return
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            if block.kind in ("hr", "tr"):
+                continue
+            combined = _combine_height_pair(
+                (block.max_height, block.min_height,
+                 block.height), pair)
+            (block.max_height, block.min_height,
+             block.height) = combined
+        elif isinstance(block, EpubDetails):
+            _stamp_height(
+                [*block.summary_blocks, *block.blocks], pair)
+        elif isinstance(block, EpubFigure):
+            _stamp_height(block.ordered_blocks, pair)
+
+
 # The only block shading a block may carry: a stated
 # ``background-color`` (or a color stated in the ``background``
 # shorthand) that would actually show against the page — a
@@ -13633,6 +13905,12 @@ def _parse_css_rules(text: str, order: int) -> list:
                  _max_width_value),
                 ("min-width",
                  _min_width_value),
+                ("height",
+                 _height_value),
+                ("max-height",
+                 _max_height_value),
+                ("min-height",
+                 _min_height_value),
                 ("direction",
                  _direction_value)):
             value, important = _decoration_declaration(
@@ -17414,6 +17692,9 @@ class EpubParagraph(str):
     max_width: str
     min_width: str
     width: str
+    max_height: str
+    min_height: str
+    height: str
     list_kind: str
     list_value: int | None
     list_new: bool
@@ -17438,7 +17719,10 @@ class EpubParagraph(str):
                 align_last: str = "",
                 max_width: str = "",
                 min_width: str = "",
-                width: str = ""):
+                width: str = "",
+                max_height: str = "",
+                min_height: str = "",
+                height: str = ""):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
@@ -17615,6 +17899,16 @@ class EpubParagraph(str):
         # block (``width``, its own or a container's
         # stamped on it), bounded canonical only.
         paragraph.width = normalize_width(width)
+        # Likewise the most height the book states for this
+        # block (``max-height``), the least (``min-height``),
+        # and the exact height (``height``), its own or a
+        # container's stamped on it, bounded canonical only,
+        # so a boxed panel keeps its stated height instead
+        # of flattening to its words alone; none carries
+        # words, so search and the text cap never see them.
+        paragraph.max_height = normalize_max_height(max_height)
+        paragraph.min_height = normalize_min_height(min_height)
+        paragraph.height = normalize_height(height)
         # A list item also carries which list it sits in and, for
         # an ordered list, the marker number the book counts it
         # as — steps and references lose their meaning flattened
@@ -20651,6 +20945,13 @@ def _blocks_from_xml(root: ElementTree.Element,
             _stamp_width(blocks, _width_pair(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
+        # A stated height constraint applies the same way
+        # (see _HEIGHT_TAGS).
+        if tag in _HEIGHT_TAGS and not _element_hidden(
+                element, rules):
+            _stamp_height(blocks, _height_pair(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
         if after:
             page_break_holder[0] = True
         return blocks
@@ -21905,6 +22206,9 @@ def _blocks_from_xml(root: ElementTree.Element,
         _stamp_width(blocks, _width_pair(
             root.get("style"), rules, _local_name(root.tag),
             root.get("class"), root.get("id")))
+        _stamp_height(blocks, _height_pair(
+            root.get("style"), rules, _local_name(root.tag),
+            root.get("class"), root.get("id")))
     return blocks
 
 
@@ -22138,7 +22442,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -22155,7 +22459,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -22181,7 +22485,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -22384,7 +22688,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -22414,7 +22718,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -22441,7 +22745,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -22677,6 +22981,47 @@ class _TextHTMLParser(HTMLParser):
             if len(entry) > 18:
                 pair = _combine_width_pair(pair, entry[18])
         return pair
+
+    def _stated_height(self, tag: str, values: dict) -> tuple:
+        # One element's own stated height, or
+        # ("", "", "") for an element whose stated value
+        # is not read (inline, a table part, a scene break).
+        if tag not in _HEIGHT_TAGS:
+            return ("", "", "")
+        return _height_pair(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _document_height(self) -> tuple:
+        # A height stated on the html or body element
+        # constrains every block in the chapter; both
+        # together combine, as in the XML path.
+        pair = ("", "", "")
+        for tag, attrs in (("html", self._html_attrs),
+                           ("body", self._body_attrs)):
+            if attrs is not None:
+                pair = _combine_height_pair(
+                    pair, self._stated_height(tag, attrs))
+        return pair
+
+    def _effective_height(self) -> tuple:
+        # Height constraints do not inherit, but every open
+        # container's height constrains the block inside
+        # it, so the block carries the combination of the
+        # document's, the open lists', and the open
+        # blocks' constraints, as in the XML path. The
+        # aside/nav/header/footer/main containers this
+        # fallback reads as inline lend no height here, as
+        # they lend no width.
+        pair = self._document_height()
+        for ctx in self._list_stack:
+            if len(ctx) > 20:
+                pair = _combine_height_pair(pair, ctx[20])
+        for entry in self._block_stack:
+            if len(entry) > 19:
+                pair = _combine_height_pair(pair, entry[19])
+        return pair
+
 
     def _stated_columns(self, tag: str, values: dict) -> str:
         # One element's own stated multi-column layout,
@@ -23981,7 +24326,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_columns(tag, values),
             self._stated_orphans_widows(tag, values),
             self._stated_align_last(tag, values),
-            self._stated_width(tag, values)))
+            self._stated_width(tag, values),
+            self._stated_height(tag, values)))
 
     def _flush(self, kind: str | None = None,
                direction: str | None = None,
@@ -23998,7 +24344,7 @@ class _TextHTMLParser(HTMLParser):
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -24070,6 +24416,8 @@ class _TextHTMLParser(HTMLParser):
             # path stamps them.
             _stamp_width([paragraph],
                          self._effective_width())
+            _stamp_height([paragraph],
+                          self._effective_height())
         if paragraph is not None and pending is not None:
             pending[2] = True
         self._buffer = []
@@ -25298,7 +25646,8 @@ class _TextHTMLParser(HTMLParser):
                 self._stated_columns(tag, values),
                 self._stated_orphans_widows(tag, values),
                 self._stated_align_last(tag, values),
-                self._stated_width(tag, values)))
+                self._stated_width(tag, values),
+                self._stated_height(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
                 and not self._tables:
@@ -25372,6 +25721,8 @@ class _TextHTMLParser(HTMLParser):
                                              values.get("class"),
                                              values.get("id")),
                                          self._stated_width(
+                                             tag, values),
+                                         self._stated_height(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -25429,6 +25780,8 @@ class _TextHTMLParser(HTMLParser):
                                              values.get("class"),
                                              values.get("id")),
                                          self._stated_width(
+                                             tag, values),
+                                         self._stated_height(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -25468,7 +25821,8 @@ class _TextHTMLParser(HTMLParser):
                 self._stated_columns(tag, values),
                 self._stated_orphans_widows(tag, values),
                 self._stated_align_last(tag, values),
-                self._stated_width(tag, values)))
+                self._stated_width(tag, values),
+                self._stated_height(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
                      "dl"):
