@@ -4881,7 +4881,8 @@ class Reader:
             parts.append(pager)
         return self._render(collection.name, "".join(parts))
 
-    def curator_page(self, curator: str) -> bytes | None:
+    def curator_page(self, curator: str, page: int = 1,
+                     error: str = "") -> bytes | None:
         records = self.node.records_for_curator(curator)
         # From the curator index, not a whole-shelf scan deriving
         # every fork to find this curator's lists (see Node).
@@ -4932,9 +4933,10 @@ class Reader:
                 banner += f" Reason given: {_esc(statement.reason)}"
             parts.append(f"<p class=\"meta\">{banner}</p>")
         if collections:
-            # Capped like the works below: one curator can sign
-            # collections without bound across syncs, and listing
-            # them all made this page megabytes on every reload.
+            # Capped, unlike the paged works below: one curator
+            # can sign collections without bound across syncs, and
+            # listing them all made this page megabytes on every
+            # reload.
             shown = sorted(
                 collections,
                 key=lambda item: item[1].name.lower(),
@@ -4948,21 +4950,53 @@ class Reader:
                 f"<div class=\"work\"><a href=\"/collection/{quote(cid)}\">"
                 f"{_esc(c.name)}</a></div>" for cid, c in shown
             ))
+        if error:
+            parts.append(
+                f"<p>That page number does not work: "
+                f"{_esc(error)}. Nothing was listed; "
+                f"<a href=\"/curator/{quote(curator)}\">"
+                "go to the first page of this curator</a>.</p>")
+            return self._render(pseudonym, "".join(parts))
         if records:
-            # One line per distinct work, capped like the
-            # collections above; the note counts distinct works,
-            # not this curator's records.
+            # One line per distinct work, paged like a
+            # collection's works; the note counts distinct works,
+            # not this curator's records, and deduplication
+            # happens before slicing so a work catalogued twice
+            # never eats two slots. Pages are consecutive
+            # MAX_RESULTS slices of the same title order; a page
+            # past the end clamps to the last page, whose note
+            # says which it is. The collections above stay capped
+            # at their first MAX_RESULTS on every page.
             works = _dedupe_by_work(
                 sorted(records, key=lambda r: r.title.lower()))
-            note = (
-                f"<p class=\"meta\">Showing the first {MAX_RESULTS} "
-                f"of {len(works)} works catalogued by this "
-                "curator, by title.</p>"
-                if len(works) > MAX_RESULTS else "")
+            last_page = max(1, -(-len(works) // MAX_RESULTS))
+            page = min(max(page, 1), last_page)
+            start = (page - 1) * MAX_RESULTS
+            shown = works[start:start + MAX_RESULTS]
+            note = ""
+            pager = ""
+            if last_page > 1:
+                note = (
+                    f"<p class=\"meta\">Showing {start + 1}–"
+                    f"{start + len(shown)} of {len(works)} works "
+                    "catalogued by this curator, by title "
+                    f"(page {page} of {last_page}).</p>")
+                links = []
+                if page > 1:
+                    links.append(
+                        f"<a href=\"/curator/{quote(curator)}"
+                        f"?page={page - 1}\">"
+                        "Previous page</a>")
+                if page < last_page:
+                    links.append(
+                        f"<a href=\"/curator/{quote(curator)}"
+                        f"?page={page + 1}\">"
+                        "Next page</a>")
+                pager = ("<p class=\"meta\">" + " · ".join(links)
+                         + "</p>")
             parts.append("<h2>Catalogued works</h2>" + note + "".join(
-                _record_line(self.node, r)
-                for r in works[:MAX_RESULTS]
-            ))
+                _record_line(self.node, r) for r in shown
+            ) + pager)
         return self._render(pseudonym, "".join(parts))
 
 
@@ -5250,8 +5284,18 @@ def make_reader_server(
                         collection_id, page))
             elif path.startswith("/curator/"):
                 curator = path.removeprefix("/curator/")
-                self._html(reader.curator_page(curator)
-                           if is_hex(curator, 64) else None)
+                if not is_hex(curator, 64):
+                    self._html(None)
+                else:
+                    try:
+                        page = _page_from_params(
+                            parse_qs(parsed.query))
+                    except ValueError as error:
+                        self._html(reader.curator_page(
+                            curator, error=str(error)))
+                    else:
+                        self._html(reader.curator_page(
+                            curator, page))
             else:
                 self._html(None)
 

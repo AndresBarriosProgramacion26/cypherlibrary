@@ -2586,8 +2586,16 @@ that a work they care about has enough copies. Those are the product.
   catalogued twice never eats two slots, Previous/Next
   preserving the query and facet filters; full-text search
   still shows its first page only, since paging it would
-  re-run the bounded scan). The other capped listings still
-  show their first 100 with the total and no paging. Per-sync fetch-byte
+  re-run the bounded scan). Reader curator-works paging done
+  (2026-12-15, `tests/test_reader_curator_works_paging.py`): a
+  curator's catalogued works page the same way
+  (`/curator/<key>?page=N`, same title order, distinct works
+  deduplicated before slicing so the total counts works, not
+  records; header, key statement, and the collections section
+  stay on every page, the collections section itself still
+  capped at its first 100 with its total). The other capped
+  listings still show their first 100 with the total and no
+  paging. Per-sync fetch-byte
   budget done (2026-12-14): item budgets bounded catalog growth
   but not download size, so newly fetched verified chunk bytes
   are capped per sync too (default 2 GiB, CLI

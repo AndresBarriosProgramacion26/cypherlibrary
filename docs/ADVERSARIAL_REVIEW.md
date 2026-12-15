@@ -1423,5 +1423,26 @@ independent review itself; v1.0 is complete software).
   clamp, one shared parser with the other listings
   (`tests/test_reader_search_paging.py`). Remaining: full-text
   search still shows its first 100 with the total (paging it
-  would re-run the bounded scan), as do a curator's works,
-  "Continue reading", and work-page records/editions.
+  would re-run the bounded scan), as do "Continue reading" and
+  work-page records/editions.
+
+- **Curator works ended at the cap (reader curator-works paging,
+  2026-12-15).** Same gap on the curator page: with 125 works
+  catalogued by one curator the page showed the first 100 by
+  title and the rest were unreachable from it. Fix:
+  `/curator/<key>?page=N` walks the same title order in
+  consecutive 100-work slices, deduplicated by work before
+  slicing so the total counts distinct works, not records, each
+  page stating which works it shows of the total; Previous/Next
+  only where such a page exists; malformed page numbers are
+  reported and numbers past the end clamp, one shared parser
+  with the other listings, and an unknown curator is still not
+  found, page parameter or not. The header, key statement, and
+  collections section stay on every page; the collections
+  section itself stays capped at its first 100 with its total,
+  unpaged, and catalog metadata is escaped exactly as before
+  (`tests/test_reader_curator_works_paging.py`). Remaining:
+  "Continue reading", full-text search (paging it would re-run
+  the bounded scan), work-page records/editions, and a curator
+  page's collections section still show their first 100 with
+  the total and offer no paging.

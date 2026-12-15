@@ -100,7 +100,7 @@ def test_curator_works_cap_with_distinct_work_count():
     # work listed, so it must not inflate the total.
     node.records["dup"] = _record(0, title="Work 0000 again")
     page = Reader(node).curator_page(CURATOR).decode()
-    assert (f"Showing the first {MAX_RESULTS} of {TOTAL} works "
+    assert (f"Showing 1–{MAX_RESULTS} of {TOTAL} works "
             "catalogued by this curator") in page
     works = page.split("<h2>Catalogued works</h2>")[1]
     assert works.count("/work/") == MAX_RESULTS
