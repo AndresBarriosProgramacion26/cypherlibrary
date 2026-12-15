@@ -61,7 +61,30 @@ independent review itself; v1.0 is complete software).
   and drops pending partials nobody else vouches for. Still
   missing: any defence against a flood from fresh
   keys beyond ingest caps and pinning policy — blocking is per-key
-  and local, by design, not a protocol ban.
+  and local, by design, not a protocol ban. Fresh-key budget added
+  (2026-12-14, `tests/test_new_curator_budget.py`): per sync, newly
+  accepted records/collections from curator keys this shelf has
+  never seen are capped (default 256 new keys and 10,000 items
+  combined; `--max-new-curators-per-sync` /
+  `--max-new-curator-items-per-sync`, 0 = known curators only,
+  -1 = no limit). Known curators — material held, named in the
+  pinning policy, followed/pledged by follow ID, or named successor
+  of a known curator — are never budgeted, and duplicates/forgeries
+  consume nothing. Excess is deferred, not rejected: counted in
+  the sync report (`deferred_new_curator_items`,
+  `deferred_new_curators`, `new_curators`), not stored, and never
+  wanted for fetching, so a deferred record cannot drive pinning.
+  The defaults are sized for bootstrap — a fresh shelf syncing a
+  real starter commons sees every curator as new, and a commons
+  fits in one round; a larger catalog continues on the next sync
+  because admitted curators become known. Honest limit: this is a
+  first-contact rate limit, not a cumulative cap or a ban. A second
+  sync admits the remainder of keys admitted in the first (they are
+  known now) plus a fresh slice of new keys, so an operator who
+  re-syncs blindly still takes the flood in slices; the report is
+  the decision point — block keys, pin by curator, or set the
+  budget to 0 first. Bundle import is not budgeted: importing a
+  file is an explicit operator act, unlike answering a peer.
 - **Chunk withholding / replication health.** Fetching is now
   resumable and multi-peer (2026-12-12, `tests/test_fetch.py`): one
   peer withholding a chunk no longer blocks a work other peers can

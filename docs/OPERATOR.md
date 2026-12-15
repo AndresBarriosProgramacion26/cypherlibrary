@@ -596,7 +596,20 @@ will keep saying *incomplete* until it does.
   key and the publisher's. Adopt only lists from publishers whose
   judgement you trust — the signature proves who published it, not
   that its entries deserve blocking. Blocking is per-key — a
-  spammer can mint a new key.
+  spammer can mint a new key. Fresh keys are rate-limited instead:
+  one sync admits at most 256 curator keys your shelf has never
+  seen and 10,000 newly accepted records/collections from them
+  (`--max-new-curators-per-sync` /
+  `--max-new-curator-items-per-sync` before the command; 0 = known
+  curators only, -1 = no limit). Curators you already hold
+  material from, name in the policy, or follow/pledge are never
+  budgeted. Excess is deferred and counted in the sync report
+  (`deferred_new_curator_items`) — not stored, not fetched. If a
+  sync defers material you expected (a large catalog you trust),
+  sync again to admit the next slice or raise the budget; if it
+  defers material you did not expect, do not just re-sync — keys
+  admitted once are known next time, so block or lower the budget
+  first.
 - `sync-known` orders peers by local reputation: what this shelf
   itself observed at each address (catalog ok/failed, verified
   and corrupt chunks). Better peers are dialed first, each peer

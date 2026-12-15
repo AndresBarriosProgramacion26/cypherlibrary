@@ -2867,6 +2867,32 @@ pseudonym cannot be reversed into the key, so `search` and the
 reader's curator page show the full key, and blocking the shelf's
 own curator key is refused.
 
+Against a flood from *fresh* keys — which a per-key blocklist
+cannot answer — sync applies a new-curator budget: per sync, at
+most 256 curator keys this shelf has never seen may be admitted
+(`--max-new-curators-per-sync`) and at most 10,000 newly accepted
+records and collections from such keys combined
+(`--max-new-curator-items-per-sync`); 0 admits no new curator (or
+no new-curator item), -1 disables that half. A curator is known
+when this shelf already holds their material, the pinning policy
+names their key, a followed or pledged follow ID names it, or a
+known curator's key statement names it as successor; the known set
+is snapshotted when the sync's ingest begins (after its key
+statements land), so a key admitted mid-sync stays new for that
+sync. Known curators are never budgeted, and duplicates and
+forgeries consume no budget. Excess material is deferred, not
+rejected: counted in the sync report
+(`new_curators`, `deferred_new_curator_items`,
+`deferred_new_curators`), not stored, and never wanted for
+fetching or pinning. The defaults fit a starter commons in one
+round — a fresh shelf sees every curator as new — and a larger
+catalog continues on the next sync, because admitted curators
+become known. It is a first-contact rate limit, not a cumulative
+cap: re-syncing admits more, by design, and the report is where
+the operator decides to block keys, pin by curator, or lower the
+budget instead. Catalog-bundle import is not budgeted; importing
+a file is an explicit operator act.
+
 ## 14. Serving rate limits (local protection, not protocol)
 
 A shelf served over HTTP paces its clients with token buckets

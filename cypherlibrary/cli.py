@@ -62,7 +62,11 @@ from .keystatements import (
     rotate_statement,
 )
 from .metadata import MetadataError, extract_epub_metadata, extract_pdf_metadata
-from .node import Node
+from .node import (
+    DEFAULT_MAX_NEW_CURATOR_ITEMS_PER_SYNC,
+    DEFAULT_MAX_NEW_CURATORS_PER_SYNC,
+    Node,
+)
 from .peers import (
     MAX_DIRECTORY_BYTES,
     DirectoryError,
@@ -279,6 +283,19 @@ def _reader_url(host: str, port: int) -> str:
     return f"http://{shown}:{port}"
 
 
+def _print_deferred_hint(report: dict) -> None:
+    deferred = report.get("deferred_new_curator_items", 0)
+    if deferred:
+        print(
+            f"{deferred} record(s)/collection(s) from curator keys "
+            "this shelf had never seen were deferred by the "
+            "fresh-key budget (not stored, not fetched). Sync again "
+            "to admit the next slice of a catalog you trust, raise "
+            "--max-new-curators-per-sync / "
+            "--max-new-curator-items-per-sync, or block keys you "
+            "do not want with 'trust block'.")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="cypherlibrary", description="CypherLibrary — a library no one can burn.")
     parser.add_argument("--version", action="version", version=f"cypherlibrary {__version__}")
@@ -288,6 +305,22 @@ def main(argv: list[str] | None = None) -> int:
         "--max-storage-mb", type=float, default=None, metavar="MB",
         help="disk budget for stored chunks; sync skips works that "
         "would exceed it instead of filling the disk",
+    )
+    parser.add_argument(
+        "--max-new-curators-per-sync", type=int, default=None,
+        metavar="N",
+        help="fresh-key flood budget: most curator keys this shelf "
+        "has never seen that one sync may admit (default 256; "
+        "0 = known curators only; -1 = no limit). Known curators "
+        "are never budgeted; excess is deferred and counted in "
+        "the sync report, and a later sync can still bring it",
+    )
+    parser.add_argument(
+        "--max-new-curator-items-per-sync", type=int, default=None,
+        metavar="N",
+        help="fresh-key flood budget: most newly accepted records "
+        "and collections from never-seen curator keys that one "
+        "sync may admit (default 10000; 0 = none; -1 = no limit)",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -1050,6 +1083,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.max_storage_mb is not None and args.max_storage_mb <= 0:
         print("--max-storage-mb must be positive", file=sys.stderr)
         return 1
+    for flag, value in (
+        ("--max-new-curators-per-sync", args.max_new_curators_per_sync),
+        ("--max-new-curator-items-per-sync",
+         args.max_new_curator_items_per_sync),
+    ):
+        if value is not None and value < -1:
+            print(f"{flag} must be 0 or more, or -1 for no limit",
+                  file=sys.stderr)
+            return 1
     if args.command == "relay-serve":
         # No shelf is opened: a relay carries other shelves and
         # holds no catalog of its own.
@@ -1265,6 +1307,12 @@ def main(argv: list[str] | None = None) -> int:
                   "before relying on this shelf.",
                   file=sys.stderr)
         return audit.exit_code
+    def _budget(value, default):
+        # Flag absent: the node's own default. -1: no limit.
+        if value is None:
+            return default
+        return None if value == -1 else value
+
     try:
         node = Node(
             name=args.name, path=data_dir,
@@ -1272,6 +1320,12 @@ def main(argv: list[str] | None = None) -> int:
                 int(args.max_storage_mb * 1024**2)
                 if args.max_storage_mb is not None else None
             ),
+            max_new_curators_per_sync=_budget(
+                args.max_new_curators_per_sync,
+                DEFAULT_MAX_NEW_CURATORS_PER_SYNC),
+            max_new_curator_items_per_sync=_budget(
+                args.max_new_curator_items_per_sync,
+                DEFAULT_MAX_NEW_CURATOR_ITEMS_PER_SYNC),
         )
     except ValueError as error:
         print(str(error), file=sys.stderr)
@@ -2227,6 +2281,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         report = node.sync_from_urls(args.url, proxy=proxy, tls_ca=tls_ca)
         print(f"Sync from {', '.join(args.url)}: {report}")
+        _print_deferred_hint(report)
         return 0
 
     if args.command == "peers":
@@ -2366,6 +2421,7 @@ def main(argv: list[str] | None = None) -> int:
             allow_private=args.allow_private, proxy=proxy, tls_ca=tls_ca,
             force=args.force)
         print(f"Sync from known peers: {report}")
+        _print_deferred_hint(report)
         return 0
 
     if args.command == "announce":

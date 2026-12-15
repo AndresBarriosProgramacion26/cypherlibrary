@@ -120,8 +120,22 @@ says plainly which is which.
   censorship tool, so nothing auto-applies or gossips, and import
   always skips your own key and the publisher's. But blocking is
   per-key, not per-person — minting a new key is free, so this
-  stops a known spammer, not spam, and a flood from fresh keys is
-  bounded only by the ingest caps and your pinning policy.
+  stops a known spammer, not spam. A flood from fresh keys is
+  therefore also rate-limited at first contact: one sync admits
+  at most 256 never-seen curator keys and 10,000 newly accepted
+  records/collections from them by default
+  (`--max-new-curators-per-sync` /
+  `--max-new-curator-items-per-sync`; 0 = known curators only,
+  -1 = no limit), with known curators — held material, policy,
+  follow/pledge, named successor — never budgeted. Excess is
+  deferred and counted in the sync report, not stored and never
+  fetched, so one hostile peer cannot dump 100,000 fresh-key
+  records on a shelf in a single round, while a fresh shelf can
+  still bootstrap a starter commons in one sync and a larger
+  catalog over the next ones. But it is a rate limit, not a ban:
+  keys admitted in one sync are known in the next, so re-syncing
+  blindly takes the flood in slices — read the deferral counts
+  and block, pin by curator, or lower the budget first.
 - **Collection rollback and fork.** Updates are signed versions in
   a series; the highest version a shelf has seen is current, so a
   peer replaying an old version cannot roll a followed list back,

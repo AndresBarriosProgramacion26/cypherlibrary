@@ -2323,7 +2323,20 @@ that a work they care about has enough copies. Those are the product.
   list, not that its entries deserve blocking, so adoption is a
   previewed operator choice and nothing auto-applies, gossips, or
   updates itself; rate limits bound request rate, not a day's
-  total. Local peer reputation done (2026-12-12): per-address
+  total. Fresh-key sync budget done (2026-12-14): per sync, at
+  most 256 never-seen curator keys and 10,000 newly accepted
+  records/collections from them (CLI
+  `--max-new-curators-per-sync` /
+  `--max-new-curator-items-per-sync`, 0 = known curators only,
+  -1 = no limit); known curators (held material, pinning policy,
+  follow/pledge, named successor) are never budgeted, duplicates
+  and forgeries consume nothing, and excess is deferred — counted
+  in the sync report, not stored, never fetched — so a starter
+  commons still bootstraps in one round and a larger catalog over
+  the next syncs. Honest limit: a first-contact rate limit, not a
+  cumulative cap or ban; re-syncing blindly admits the flood in
+  slices, and bundle import (an explicit operator act) is not
+  budgeted. Local peer reputation done (2026-12-12): per-address
   catalog/chunk outcomes this shelf itself observed
   (`reputation.json`, derived state) order `sync-known` (better
   peers first, each at its best-known address) and chunk
