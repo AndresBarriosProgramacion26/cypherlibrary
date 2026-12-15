@@ -113,6 +113,7 @@ from .epub_text import (
     normalize_forced_color_adjust,
     normalize_print_color_adjust,
     normalize_accent_color,
+    normalize_color_scheme,
     normalize_direction,
     normalize_tab_size,
     normalize_text_color,
@@ -413,6 +414,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     entry whose value re-validates as
     allowlisted, and at most one
     ``accent-color:<value>`` entry
+    whose value re-validates as
+    allowlisted, and at most one
+    ``color-scheme:<value>`` entry
     whose value re-validates as
     allowlisted;
     this checks again so the tags
@@ -2437,6 +2441,76 @@ def _emphasized_html(escaped: str, emphasis: object,
         escaped = (
             '<span style="accent-color: '
             f'{accent_color_settings[0]}">'
+            f'{escaped}</span>')
+    # A stated color-scheme value is
+    # shown the same way, as the one
+    # fixed ``color-scheme``
+    # declaration its allowlisted
+    # value names, composing with
+    # every other stated setting as
+    # the book stated them — the
+    # span wraps the run, and the
+    # property inherits, so it
+    # governs the browser-drawn
+    # parts inside the run.
+    # Extraction states at most one;
+    # a hand-built run carrying
+    # several gets the first usable
+    # one in sorted order,
+    # re-validated here to one
+    # allowlisted value, ``normal``,
+    # ``light``, ``dark``, ``light
+    # dark``, ``dark light``,
+    # ``only light``, or ``only
+    # dark``, however it was cased
+    # or spaced — a custom scheme
+    # name, ``only`` alone or beside
+    # both schemes, a scheme twice,
+    # ``normal`` beside another
+    # word, and a hostile kind are
+    # never emitted, while each
+    # allowlisted value is emitted
+    # as stated, ``normal`` — the
+    # initial value a stated
+    # ``initial`` also states —
+    # included, and no CSS text
+    # from the book reaches the
+    # page. It only tells the
+    # browser which scheme to draw
+    # the browser-drawn parts
+    # inside the passage in — form
+    # controls and system colours —
+    # it does not itself recolour
+    # the book's text or
+    # background, no scheme is
+    # invented here beyond what the
+    # book states, and the reader's
+    # own controls and theme
+    # outside the passage are
+    # unaffected — so where the
+    # passage holds no such part,
+    # and in a browser without
+    # support for the property, it
+    # changes nothing shown.
+    color_scheme_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith(
+            "color-scheme:")
+        for setting in [
+            normalize_color_scheme(
+                entry[len(
+                    "color-scheme:"):])]
+        if setting)
+    if color_scheme_settings:
+        escaped = (
+            '<span style="color-scheme: '
+            f'{color_scheme_settings[0]}">'
             f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that

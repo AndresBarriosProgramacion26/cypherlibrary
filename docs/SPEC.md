@@ -2450,6 +2450,50 @@ the passage are unaffected — so where
 the passage holds no such control, and
 in a browser without support for the
 property, it changes nothing shown),
+and a stated CSS ``color-scheme`` (inline
+or stylesheet class under the same
+cascade; which colour scheme the book
+states a passage is designed for — a dark
+panel, a light form, a passage supporting
+both — only one allowlisted value read,
+``normal``, ``light``, ``dark``, ``light
+dark``, ``dark light``, ``only light``, or
+``only dark``, lowercase however the book
+cased it, the words joined by one space
+however the book spaced them — carried as
+``color-scheme:<value>`` on the run,
+links, table cells, and list items
+included, shown as the one fixed
+``color-scheme`` declaration that value
+names, no CSS text from the book kept;
+carried from a container around the prose
+until a nested element states its own and
+restored after it, a stated ``normal`` —
+the initial value, a stated ``initial``
+stating the same — riding as stated as the
+explicit reset, while
+``inherit``/``unset`` state nothing and
+keep the enclosing value, as the property
+inherits; a custom scheme name, ``only``
+alone or beside both schemes, a scheme
+twice, ``normal`` beside another word,
+``revert``, quoted and functional values,
+and vendor-prefixed spellings are not read
+— an unread value states nothing while the
+words beside it still show with the value
+already carried, and no shorthand is read
+as resetting it; the value only tells the
+browser which scheme to draw the
+browser-drawn parts inside the passage in
+— form controls and system colours — it
+does not itself recolour the book's text
+or background, no scheme is invented by
+the reader beyond what the book states,
+and the reader's own controls and theme
+outside the passage are unaffected — so
+where the passage holds no such part, and
+in a browser without support for the
+property, it changes nothing shown),
 and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over

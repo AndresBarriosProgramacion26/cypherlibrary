@@ -751,6 +751,7 @@ says plainly which is which.
   ``forced-color-adjust``/
   ``print-color-adjust``/
   ``accent-color``/
+  ``color-scheme``/
   ``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
@@ -837,6 +838,7 @@ says plainly which is which.
   ``forced-color-adjust:<value>``,
   ``print-color-adjust:<value>``,
   ``accent-color:<value>``,
+  ``color-scheme:<value>``,
   ``lang:<tag>``}
   parsed
   out of
@@ -2053,6 +2055,47 @@ says plainly which is which.
   and in a browser without support for
   the property, it changes nothing
   shown),
+  and ``color-scheme`` declarations
+  reduced to one allowlisted value,
+  ``normal``, ``light``, ``dark``,
+  ``light dark``, ``dark light``, ``only
+  light``, or ``only dark``, lowercase
+  however the book cased it, the words
+  joined by one space however the book
+  spaced them — which colour scheme the
+  book states a passage is designed for
+  (``normal`` — the initial value, a
+  stated ``initial`` stating the same —
+  riding as stated as the explicit reset
+  over a carried scheme,
+  ``inherit``/``unset`` stating nothing
+  and keeping the enclosing value, as
+  the property inherits; a custom scheme
+  name, ``only`` alone or beside both
+  schemes, a scheme twice, ``normal``
+  beside another word, ``revert``,
+  quoted and functional values, and
+  vendor-prefixed spellings not read, an
+  unread value stating nothing while the
+  words beside it still show, and no
+  shorthand read as resetting it; the
+  reader re-validates it and emits only
+  the one fixed ``color-scheme``
+  declaration the value names, so a
+  forged marker value never reaches the
+  page; the value only tells the browser
+  which scheme to draw the browser-drawn
+  parts inside the passage in — form
+  controls and system colours — it does
+  not itself recolour the book's text or
+  background, no scheme is invented by
+  the reader beyond what the book
+  states, and the reader's own controls
+  and theme outside the passage are
+  unaffected — so where the passage
+  holds no such part, and in a browser
+  without support for the property, it
+  changes nothing shown),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and

@@ -1940,6 +1940,47 @@ that a work they care about has enough copies. Those are the product.
   passage holds no such control, and
   in a browser without support for the
   property, it changes nothing shown.
+  A stated CSS ``color-scheme`` (which
+  colour scheme the book states a
+  passage is designed for — a dark
+  panel, a light form, a passage
+  supporting both; only one allowlisted
+  value read, ``normal``, ``light``,
+  ``dark``, ``light dark``, ``dark
+  light``, ``only light``, or ``only
+  dark``, lowercase however the book
+  cased it, the words joined by one
+  space however the book spaced them;
+  inline or stylesheet class, same
+  cascade; ``normal`` is the initial
+  value and rides as stated, stating it
+  — or ``initial`` — resetting a carried
+  scheme, while ``inherit``/``unset``
+  state nothing and keep the enclosing
+  value, as the property inherits; a
+  custom scheme name, ``only`` alone or
+  beside both schemes, a scheme twice,
+  ``normal`` beside another word,
+  ``revert``, quoted and functional
+  values, and vendor-prefixed spellings
+  not read, and no shorthand read as
+  resetting it) is shown the same way,
+  as one ``color-scheme:<value>`` entry
+  on the run and the one fixed
+  ``color-scheme`` declaration that
+  value names — the value only tells the
+  browser which scheme to draw the
+  browser-drawn parts inside the passage
+  in, form controls and system colours,
+  it does not itself recolour the book's
+  text or background, no scheme invented
+  by the reader beyond what the book
+  states, and the reader's own controls
+  and theme outside the passage
+  unaffected, so where the passage holds
+  no such part, and in a browser without
+  support for the property, it changes
+  nothing shown.
   A
   stated CSS ``letter-spacing`` of a positive length (the chapter heading
   tracked out by class; inline or stylesheet class, same

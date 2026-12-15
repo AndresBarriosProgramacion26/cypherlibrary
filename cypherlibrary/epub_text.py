@@ -987,7 +987,29 @@ class EpubEmphasis:
     that same ``auto`` again, so a
     passage stated back to
     ``auto`` inside one stated a
-    colour keeps its own showing),
+    colour keeps its own showing), one
+    ``color-scheme:<value>`` entry
+    for a stated CSS
+    ``color-scheme`` (which colour
+    scheme the book states the
+    passage is designed for — a
+    dark panel, a light form, a
+    passage supporting both:
+    ``light``/``dark`` state that
+    scheme, ``light dark``/
+    ``dark light`` both in that
+    order of preference, ``only
+    light``/``only dark`` that
+    scheme with no browser
+    override, ``normal`` the
+    page's own scheme; ``normal``
+    is the initial value and rides
+    as stated, ``initial`` stating
+    that same ``normal`` again, so
+    a passage stated back to
+    ``normal`` inside one stated
+    ``dark`` keeps its own
+    showing),
     ``spaced`` for a
     stated positive CSS ``letter-spacing``, ``word-spaced``
     for a stated positive CSS ``word-spacing``, ``large`` for
@@ -1068,8 +1090,10 @@ class EpubEmphasis:
     allowlisted forced-color-adjust
     setting, the one
     allowlisted print-color-adjust
-    setting, and the one
+    setting, the one
     allowlisted accent-color
+    setting, and the one
+    allowlisted color-scheme
     setting can ride here — the book's
     markup itself never reaches the reader, which rebuilds them
     from this allowlist around escaped text."""
@@ -2379,6 +2403,67 @@ def _segment_text(segment) -> str:
 # the passage are unaffected —
 # so where the passage holds no
 # such control, and in a browser
+# without support for the
+# property, it changes nothing
+# shown;
+# and a stated CSS
+# ``color-scheme`` (which colour
+# scheme the book states the
+# passage is designed for — a
+# dark panel, a light form, a
+# passage supporting both) as
+# one ``color-scheme:<value>``
+# entry carrying only one
+# allowlisted value, ``normal``,
+# ``light``, ``dark``, ``light
+# dark``, ``dark light``, ``only
+# light``, or ``only dark``,
+# lowercase however the book
+# cased it, the words joined by
+# one space however the book
+# spaced them (see
+# ``normalize_color_scheme``).
+# ``normal`` is the initial
+# value and rides as stated, a
+# stated ``initial`` stating
+# that same ``normal`` again, so
+# a passage stated back to
+# ``normal`` inside one stated
+# ``dark`` keeps its own
+# showing; the entry rides the
+# runs inside the element
+# stating it until that element
+# closes, ``inherit`` and
+# ``unset`` state nothing and
+# keep the carried (enclosing)
+# value, as the property
+# inherits, and a custom scheme
+# name, ``only`` alone or beside
+# both schemes, a scheme twice,
+# ``normal`` beside another
+# word, ``revert``, quoted or
+# functional values (``var()``,
+# ``url()``), and vendor-prefixed
+# spellings are not read: an
+# unread value states nothing,
+# so the words beside it still
+# show with the value already
+# carried. No shorthand is read
+# as resetting it. The value
+# only tells the browser which
+# scheme to draw the
+# browser-drawn parts inside the
+# passage in — form controls
+# and system colours — it does
+# not itself recolour the
+# book's text or background, no
+# scheme is invented by the
+# reader beyond what the book
+# states, and the reader's own
+# controls and theme outside the
+# passage are unaffected — so
+# where the passage holds no
+# such part, and in a browser
 # without support for the
 # property, it changes nothing
 # shown;
@@ -4293,6 +4378,25 @@ def _clean_emphasis(emphasis) -> frozenset:
         cleaned = cleaned | {
             f"{_ACCENT_COLOR_PREFIX}"
             f"{accent_color}"}
+    # At most one stated
+    # color-scheme setting rides a
+    # run, as its canonical
+    # ``color-scheme:<value>``
+    # entry; a hand-built set
+    # carrying several or an
+    # unusable setting keeps only
+    # the first usable one, so
+    # nothing else can ride along.
+    # The initial ``normal`` rides
+    # as stated, like every other
+    # value.
+    color_scheme = (
+        _stated_color_scheme(
+            frozenset(emphasis)))
+    if color_scheme:
+        cleaned = cleaned | {
+            f"{_COLOR_SCHEME_PREFIX}"
+            f"{color_scheme}"}
     return cleaned
 
 
@@ -4360,6 +4464,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   forced_color_adjust: str = "",
                   print_color_adjust: str = "",
                   accent_color: str = "",
+                  color_scheme: str = "",
                   writing_mode: str = "",
                   text_orientation: str = "",
                   text_combine: str = "",
@@ -4740,6 +4845,22 @@ def _emphasis_for(tag: str, current: frozenset,
     as the property inherits, and
     the value rides only inside
     the element stating it), and a
+    stated CSS ``color-scheme`` the
+    same way (one allowlisted
+    value asks for that colour
+    scheme on the browser-drawn
+    parts inside the passage as
+    stated, replacing any
+    enclosing value; ``normal`` —
+    the initial value, ``initial``
+    stating the same — rides as
+    stated, the explicit reset
+    back to the page's own
+    scheme, ``inherit``/``unset``
+    keeping the enclosing value,
+    as the property inherits, and
+    the value rides only inside
+    the element stating it), and a
     stated CSS ``letter-spacing`` does the same
     (``normal`` or a non-positive length switches spacing
     off), as does a stated CSS ``word-spacing`` for the gaps
@@ -4955,6 +5076,10 @@ def _emphasis_for(tag: str, current: frozenset,
     ``auto`` or one allowlisted
     colour (``auto`` the stated
     reset, riding as stated),
+    ``color_scheme`` is "" or one
+    allowlisted value (``normal``
+    the stated reset, riding as
+    stated),
     ``spacing``/``word_spacing``
     are "",
     "spaced", or "normal", ``direction`` is "", "rtl", or
@@ -5143,6 +5268,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if accent_color:
         result = _with_accent_color(
             result, accent_color)
+    if color_scheme:
+        result = _with_color_scheme(
+            result, color_scheme)
     if writing_mode in _WRITING_MODES:
         result = _with_writing_mode(result, writing_mode)
     if text_orientation in _TEXT_ORIENTATIONS:
@@ -7507,6 +7635,79 @@ _PRINT_COLOR_ADJUST_PREFIX = (
 # shown (documented limit).
 _ACCENT_COLOR_PREFIX = (
     "accent-color:")
+# The only color-scheme value a
+# run may carry: which colour
+# scheme the book states a
+# passage is designed for — a
+# dark panel, a light form, a
+# passage supporting both —
+# inline or by class, on a
+# container, a cell, or an
+# inline span, a nested passage
+# stating its own the same way.
+# ``color-scheme`` inherits, so
+# the value rides the runs
+# inside the element stating it
+# until that element closes.
+# Only the allowlisted values
+# below are read — ``normal``,
+# ``light``, ``dark``, ``light
+# dark``, ``dark light``, ``only
+# light``, and ``only dark`` —
+# lowercase however the book
+# cased them, the words joined
+# by one space however the book
+# spaced them, so nothing of
+# the book's CSS text itself
+# reaches the page. ``normal``
+# is the initial value and rides
+# as stated, a stated
+# ``initial`` stating that same
+# ``normal`` again, so a passage
+# stated back to ``normal``
+# inside one stated ``dark``
+# keeps its own showing.
+# ``inherit`` and ``unset``
+# state nothing (the carried
+# enclosing value is kept, as
+# the property inherits), and a
+# custom scheme name, ``only``
+# alone or beside both schemes,
+# a scheme twice, ``normal``
+# beside another word,
+# ``revert``, quoted or
+# functional values (``var()``,
+# ``url()``), and vendor-prefixed
+# spellings are not read: an
+# unread value states nothing,
+# so the words beside it still
+# show with the value already
+# carried. No shorthand is read
+# as resetting it. The value
+# only tells the browser which
+# scheme to draw the
+# browser-drawn parts inside
+# the passage in — form
+# controls and system colours —
+# it does not itself recolour
+# the book's text or
+# background, no scheme is
+# invented by the reader beyond
+# what the book states, and the
+# reader's own controls and
+# theme outside the passage are
+# unaffected — so where the
+# passage holds no such part,
+# and in a browser without
+# support for the property, it
+# changes nothing shown
+# (documented limit).
+_COLOR_SCHEME_VALUES = {
+    "normal", "light", "dark",
+    "light dark", "dark light",
+    "only light", "only dark"}
+_COLOR_SCHEME_PREFIX = (
+    "color-scheme:")
 
 # A feature-value name as this reader honours it: a
 # strictly bounded ASCII identifier — an optional
@@ -9167,6 +9368,87 @@ def _accent_color_value(
     every other unread value,
     which state nothing at all."""
     reduced = normalize_accent_color(
+        value)
+    if reduced:
+        return reduced
+    if isinstance(value, str) and (
+            value.strip().lower()
+            in ("inherit", "unset")):
+        return "inherit"
+    return ""
+
+
+def normalize_color_scheme(
+        value: object) -> str:
+    """One stated color-scheme value
+    reduced to its canonical form
+    — one allowlisted value,
+    ``normal`` (the initial value,
+    which a stated ``initial``
+    also states), ``light``,
+    ``dark``, ``light dark``,
+    ``dark light``, ``only
+    light``, or ``only dark``,
+    lowercase however the book
+    cased it, the words joined by
+    one space however the book
+    spaced them — or "" when it
+    states nothing this reader
+    honours (a custom scheme
+    name, ``only`` alone or
+    beside both schemes, a scheme
+    twice, ``normal`` beside
+    another word, and
+    ``inherit``/``unset``
+    included). The reader shares
+    this re-check before emitting
+    a value, so a hand-built run
+    can only ever produce an
+    allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["initial"]:
+        return "normal"
+    joined = " ".join(words)
+    return (joined
+            if joined in _COLOR_SCHEME_VALUES
+            else "")
+
+
+def _color_scheme_value(
+        value: object) -> str:
+    """One stated ``color-scheme``
+    declaration reduced for the
+    cascade:
+    ``normalize_color_scheme``
+    for a stated value
+    (``initial`` stating
+    ``normal`` again, so a
+    passage stated back to it
+    inside a container stated
+    ``dark`` keeps its own
+    showing), the marker
+    ``inherit`` for a stated
+    ``inherit``/``unset`` — the
+    property inherits, so both
+    keep the enclosing value, and
+    the marker lets that stated
+    choice win the cascade over a
+    competing declaration it beats
+    while still stating no value
+    of its own — or "" for
+    ``revert``, a custom scheme
+    name, ``only`` alone or
+    beside both schemes, a scheme
+    twice, ``normal`` beside
+    another word, quoted or
+    functional values (``var()``,
+    ``url()``), vendor-prefixed
+    spellings, and every other
+    unread value, which state
+    nothing at all."""
+    reduced = normalize_color_scheme(
         value)
     if reduced:
         return reduced
@@ -11607,6 +11889,61 @@ def _with_accent_color(
         f"{_ACCENT_COLOR_PREFIX}{reduced}"}
 
 
+def _stated_color_scheme(
+        emphasis: frozenset) -> str:
+    """The color-scheme value an
+    emphasis set carries, or "".
+    Extraction states at most one;
+    a hand-built set carrying
+    several or an unusable value
+    keeps only the first usable
+    one in sorted order,
+    re-checked here so only an
+    allowlisted value can ride.
+    The initial ``normal`` rides
+    as stated, like every other
+    value."""
+    values = sorted(
+        value for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(
+            _COLOR_SCHEME_PREFIX)
+        for value in [
+            normalize_color_scheme(
+                entry[len(
+                    _COLOR_SCHEME_PREFIX):])]
+        if value)
+    return values[0] if values else ""
+
+
+def _with_color_scheme(
+        emphasis: frozenset, value: str) -> frozenset:
+    """``emphasis`` with its
+    color-scheme value replaced
+    by a stated one ("" keeps the
+    carried value, until a nested
+    element states its own —
+    ``normal``, the initial value
+    a stated ``initial`` also
+    states, and every other
+    allowlisted value riding as
+    stated, so a passage stated
+    back to ``normal`` inside a
+    container stated ``dark``
+    keeps its own showing)."""
+    reduced = normalize_color_scheme(
+        value)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _COLOR_SCHEME_PREFIX)))
+    return result | {
+        f"{_COLOR_SCHEME_PREFIX}{reduced}"}
+
+
 def _with_font_variant(emphasis: frozenset, caps: str,
                        numeric: str,
                        ligatures: str = "",
@@ -12361,6 +12698,7 @@ class _CssAlignRule:
     ``forced-color-adjust``,
     ``print-color-adjust``,
     ``accent-color``,
+    ``color-scheme``,
     ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -12554,7 +12892,8 @@ def _parse_css_rules(text: str, order: int) -> list:
         # box-sizing, text-size-adjust,
         # quotes, forced-color-adjust,
         # print-color-adjust,
-        # accent-color, and direction
+        # accent-color, color-scheme,
+        # and direction
         # longhands
         # likewise:
         # their values are not single
@@ -12636,6 +12975,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                  _print_color_adjust_value),
                 ("accent-color",
                  _accent_color_value),
+                ("color-scheme",
+                 _color_scheme_value),
                 ("direction",
                  _direction_value)):
             value, important = _decoration_declaration(
@@ -14967,6 +15308,47 @@ def _accent_color(
     stated = _cascaded_decoration(
         style, "accent-color",
         _accent_color_value, rules, tag,
+        class_attr, element_id)
+    if stated == "inherit":
+        # A stated ``inherit``/``unset``
+        # keeps the carried enclosing
+        # value (the property
+        # inherits), so it states no
+        # value of its own here.
+        return ""
+    return stated
+
+
+def _color_scheme(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``color-scheme``, reduced to
+    one allowlisted value or ""
+    when it states none this
+    reader honours, under the
+    same cascade as alignment.
+    ``normal`` (and ``initial``,
+    the same value) is stated, not
+    absent: it is the explicit
+    reset, replacing a value an
+    enclosing element stated, as
+    ``color-scheme`` inherits —
+    the carried value rides
+    inside the element stating it
+    until that element closes;
+    ``inherit``/``unset`` state no
+    value of their own, so the
+    carried enclosing value is
+    kept, and that stated choice
+    still wins the cascade over a
+    competing declaration it
+    beats."""
+    stated = _cascaded_decoration(
+        style, "color-scheme",
+        _color_scheme_value, rules, tag,
         class_attr, element_id)
     if stated == "inherit":
         # A stated ``inherit``/``unset``
@@ -18155,6 +18537,9 @@ def _inline_flow(
         accent_color=_accent_color(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        color_scheme=_color_scheme(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         writing_mode=_writing_mode(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -18458,6 +18843,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             accent_color=_accent_color(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            color_scheme=_color_scheme(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             writing_mode=_writing_mode(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -18754,6 +19142,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_accent_color(
         emphasis, _accent_color(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_color_scheme(
+        emphasis, _color_scheme(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_combine(_with_text_orientation(
@@ -19116,6 +19508,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_accent_color(
             current, _accent_color(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_color_scheme(
+            current, _color_scheme(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_combine(_with_text_orientation(
@@ -19737,6 +20133,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             accent_color=_accent_color(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            color_scheme=_color_scheme(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             writing_mode=_writing_mode(
@@ -21812,6 +22211,10 @@ class _TextHTMLParser(HTMLParser):
                     "accentcolor-"):
                 result = _with_accent_color(
                     result, kind[12:])
+            elif kind.startswith(
+                    "colorscheme-"):
+                result = _with_color_scheme(
+                    result, kind[12:])
             elif kind.startswith("fva-"):
                 result = _with_font_variant_alternates(
                     result, kind[4:])
@@ -22215,6 +22618,14 @@ class _TextHTMLParser(HTMLParser):
                 (tag,
                  "accentcolor-"
                  f"{accent_color}"))
+        color_scheme = _color_scheme(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if color_scheme:
+            self._emphasis_stack.append(
+                (tag,
+                 "colorscheme-"
+                 f"{color_scheme}"))
         spacing = _stated_spacing(
             "letter-spacing", values.get("style"),
             self._css_rules, tag, values.get("class"),
