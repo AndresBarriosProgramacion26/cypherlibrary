@@ -3468,17 +3468,49 @@ strictness, more than two keywords, ``revert``,
 ``url()``, ``var()``, ``calc()``, any other value,
 and a scroll snap type stated on the html/body page
 frame, an inline element, an image, a table, or a
-table cell state nothing either; only the
-container's type is read — the snap positions of its
-contents (``scroll-snap-align`` and its kin) are not
-— so the snapping only shows where the block is a
+table cell state nothing either; the snap
+positions of its contents are read beside it
+(``scroll-snap-align`` below; its kin are not) —
+so the snapping only shows where the block is a
 scroll container — a stated ``overflow: scroll`` or
 ``auto`` whose contents exceed the box the reader
 gives it — so a scroll snap type on a plain block
 changes nothing visible; the reader re-validates the
 canonical keywords before emitting them, and the
 print stylesheet's reset still wins over the emitted
-declaration), and hidden content (a
+declaration), a stated scroll snap alignment
+(``scroll-snap-align``, read inline and from
+stylesheets under the same cascade as the scroll
+snap type, reduced to the canonical keyword or
+keyword pair — ``start``, ``end``, or ``center``
+once for both axes or twice for the block axis
+then the inline axis, ``none`` allowed beside a
+stated alignment for the axis that snaps nowhere,
+a stated ``none`` alone riding as the reset it
+is); in a browser the property does not inherit
+and applies to inline elements and images too, but
+this reader carries it at block level as it
+carries the scroll snap type, so a container's
+alignment is stamped on each text block inside it,
+the nearest stated alignment winning whole over a
+container's, a stated ``none``, ``initial``, or
+``unset`` resetting it away while winning its
+cascade, and ``inherit`` taking the enclosing
+container's stamped alignment, neither undoing an
+aligning container, and an alignment stated on an
+inline element or an image alone not read; more
+than two keywords, ``revert``, ``url()``,
+``var()``, ``calc()``, any other value, and an
+alignment stated on the html/body page frame, an
+inline element, an image, a table, or a table cell
+state nothing either; the alignment only shows
+where the block sits inside a scroll container
+that states a scroll snap type, so an alignment on
+a plain block changes nothing visible; the reader
+re-validates the canonical keywords before
+emitting them, and the print stylesheet's reset
+still wins over the emitted declaration), and
+hidden content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides
 the element and its whole subtree from the extracted text —

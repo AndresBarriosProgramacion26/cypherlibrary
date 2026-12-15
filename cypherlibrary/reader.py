@@ -107,6 +107,7 @@ from .epub_text import (
     normalize_scroll_behavior,
     normalize_overscroll_behavior,
     normalize_scroll_snap_type,
+    normalize_scroll_snap_align,
     normalize_outline,
     normalize_outline_offset,
     normalize_list_style_position,
@@ -283,7 +284,8 @@ isolation:auto!important;
 overflow:visible!important;
 scroll-behavior:auto!important;
 overscroll-behavior:auto!important;
-scroll-snap-type:none!important}
+scroll-snap-type:none!important;
+scroll-snap-align:none!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -3566,8 +3568,9 @@ def _scroll_snap_type_declarations(
     the block is a scroll container — a stated
     ``overflow: scroll`` or ``auto`` whose
     contents exceed its box — and where its
-    contents state snap positions of their own,
-    which extraction does not read, so a plain
+    contents state snap positions of their own
+    (``scroll-snap-align``, carried beside this),
+    so a plain
     block changes nothing visible. The print
     stylesheet's
     ``scroll-snap-type:none!important`` still
@@ -3577,6 +3580,35 @@ def _scroll_snap_type_declarations(
         getattr(block, "scroll_snap_type", ""))
     if stated:
         return [f"scroll-snap-type:{stated}"]
+    return []
+
+
+def _scroll_snap_align_declarations(
+        block: object) -> list:
+    """The block's stated scroll snap alignment
+    as one fixed style declaration: a panel or
+    page inside a snapping carousel settles at
+    its start, its end, or its centre, as the
+    book asked. Extraction already reduces the
+    alignment to the canonical keyword or keyword
+    pair (the nearest container's alignment
+    already stamped on the blocks inside it);
+    this re-checks it with the shared normalizer
+    so the declaration is uninjectable by
+    construction, whatever a hand-built block
+    carries, and a stated none/reset rides as
+    nothing, leaving the words plain. The
+    alignment only shows where the block sits
+    inside a scroll container that states a
+    scroll snap type, so a plain block changes
+    nothing visible. The print stylesheet's
+    ``scroll-snap-align:none!important`` still
+    wins over this declaration, so paper stays
+    still."""
+    stated = normalize_scroll_snap_align(
+        getattr(block, "scroll_snap_align", ""))
+    if stated:
+        return [f"scroll-snap-align:{stated}"]
     return []
 
 
@@ -4032,6 +4064,8 @@ def _align_attr(block: object) -> str:
         _overscroll_behavior_declarations(block))
     declarations.extend(
         _scroll_snap_type_declarations(block))
+    declarations.extend(
+        _scroll_snap_align_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -5517,6 +5551,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _scroll_snap_type_declarations(
+                                block))
+                        declarations.extend(
+                            _scroll_snap_align_declarations(
                                 block))
                         declarations.extend(
                             _outline_declarations(

@@ -2680,14 +2680,38 @@ that a work they care about has enough copies. Those are the product.
   ``calc()``, any other value, and a scroll snap
   type on the page frame, an inline element, an
   image, a table, or a cell state nothing either;
-  only the container's type is read — the snap
-  positions of its contents (``scroll-snap-align``
-  and its kin) are not — so the snapping only shows
+  the snap positions of its contents are read
+  beside it (``scroll-snap-align`` below; its kin
+  are not) — so the snapping only shows
   where the block is a scroll container — a stated
   ``overflow: scroll`` or ``auto`` whose contents
   exceed its box — so a scroll snap type on a plain
   block changes nothing visible, and printing
   resets it.
+  A stated ``scroll-snap-align`` rides beside it:
+  the canonical keyword or keyword pair —
+  ``start``, ``end``, or ``center`` once for both
+  axes or twice for the block axis then the
+  inline axis, ``none`` allowed beside a stated
+  alignment for the axis that snaps nowhere,
+  where a panel or page inside a snapping
+  carousel asks the scroll to settle — read
+  inline and from stylesheets under the same
+  cascade, a container's alignment stamped on
+  each block inside it with the nearest stated
+  alignment winning whole — the alignment riding
+  at block level as the scroll snap type does —
+  a stated ``none``, ``initial``, or ``unset``
+  resetting it away, and ``inherit`` taking the
+  container's; more than two keywords,
+  ``revert``, ``url()``, ``var()``, ``calc()``,
+  any other value, and an alignment on the page
+  frame, an inline element, an image, a table,
+  or a cell state nothing either; the alignment
+  only shows where the block sits inside a
+  scroll container that states a scroll snap
+  type, so an alignment on a plain block changes
+  nothing visible, and printing resets it.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

@@ -39,9 +39,9 @@ block is a scroll container — a stated
 ``overflow: scroll`` or ``auto`` whose
 contents exceed the box the reader gives it —
 and where its contents state snap positions of
-their own, which this reader does not read
-(``scroll-snap-align`` and its kin state
-nothing here), so a scroll snap type on a
+their own (``scroll-snap-align``, read beside this;
+its kin state nothing here), so a scroll snap
+type on a
 plain block changes nothing visible; a scroll
 snap type on the page frame, an inline
 element, an image, a table, or a cell states
@@ -371,7 +371,7 @@ def test_hostile_and_unread_values_state_nothing():
         ("calculado", ""),
         ("prefixo", ""),
         # The snap positions of the contents are
-        # not read; only the container's type is.
+        # read beside this; they state no type.
         ("alinhamento", ""),
         ("vazio", ""),
         ("desconhecido", ""),

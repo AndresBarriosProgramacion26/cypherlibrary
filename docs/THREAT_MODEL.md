@@ -2580,9 +2580,27 @@ says plainly which is which.
   winning whole, and a strictness alone, an axis
   twice, ``none`` beside a strictness, more than two
   keywords, and any other value state nothing and
-  fetch nothing; only the container's type is read,
-  never the snap positions of its contents, the
-  snapping only shows where the block is a scroll
+  fetch nothing; the snap positions of its
+  contents are read beside it as
+  ``scroll-snap-align`` declarations reduced to
+  the canonical keyword or keyword pair,
+  ``start``, ``end``, or ``center`` once or
+  twice, ``none`` allowed beside a stated
+  alignment (no ``url()``, ``var()``, or
+  ``calc()``; the reader re-validates the
+  keywords with the shared normalizer before
+  emitting them, so a book cannot make the
+  reader fetch an alignment definition or
+  smuggle a declaration through a
+  scroll-snap-align token; a container's
+  alignment stamps each block inside it with the
+  nearest stated alignment winning whole, and
+  more than two keywords and any other value
+  state nothing and fetch nothing; the alignment
+  only shows where the block sits inside a
+  scroll container that states a scroll snap
+  type, and printing resets it), the snapping
+  only shows where the block is a scroll
   container, and printing resets it), and
   ``display`` declarations reduced to hidden or shown (only
   ``none`` and the common one-word values are read, so a
