@@ -337,7 +337,16 @@ that a work they care about has enough copies. Those are the product.
   [--expect-inviter KEY]` — peer address and token from the
   file, no hand-copied reader address, mismatch refused
   before any socket or datagram, conflicts and malformed
-  expectations usage errors before the file is read. Still
+  expectations usage errors before the file is read.
+  Punch-sync own invite done (2026-12-15): the reader
+  presents the token from that same reader-issued file with
+  `punch-sync --own-invite <file> <shelf-reflexive-host:port>`
+  — token only, the serving address still named by hand,
+  because the reader's invite names the reader's address;
+  `--invite`/`--token`/`--expect-inviter` beside
+  `--own-invite` and a missing server address are usage
+  errors before the file is read, and a hostile or expired
+  own invite is refused before any datagram. Still
   missing: a rendezvous/signaling server (invite delivery is out
   of band, the expected inviter key is learned out of band,
   both operators must still run at roughly the same

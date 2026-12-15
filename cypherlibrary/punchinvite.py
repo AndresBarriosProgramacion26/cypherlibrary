@@ -37,10 +37,19 @@ file is read; a mismatch is refused before any socket or
 datagram). With the serving shelf's own ``--invite`` (token
 only, peer still named by hand) or a hand-typed peer there is
 no reader inviter, so ``--expect-inviter`` is refused there.
+The reader then presents the token from that same file with
+``punch-sync --own-invite <file> <server-address>`` — token
+only, because the reader's invite names the reader's address,
+not the serving shelf's, so the server address is still
+named by hand; ``--invite``/``--token``/``--expect-inviter``
+beside ``--own-invite`` (the invite is the reader's own, so
+there is no inviter to expect) and a missing server address
+are usage errors before the file is read.
 Either direction, the invite is the same signed format naming
 the inviter's address; which side issued it decides who runs
-``punch-sync --invite`` and who runs
-``punch-serve --reader-invite``.
+``punch-sync --invite``, who runs
+``punch-serve --reader-invite``, and who presents the token
+with ``punch-sync --own-invite``.
 
 Posture, matching the rest of the traversal code:
 

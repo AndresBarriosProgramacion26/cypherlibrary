@@ -356,7 +356,8 @@ says plainly which is which.
   machine is here, as the probe does. It is not anonymity.
 - **Punch invite as bearer secret.** A punch invite
   (`punch-invite`, consumed by `punch-sync --invite` /
-  `punch-serve --invite` / `punch-serve --reader-invite`)
+  `punch-serve --invite` / `punch-serve --reader-invite` /
+  `punch-sync --own-invite`)
   carries the token that filters who may
   ask the serving shelf over the punched path, so whoever holds
   the file can use it until it expires (at most 24 hours; no
@@ -398,7 +399,16 @@ says plainly which is which.
   `--reader-invite` likewise refused — so accepting a reader
   invite does not silently punch toward whoever signed it;
   beside the operator's own `--invite` or a hand-typed peer
-  there is no reader inviter, so the flag is refused there. The check proves only that that key signed
+  there is no reader inviter, so the flag is refused there.
+  The reader presenting the token from their own invite
+  (`punch-sync --own-invite <file> <host:port>`, token only,
+  serving peer still named by hand) adds no new trust: the
+  same hostile/expired refusal lands before any datagram,
+  `--invite`/`--token`/`--expect-inviter` beside it and a
+  missing server address are usage errors before the file
+  is read, and the command does not prove the file is the
+  reader's own — it prints the signer and the address the
+  invite names, like `punch-serve --invite`. The check proves only that that key signed
   it — the key still has to be the operator's, learned out of
   band — and a valid invite does not prove the address is
   still reachable.

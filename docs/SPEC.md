@@ -526,9 +526,10 @@ multiline), and a name with no visible character is refused.
   <host:port> <file> [--minutes N] [--note TEXT] [--force]`,
   inspected by `punch-invite-check <file>
   [--expect-inviter KEY]`, consumed by `punch-sync --invite
-  <file>`, `punch-serve <host:port> --invite <file>`, and
+  <file>`, `punch-serve <host:port> --invite <file>`,
   `punch-serve --reader-invite <file>
-  [--expect-inviter KEY]`) package one side's half
+  [--expect-inviter KEY]`, and `punch-sync --own-invite
+  <file> <host:port>`) package one side's half
   of the rendezvous so nobody hand-copies an address and token:
   format `cypherlibrary-punch-invite/1`, one JSON object with
   exactly the fields `format`, `inviter` (curator public key),
@@ -553,7 +554,16 @@ multiline), and a name with no visible character is refused.
   naming no peer at all. A peer argument, `--token`, or
   `--invite` beside `--reader-invite` is a usage error
   (exit 2) refused before the file is read, never an
-  override. `punch-invite-check` is the reader's pre-flight:
+  override. The reader presents the token from that same
+  reader-issued file with `punch-sync --own-invite <file>
+  <host:port>`: token only, the serving peer still named by
+  hand, because the reader's invite names the reader's
+  address, not the server's. `--invite`, `--token`, or
+  `--expect-inviter` beside `--own-invite` (the invite is
+  the reader's own, so there is no inviter to expect) and a
+  missing server address are usage errors (exit 2) refused
+  before the file is read; a hostile or expired own invite
+  is refused before any datagram, like every invite. `punch-invite-check` is the reader's pre-flight:
   the same hostile-input refusal, then the inviter pseudonym and
   full key, serving address, issue/expiry (UTC) and time
   remaining, and the note (through the terminal printable
@@ -3844,7 +3854,8 @@ hole punching carrying shelf traffic is a first slice above, and
 signed punch invites remove the hand-copying of address and
 token in either direction (`punch-sync --invite` from the
 serving shelf's invite, `punch-serve --reader-invite` from
-the reader's), but delivery is out of band and the expected
+the reader's, `punch-sync --own-invite` presenting the
+reader's token), but delivery is out of band and the expected
 inviter key is learned out of band: `punch-serve`/`punch-sync`
 still need both operators at roughly the same time, keep nothing
 alive past the window, and fail under endpoint-dependent or

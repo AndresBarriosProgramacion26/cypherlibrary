@@ -1715,9 +1715,16 @@ independent review itself; v1.0 is complete software).
   expectation before any socket or datagram, with conflicts
   (peer/`--token`/`--invite` beside `--reader-invite`) and a
   malformed or reader-invite-less expectation refused as
-  usage errors before the file is read — delivery is out of band
+  usage errors before the file is read; the reader's half,
+  `punch-sync --own-invite <file> <host:port>` (token from
+  the reader-issued file, serving peer still named by hand),
+  refuses `--invite`/`--token`/`--expect-inviter` beside it
+  and a missing server address as usage errors before the
+  file is read, and a hostile or expired own invite before
+  any datagram — delivery is out of band
   (no signaling server), and symmetric/carrier-grade NAT may
   still fail (`tests/test_punch_invite.py`,
   `tests/test_punch_invite_check.py`,
   `tests/test_punch_sync_expect_inviter.py`,
-  `tests/test_punch_serve_reader_invite.py`).
+  `tests/test_punch_serve_reader_invite.py`,
+  `tests/test_punch_sync_own_invite.py`).

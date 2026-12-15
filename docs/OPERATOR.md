@@ -654,6 +654,12 @@ pledges), a pledge's lines never split across pages.
       punch-serve --reader-invite reader-invite.json \
       --expect-inviter <reader's curator key> \
       --local-port <port reflexive-address reported>
+  # reader side, at roughly the same time: the token comes
+  # from your own invite, the shelf's address is still typed
+  .venv/bin/python -m cypherlibrary.cli --data ./shelf \
+      punch-sync --own-invite reader-invite.json \
+      <shelf-reflexive-host:port> \
+      --local-port <port reflexive-address reported>
   ```
 
   The invite is signed by the shelf's curator key, expires
@@ -687,7 +693,12 @@ pledges), a pledge's lines never split across pages.
   peer address or `--token` alongside `--invite`, or a peer
   address, `--token`, or `--invite` alongside
   `--reader-invite`, is refused rather than overriding the
-  signed file. There is still no
+  signed file; so are `--invite`, `--token`, or
+  `--expect-inviter` alongside `punch-sync --own-invite`
+  (your own invite carries the token, and there is no
+  inviter to expect) and `--own-invite` without the serving
+  shelf's host:port — both usage errors before the file is
+  read. There is still no
   rendezvous/signaling server — delivery is out of band — so
   both sides must be present together inside the window; nothing stays alive
   past the window (`--seconds`, default 300 serving / 120
