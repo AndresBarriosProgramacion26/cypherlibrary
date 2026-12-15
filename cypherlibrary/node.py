@@ -135,6 +135,28 @@ DEFAULT_MAX_NEW_CURATOR_ITEMS_PER_SYNC = 10_000
 # operator's decision point (0 = no new items from any curator
 # this sync, a catalog-intake freeze; None = no budget).
 DEFAULT_MAX_ITEMS_PER_CURATOR_PER_SYNC = 10_000
+# Per-sync fetch-byte budget: the item budgets above bound how many
+# records/collections one sync admits, but not how many bytes those
+# records make this shelf download and pin. With the default pin
+# policy and no disk budget, one peer offering 10,000 admitted works
+# could make a single sync fetch unboundedly (each work may be up
+# to MAX_WORK_SIZE) -- filling the disk and the link in one round
+# the operator only meant as a catalog refresh. Per sync, newly
+# fetched verified chunk bytes are therefore budgeted: a work whose
+# still-missing chunks would push the sync past the budget is
+# deferred whole (counted in the report, its record kept, nothing
+# fetched for it) and smaller works later in the round may still
+# proceed; the next sync continues where this one stopped, and a
+# pending partial only pays for its missing chunks. The default
+# matches the fetch-list total cap: 2 GiB is a very large round of
+# books, and a single work larger than the budget needs the
+# operator to raise it (0 = fetch no new chunk bytes this sync,
+# catalog only; None = no budget). Bytes fetched for a manifest
+# that proves to be poisoning still count -- the bandwidth was
+# spent. Same honest limit as the item budgets: a per-sync rate
+# limit, not a cumulative cap; the disk budget
+# (``max_storage_bytes``) remains the cumulative bound.
+DEFAULT_MAX_FETCH_BYTES_PER_SYNC = 2 * 1024**3
 MAX_PEERS_PER_SYNC = 1_000
 MAX_KNOWN_PEERS = 1_000
 # Holder statements are cheap to mint for fresh keys and each lists
@@ -900,6 +922,16 @@ class Node:
     ``deferred_curator_items`` — so the two counts sum to the total
     deferred, with ``deferred_new_curators`` / ``deferred_curators``
     the distinct keys behind each.
+    ``max_fetch_bytes_per_sync``: the per-sync fetch-byte budget
+    (see ``DEFAULT_MAX_FETCH_BYTES_PER_SYNC``). Per sync, newly
+    fetched verified chunk bytes are capped; a work whose missing
+    chunks would exceed the remaining budget is deferred whole —
+    counted as ``deferred_fetch_works`` / ``deferred_fetch_bytes``
+    in the report, its record kept, nothing fetched for it — while
+    smaller works may still proceed, and the report's
+    ``fetched_bytes`` says what the round actually downloaded.
+    ``0`` fetches no new chunk bytes (catalog only); ``None``
+    disables the budget.
 
     The node also keeps the operator's preservation pledges
     (pledges.py), persisted as ``pledges.json``: an active pledge to
@@ -931,6 +963,8 @@ class Node:
             DEFAULT_MAX_NEW_CURATOR_ITEMS_PER_SYNC),
         max_items_per_curator_per_sync: int | None = (
             DEFAULT_MAX_ITEMS_PER_CURATOR_PER_SYNC),
+        max_fetch_bytes_per_sync: int | None = (
+            DEFAULT_MAX_FETCH_BYTES_PER_SYNC),
     ) -> None:
         for label, budget in (
             ("max_new_curators_per_sync", max_new_curators_per_sync),
@@ -938,6 +972,7 @@ class Node:
              max_new_curator_items_per_sync),
             ("max_items_per_curator_per_sync",
              max_items_per_curator_per_sync),
+            ("max_fetch_bytes_per_sync", max_fetch_bytes_per_sync),
         ):
             if budget is not None and (
                 not isinstance(budget, int)
@@ -958,6 +993,7 @@ class Node:
             max_new_curator_items_per_sync)
         self.max_items_per_curator_per_sync = (
             max_items_per_curator_per_sync)
+        self.max_fetch_bytes_per_sync = max_fetch_bytes_per_sync
         self.records: dict[str, CatalogRecord] = _RecordsByWork()
         self.collections: dict[str, Collection] = {}
         self.manifests: dict[str, Manifest] = _ChunkCountedManifests()
@@ -2368,7 +2404,9 @@ class Node:
                   "peers_skipped_private": 0, "peers_skipped_backoff": 0,
                   "records": 0, "works": 0,
                   "deferred_new_curator_items": 0,
-                  "deferred_curator_items": 0}
+                  "deferred_curator_items": 0,
+                  "fetched_bytes": 0, "deferred_fetch_works": 0,
+                  "deferred_fetch_bytes": 0}
         now = int(time.time())
         candidates = []
         for peer in self.known_peers():
@@ -2412,6 +2450,13 @@ class Node:
                 "deferred_new_curator_items", 0)
             report["deferred_curator_items"] += result.get(
                 "deferred_curator_items", 0)
+            # Fetch deferrals and bytes sum the same way; each
+            # peer round was budgeted separately.
+            report["fetched_bytes"] += result.get("fetched_bytes", 0)
+            report["deferred_fetch_works"] += result.get(
+                "deferred_fetch_works", 0)
+            report["deferred_fetch_bytes"] += result.get(
+                "deferred_fetch_bytes", 0)
         return report
 
     # -- reading ---------------------------------------------------------
@@ -2843,7 +2888,9 @@ class Node:
                   "deferred_new_curator_items": 0,
                   "deferred_new_curators": 0,
                   "deferred_curator_items": 0,
-                  "deferred_curators": 0}
+                  "deferred_curators": 0,
+                  "fetched_bytes": 0, "deferred_fetch_works": 0,
+                  "deferred_fetch_bytes": 0}
         # Key statements first: a sync carrying both a revocation and
         # the revoked key's records must refuse the records, not
         # ingest them and purge a moment later (the purge would also
@@ -3011,7 +3058,35 @@ class Node:
             fetched: dict[str, bytes] = {}
             best_partial = None  # (held_count, manifest, staged)
             completed = None  # (manifest, staged)
+            # Fetch-byte budget: the smallest still-missing byte
+            # count among candidates this round cannot afford, or
+            # None. Counted once per work below, and only when no
+            # candidate completed or left a partial -- a work that
+            # made progress was not deferred.
+            deferred_fetch_bytes = None
             for manifest in usable:
+                if self.max_fetch_bytes_per_sync is not None:
+                    # What this candidate would still make the sync
+                    # download: distinct chunks neither held nor
+                    # already fetched for an earlier candidate, at
+                    # their expected lengths. Checking before any
+                    # chunk is asked keeps fetched_bytes within the
+                    # budget even across candidate retries.
+                    seen_cids: set[str] = set()
+                    missing_bytes = 0
+                    for index, cid in enumerate(manifest.chunk_ids):
+                        if cid in seen_cids:
+                            continue
+                        seen_cids.add(cid)
+                        if cid not in self.chunks and cid not in fetched:
+                            missing_bytes += \
+                                manifest.expected_chunk_length(index)
+                    if report["fetched_bytes"] + missing_bytes > \
+                            self.max_fetch_bytes_per_sync:
+                        if deferred_fetch_bytes is None or \
+                                missing_bytes < deferred_fetch_bytes:
+                            deferred_fetch_bytes = missing_bytes
+                        continue
                 staged: dict[str, bytes] = {}
                 missing = 0
                 # Distinct chunks this shelf still needs, rarest
@@ -3103,6 +3178,11 @@ class Node:
                         return
                     staged[cid] = data
                     fetched[cid] = (data, label)
+                    # Bandwidth spent counts even if this manifest
+                    # later proves to be poisoning and the chunk is
+                    # discarded; reuse across candidates does not
+                    # recount (fold runs once per fetched chunk).
+                    report["fetched_bytes"] += len(data)
                     if label:
                         served_sightings.setdefault(work_id, set()).add(label)
 
@@ -3192,6 +3272,10 @@ class Node:
                 self.pinned.add(work_id)
                 continue
             if best_partial is None:
+                if deferred_fetch_bytes is not None:
+                    report["deferred_fetch_works"] += 1
+                    report["deferred_fetch_bytes"] += \
+                        deferred_fetch_bytes
                 continue
             _, manifest, staged = best_partial
             new_bytes = sum(len(c) for c in staged.values())

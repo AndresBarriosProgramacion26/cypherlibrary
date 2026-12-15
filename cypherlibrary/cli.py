@@ -63,6 +63,7 @@ from .keystatements import (
 )
 from .metadata import MetadataError, extract_epub_metadata, extract_pdf_metadata
 from .node import (
+    DEFAULT_MAX_FETCH_BYTES_PER_SYNC,
     DEFAULT_MAX_ITEMS_PER_CURATOR_PER_SYNC,
     DEFAULT_MAX_NEW_CURATOR_ITEMS_PER_SYNC,
     DEFAULT_MAX_NEW_CURATORS_PER_SYNC,
@@ -305,6 +306,16 @@ def _print_deferred_hint(report: dict) -> None:
             "next slice of a catalog you trust, raise "
             "--max-items-per-curator-per-sync, or block a curator "
             "you do not want with 'trust block'.")
+    deferred = report.get("deferred_fetch_works", 0)
+    if deferred:
+        print(
+            f"{deferred} work(s) ({report.get('deferred_fetch_bytes', 0)} "
+            "byte(s) still missing) were deferred by the per-sync "
+            "fetch-byte budget: one sync downloads only so many new "
+            "chunk bytes, however many works it admits (records "
+            "kept, nothing fetched for them). Sync again to fetch "
+            "the next slice of a catalog you trust, or raise "
+            "--max-fetch-mb-per-sync (-1 = no limit).")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -344,6 +355,17 @@ def main(argv: list[str] | None = None) -> int:
         "curator; -1 = no limit). Excess is deferred and counted "
         "in the sync report, so a larger catalog continues over "
         "successive syncs",
+    )
+    parser.add_argument(
+        "--max-fetch-mb-per-sync", type=float, default=None,
+        metavar="MB",
+        help="fetch-byte budget: most newly fetched chunk bytes "
+        "one sync may download (default 2048; 0 = fetch no new "
+        "chunk bytes, catalog only; -1 = no limit). A work whose "
+        "missing chunks would exceed the remaining budget is "
+        "deferred whole and counted in the sync report, so a "
+        "large shelf continues over successive syncs instead of "
+        "filling the disk and the link in one round",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -1106,6 +1128,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.max_storage_mb is not None and args.max_storage_mb <= 0:
         print("--max-storage-mb must be positive", file=sys.stderr)
         return 1
+    if args.max_fetch_mb_per_sync is not None and \
+            args.max_fetch_mb_per_sync < 0 and \
+            args.max_fetch_mb_per_sync != -1:
+        print("--max-fetch-mb-per-sync must be 0 or more, or -1 "
+              "for no limit", file=sys.stderr)
+        return 1
     for flag, value in (
         ("--max-new-curators-per-sync", args.max_new_curators_per_sync),
         ("--max-new-curator-items-per-sync",
@@ -1354,6 +1382,11 @@ def main(argv: list[str] | None = None) -> int:
             max_items_per_curator_per_sync=_budget(
                 args.max_items_per_curator_per_sync,
                 DEFAULT_MAX_ITEMS_PER_CURATOR_PER_SYNC),
+            max_fetch_bytes_per_sync=(
+                DEFAULT_MAX_FETCH_BYTES_PER_SYNC
+                if args.max_fetch_mb_per_sync is None
+                else None if args.max_fetch_mb_per_sync == -1
+                else int(args.max_fetch_mb_per_sync * 1024**2)),
         )
     except ValueError as error:
         print(str(error), file=sys.stderr)

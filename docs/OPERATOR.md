@@ -617,6 +617,16 @@ will keep saying *incomplete* until it does.
   not just re-sync — each sync admits another slice, so block or
   lower the budget first. Importing a catalog bundle is not
   budgeted: that is your explicit act, not a peer answering.
+  Download size is budgeted separately: one sync fetches at most
+  2 GiB of new chunk bytes by default
+  (`--max-fetch-mb-per-sync` before the command; 0 = catalog
+  only, -1 = no limit), however many works it admits. A work
+  whose missing chunks would exceed the remaining budget is
+  deferred whole — record kept, nothing fetched, counted as
+  `deferred_fetch_works` — while smaller works still arrive, and
+  the next sync fetches the next slice. A single work larger
+  than the budget waits until you raise it; to bound total disk
+  use over time, set `--max-storage-mb` as well.
 - `sync-known` orders peers by local reputation: what this shelf
   itself observed at each address (catalog ok/failed, verified
   and corrupt chunks). Better peers are dialed first, each peer

@@ -147,7 +147,18 @@ says plainly which is which.
   caps: re-syncing blindly takes the flood in slices — read the
   deferral counts and block, pin by curator, or lower a budget
   first. Catalog-bundle import remains unbudgeted; importing a
-  file is an explicit operator act.
+  file is an explicit operator act. Item budgets alone also left
+  download size unbounded — 10,000 admitted works could make one
+  sync fetch and pin without limit under the default pin policy —
+  so newly fetched verified chunk bytes are budgeted per sync too
+  (default 2 GiB, `--max-fetch-mb-per-sync`; 0 = catalog only,
+  -1 = no limit): a work whose missing chunks would exceed the
+  remaining budget is deferred whole and counted
+  (`deferred_fetch_works` / `deferred_fetch_bytes`), smaller
+  works may still proceed, and successive syncs fetch the next
+  slice. A single work larger than the budget waits for the
+  operator to raise it; the cumulative bound remains the disk
+  budget (`--max-storage-mb`).
 - **Collection rollback and fork.** Updates are signed versions in
   a series; the highest version a shelf has seen is current, so a
   peer replaying an old version cannot roll a followed list back,

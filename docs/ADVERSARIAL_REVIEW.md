@@ -97,7 +97,24 @@ independent review itself; v1.0 is complete software).
   slices; the report is the decision point — block keys, pin by
   curator, or set a budget to 0 first. Bundle import is not
   budgeted: importing a file is an explicit operator act, unlike
-  answering a peer.
+  answering a peer. Per-sync fetch-byte budget added (2026-12-14,
+  `tests/test_fetch_byte_budget.py`): the item budgets bounded
+  catalog growth but not download size — reproduced with 20 works
+  of 300 kB all fetched and pinned in one sync, scaling to 10,000
+  admitted works of up to 4 GiB each under the default pin policy
+  with no disk budget. Now newly fetched verified chunk bytes are
+  capped per sync (default 2 GiB, `--max-fetch-mb-per-sync`;
+  0 = catalog only, -1 = no limit), checked per candidate
+  manifest before any chunk is asked so candidate retries cannot
+  overshoot; a work whose missing chunks would exceed the
+  remaining budget is deferred whole (record kept, nothing
+  fetched, counted as `deferred_fetch_works` /
+  `deferred_fetch_bytes`) while smaller works proceed, a pending
+  partial pays only for its missing chunks, and poisoned-manifest
+  bytes still count. Honest limit: a per-sync rate limit, not a
+  cumulative cap — re-syncing fetches the next slice, a work
+  larger than the budget needs it raised, and the disk budget
+  remains the cumulative bound.
 - **Chunk withholding / replication health.** Fetching is now
   resumable and multi-peer (2026-12-12, `tests/test_fetch.py`): one
   peer withholding a chunk no longer blocks a work other peers can

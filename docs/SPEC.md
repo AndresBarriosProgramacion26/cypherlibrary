@@ -2912,7 +2912,23 @@ continues over the next syncs. These are per-sync rate limits,
 not cumulative caps or bans: re-syncing admits more, by design,
 and the report is where the operator decides to block keys, pin
 by curator, or lower a budget instead. Catalog-bundle import is
-not budgeted; importing a file is an explicit operator act.
+not budgeted; importing a file is an explicit operator act. The
+item budgets bound catalog growth, not download size, so a third,
+fetch-byte budget bounds what one sync downloads: at most 2 GiB of
+newly fetched verified chunk bytes by default
+(`--max-fetch-mb-per-sync`; 0 fetches no new chunk bytes — catalog
+only — and -1 disables it). A work whose still-missing chunks
+would push the sync past the budget is deferred whole — counted
+as `deferred_fetch_works` / `deferred_fetch_bytes`, its record
+kept, nothing fetched for it — while smaller works later in the
+round may still proceed, and `fetched_bytes` reports what the
+round downloaded; `sync-known` aggregates these fields across
+peers, each peer round budgeted separately. A pending partial
+only pays for its missing chunks, bytes fetched for a manifest
+that proves to be poisoning still count (the bandwidth was spent),
+and a single work larger than the budget needs the operator to
+raise it. This too is a per-sync rate limit: the disk budget
+(`--max-storage-mb`) remains the cumulative bound.
 
 ## 14. Serving rate limits (local protection, not protocol)
 

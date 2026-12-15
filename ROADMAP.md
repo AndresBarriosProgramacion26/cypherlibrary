@@ -2346,7 +2346,19 @@ that a work they care about has enough copies. Those are the product.
   (`deferred_curator_items` / `deferred_curators`). Honest limit:
   per-sync rate limits, not cumulative caps or bans; re-syncing
   blindly admits the flood in slices, and bundle import (an
-  explicit operator act) is not budgeted. Local peer reputation done (2026-12-12): per-address
+  explicit operator act) is not budgeted. Per-sync fetch-byte
+  budget done (2026-12-14): item budgets bounded catalog growth
+  but not download size, so newly fetched verified chunk bytes
+  are capped per sync too (default 2 GiB, CLI
+  `--max-fetch-mb-per-sync`, 0 = catalog only, -1 = no limit); a
+  work whose missing chunks would exceed the remaining budget is
+  deferred whole and counted (`deferred_fetch_works` /
+  `deferred_fetch_bytes`, `fetched_bytes` in the report), smaller
+  works proceed, a pending partial pays only for missing chunks,
+  and successive syncs fetch the next slice. Honest limit:
+  per-sync rate limit, not a cumulative cap; a work larger than
+  the budget needs it raised, and `--max-storage-mb` remains the
+  cumulative disk bound. Local peer reputation done (2026-12-12): per-address
   catalog/chunk outcomes this shelf itself observed
   (`reputation.json`, derived state) order `sync-known` (better
   peers first, each at its best-known address) and chunk
