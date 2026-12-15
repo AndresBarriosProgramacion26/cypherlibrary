@@ -2565,7 +2565,25 @@ says plainly which is which.
   more than one in a longhand, and any other value state
   nothing and fetch nothing; the containment only shows
   where the block is a scroll container, and printing
-  resets it), and
+  resets it),
+  ``scroll-snap-type`` declarations reduced to the
+  canonical axis-and-strictness pair, ``x``, ``y``,
+  ``both``, ``block``, or ``inline`` with
+  ``mandatory`` or ``proximity`` always beside it
+  (no ``url()``, ``var()``, or ``calc()``; the reader
+  re-validates the keywords with the shared
+  normalizer before emitting them, so a book cannot
+  make the reader fetch a snap definition or smuggle
+  a declaration through a scroll-snap-type token; a
+  container's scroll snap type stamps each block
+  inside it with the nearest stated scroll snap type
+  winning whole, and a strictness alone, an axis
+  twice, ``none`` beside a strictness, more than two
+  keywords, and any other value state nothing and
+  fetch nothing; only the container's type is read,
+  never the snap positions of its contents, the
+  snapping only shows where the block is a scroll
+  container, and printing resets it), and
   ``display`` declarations reduced to hidden or shown (only
   ``none`` and the common one-word values are read, so a
   book cannot smuggle layout through it; hidden subtrees are

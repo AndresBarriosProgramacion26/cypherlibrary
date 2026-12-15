@@ -2659,6 +2659,35 @@ that a work they care about has enough copies. Those are the product.
   scroll`` or ``auto`` whose contents exceed its box — so
   an overscroll behaviour on a plain block changes nothing
   visible, and printing resets it.
+  A stated ``scroll-snap-type`` rides beside it:
+  the canonical axis-and-strictness pair — ``x``,
+  ``y``, ``both``, ``block``, or ``inline`` with
+  ``mandatory`` or ``proximity`` always beside it,
+  a bare axis riding with the ``proximity`` it
+  states, the scrolling panel or carousel a book
+  asks to settle on its snap positions instead of
+  stopping between them — read inline and from
+  stylesheets under the same cascade, a container's
+  scroll snap type stamped on each block inside it
+  with the nearest stated scroll snap type winning
+  whole — the scroll snap type riding at block
+  level as the isolation does — a stated ``none``,
+  ``initial``, or ``unset`` resetting it away, and
+  ``inherit`` taking the container's; a strictness
+  alone, an axis twice, a strictness before its
+  axis, ``none`` beside a strictness, more than two
+  keywords, ``revert``, ``url()``, ``var()``,
+  ``calc()``, any other value, and a scroll snap
+  type on the page frame, an inline element, an
+  image, a table, or a cell state nothing either;
+  only the container's type is read — the snap
+  positions of its contents (``scroll-snap-align``
+  and its kin) are not — so the snapping only shows
+  where the block is a scroll container — a stated
+  ``overflow: scroll`` or ``auto`` whose contents
+  exceed its box — so a scroll snap type on a plain
+  block changes nothing visible, and printing
+  resets it.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

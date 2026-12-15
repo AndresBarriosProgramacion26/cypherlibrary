@@ -106,6 +106,7 @@ from .epub_text import (
     normalize_overflow,
     normalize_scroll_behavior,
     normalize_overscroll_behavior,
+    normalize_scroll_snap_type,
     normalize_outline,
     normalize_outline_offset,
     normalize_list_style_position,
@@ -281,7 +282,8 @@ background-blend-mode:normal!important;
 isolation:auto!important;
 overflow:visible!important;
 scroll-behavior:auto!important;
-overscroll-behavior:auto!important}
+overscroll-behavior:auto!important;
+scroll-snap-type:none!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -3544,6 +3546,40 @@ def _overscroll_behavior_declarations(
     return []
 
 
+def _scroll_snap_type_declarations(
+        block: object) -> list:
+    """The block's stated scroll snap type as
+    one fixed style declaration: a scrolling
+    panel or carousel settles on its snap
+    positions instead of stopping between them,
+    as the book asked. Extraction already
+    reduces the scroll snap type to the
+    canonical axis-and-strictness pair (the
+    nearest container's scroll snap type
+    already stamped on the blocks inside it);
+    this re-checks it with the shared
+    normalizer so the declaration is
+    uninjectable by construction, whatever a
+    hand-built block carries, and a stated
+    none/reset rides as nothing, leaving the
+    words plain. The snapping only shows where
+    the block is a scroll container — a stated
+    ``overflow: scroll`` or ``auto`` whose
+    contents exceed its box — and where its
+    contents state snap positions of their own,
+    which extraction does not read, so a plain
+    block changes nothing visible. The print
+    stylesheet's
+    ``scroll-snap-type:none!important`` still
+    wins over this declaration, so paper stays
+    still."""
+    stated = normalize_scroll_snap_type(
+        getattr(block, "scroll_snap_type", ""))
+    if stated:
+        return [f"scroll-snap-type:{stated}"]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -3994,6 +4030,8 @@ def _align_attr(block: object) -> str:
         _scroll_behavior_declarations(block))
     declarations.extend(
         _overscroll_behavior_declarations(block))
+    declarations.extend(
+        _scroll_snap_type_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -5476,6 +5514,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _overscroll_behavior_declarations(
+                                block))
+                        declarations.extend(
+                            _scroll_snap_type_declarations(
                                 block))
                         declarations.extend(
                             _outline_declarations(
