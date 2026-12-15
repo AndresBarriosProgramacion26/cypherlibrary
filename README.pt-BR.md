@@ -84,6 +84,14 @@ python3 dist/cypherlibrary.pyz --data ./prateleira read --open
 .venv/bin/python scripts/build_deb.py build . dist
 sudo dpkg -i dist/cypherlibrary_<versao>_all.deb
 
+# ou, no macOS, gere o aplicativo (um .zip com CypherLibrary.app) e
+# descompacte — o clique duplo abre o leitor numa prateleira por
+# usuário. Sem assinatura e sem notarização por enquanto: a primeira
+# abertura avisa, então clique com o botão direito e escolha Abrir.
+# O Python 3.10+ precisa já estar instalado; ele não vem embutido.
+.venv/bin/python scripts/build_macos_app.py build . dist
+unzip dist/CypherLibrary-<versao>-macos.zip
+
 # 1. Testes e demonstração completa
 .venv/bin/python -m pytest tests/ -v
 .venv/bin/python scripts/demo.py
@@ -134,6 +142,19 @@ do projeto como root. Limites honestos: o pacote é **sem assinatura**
 declara `python3 (>= 3.10)` como dependência em vez de embutir um
 interpretador e ainda não há atualização automática.
 
+No macOS há um aplicativo em vez disso: `scripts/build_macos_app.py`
+gera `CypherLibrary-<versao>-macos.zip` com um `CypherLibrary.app`
+clicável — o mesmo aplicativo de arquivo único determinístico, um
+`Info.plist`, um lançador que encontra o Python 3.10+ e abre o leitor
+numa prateleira por usuário em `~/Library/Application Support/CypherLibrary`
+e um `README-FIRST.txt` —, com um `.sha256` ao lado e um comando
+`verify` que trata o pacote como entrada hostil. Limites honestos: o
+aplicativo é **sem assinatura e sem notarização**, então a checagem da
+primeira abertura avisa e é preciso abrir com o botão direito na
+primeira vez; assinar e notarizar dependem da decisão do mantenedor
+sobre a conta de desenvolvedor, o Python 3.10+ precisa já estar
+instalado e ainda não há atualização automática.
+
 A demonstração prova a promessa central numa única execução: a obra é
 adicionada a um nó, replica para três, a origem sai do ar, um leitor
 recupera a obra íntegra e verificada de um nó sobrevivente, um nó que
@@ -171,7 +192,7 @@ adulterado é rejeitado.
 | Reparo seguro da prateleira: `repair` é o conserto estreito depois do `doctor`, direto no diretório de dados e sem carregar um nó. Simulação por padrão — ele relata exatamente o que mudaria e não muda nada; só o `--apply` altera. Ele apaga só dados comprovadamente inutilizáveis: blocos órfãos que nenhum manifesto mantido ou pendente referencia, e blocos referenciados cujos bytes não fazem mais hash para o próprio nome (o manifesto, a fixação e o registro do catálogo ficam, então uma sincronização posterior busca os blocos que faltam). Ele reescreve `records.json`/`collections.json`/`peers.json`/`holder_statements.json` descartando só entradas que falham na leitura estrutural ou na verificação de assinatura, além de anúncios/declarações expirados, mantendo cada entrada válida como lida, e descarta entradas malformadas do `pinned.json` mantendo fixações válidas mesmo quando o manifesto delas falta. Reescritas de estado são escrever-e-substituir; `--json` serve a scripts; código de saída 1 significa problemas que o reparo não resolve, 0 significa nada a reparar ou reparos aplicados sem erro. Ele sugere rodar `backup` antes e `doctor` depois, e não cria backup nenhum | Recuperar bytes perdidos — apagar um bloco corrompido deixa a obra incompleta até uma sincronização de um par que a tenha (ou a restauração de um backup) trazer o bloco de volta, e se nenhum par a tiver, aquela cópia se perdeu. Arquivos de chave, os arquivos de escolha do operador de falha fechada (trust/policy/declined/pledges/key statements), manifestos, arquivos desconhecidos e links simbólicos são relatados, nunca tocados nem seguidos; um arquivo de estado que não é JSON legível é deixado exatamente como está e precisa de restauração de backup ou ação manual, e a limpeza de órfãos é recusada enquanto qualquer manifesto estiver ilegível, porque aí "não referenciado por nada" não pode ser provado. Os dias ruins em forma de rede são ensaiados pelo `drill` abaixo |
 | Exercícios dos dias ruins: `drill [--json] [mass-node-loss|key-compromise]` ensaia de ponta a ponta, em diretórios temporários, os dois dias ruins em forma de rede — uma origem e a maioria das prateleiras são apagadas e um leitor novo, sincronizando só com a sobrevivente, precisa recuperar as obras byte a byte e verificadas enquanto o `health` as marca em risco (e uma obra cujos detentores sumiram todos precisa continuar honestamente indisponível: o `get` falha, a saúde diz órfã, sincronizar com prateleiras que não a têm não conjura nada); lixo assinado com uma chave de curador vazada fixa numa prateleira, depois a revogação assinada do dono, nomeando uma sucessora, se propaga por sincronização e por pacote de catálogo, apaga o lixo, passa a ser recusada, deixa os registros de outros curadores e os bytes fixados exatamente como documentado, deixa a sucessora publicar, e assinar com a chave morta é recusado. Obras sintéticas, sincronização só no processo, nada disca para a rede, a sua prateleira (`--data`) nunca é aberta, lida ou criada, código de saída 0 só quando todos os passos passam | Prova sobre o mundo real — um exercício é um ensaio no processo, numa máquina só: mostra que os mecanismos se compõem, não que exista uma rede viva de voluntários independentes ou que alguma prateleira real seja alcançável. A saúde conta fontes vistas servindo, então uma prateleira perdida continua contando até o avistamento expirar; e se nenhum nó mantiver uma obra, ela desaparece — o exercício afirma que o software diz isso em vez de fingir sucesso |
 | Reputação local de pares: esta prateleira lembra o que ela mesma observou em cada endereço de par — catálogos que responderam ou falharam, blocos cujos bytes verificaram e blocos cujos bytes não verificaram (`reputation list`, `reputation reset [endereço]`) — e o `sync-known` disca primeiro para os pares melhores, escolhe o melhor endereço conhecido de cada par e pula por um tempo limitado (um minuto dobrando até no máximo uma hora; `sync-known --force` disca mesmo assim, e um `sync <url>` explícito nunca é pulado) um endereço que vive falhando. A busca de blocos também pergunta primeiro aos pares mais bem conhecidos. Um bloco ausente não conta nada (a maioria dos pares legitimamente não tem a maioria dos blocos), e uma falha de catálogo através de um proxy SOCKS5 não é culpa do par, pois pode ser do proxy. O arquivo é carregado como entrada hostil (ele viaja em prateleiras copiadas): varredura limitada, o duplicado mais novo vence, entradas sem nenhuma observação são descartadas e cada termo da nota satura, para um contador plantado ou antigo não fixar a ordem de discagem. A chave do endereço é canônica (caixa do hospedeiro, ponto final, porta padrão, grafias alternativas de IP literal e segmentos de ponto no caminho nomeiam o mesmo ponto), então um par não escapa do tempo de espera reanunciando outra grafia, e um endereço com query nunca é registrado — dobrá-lo sobre o endereço puro deixaria um anúncio hostil envenenar o histórico de uma prateleira saudável | Reputação compartilhada — de propósito: uma nota propagada seria uma máquina de Sybil e difamação, pois chaves novas são grátis e uma nota que ninguém aqui observou não prova nada. Uma nota boa só compra ser perguntado primeiro; cada registro e bloco é verificado exatamente como o de um par desconhecido |
-| 2536 testes passando e demonstração de ponta a ponta | Qualquer servidor central, conta ou botão de apagar |
+| 2552 testes passando e demonstração de ponta a ponta | Qualquer servidor central, conta ou botão de apagar |
 
 **Estado:** ~77% rumo à v1.0, definida como software completo
 (semente, endurecimento adversarial, descoberta com arquivos de diretório de pares,

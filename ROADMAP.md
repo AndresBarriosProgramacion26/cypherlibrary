@@ -459,9 +459,19 @@ that a work they care about has enough copies. Those are the product.
   hostile-input `verify`) installing the single-file app, a
   `cypherlibrary` command, a `cypherlibrary-reader` launcher on a
   per-user shelf, and a desktop entry — clickable, no maintainer
-  scripts. Still missing: signing that package (pending the
-  maintainer's certificate decision), native packages for other
-  platforms, an installer for someone without Python, and
+  scripts. Native macOS bundle done (2026-12-15):
+  `scripts/build_macos_app.py` builds a deterministic,
+  standard-library-only `.zip` holding a clickable
+  `CypherLibrary.app` (`cypherlibrary/macospackage.py`: sorted
+  entries, zip-epoch timestamps, fixed modes with the launcher's
+  executable bit preserved, checksum file beside it, hostile-input
+  `verify`) wrapping the same single-file app, a launcher that
+  finds Python 3.10+ and opens the reader on a per-user shelf
+  under `~/Library/Application Support/CypherLibrary`, and an
+  honest `README-FIRST.txt`. Still missing: signing the Linux
+  package and signing/notarizing the macOS bundle (pending the
+  maintainer's certificate/developer-account decision), a Windows
+  native package, an installer for someone without Python, and
   auto-update (a new version is a new file). EPUB raster images
   done (2026-12-12): the PNG/JPEG/GIF/WebP images a chapter embeds
   show where the chapter places them in reading order (an image

@@ -20,6 +20,15 @@ directory), and the single-file app they run; it is unsigned for now
 `python3 (>= 3.10)` as a dependency, and has no maintainer scripts.
 Verify a downloaded package before installing it:
 `scripts/build_deb.py verify <package.deb> <package.deb.sha256>`.
+On macOS, `scripts/build_macos_app.py build . dist` builds a
+clickable `CypherLibrary.app` bundle as a `.zip` (launcher opening
+the reader on a per-user shelf under
+`~/Library/Application Support/CypherLibrary`, overridable with
+`CYPHERLIBRARY_DATA`); it is unsigned and not notarized, so the
+first launch warns and needs a right-click Open, Python 3.10+ must
+already be installed, and there is no auto-update. Verify it the
+same way before opening:
+`scripts/build_macos_app.py verify <package.zip> <package.zip.sha256>`.
 
 ## Start a shelf
 

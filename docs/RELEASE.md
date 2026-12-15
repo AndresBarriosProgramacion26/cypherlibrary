@@ -3,8 +3,9 @@
 There is no signed installer or package-index release yet, and Python
 3.10+ is still required. What exists is a reproducible source archive,
 a reproducible single-file app (`cypherlibrary.pyz`), and a
-reproducible native package for Debian-style Linux (`.deb`, unsigned):
-the same
+reproducible native package for Debian-style Linux (`.deb`, unsigned),
+and a reproducible macOS app bundle (`.zip`, unsigned and not
+notarized): the same
 tree always builds byte-identical output, so anyone can check that a
 downloaded archive or app file is exactly what a checkout produces.
 
@@ -99,6 +100,43 @@ signature is created, and signing (certificates, accounts, cost, per
 platform) is a maintainer decision that has not been made yet.
 Verification proves structure and integrity, not who built it.
 
+## Native package (macOS app bundle, unsigned)
+
+```bash
+.venv/bin/python scripts/build_macos_app.py build . dist
+.venv/bin/python scripts/build_macos_app.py verify \
+    dist/CypherLibrary-<version>-macos.zip \
+    dist/CypherLibrary-<version>-macos.zip.sha256 .
+unzip dist/CypherLibrary-<version>-macos.zip
+```
+
+The bundle is constructed in pure standard-library Python
+(`cypherlibrary/macospackage.py`): a deterministic `.zip` (sorted
+entries, zip-epoch timestamps, fixed modes and compression, a
+checksum file beside it) holding `CypherLibrary.app` — the same
+single-file app under `Contents/Resources/`, an `Info.plist` naming
+the bundle and recording the app's SHA-256, a shell launcher as
+`Contents/MacOS/CypherLibrary` (executable bit preserved in the zip)
+that finds Python 3.10+ and opens the reader on a per-user shelf
+under `~/Library/Application Support/CypherLibrary`
+(`CYPHERLIBRARY_DATA` overrides the shelf, `CYPHERLIBRARY_PYTHON`
+the interpreter), the license, and a `README-FIRST.txt`. The
+optional source-directory argument to `verify` additionally checks
+the bundled app and license byte for byte against that tree.
+Verification treats the package as hostile input — exactly the
+bundle entry set, no extra/missing/duplicate/absolute/traversing/
+symlinked entries, capped sizes, exact launcher and README
+templates, a parseable `Info.plist` whose fields match, and the
+bundled app checked against its recorded hash — and extracts and
+installs nothing. The bundle is **unsigned and not notarized**: the
+first-launch check will warn, so it must be opened with a
+right-click (Control-click) the first time, and only from a source
+whose checksum was checked. Signing and notarization (developer
+account, certificates, cost) are a maintainer decision that has not
+been made yet. Python 3.10+ is required, not bundled, and there is
+no auto-update. Verification proves structure and integrity, not
+who built it.
+
 ## Signing (operator step, not automated)
 
 An unsigned checksum proves the archive matches its manifest, not who
@@ -110,7 +148,7 @@ so a compromised checkout cannot mint a "signed" release.
 
 ## Still missing
 
-Signing the native package (and native packages for other
-platforms), a signed installer a non-technical person can use without
-Python, and a package-index release. This document and tooling are
+Signing the Linux package, signing and notarizing the macOS bundle,
+a Windows native package, a signed installer a non-technical person
+can use without Python, and a package-index release. This document and tooling are
 the verifiable step before those, not a substitute for them.
