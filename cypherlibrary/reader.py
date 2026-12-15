@@ -49,7 +49,7 @@ import re
 import secrets
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 from .catalog import CatalogRecord, Collection
 from .display import (
@@ -3729,6 +3729,7 @@ class Reader:
     def search(
         self, query: str, full_text: bool = False,
         filters: SearchFilters | None = None, error: str = "",
+        page: int = 1,
     ) -> bytes:
         query = query[:MAX_QUERY_LENGTH]
         if error:
@@ -3772,27 +3773,68 @@ class Reader:
             return self._render("Search", "".join(parts))
         # The search already scores every record before its
         # limit cuts the list, so asking for all matches costs
-        # no extra scan and lets the header count distinct
-        # matching works honestly. What is shown is unchanged:
-        # the first MAX_RESULTS matching records, one line per
-        # work -- which can be fewer lines than the cap when
-        # several records describe the same work.
+        # no extra scan and lets the pages walk distinct
+        # matching works in ranked order -- deduplicated before
+        # slicing, so a work catalogued twice never eats two
+        # slots or straddles a page boundary. A page past the
+        # end clamps to the last page, like the other listings.
+        # Full-text search above still shows its first page
+        # only: paging it would re-run the bounded scan.
         matches = self.node.search(
             query, limit=max(len(self.node.records), MAX_RESULTS),
             filters=filters)
-        total = len(_dedupe_by_work(matches))
-        results = _dedupe_by_work(matches[:MAX_RESULTS])
-        header = (
-            f"Showing {len(results)} of {total} work(s) that match "
-            "in the local catalog."
-            if total > len(results) else
-            f"{len(results)} work(s) match in the local catalog.")
+        works = _dedupe_by_work(matches)
+        total = len(works)
+        last_page = max(1, -(-total // MAX_RESULTS))
+        page = min(max(page, 1), last_page)
+        start = (page - 1) * MAX_RESULTS
+        results = works[start:start + MAX_RESULTS]
+        if last_page > 1:
+            header = (
+                f"Showing {start + 1}–{start + len(results)} of "
+                f"{total} work(s) that match in the local catalog "
+                f"(page {page} of {last_page}).")
+        else:
+            header = (f"{total} work(s) match in the local "
+                      "catalog.")
+        pager = ""
+        if last_page > 1:
+            f = filters or SearchFilters()
+            params = {"q": query}
+            if f.languages:
+                params["lang"] = ", ".join(f.languages)
+            if f.formats:
+                params["format"] = ", ".join(f.formats)
+            if f.tags:
+                params["tag"] = ", ".join(f.tags)
+            if f.author:
+                params["author"] = f.author
+            if f.year_from is not None:
+                params["year_from"] = f.year_from
+            if f.year_to is not None:
+                params["year_to"] = f.year_to
+            if f.held_only:
+                params["held"] = "1"
+            links = []
+            if page > 1:
+                links.append(
+                    "<a href=\"/search?"
+                    + _esc(urlencode({**params, "page": page - 1}))
+                    + "\">Previous page</a>")
+            if page < last_page:
+                links.append(
+                    "<a href=\"/search?"
+                    + _esc(urlencode({**params, "page": page + 1}))
+                    + "\">Next page</a>")
+            pager = ("<p class=\"meta\">" + " · ".join(links)
+                     + "</p>")
         body = (
             f"<h1>Search</h1>{_search_form(query, filters=filters)}"
             f"<p class=\"meta\">{header}</p>"
             + ("".join(_record_line(self.node, r) for r in results)
                or "<p>No matches. You only find what this shelf has seen — "
                   "sync from more peers to widen the catalog.</p>")
+            + pager
         )
         return self._render("Search", body)
 
@@ -5133,6 +5175,7 @@ def make_reader_server(
                 query = params.get("q", [""])[0]
                 full = params.get("full", [""])[0] == "1"
                 try:
+                    page = _page_from_params(params)
                     filters = _filters_from_params(params)
                     if full and filters.active:
                         raise ValueError(
@@ -5142,7 +5185,8 @@ def make_reader_server(
                     self._html(reader.search(query, error=str(error)))
                 else:
                     self._html(reader.search(
-                        query, full_text=full, filters=filters))
+                        query, full_text=full, filters=filters,
+                        page=page))
             elif path == "/help":
                 self._html(reader.help_page())
             elif path == "/display":

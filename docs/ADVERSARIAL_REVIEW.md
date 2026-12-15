@@ -1407,5 +1407,21 @@ independent review itself; v1.0 is complete software).
   metadata is escaped exactly as before
   (`tests/test_reader_collection_works_paging.py`). Remaining:
   the other capped listings (a curator's works, "Continue
-  reading", both searches, work-page records/editions) still
+  reading", full-text search, work-page records/editions) still
   show their first 100 with the total and offer no paging.
+
+- **Catalog search ended at the cap (reader search paging,
+  2026-12-15).** Same gap in search: with 125 matching works the
+  page showed the first 100 matching records -- fewer lines when
+  several records described one work -- and the rest were
+  unreachable however the query was phrased. Fix:
+  `/search?q=...&page=N` walks the distinct matching works in
+  ranked order, deduplicated before slicing, each page stating
+  which works it shows of the total; Previous/Next preserve the
+  query and facet filters (URL-encoded, escaped as before);
+  malformed page numbers are reported and numbers past the end
+  clamp, one shared parser with the other listings
+  (`tests/test_reader_search_paging.py`). Remaining: full-text
+  search still shows its first 100 with the total (paging it
+  would re-run the bounded scan), as do a curator's works,
+  "Continue reading", and work-page records/editions.

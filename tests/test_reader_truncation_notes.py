@@ -193,24 +193,24 @@ def test_continue_reading_all_recent_unresolvable_still_says_so():
 
 def test_catalog_search_header_counts_all_matches():
     page = Reader(_node_with_works(TOTAL)).search("Work").decode()
-    assert (f"Showing {MAX_RESULTS} of {TOTAL} work(s) that "
-            "match in the local catalog.") in page
+    assert (f"Showing 1–{MAX_RESULTS} of {TOTAL} work(s) that "
+            "match in the local catalog (page 1 of 2).") in page
     assert page.count("/work/") == MAX_RESULTS
 
 
 def test_catalog_search_duplicate_records_shown_below_cap():
-    # Several records for one work take slots in the first
-    # MAX_RESULTS matching records but one line on the page;
-    # the header must report both numbers as they are.
+    # Several records for one work are deduplicated before the
+    # page slice, so they take one slot between them and the
+    # first page still fills with distinct works.
     node = _node_with_works(TOTAL)
     for i in range(50):
         node.records[f"dup{i}"] = _record(
             0, curator="%064x" % (i + 1), title="Work 0000")
     page = Reader(node).search("Work").decode()
     shown = page.count("/work/")
-    assert shown < MAX_RESULTS
-    assert (f"Showing {shown} of {TOTAL} work(s) that match "
-            "in the local catalog.") in page
+    assert shown == MAX_RESULTS
+    assert (f"Showing 1–{MAX_RESULTS} of {TOTAL} work(s) that "
+            "match in the local catalog (page 1 of 2).") in page
 
 
 def test_catalog_search_under_cap_header_unchanged():

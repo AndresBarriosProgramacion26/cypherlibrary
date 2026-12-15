@@ -2579,8 +2579,15 @@ that a work they care about has enough copies. Those are the product.
   (`/collection/<id>?page=N`, same curator order, total
   counting works with no local catalog record, which are listed
   too; header, history, and fork notes stay on every page).
-  The other capped listings still show their first 100 with the
-  total and no paging. Per-sync fetch-byte
+  Reader search paging done (2026-12-15,
+  `tests/test_reader_search_paging.py`): catalog search results
+  page the same way (`/search?q=...&page=N`, ranked order,
+  distinct works deduplicated before slicing so a work
+  catalogued twice never eats two slots, Previous/Next
+  preserving the query and facet filters; full-text search
+  still shows its first page only, since paging it would
+  re-run the bounded scan). The other capped listings still
+  show their first 100 with the total and no paging. Per-sync fetch-byte
   budget done (2026-12-14): item budgets bounded catalog growth
   but not download size, so newly fetched verified chunk bytes
   are capped per sync too (default 2 GiB, CLI
