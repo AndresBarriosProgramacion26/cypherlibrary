@@ -3171,6 +3171,7 @@ class Node:
                     record=record, snippet=snippet, location=location,
                     occurrences=occurrences))
         report.hits.sort(key=lambda h: (-h.occurrences, h.record.title.lower()))
+        report.total_hits = len(report.hits)
         report.hits = report.hits[:limit]
         self.fulltext_index.save_if_dirty()
         return report

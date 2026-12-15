@@ -98,6 +98,10 @@ class FullTextHit:
 @dataclass
 class FullTextReport:
     hits: list[FullTextHit] = field(default_factory=list)
+    # Matches found before the caller's limit cut ``hits`` down,
+    # so a listing can say "first N of M" instead of presenting
+    # the cut as the whole answer.
+    total_hits: int = 0
     scanned: int = 0
     skipped: int = 0  # held but unparseable, oversized, or unverifiable
     truncated: bool = False  # scan caps stopped it before every held work

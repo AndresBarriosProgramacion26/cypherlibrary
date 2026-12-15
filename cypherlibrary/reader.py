@@ -3424,10 +3424,21 @@ class Reader:
         )
 
     def _continue_reading(self) -> str:
+        # The cap binds on reading entries, most recent first, and
+        # entries whose work has no record on this shelf are
+        # skipped -- so the honest denominator is not every entry
+        # but the entries that resolve to a record. The shown
+        # entries are the first resolvable ones in recency order,
+        # which is what the note says.
+        entries = self.reading.by_status("reading")
         parts = []
-        for entry in self.reading.by_status("reading")[:MAX_RESULTS]:
+        resolvable = 0
+        for index, entry in enumerate(entries):
             records = self.node.records_for(entry.work_id)
             if not records:
+                continue
+            resolvable += 1
+            if index >= MAX_RESULTS:
                 continue
             record = records[0]
             parts.append(
@@ -3438,9 +3449,17 @@ class Reader:
                 f"{'<div class=\"meta\">' + _esc(entry.note) + '</div>' if entry.note else ''}"
                 "</div>"
             )
-        if not parts:
+        if not parts and resolvable == 0:
             return ""
-        return "<h2>Continue reading</h2>" + "".join(parts)
+        note = ""
+        if resolvable > len(parts):
+            note = (
+                f"<p class=\"meta\">Showing the first {len(parts)} of "
+                f"{resolvable} works you are reading that are in "
+                "this shelf's catalog, most recently read first; "
+                "reading entries with no catalog record here are "
+                "skipped.</p>")
+        return "<h2>Continue reading</h2>" + note + "".join(parts)
 
 
     def _first_run_guide(self) -> str:
@@ -3629,9 +3648,18 @@ class Reader:
         return self._render("Display", body)
 
     def home(self) -> bytes:
-        records = _dedupe_by_work(
+        # One line per distinct work, capped like every other
+        # listing; the header counts records, so the note counts
+        # distinct works -- the denominator of what is listed.
+        catalog = _dedupe_by_work(
             sorted(self.node.records.values(), key=lambda r: r.title.lower())
-        )[:MAX_RESULTS]
+        )
+        records = catalog[:MAX_RESULTS]
+        note = (
+            f"<p class=\"meta\">Showing the first {MAX_RESULTS} of "
+            f"{len(catalog)} works in this shelf's catalog, by "
+            "title. Search to find the rest.</p>"
+            if len(catalog) > MAX_RESULTS else "")
         stats = self.node.stats()
         body = (
             "<h1>Your shelf</h1>"
@@ -3641,7 +3669,7 @@ class Reader:
             "Search runs locally; nothing leaves this machine.</p>"
             + _search_form()
             + self._continue_reading()
-            + "<h2>Catalog</h2>"
+            + "<h2>Catalog</h2>" + note
             + ("".join(_record_line(self.node, r) for r in records)
                or self._first_run_guide())
         )
@@ -3660,10 +3688,19 @@ class Reader:
             return self._render("Search", body)
         if full_text:
             report = self.node.search_full_text(query, limit=MAX_RESULTS)
+            # The scan already counted every match before the
+            # limit cut the list; say so instead of presenting
+            # the first page as the whole answer.
+            matched = (
+                f"Showing the first {len(report.hits)} of "
+                f"{report.total_hits} held work(s) that match "
+                "inside their text"
+                if report.total_hits > len(report.hits) else
+                f"{len(report.hits)} held work(s) match "
+                "inside their text")
             parts = [
                 f"<h1>Search</h1>{_search_form(query, full_text=True)}",
-                f"<p class=\"meta\">{len(report.hits)} held work(s) match "
-                f"inside their text; {report.scanned} held work(s) "
+                f"<p class=\"meta\">{matched}; {report.scanned} held work(s) "
                 "searched"
                 + (f", {report.skipped} skipped (unparseable as claimed, "
                    "oversized, or unverifiable)" if report.skipped else "")
@@ -3682,11 +3719,26 @@ class Reader:
             if not report.hits:
                 parts.append("<p>No matches inside held works.</p>")
             return self._render("Search", "".join(parts))
-        results = _dedupe_by_work(self.node.search(
-            query, limit=MAX_RESULTS, filters=filters))
+        # The search already scores every record before its
+        # limit cuts the list, so asking for all matches costs
+        # no extra scan and lets the header count distinct
+        # matching works honestly. What is shown is unchanged:
+        # the first MAX_RESULTS matching records, one line per
+        # work -- which can be fewer lines than the cap when
+        # several records describe the same work.
+        matches = self.node.search(
+            query, limit=max(len(self.node.records), MAX_RESULTS),
+            filters=filters)
+        total = len(_dedupe_by_work(matches))
+        results = _dedupe_by_work(matches[:MAX_RESULTS])
+        header = (
+            f"Showing {len(results)} of {total} work(s) that match "
+            "in the local catalog."
+            if total > len(results) else
+            f"{len(results)} work(s) match in the local catalog.")
         body = (
             f"<h1>Search</h1>{_search_form(query, filters=filters)}"
-            f"<p class=\"meta\">{len(results)} work(s) match in the local catalog.</p>"
+            f"<p class=\"meta\">{header}</p>"
             + ("".join(_record_line(self.node, r) for r in results)
                or "<p>No matches. You only find what this shelf has seen — "
                   "sync from more peers to widen the catalog.</p>")
@@ -4541,11 +4593,15 @@ class Reader:
         # history on the collection's own page, not rival lists.
         # IDs come from the node's dict keys, never re-hashed from
         # each shown collection's whole work list (see Node).
-        collections = sorted(
+        current = sorted(
             self.node.current_collection_items(),
-            key=lambda item: item[1].name.lower()
-        )[:MAX_RESULTS]
-        items = "".join(
+            key=lambda item: item[1].name.lower())
+        collections = current[:MAX_RESULTS]
+        items = (
+            f"<p class=\"meta\">Showing the first {MAX_RESULTS} of "
+            f"{len(current)} collections by name.</p>"
+            if len(current) > MAX_RESULTS else "")
+        items += "".join(
             "<div class=\"work\">"
             f"<a href=\"/collection/{quote(cid)}\">{_esc(c.name)}</a>"
             f" <span class=\"meta\">{len(c.work_ids)} work(s)"
@@ -4639,6 +4695,14 @@ class Reader:
                 parts.append(
                     f"<p class=\"meta\">{label}: {links}. "
                     f"Series: <code>{_esc(collection.series)}</code></p>")
+        if len(collection.work_ids) > MAX_RESULTS:
+            # The header states the total; without this note the
+            # list below still looked complete at the cap.
+            parts.append(
+                f"<p class=\"meta\">Showing the first {MAX_RESULTS} "
+                f"of {len(collection.work_ids)} works in this "
+                "collection, in the order the curator listed "
+                "them.</p>")
         for work_id in collection.work_ids[:MAX_RESULTS]:
             records = self.node.records_for(work_id)
             if records:
@@ -4718,11 +4782,19 @@ class Reader:
                 f"{_esc(c.name)}</a></div>" for cid, c in shown
             ))
         if records:
-            parts.append("<h2>Catalogued works</h2>" + "".join(
+            # One line per distinct work, capped like the
+            # collections above; the note counts distinct works,
+            # not this curator's records.
+            works = _dedupe_by_work(
+                sorted(records, key=lambda r: r.title.lower()))
+            note = (
+                f"<p class=\"meta\">Showing the first {MAX_RESULTS} "
+                f"of {len(works)} works catalogued by this "
+                "curator, by title.</p>"
+                if len(works) > MAX_RESULTS else "")
+            parts.append("<h2>Catalogued works</h2>" + note + "".join(
                 _record_line(self.node, r)
-                for r in _dedupe_by_work(
-                    sorted(records, key=lambda r: r.title.lower())
-                )[:MAX_RESULTS]
+                for r in works[:MAX_RESULTS]
             ))
         return self._render(pseudonym, "".join(parts))
 

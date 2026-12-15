@@ -2544,7 +2544,16 @@ that a work they care about has enough copies. Those are the product.
   `tests/test_work_page_hardening.py`): the work page's record
   blocks and other-editions listing cap at 100 with the same
   honest count (5,000 records + 5,000 editions previously made
-  a 5.9 MB page). Per-sync fetch-byte
+  a 5.9 MB page). Reader truncation notes done (2026-12-15,
+  `tests/test_reader_truncation_notes.py`): the remaining reader
+  listings that capped at 100 silently -- home catalog, a
+  collection's works, a curator's catalogued works, the
+  collections list, "Continue reading", and both search
+  headers (the catalog search claimed "100 work(s) match" when
+  125 did) -- now carry the same shown-of-total note, counted
+  in distinct works where records dedupe and in resolvable
+  entries where reading entries without a record are skipped;
+  ordering, caps, and what is shown unchanged. Per-sync fetch-byte
   budget done (2026-12-14): item budgets bounded catalog growth
   but not download size, so newly fetched verified chunk bytes
   are capped per sync too (default 2 GiB, CLI

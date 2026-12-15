@@ -1294,3 +1294,30 @@ independent review itself; v1.0 is complete software).
   Remaining: records/editions past the cap are not reachable
   from this page (search and curator pages still find them), and
   whole-shelf listings remain linear by design.
+
+- **Reader listings truncated silently at the cap (truncation
+  notes, 2026-12-15).** The work, curator-collections, and fork
+  listings already said "Showing the first 100 of N", but the
+  home catalog, a collection's works, a curator's catalogued
+  works, the collections list, "Continue reading", and both
+  search headers still cut at 100 and presented the cut as the
+  whole answer -- with 125 works the catalog search header
+  claimed "100 work(s) match", and a "Continue reading" whose
+  100 most recent entries had no catalog record vanished even
+  when older resolvable entries existed. A reader who cannot
+  tell a list is partial cannot tell a work is missing from it,
+  which is the same honesty failure as a wrong count. Fix:
+  every capped reader listing now carries the shown-of-total
+  note, with the denominator of what is listed -- distinct
+  works where records dedupe (home, curator, catalog search,
+  whose shown count can sit below the cap when duplicate
+  records take slots), the collection's work count, current
+  collections, full-text matches counted before the limit cut
+  (`FullTextReport.total_hits`), and for "Continue reading"
+  the entries that resolve to a record, since unresolvable
+  entries are skipped and belong in neither number
+  (`tests/test_reader_truncation_notes.py`). Ordering, caps,
+  and what is shown are unchanged. Remaining: listings past
+  the cap still offer no paging -- search is the way to the
+  rest -- and the CLI search prints only its `--limit` (chosen
+  by the operator, but still without a total).
