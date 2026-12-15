@@ -3129,7 +3129,38 @@ page frame, an inline element, a table, or a table
 cell state nothing; the reader re-validates the
 canonical value before emitting it, and on a block
 with no border or shading it shadows the block's
-own box), and hidden content (a
+own box), a stated outline
+(``outline`` and its ``outline-width``/
+``outline-style``/``outline-color`` longhands, with
+``outline-offset`` beside them, read inline and from
+stylesheets under the same cascade as the border,
+each component cascading on its own in declaration
+order — the shorthand resetting the components it
+omits to ``medium``/``none``/the unstated colour and
+naming no offset — and reduced to a bounded
+canonical form: a ``thin``/``medium``/``thick`` width
+or a length clamped to 0–0.5em, an allowlisted
+style, a bounded colour (a named colour,
+``currentcolor``, ``transparent``, or ``#rrggbb``),
+and an offset clamped to ±1em; outline does not
+inherit, so a container's outline is stamped on each
+text block inside it, as its border is, the nearest
+stated visible outline winning whole with its
+offset over a container's, a ``none`` style, a zero
+width, or a stated ``initial``/``unset`` resetting
+it away while winning its cascade and ``inherit``
+taking the enclosing container's stamped outline,
+neither undoing an outlined container; a negative
+or unitless nonzero width, a percentage, a
+functional or viewport-unit value, an
+``auto``/``invert`` style or colour, one invalid
+component, and an outline stated on the html/body
+page frame, an inline element, a table, or a table
+cell state nothing; the reader re-validates the
+canonical outline and offset before emitting them,
+and on a block with no border or shading the ring
+stands around the block's own box), and hidden
+content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides
 the element and its whole subtree from the extracted text —

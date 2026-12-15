@@ -5920,6 +5920,55 @@ _BORDER_RADIUS_TAGS = _WIDTH_TAGS - {"html", "body"}
 # own box, as in a browser.
 _BOX_SHADOW_TAGS = _BORDER_RADIUS_TAGS
 
+# The outline a block may carry, beside its border,
+# corner radius, and box shadow: a stated CSS
+# ``outline`` shorthand and its ``outline-width``/
+# ``outline-style``/``outline-color`` longhands, with
+# ``outline-offset`` beside them (the ring a book
+# draws around a boxed aside or callout, set off the
+# box by the offset where one is stated), each
+# component reduced by ``normalize_outline``/
+# ``normalize_outline_offset`` to a bounded canonical
+# form — never the book's CSS text. The shorthand
+# names width, style, and colour in any order and
+# resets the ones it omits to their initial values
+# (``medium``, ``none``, and the colour ``auto``,
+# which rides unstated); it names no offset, so a
+# stated offset stands beside it. The four components
+# cascade on their own, shorthand and longhands in
+# declaration order, as in a browser: the width is
+# ``thin``/``medium``/``thick`` or an em-converted
+# length clamped to 0–0.5em, the style one of the
+# border styles (``auto`` is not read), the colour
+# in the bounded forms the decoration colour already
+# reads, and the offset an em-converted length
+# clamped to ±1em. An outline whose style is
+# ``none`` or whose width is zero shows nothing and
+# rides as no outline, as a square radius does; a
+# stated ``initial``/``unset`` resets its component
+# (the whole shorthand where it stands there),
+# winning its cascade, and a stated ``inherit``
+# states no component of its own — where that leaves
+# no visible outline, the enclosing container's
+# stamped outline is the one taken. An outline does
+# not inherit, and the reader has no container box,
+# so a container's outline is stamped on each text
+# block inside it, as its border is, the nearest
+# stated visible outline winning whole with its
+# offset, as with the box shadow; a reset or an
+# invisible outline inside an outlined container
+# does not undo the container's ring, as
+# ``border: none`` does not undo a bordered one.
+# One invalid component invalidates its whole
+# declaration, as in CSS: a negative or unitless
+# nonzero width, a percentage, a functional
+# (``calc()``/``var()``/``url()``/``rgb()``) or
+# viewport-unit value, an alpha colour, and an
+# outline on the html/body page frame, an inline
+# element, an image, a scene break, a table, or a
+# cell state nothing, as with the border itself.
+_OUTLINE_TAGS = _BOX_SHADOW_TAGS
+
 # The only page breaks a block may carry: a stated CSS
 # ``break-before``/``break-after`` (or the legacy
 # ``page-break-before``/``page-break-after`` aliases) of
@@ -10875,6 +10924,249 @@ def _box_shadow_value(value: str) -> str:
     return ", ".join(shadows)
 
 
+# The bounds a stated outline is clamped to, so no
+# book can break the reader's layout: a ring never
+# thicker than 0.5em, and never set more than 1em
+# off its box either way. A negative width is not a
+# CSS value and refuses its declaration rather than
+# clamping to zero; a negative offset is a value,
+# drawing the ring inside the box.
+_OUTLINE_WIDTH_EM = (0.0, 0.5)
+_OUTLINE_OFFSET_EM = (-1.0, 1.0)
+# The only outline styles a block may carry: the
+# border styles, ``none`` included as the reset it
+# is. ``auto`` (the focus ring a browser draws its
+# own way) and ``invert`` are not read.
+_OUTLINE_STYLES = frozenset({
+    "none", "solid", "dashed", "dotted", "double",
+    "groove", "ridge", "inset", "outset"})
+_OUTLINE_WIDTH_KEYWORDS = frozenset({
+    "thin", "medium", "thick"})
+# The outline longhands in shorthand order, the
+# offset last: it is no part of the shorthand.
+_OUTLINE_COMPONENTS = (
+    "outline-width", "outline-style", "outline-color",
+    "outline-offset")
+# Each component's initial value, as the shorthand
+# resets an omitted one to it: the colour ``auto``
+# is a marker only, riding unstated in the assembled
+# outline, and a zero offset likewise.
+_OUTLINE_INITIAL = {
+    "outline-width": "medium",
+    "outline-style": "none",
+    "outline-color": "auto",
+    "outline-offset": "0em",
+}
+
+
+def _outline_shorthand_components(value: str):
+    """One ``outline`` shorthand value reduced to its
+    width/style/colour components as a dict, or None
+    when it states nothing this reader honours: one
+    to three components in any order — a width
+    keyword or bounded length, a style, a bounded
+    colour — each
+    at most once, the omitted ones reset to their
+    initial values as the shorthand states them.
+    One invalid component invalidates the whole
+    declaration, as in CSS."""
+    tokens = value.split()
+    if not 1 <= len(tokens) <= 3:
+        return None
+    components = {}
+    for token in tokens:
+        if token in _OUTLINE_STYLES:
+            prop, reduced = "outline-style", token
+        elif token in _OUTLINE_WIDTH_KEYWORDS:
+            prop, reduced = "outline-width", token
+        elif token in ("initial", "unset", "inherit"):
+            # A global keyword stands alone or not at
+            # all, whatever the colour reducer calls
+            # ``initial`` standing alone.
+            return None
+        else:
+            color = normalize_decoration_color(token)
+            if color:
+                prop, reduced = "outline-color", color
+            else:
+                length = _shadow_length(
+                    token, _OUTLINE_WIDTH_EM)
+                if length is None:
+                    return None
+                prop, reduced = "outline-width", length
+        if prop in components:
+            return None
+        components[prop] = reduced
+    for prop in _OUTLINE_COMPONENTS[:3]:
+        components.setdefault(prop, _OUTLINE_INITIAL[prop])
+    return components
+
+
+def _outline_component_value(prop: str, value: str):
+    """One outline longhand's value reduced to its
+    bounded canonical component, the marker
+    ``inherit`` for a stated ``inherit``, or None
+    when it states nothing this reader honours. A
+    stated ``initial``/``unset`` is the component's
+    initial value — the outline properties do not
+    inherit, so ``unset`` states the same — winning
+    its cascade as a reset."""
+    if value == "inherit":
+        return "inherit"
+    if value in ("initial", "unset"):
+        return _OUTLINE_INITIAL[prop]
+    if len(value.split()) != 1:
+        return None
+    if prop == "outline-width":
+        if value in _OUTLINE_WIDTH_KEYWORDS:
+            return value
+        return _shadow_length(value, _OUTLINE_WIDTH_EM)
+    if prop == "outline-style":
+        return value if value in _OUTLINE_STYLES else None
+    if prop == "outline-color":
+        # A stated ``auto`` or ``invert`` colour is
+        # not read; ``auto`` rides only as the marker
+        # an omitted or reset colour states.
+        return normalize_decoration_color(value) or None
+    return _shadow_length(value, _OUTLINE_OFFSET_EM)
+
+
+def _assemble_outline(width: str, style: str,
+                      color: str) -> str:
+    """Width/style/colour components rebuilt as one
+    canonical ``outline`` value — the width, the
+    style, and the colour where one is stated — or
+    "" when no ring would show: a style of ``none``
+    (stated, initial, or unstated alike), a stated
+    ``inherit`` style stating none of its own, or a
+    zero width. An unstated or ``inherit`` width is
+    the initial ``medium`` and an unstated, ``auto``,
+    or ``inherit`` colour rides unstated, the
+    reader's own ring colour."""
+    if style in ("", "none", "inherit") \
+            or width == "0em":
+        return ""
+    parts = [width if width and width != "inherit"
+             else "medium", style]
+    if color and color not in ("auto", "inherit"):
+        parts.append(color)
+    return " ".join(parts)
+
+
+def normalize_outline(value: object) -> str:
+    """One stated ``outline`` value reduced to its
+    bounded canonical form — a width (``thin``/
+    ``medium``/``thick`` or a length clamped to
+    0–0.5em), a style, and a bounded colour where
+    one is stated — or "" when it states nothing
+    this reader honours (a ``none`` style, a zero
+    width, ``initial``, ``unset``, and ``inherit``
+    included: the initial outline shows nothing, and
+    an inherited one is the enclosing container's,
+    stamped there). The reader shares this re-check
+    before emitting a value, so a hand-built block
+    can only ever produce a bounded canonical one,
+    however hostile the value it carries."""
+    if not isinstance(value, str):
+        return ""
+    value = value.strip().lower()
+    if len(value) > 128 or value in (
+            "initial", "unset", "inherit"):
+        return ""
+    components = _outline_shorthand_components(value)
+    if components is None:
+        return ""
+    return _assemble_outline(
+        components["outline-width"],
+        components["outline-style"],
+        components["outline-color"])
+
+
+def normalize_outline_offset(value: object) -> str:
+    """One stated ``outline-offset`` value reduced to
+    its bounded canonical length in em, clamped to
+    ±1em, or "" when it states no offset the reader
+    need show (a stated zero, ``initial``, ``unset``,
+    and ``inherit`` included). The reader shares
+    this re-check before emitting a value, so a
+    hand-built block can only ever produce a bounded
+    canonical one."""
+    if not isinstance(value, str):
+        return ""
+    value = value.strip().lower()
+    if value in ("initial", "unset", "inherit"):
+        return ""
+    reduced = _shadow_length(value, _OUTLINE_OFFSET_EM)
+    if reduced is None or reduced == "0em":
+        return ""
+    return reduced
+
+
+def _outline_declarations(declarations: str) -> list:
+    """The outline declarations one declaration block
+    states, as [(longhand, value, important)] with
+    at most one entry per component, in the order
+    their winning declarations were stated — the
+    ``outline`` shorthand expanded to the width,
+    style, and colour longhands it resets together
+    (it names no offset), read in declaration order
+    beside the longhands, so a later shorthand
+    overrides an earlier longhand and a later
+    longhand overrides the shorthand's component
+    beside it, an ``!important`` declaration winning
+    wherever it sits and an unread value stating
+    nothing. Each component's value is its bounded
+    canonical form, its initial value for a stated
+    reset, or the marker ``inherit``. The same
+    reading serves an inline style and a stylesheet
+    rule's block, so the cascade between shorthand
+    and longhands is the browser's in both."""
+    winners: dict = {}
+
+    def state(prop: str, value: str, important: bool,
+              position: int) -> None:
+        held = winners.get(prop)
+        if held is None or important or not held[1]:
+            winners[prop] = (value, important, position)
+
+    for position, declaration in enumerate(
+            declarations[:8192].split(";")):
+        name, sep, value = declaration.partition(":")
+        if not sep:
+            continue
+        name = name.strip().lower()
+        if name != "outline" \
+                and name not in _OUTLINE_COMPONENTS:
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        if name == "outline":
+            if value in ("inherit", "initial", "unset"):
+                for prop in _OUTLINE_COMPONENTS[:3]:
+                    state(prop, "inherit"
+                          if value == "inherit"
+                          else _OUTLINE_INITIAL[prop],
+                          important, position)
+                continue
+            components = _outline_shorthand_components(
+                value)
+            if components is None:
+                continue
+            for prop, reduced in components.items():
+                state(prop, reduced, important, position)
+        else:
+            reduced = _outline_component_value(name, value)
+            if reduced is None:
+                continue
+            state(name, reduced, important, position)
+    return [(prop, value, important)
+            for prop, (value, important, _position) in
+            sorted(winners.items(),
+                   key=lambda item: item[1][2])]
+
+
 # Every size property a declaration block may state,
 # physical and logical, with the reducer a stylesheet
 # rule keeps it under: the physical spellings under
@@ -14638,6 +14930,90 @@ def _stamp_box_shadow(blocks: list, shadow: str) -> None:
                 block.ordered_blocks, shadow)
 
 
+def _outline(style: str | None,
+             rules: list | None = None,
+             tag: str = "",
+             class_attr: str | None = None,
+             element_id: str | None = None) -> tuple:
+    """An element's own stated outline as a bounded
+    canonical (outline, offset) pair — ("", "") when
+    no ring would show — under the same cascade as
+    the border, each component cascading on its own:
+    the shorthand already expanded to its longhands
+    in declaration order, inline and stylesheet
+    alike, a normal inline style beating normal
+    rules, a stylesheet ``!important`` beating a
+    normal inline style, and an inline
+    ``!important`` beating everything. A stated
+    ``none`` style, zero width, ``initial``, or
+    ``unset`` is no ring here — it has already won
+    its cascade over a competing declaration — and
+    a stated ``inherit`` states no component of its
+    own: where that leaves no visible outline, the
+    enclosing container's outline reaches the block
+    by stamping, where the block states none of its
+    own. The offset rides only beside a visible
+    ring; stated alone it shows nothing."""
+    inline = {prop: (value, important)
+              for prop, value, important
+              in _outline_declarations(style or "")}
+    components = {}
+    for prop in _OUTLINE_COMPONENTS:
+        inline_value, inline_important = inline.get(
+            prop, ("", False))
+        sheet, sheet_important = _sheet_value(
+            rules or [], prop, tag, class_attr,
+            element_id)
+        if inline_value and inline_important:
+            value = inline_value
+        elif sheet and sheet_important:
+            value = sheet
+        else:
+            value = inline_value or sheet
+        components[prop] = value
+    outline = _assemble_outline(
+        components["outline-width"],
+        components["outline-style"],
+        components["outline-color"])
+    if not outline:
+        return ("", "")
+    offset = components["outline-offset"]
+    if offset in ("", "inherit", "0em"):
+        offset = ""
+    return (outline, offset)
+
+
+def _stamp_outline(blocks: list, outline: str,
+                   offset: str = "") -> None:
+    """Stamp a container's (or the element's own)
+    outline on each text block it holds that states
+    none of its own, its offset riding with it —
+    the reader has no container box, so the ring
+    rides the blocks inside it, as a container's
+    border does, and the nearest stated visible
+    outline wins whole where boxes nest. Scene
+    breaks and table rows carry none, and a
+    section's or figure's inner blocks are stamped
+    through the group, whose own element the reader
+    rebuilds bare."""
+    if not outline:
+        return
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            if block.kind in ("hr", "tr"):
+                continue
+            if not block.outline:
+                block.outline = outline
+                block.outline_offset = offset
+        elif isinstance(block, EpubDetails):
+            _stamp_outline(
+                [*block.summary_blocks, *block.blocks],
+                outline, offset)
+        elif isinstance(block, EpubFigure):
+            _stamp_outline(
+                block.ordered_blocks, outline, offset)
+
+
 # The only block shading a block may carry: a stated
 # ``background-color`` (or a color stated in the ``background``
 # shorthand) that would actually show against the page — a
@@ -14940,6 +15316,12 @@ class _CssAlignRule:
     corners it resets together, the logical names
     kept as stated until an element's writing mode
     and direction resolve them), ``box-shadow``,
+    the ``outline-width``/
+    ``outline-style``/``outline-color``/
+    ``outline-offset`` longhands (the ``outline``
+    shorthand expanded to the width, style, and
+    colour longhands it resets together; it names
+    no offset),
     ``float``,
     ``clear``, ``break-before``, ``break-after``,
     ``break-inside`` (the legacy ``page-break-*`` aliases
@@ -15375,6 +15757,12 @@ def _parse_css_rules(text: str, order: int) -> list:
             declarations, "box-shadow", _box_shadow_value)
         if value:
             stated.append(("box-shadow", value, important))
+        # Outline likewise: the rule keeps only each
+        # component's bounded canonical value or reset
+        # marker, the shorthand already expanded to
+        # the width, style, and colour longhands, all
+        # in declaration order.
+        stated.extend(_outline_declarations(declarations))
         position = closing + 1
         if not stated:
             continue
@@ -19106,6 +19494,8 @@ class EpubParagraph(str):
     padding_bottom: str
     border_radius: str
     box_shadow: str
+    outline: str
+    outline_offset: str
     list_kind: str
     list_value: int | None
     list_new: bool
@@ -19139,7 +19529,9 @@ class EpubParagraph(str):
                 padding_top: str = "",
                 padding_bottom: str = "",
                 border_radius: str = "",
-                box_shadow: str = ""):
+                box_shadow: str = "",
+                outline: str = "",
+                outline_offset: str = ""):
         paragraph = super().__new__(cls, text)
         paragraph.segments = segments if segments is not None else [text]
         paragraph.kind = kind if kind in _PARAGRAPH_KINDS else "p"
@@ -19362,6 +19754,18 @@ class EpubParagraph(str):
         # the text cap never see it.
         paragraph.box_shadow = normalize_box_shadow(
             box_shadow)
+        # Likewise the outline the book states for
+        # this block (``outline`` and its longhands,
+        # its own or the nearest container's stamped
+        # on it) and the offset it is set off the box
+        # by, bounded canonical only, so a boxed
+        # aside keeps the ring it was drawn with
+        # instead of flattening to the reader's
+        # ringless panel; neither carries words, so
+        # search and the text cap never see them.
+        paragraph.outline = normalize_outline(outline)
+        paragraph.outline_offset = (
+            normalize_outline_offset(outline_offset))
         # A list item also carries which list it sits in and, for
         # an ordered list, the marker number the book counts it
         # as — steps and references lose their meaning flattened
@@ -22457,6 +22861,17 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"),
                 element.get("id")))
+        # A stated outline applies the same way
+        # (see _OUTLINE_TAGS), stamped with its offset
+        # on each text block the element produced that
+        # states none of its own, as its border is
+        # shown around each.
+        if tag in _OUTLINE_TAGS \
+                and not _element_hidden(element, rules):
+            _stamp_outline(blocks, *_outline(
+                element.get("style"), rules, tag,
+                element.get("class"),
+                element.get("id")))
         if after:
             page_break_holder[0] = True
         return blocks
@@ -23965,7 +24380,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -23982,7 +24397,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -24008,7 +24423,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -24211,7 +24626,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -24241,7 +24656,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -24268,7 +24683,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -24683,6 +25098,49 @@ class _TextHTMLParser(HTMLParser):
                 best_depth = depth + 1
                 shadow = entry[22]
         return shadow
+
+    def _stated_outline(self, tag: str,
+                        values: dict) -> tuple:
+        # One element's own stated outline and offset,
+        # or ("", "") for an element whose stated
+        # value is not read (inline, a table part, a
+        # scene break, the html/body page frame).
+        if tag not in _OUTLINE_TAGS:
+            return ("", "")
+        return _outline(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _effective_outline(self) -> tuple:
+        # An outline does not inherit, but every open
+        # container's ring encloses the block inside
+        # it, so the block carries the nearest stated
+        # visible outline among the open lists' and
+        # open blocks', its offset riding with it, as
+        # in the XML path — the block's own entry
+        # stands deepest, so it wins where it states
+        # one. A list's depth is the block-stack
+        # length where it opened, so an item's own
+        # entry ties its list and wins, and a
+        # container opened inside the list stands
+        # deeper than it. The aside/nav/header/
+        # footer/main containers this fallback reads
+        # as inline lend no outline here, as they lend
+        # no border. The html/body page frame is not
+        # read.
+        best_depth = -1
+        outline = ("", "")
+        for ctx in self._list_stack:
+            if len(ctx) > 24 and ctx[24][0] \
+                    and ctx[15] + 1 >= best_depth:
+                best_depth = ctx[15] + 1
+                outline = ctx[24]
+        for depth, entry in enumerate(self._block_stack):
+            if len(entry) > 23 and entry[23][0] \
+                    and depth + 1 >= best_depth:
+                best_depth = depth + 1
+                outline = entry[23]
+        return outline
 
     def _close_vertical_frames(self,
                                force: bool = False) -> None:
@@ -26050,7 +26508,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_height(tag, values),
             self._stated_vertical(tag, values),
             self._stated_border_radius(tag, values),
-            self._stated_box_shadow(tag, values)))
+            self._stated_box_shadow(tag, values),
+            self._stated_outline(tag, values)))
 
     def _flush(self, kind: str | None = None,
                direction: str | None = None,
@@ -26067,7 +26526,7 @@ class _TextHTMLParser(HTMLParser):
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -26147,6 +26606,9 @@ class _TextHTMLParser(HTMLParser):
             _stamp_box_shadow(
                 [paragraph],
                 self._effective_box_shadow())
+            _stamp_outline(
+                [paragraph],
+                *self._effective_outline())
         if paragraph is not None and pending is not None:
             pending[2] = True
         self._buffer = []
@@ -27379,7 +27841,8 @@ class _TextHTMLParser(HTMLParser):
                 self._stated_height(tag, values),
                 self._stated_vertical(tag, values),
                 self._stated_border_radius(tag, values),
-            self._stated_box_shadow(tag, values)))
+            self._stated_box_shadow(tag, values),
+            self._stated_outline(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
                 and not self._tables:
@@ -27461,6 +27924,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_border_radius(
                                              tag, values),
                                          self._stated_box_shadow(
+                                             tag, values),
+                                         self._stated_outline(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -27526,6 +27991,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_border_radius(
                                              tag, values),
                                          self._stated_box_shadow(
+                                             tag, values),
+                                         self._stated_outline(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -27569,7 +28036,8 @@ class _TextHTMLParser(HTMLParser):
                 self._stated_height(tag, values),
                 self._stated_vertical(tag, values),
                 self._stated_border_radius(tag, values),
-            self._stated_box_shadow(tag, values)))
+            self._stated_box_shadow(tag, values),
+            self._stated_outline(tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
                      "dl"):

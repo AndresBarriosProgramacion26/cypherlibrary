@@ -2422,6 +2422,21 @@ says plainly which is which.
   negative blur, unitless, percentage, functional,
   and viewport-unit values state nothing and fetch
   nothing), and
+  ``outline`` declarations reduced to one bounded
+  canonical ring (the width a keyword or a length
+  clamped to 0–0.5em, the style allowlisted, the
+  colour in the bounded named/``currentcolor``/
+  ``transparent``/``#rrggbb`` forms, the offset
+  clamped to ±1em; the reader re-validates both
+  values with the shared normalizers before emitting
+  them, so a book cannot ring a block across the
+  reader's column or smuggle a declaration through
+  an outline token; a container's outline stamps
+  each block inside it with the nearest stated
+  visible outline winning whole, and negative,
+  unitless, percentage, functional, ``auto``/
+  ``invert``, and viewport-unit values state nothing
+  and fetch nothing), and
   ``display`` declarations reduced to hidden or shown (only
   ``none`` and the common one-word values are read, so a
   book cannot smuggle layout through it; hidden subtrees are

@@ -97,6 +97,8 @@ from .epub_text import (
     normalize_border_spacing,
     normalize_border_radius,
     normalize_box_shadow,
+    normalize_outline,
+    normalize_outline_offset,
     normalize_list_style_position,
     normalize_table_layout,
     normalize_text_overflow,
@@ -3285,6 +3287,40 @@ def _box_shadow_declarations(block: object) -> list:
     return []
 
 
+def _outline_declarations(block: object) -> list:
+    """The block's stated outline as fixed style
+    declarations: a boxed aside's ring shows around
+    the panel its border or shading already shows,
+    set off the box by its stated offset where one
+    rides with it, instead of flattening to the
+    reader's ringless one. Extraction already
+    reduces the outline to one bounded canonical
+    value (a width clamped to 0–0.5em or a width
+    keyword, an allowlisted style, a bounded
+    colour, an offset clamped to ±1em, the nearest
+    container's outline already stamped on the
+    blocks inside it); this re-checks both with the
+    shared normalizers so the declarations are
+    uninjectable by construction, whatever a
+    hand-built block carries, and a stated
+    none/reset rides as nothing, leaving no ring.
+    An offset stated without a visible outline
+    shows nothing and rides as nothing too. On a
+    block with no border or shading the ring stands
+    around the block's own box, as in a browser."""
+    outline = normalize_outline(
+        getattr(block, "outline", ""))
+    if not outline:
+        return []
+    declarations = [f"outline:{outline}"]
+    offset = normalize_outline_offset(
+        getattr(block, "outline_offset", ""))
+    if offset:
+        declarations.append(
+            f"outline-offset:{offset}")
+    return declarations
+
+
 def _clear_declarations(block: object) -> list:
     """The block's stated clear as one fixed style
     declaration: the heading after a pull quote starts below
@@ -3685,6 +3721,7 @@ def _align_attr(block: object) -> str:
     declarations.extend(
         _border_radius_declarations(block))
     declarations.extend(_box_shadow_declarations(block))
+    declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
     declarations.extend(_height_declarations(block))
@@ -5139,6 +5176,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _box_shadow_declarations(
+                                block))
+                        declarations.extend(
+                            _outline_declarations(
                                 block))
                         declarations.extend(
                             _clear_declarations(block))

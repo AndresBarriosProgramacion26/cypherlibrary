@@ -52,6 +52,7 @@ block-size/max-block-size/min-block-size/
 margin-top/margin-bottom/padding-top/padding-bottom/
 border-radius and its physical/logical corner longhands/
 box-shadow/
+outline and its width/style/color/offset longhands/
 columns/font-stretch/hyphens/
 overflow-wrap/word-break/
 text-decoration-style/text-decoration-thickness/
@@ -2435,7 +2436,29 @@ that a work they care about has enough copies. Those are the product.
   blur, a unitless nonzero length, a percentage, a
   functional or viewport-unit value, a fourth
   shadow, and a shadow on the page frame, an inline
-  element, a table, or a cell state nothing.
+  element, a table, or a cell state nothing. A stated
+  ``outline`` rides beside them: the shorthand and its
+  ``outline-width``/``outline-style``/
+  ``outline-color`` longhands, with
+  ``outline-offset`` beside them, read inline and from
+  stylesheets under the same cascade, each component
+  cascading on its own in declaration order — the
+  shorthand resetting the components it omits and
+  naming no offset — and reduced to a bounded
+  canonical form (a ``thin``/``medium``/``thick``
+  width or a length clamped to 0–0.5em, an
+  allowlisted style, a bounded colour, an offset
+  clamped to ±1em), a container's outline stamped on
+  each block inside it with the nearest stated
+  visible outline winning whole with its offset, a
+  ``none`` style, a zero width, or a stated
+  ``initial``/``unset`` resetting it away while
+  winning its cascade and ``inherit`` taking the
+  container's; a negative or unitless nonzero width,
+  a percentage, a functional or viewport-unit value,
+  an ``auto``/``invert`` style or colour, one invalid
+  component, and an outline on the page frame, an
+  inline element, a table, or a cell state nothing.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute
