@@ -3658,7 +3658,8 @@ def _scroll_margin_declarations(
     is scrolled or snapped into view, so it does
     not land flush against the edge of its scroll
     container or under a fixed header.
-    Extraction already reduces the margin to the
+    Extraction already reduces the margin — the
+    shorthand and its longhands alike — to the
     bounded canonical shorthand (the nearest
     container's margin already stamped on the
     blocks inside it); this re-checks it with the

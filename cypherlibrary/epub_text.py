@@ -6617,11 +6617,13 @@ _SCROLL_SNAP_STOP_TAGS = _BOX_SHADOW_TAGS
 
 # The scroll margin a block may carry, beside its
 # scroll snap stop: a stated CSS ``scroll-margin``
-# shorthand (the clear space a panel, page, or
-# anchored heading asks to keep around itself when
-# it is scrolled or snapped into view, so it does
-# not land flush against the edge of its scroll
-# container or under a fixed header), reduced by
+# shorthand and its ``scroll-margin-top``/
+# ``-right``/``-bottom``/``-left`` longhands (the
+# clear space a panel, page, or anchored heading
+# asks to keep around itself when it is scrolled
+# or snapped into view, so it does not land flush
+# against the edge of its scroll container or
+# under a fixed header), reduced by
 # ``normalize_scroll_margin`` to one to four
 # canonical lengths in em, each clamped to 0-6em,
 # in the shorthand's own order (top, right,
@@ -6632,34 +6634,44 @@ _SCROLL_SNAP_STOP_TAGS = _BOX_SHADOW_TAGS
 # percentage component is not a scroll margin
 # value in CSS, and neither are a negative or
 # unitless nonzero length, more than four
-# components, a keyword component, ``auto``,
+# components, more than one component in a
+# longhand, a keyword component, ``auto``,
 # ``none``, ``revert``, ``url()``, ``var()``,
 # ``calc()``, or any other value: one invalid
 # component invalidates the whole declaration,
 # which takes no part in the cascade. The
-# ``scroll-margin-top`` and kin longhands are
-# not read; the ``scroll-padding`` shorthand
-# and its longhands are read beside this
-# below. In a
-# browser ``scroll-margin`` does not inherit and
-# applies to inline elements and images too; this
-# reader carries it at block level all the same,
-# as it carries the scroll snap stop — a
-# container's scroll margin is stamped on each
-# text block inside it, the nearest stated margin
-# winning whole, a block's own over its
-# container's, and a margin stated on an inline
-# element or an image alone is not read. That
-# keeps one margin per block instead of splitting
-# every run, at the honest cost that a margin
-# stated for one highlighted phrase inside a
-# paragraph, or a reset meant to free one block
-# inside a margined container, does not ride. A
-# stated all-zero margin, ``initial``, or
-# ``unset`` resets the margin away, winning its
-# cascade but stating no margin of its own, and
-# ``inherit`` takes the enclosing container's
-# margin where that is stamped the same way;
+# shorthand states all four sides together and a
+# longhand its one side, the other sides keeping
+# their initial ``0em`` where nothing states
+# them, each side cascading on its own in
+# declaration order, so a later longhand
+# overrides the shorthand's side beside it and a
+# later shorthand overrides every side; the
+# ``scroll-padding`` shorthand and its longhands
+# are read beside this below. In a browser
+# ``scroll-margin`` does not inherit and applies
+# to inline elements and images too; this reader
+# carries it at block level all the same, as it
+# carries the scroll snap stop — a container's
+# scroll margin is stamped on each text block
+# inside it, the nearest stated margin winning
+# whole, a block's own over its container's, and
+# a margin stated on an inline element or an
+# image alone is not read. That keeps one margin
+# per block instead of splitting every run, at
+# the honest cost that a margin stated for one
+# highlighted phrase inside a paragraph, or a
+# reset meant to free one block inside a margined
+# container, does not ride. A stated all-zero
+# margin, ``initial``, or ``unset`` resets the
+# margin away, winning its cascade but stating
+# no margin of its own, a longhand reset (a
+# stated zero, ``initial``, or ``unset``)
+# winning its side the same way beside the other
+# sides' stated lengths, and ``inherit`` — the
+# shorthand's or one longhand's — takes the
+# enclosing container's margin, or that side of
+# it, where that is stamped the same way;
 # neither undoes a margined container around the
 # block, as with the scroll snap stop. The margin
 # only shows where the block is scrolled or
@@ -12916,9 +12928,11 @@ def _scroll_margin_sides(value: object) -> list:
 
 
 def normalize_scroll_margin(value: object) -> str:
-    """One stated ``scroll-margin`` value reduced
-    to its canonical form — one to four bounded
-    lengths in em, each clamped to 0-6em, the
+    """One stated ``scroll-margin`` value (the
+    shorthand's, or the four sides its longhands
+    resolve to) reduced to its canonical form —
+    one to four bounded lengths in em, each
+    clamped to 0-6em, the
     four sides collapsed as CSS collapses the
     shorthand (the left dropped where it equals
     the right, then the bottom where it equals
@@ -12952,30 +12966,126 @@ def normalize_scroll_margin(value: object) -> str:
     return " ".join(collapsed)
 
 
-def _scroll_margin_value(value: str) -> str:
-    """One ``scroll-margin`` declaration's value
-    reduced for the cascade: the canonical
-    shorthand, or the reset marker ``0em`` for a
-    stated all-zero margin, ``initial``, or
-    ``unset`` (each winning its cascade while
-    stating no margin), or the marker
-    ``inherit``, or "" when the value states
-    nothing this reader honours — ``auto``,
-    ``none``, a percentage component, ``revert``,
-    and functional values included — and so takes
-    no part in the cascade at all."""
-    word = value.strip().lower()
-    if word in ("initial", "unset"):
-        return "0em"
-    if word == "inherit":
+# The scroll margin longhands in shorthand
+# order: top, right, bottom, left.
+_SCROLL_MARGIN_SIDES = (
+    "scroll-margin-top", "scroll-margin-right",
+    "scroll-margin-bottom", "scroll-margin-left")
+
+
+def _scroll_margin_side_value(value: str):
+    """One ``scroll-margin-top`` and kin
+    longhand's value reduced to its bounded
+    canonical length, the reset ``0em`` for a
+    stated zero, ``initial``, or ``unset`` (the
+    scroll margin properties do not inherit, so
+    ``unset`` states the same, each winning its
+    side's cascade while stating no clear space
+    on it), or the marker ``inherit``, or None
+    when it states nothing this reader honours —
+    a percentage component (not a scroll margin
+    value in CSS), a negative or unitless
+    nonzero length, ``auto``, ``none``, more
+    than one component, a global keyword beside
+    another, and a functional value included —
+    and so takes no part in the cascade at
+    all."""
+    if value == "inherit":
         return "inherit"
-    reduced = normalize_scroll_margin(value)
-    if reduced:
-        return reduced
-    sides = _scroll_margin_sides(value)
-    if sides and all(side == "0em" for side in sides):
+    if value in ("initial", "unset"):
         return "0em"
-    return ""
+    sides = _scroll_margin_sides(value)
+    if len(sides) != 4 or len(value.split()) != 1:
+        return None
+    return sides[0]
+
+
+def _scroll_margin_shorthand_sides(value: str):
+    """One ``scroll-margin`` shorthand value
+    reduced to its four sides (top, right,
+    bottom, left), or None when it states
+    nothing this reader honours: one to four
+    lengths naming the sides in the shorthand's
+    own order, a stated ``initial``/``unset``
+    resetting every side to ``0em`` and a stated
+    ``inherit`` taking every side from the
+    container, each winning its cascade.
+    ``auto``, ``none``, more than four
+    components, a percentage component, a
+    negative or unitless nonzero length, and a
+    global keyword beside another state nothing,
+    as one invalid component invalidates the
+    whole declaration in CSS."""
+    if value == "inherit":
+        return ("inherit",) * 4
+    if value in ("initial", "unset"):
+        return ("0em",) * 4
+    sides = _scroll_margin_sides(value)
+    if not sides:
+        return None
+    return tuple(sides)
+
+
+def _scroll_margin_declarations(
+        declarations: str) -> list:
+    """The scroll margin declarations one
+    declaration block states, as [(longhand,
+    value, important)] with at most one entry
+    per side, in the order their winning
+    declarations were stated — the
+    ``scroll-margin`` shorthand expanded to the
+    ``scroll-margin-top`` and kin longhands it
+    states together, read in declaration order
+    beside the longhands, so a later shorthand
+    overrides an earlier longhand on every side
+    and a later longhand overrides the
+    shorthand's side beside it, an
+    ``!important`` declaration winning its side
+    wherever it sits and an unread value stating
+    nothing. Each side's value is its bounded
+    canonical length, the reset ``0em``, or the
+    marker ``inherit``. The same reading serves
+    an inline style and a stylesheet rule's
+    block, so the cascade between shorthand and
+    longhands is the browser's in both."""
+    winners: dict = {}
+
+    def state(prop: str, value: str, important: bool,
+              position: int) -> None:
+        held = winners.get(prop)
+        if held is None or important or not held[1]:
+            winners[prop] = (value, important, position)
+
+    for position, declaration in enumerate(
+            declarations[:8192].split(";")):
+        name, sep, value = declaration.partition(":")
+        if not sep:
+            continue
+        name = name.strip().lower()
+        if name != "scroll-margin" \
+                and name not in _SCROLL_MARGIN_SIDES:
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        if name == "scroll-margin":
+            sides = _scroll_margin_shorthand_sides(
+                value)
+            if sides is None:
+                continue
+            for prop, reduced in zip(
+                    _SCROLL_MARGIN_SIDES, sides):
+                state(prop, reduced, important, position)
+        else:
+            reduced = _scroll_margin_side_value(value)
+            if reduced is None:
+                continue
+            state(name, reduced, important, position)
+    return [(prop, value, important)
+            for prop, (value, important, _position) in
+            sorted(winners.items(),
+                   key=lambda item: item[1][2])]
 
 
 # The bounds a stated scroll padding is
@@ -18227,6 +18337,52 @@ def _stamp_scroll_snap_stop(blocks: list,
                 block.ordered_blocks, stated)
 
 
+def _scroll_margin_carried_sides(stated: str):
+    """One carried scroll margin — the canonical
+    shorthand, or an internal form still naming
+    an ``inherit`` side among its four
+    components — as its four sides (top, right,
+    bottom, left), or None when it states none
+    this reader honours."""
+    if not isinstance(stated, str):
+        return None
+    tokens = stated.strip().lower().split()
+    if "inherit" in tokens:
+        if len(tokens) == 1:
+            return ("inherit",) * 4
+        if len(tokens) != 4:
+            return None
+        sides = []
+        for token in tokens:
+            if token == "inherit":
+                sides.append(token)
+                continue
+            reduced = _scroll_margin_side_value(token)
+            if reduced is None or reduced == "inherit":
+                return None
+            sides.append(reduced)
+        return tuple(sides)
+    sides = _scroll_margin_sides(stated)
+    if not sides:
+        return None
+    return tuple(sides)
+
+
+def _assemble_scroll_margin(sides) -> str:
+    """Four sides (top, right, bottom, left)
+    rebuilt as one carried scroll margin: the
+    canonical shorthand where every side is a
+    stated length (an all-zero margin riding as
+    none, as the reset it is), or the internal
+    form naming an ``inherit`` side still to
+    take from the enclosing container's stamp."""
+    if "inherit" in sides:
+        if sides == ("inherit",) * 4:
+            return "inherit"
+        return " ".join(sides)
+    return normalize_scroll_margin(" ".join(sides))
+
+
 def _scroll_margin(style: str | None,
                    rules: list | None = None,
                    tag: str = "",
@@ -18235,35 +18391,47 @@ def _scroll_margin(style: str | None,
     """An element's own stated scroll margin as
     the canonical shorthand or "" when it states
     none this reader honours, under the same
-    cascade as the scroll snap stop: a normal
-    inline style beats normal rules, a stylesheet
-    ``!important`` beats a normal inline style,
-    an inline ``!important`` beats everything,
-    and within one declaration block the last
-    valid statement wins unless an ``!important``
-    one stands. A stated all-zero margin,
+    cascade as the scroll snap stop, each side
+    on its own: the shorthand already expanded
+    to its longhands in declaration order, inline
+    and stylesheet alike, a normal inline style
+    beating normal rules, a stylesheet
+    ``!important`` beating a normal inline style,
+    and an inline ``!important`` beating
+    everything. A side nothing states keeps its
+    initial ``0em`` beside the other sides'
+    stated lengths. A stated all-zero margin,
     ``initial``, or ``unset`` is no margin here —
     it has already won its cascade over a
-    competing declaration — and a stated
-    ``inherit`` is no margin the same way: the
-    enclosing container's margin reaches the
-    block by stamping, where the block states
-    none of its own."""
-    inline, inline_important = _decoration_declaration(
-        style or "", "scroll-margin",
-        _scroll_margin_value)
-    sheet, sheet_important = _sheet_value(
-        rules or [], "scroll-margin", tag,
-        class_attr, element_id)
-    if inline and inline_important:
-        value = inline
-    elif sheet and sheet_important:
-        value = sheet
-    else:
-        value = inline or sheet
-    if value in ("", "0em", "inherit"):
+    competing declaration, a longhand reset
+    winning its side the same way beside the
+    other sides' lengths — and a stated
+    ``inherit`` side rides in the internal form
+    naming it, to take that side of the
+    enclosing container's margin by stamping,
+    where the block states none of its own."""
+    inline = {prop: (value, important)
+              for prop, value, important
+              in _scroll_margin_declarations(
+                  style or "")}
+    sides = []
+    for prop in _SCROLL_MARGIN_SIDES:
+        inline_value, inline_important = inline.get(
+            prop, ("", False))
+        sheet, sheet_important = _sheet_value(
+            rules or [], prop, tag, class_attr,
+            element_id)
+        if inline_value and inline_important:
+            value = inline_value
+        elif sheet and sheet_important:
+            value = sheet
+        else:
+            value = inline_value or sheet
+        sides.append(value)
+    if not any(sides):
         return ""
-    return normalize_scroll_margin(value)
+    return _assemble_scroll_margin(
+        tuple(side or "0em" for side in sides))
 
 
 def _stamp_scroll_margin(blocks: list,
@@ -18275,11 +18443,22 @@ def _stamp_scroll_margin(blocks: list,
     container's margin rides the blocks inside
     it, as its scroll snap stop does, and the
     nearest stated margin wins whole where
-    containers nest. Scene breaks and table rows
-    carry none, and a section's or figure's inner
+    containers nest. A block still naming an
+    ``inherit`` side takes that side of the
+    stamp, the other sides keeping their own
+    stated lengths, and a stamp still naming
+    ``inherit`` leaves that side to the next
+    container out; a resolution landing all-zero
+    rides as the internal ``0em 0em 0em 0em``
+    until the chapter settles it, so no outer
+    container stamps over the nearest one's
+    answer. Scene breaks and table rows carry
+    none, and a section's or figure's inner
     blocks are stamped through the group, whose
     own element the reader rebuilds bare."""
-    if not stated:
+    stated_sides = _scroll_margin_carried_sides(
+        stated)
+    if stated_sides is None:
         return
     for block in blocks:
         if isinstance(block, EpubParagraph):
@@ -18287,6 +18466,19 @@ def _stamp_scroll_margin(blocks: list,
                 continue
             if not block.scroll_margin:
                 block.scroll_margin = stated
+            elif "inherit" in \
+                    block.scroll_margin.split():
+                sides = _scroll_margin_carried_sides(
+                    block.scroll_margin)
+                if sides is None:
+                    continue
+                resolved = tuple(
+                    stated_sides[index]
+                    if side == "inherit" else side
+                    for index, side in enumerate(sides))
+                block.scroll_margin = (
+                    _assemble_scroll_margin(resolved)
+                    or "0em 0em 0em 0em")
         elif isinstance(block, EpubDetails):
             _stamp_scroll_margin(
                 [*block.summary_blocks, *block.blocks],
@@ -18294,6 +18486,36 @@ def _stamp_scroll_margin(blocks: list,
         elif isinstance(block, EpubFigure):
             _stamp_scroll_margin(
                 block.ordered_blocks, stated)
+
+
+def _settle_scroll_margin(blocks: list) -> None:
+    """Settle each block's carried scroll margin
+    once the chapter is whole: an ``inherit``
+    side no container's stamp answered takes the
+    initial ``0em`` (there is no enclosing
+    margin to take), and the internal all-zero
+    form rides as none, so only the canonical
+    shorthand — or nothing — ever leaves
+    extraction."""
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            sides = _scroll_margin_carried_sides(
+                block.scroll_margin)
+            if sides is None:
+                block.scroll_margin = ""
+            else:
+                block.scroll_margin = (
+                    normalize_scroll_margin(
+                        " ".join(
+                            "0em" if side == "inherit"
+                            else side
+                            for side in sides)))
+        elif isinstance(block, EpubDetails):
+            _settle_scroll_margin(
+                [*block.summary_blocks, *block.blocks])
+        elif isinstance(block, EpubFigure):
+            _settle_scroll_margin(
+                block.ordered_blocks)
 
 
 def _scroll_padding_carried_sides(stated: str):
@@ -19415,14 +19637,12 @@ def _parse_css_rules(text: str, order: int) -> list:
             stated.append(
                 ("scroll-snap-stop", value, important))
         # Scroll margin likewise: the rule keeps
-        # only the canonical shorthand or reset
-        # marker.
-        value, important = _decoration_declaration(
-            declarations, "scroll-margin",
-            _scroll_margin_value)
-        if value:
-            stated.append(
-                ("scroll-margin", value, important))
+        # only each side's bounded canonical
+        # length or reset marker, the shorthand
+        # already expanded to its longhands, all
+        # in declaration order.
+        stated.extend(
+            _scroll_margin_declarations(declarations))
         # Scroll padding likewise: the rule keeps
         # only each side's bounded canonical
         # component or reset marker, the shorthand
@@ -29677,20 +29897,41 @@ class _TextHTMLParser(HTMLParser):
         # containers this fallback reads as inline
         # lend no margin here, as they lend no
         # scroll snap stop. The html/body page
-        # frame is not read.
-        best_depth = -1
-        stated = ""
+        # frame is not read. A stated ``inherit``
+        # side takes that side of the next stated
+        # margin out, as the XML path's stamping
+        # resolves it container by container.
+        candidates = []
         for ctx in self._list_stack:
-            if len(ctx) > 37 and ctx[37] \
-                    and ctx[15] + 1 >= best_depth:
-                best_depth = ctx[15] + 1
-                stated = ctx[37]
-        for depth, entry in enumerate(self._block_stack):
-            if len(entry) > 36 and entry[36] \
-                    and depth + 1 >= best_depth:
-                best_depth = depth + 1
-                stated = entry[36]
-        return stated
+            if len(ctx) > 37 and ctx[37]:
+                candidates.append(
+                    (ctx[15] + 1, len(candidates),
+                     ctx[37]))
+        for depth, entry in enumerate(
+                self._block_stack):
+            if len(entry) > 36 and entry[36]:
+                candidates.append(
+                    (depth + 1, len(candidates),
+                     entry[36]))
+        if not candidates:
+            return ""
+        candidates.sort(reverse=True)
+        sides = _scroll_margin_carried_sides(
+            candidates[0][2])
+        if sides is None:
+            return ""
+        for _depth, _order, stated in candidates[1:]:
+            if "inherit" not in sides:
+                break
+            outer = _scroll_margin_carried_sides(
+                stated)
+            if outer is None:
+                continue
+            sides = tuple(
+                outer[index] if side == "inherit"
+                else side
+                for index, side in enumerate(sides))
+        return _assemble_scroll_margin(sides)
 
     def _stated_scroll_padding(self, tag: str,
                                values: dict) -> str:
@@ -33270,6 +33511,7 @@ def _chapter_from_bytes(data: bytes, fallback_title: str,
             chapter_edge=True)
         _settle_overflow(blocks)
         _settle_overscroll_behavior(blocks)
+        _settle_scroll_margin(blocks)
         _settle_scroll_padding(blocks)
         return EpubChapter(
             title=title or fallback_title,
@@ -33301,6 +33543,7 @@ def _chapter_from_bytes(data: bytes, fallback_title: str,
         _blocks_from_xml(root, rules)), chapter_edge=True)
     _settle_overflow(blocks)
     _settle_overscroll_behavior(blocks)
+    _settle_scroll_margin(blocks)
     _settle_scroll_padding(blocks)
     return EpubChapter(
         title=title or fallback_title,

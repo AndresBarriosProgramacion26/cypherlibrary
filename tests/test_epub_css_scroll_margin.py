@@ -25,9 +25,10 @@ component, ``auto``, ``none``, ``revert``,
 value: one invalid component invalidates the
 whole declaration, which takes no part in the
 cascade. The ``scroll-margin-top`` and kin
-longhands are not read; the ``scroll-padding``
-shorthand and its longhands are read beside
-it. In a browser
+longhands are read as one family with the
+shorthand, each side cascading on its own; the
+``scroll-padding`` shorthand and its longhands
+are read beside it. In a browser
 the property does not inherit and applies to inline elements and
 images too; this reader carries it at block
 level all the same, as it carries the scroll
@@ -403,10 +404,10 @@ def test_hostile_and_unread_values_state_nothing():
         ("variável", ""),
         ("calculado", ""),
         ("prefixo", ""),
-        # The longhands are not read, and the
-        # scroll padding states no margin; only
-        # the shorthand is.
-        ("lado longo", ""),
+        # A longhand states its one side, the
+        # other sides keeping their initial zero;
+        # the scroll padding states no margin.
+        ("lado longo", "1em 0em 0em"),
         ("preenchimento", ""),
         ("vazio", ""),
         ("desconhecido", ""),

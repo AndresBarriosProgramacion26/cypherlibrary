@@ -2618,8 +2618,10 @@ says plainly which is which.
   states a scroll snap alignment, and printing
   resets it; the clear space its contents ask
   to keep when scrolled or snapped into view is
-  read beside it as ``scroll-margin``
-  declarations reduced to one to four bounded
+  read beside it as ``scroll-margin`` and
+  ``scroll-margin-top`` and kin longhand
+  declarations, each side cascading on its
+  own, reduced to one to four bounded
   canonical lengths in em, each clamped to
   0–6em (no percentage component, ``url()``,
   ``var()``, or ``calc()``; the reader
@@ -2630,9 +2632,10 @@ says plainly which is which.
   scroll-margin token; a container's margin
   stamps each block inside it with the nearest
   stated margin winning whole, and ``auto``,
-  ``none``, more than four components, and any
-  other value state nothing and fetch nothing,
-  and the longhands are not read; the margin
+  ``none``, more than four components, more
+  than one component in a longhand, and any
+  other value state nothing and fetch nothing;
+  the margin
   only shows where the block is scrolled or
   snapped into view, and printing
   resets it; the clear space a scroll

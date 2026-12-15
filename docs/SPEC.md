@@ -3543,9 +3543,16 @@ block changes nothing visible; the reader
 re-validates the canonical keyword before
 emitting it, and the print stylesheet's reset
 still wins over the emitted declaration), a
-stated scroll margin (``scroll-margin``, read
-inline and from stylesheets under the same
-cascade as the scroll snap stop, reduced to
+stated scroll margin (``scroll-margin`` and
+its ``scroll-margin-top``/``-right``/
+``-bottom``/``-left`` longhands, read inline
+and from stylesheets under the same cascade
+as the scroll snap stop, each side cascading
+on its own — the shorthand stating all four
+sides, a longhand its one side, the other
+sides keeping their initial zero where
+nothing states them, declaration order and
+``!important`` deciding per side — reduced to
 one to four canonical lengths in em, each
 clamped to 0–6em and collapsed as CSS
 collapses the shorthand, a stated all-zero
@@ -3558,21 +3565,24 @@ margin is stamped on each text block inside
 it, the nearest stated margin winning whole
 over a container's, a stated all-zero margin,
 ``initial``, or ``unset`` resetting it away
-while winning its cascade, and ``inherit``
-taking the enclosing container's stamped
-margin, neither undoing a margined container,
-and a margin stated on an inline element or an
-image alone not read; a percentage component
-(not a scroll margin value in CSS), a negative
-or unitless nonzero length, more than four
+while winning its cascade, a longhand reset
+winning its side beside the other sides'
+stated lengths, and ``inherit`` taking the
+enclosing container's stamped margin, a
+longhand's only its side of it, neither
+undoing a margined container, and a margin
+stated on an inline element or an image alone
+not read; a percentage component (not a
+scroll margin value in CSS), a negative or
+unitless nonzero length, more than four
 components, a keyword component, ``auto``,
 ``none``, ``revert``, ``url()``, ``var()``,
 ``calc()``, any other value, and a margin
 stated on the html/body page frame, an inline
 element, an image, a table, or a table cell
-state nothing either, and the
-``scroll-margin-top`` and kin longhands are
-not read;
+state nothing either, and more than one
+component in a longhand states nothing the
+same way;
 the margin only shows where the block is
 scrolled or snapped into view, so a margin on
 a plain block changes nothing visible at rest;

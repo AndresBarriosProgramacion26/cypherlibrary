@@ -2736,7 +2736,9 @@ that a work they care about has enough copies. Those are the product.
   a scroll snap alignment, so a stop on a plain
   block changes nothing visible, and printing
   resets it.
-  A stated ``scroll-margin`` rides beside it:
+  A stated ``scroll-margin`` and its
+  ``scroll-margin-top``/``-right``/``-bottom``/
+  ``-left`` longhands ride beside it:
   one to four canonical lengths in em, each
   clamped to 0–6em and collapsed as CSS
   collapses the shorthand, where a panel, page,
@@ -2745,24 +2747,32 @@ that a work they care about has enough copies. Those are the product.
   into view instead of landing flush against
   the edge of its scroll container or under a
   fixed header — read inline and from
-  stylesheets under the same cascade, a
+  stylesheets under the same cascade, each side
+  cascading on its own — the shorthand stating
+  all four sides, a longhand its one side, the
+  other sides keeping their initial zero where
+  nothing states them, declaration order and
+  ``!important`` deciding per side — a
   container's margin stamped on each block
   inside it with the nearest stated margin
   winning whole — the margin riding at block
   level as the scroll snap stop does — a stated
   all-zero margin (the initial value),
   ``initial``, or ``unset`` resetting it away,
-  and ``inherit`` taking the container's; a
-  percentage component (not a scroll margin
-  value in CSS), a negative or unitless nonzero
-  length, more than four components, a keyword
-  component, ``auto``, ``none``, ``revert``,
-  ``url()``, ``var()``, ``calc()``, any other
-  value, and a margin on the page frame, an
-  inline element, an image, a table, or a cell
-  state nothing either, and the
-  ``scroll-margin-top`` and kin longhands are
-  not read; the margin only shows where the
+  a longhand reset winning its side beside the
+  other sides' stated lengths, and ``inherit``
+  taking the container's, a longhand's only its
+  side of it; a percentage component (not a
+  scroll margin value in CSS), a negative or
+  unitless nonzero length, more than four
+  components, a keyword component, ``auto``,
+  ``none``, ``revert``, ``url()``, ``var()``,
+  ``calc()``, any other value, and a margin on
+  the page frame, an inline element, an image,
+  a table, or a cell state nothing either, and
+  more than one component in a longhand states
+  nothing the same way; the margin only shows
+  where the
   block is scrolled or snapped into view, so a margin
   on a plain block changes nothing visible at
   rest, and printing resets it.
