@@ -4542,12 +4542,21 @@ class Reader:
             f"{'<div>' + _esc(c.description) + '</div>' if c.description else ''}</div>"
             for cid, c in collections
         )
-        for leaders in self.node.collection_fork_items():
+        # Forked series are capped like every other listing: a
+        # hostile curator can fork thousands of series (and sign
+        # thousands of leaders at one version), and rendering
+        # them all made this page megabytes on every reload.
+        forks = self.node.collection_fork_items()
+        for leaders in forks[:MAX_RESULTS]:
             links = ", ".join(
                 f"<a href=\"/collection/{quote(cid)}\">"
                 f"v{c.version} ({len(c.work_ids)} work(s))</a>"
-                for cid, c in leaders
+                for cid, c in leaders[:MAX_RESULTS]
             )
+            if len(leaders) > MAX_RESULTS:
+                links += (
+                    f", and {len(leaders) - MAX_RESULTS} more "
+                    "signed at this version")
             items += (
                 "<div class=\"work\">"
                 f"{_esc(leaders[0][1].name)} "
@@ -4556,6 +4565,10 @@ class Reader:
                 "claim to be the newest; neither is shown as current. "
                 f"{links}</div></div>"
             )
+        if len(forks) > MAX_RESULTS:
+            items += (
+                f"<p class=\"meta\">Showing the first "
+                f"{MAX_RESULTS} of {len(forks)} forked series.</p>")
         return self._render("Collections",
                      "<h1>Collections</h1><p class=\"meta\">Signed reading lists. "
                      "Following one is your choice; none is canonical.</p>"
@@ -4598,13 +4611,21 @@ class Reader:
                     f"<a href=\"/collection/{quote(current[0])}\">"
                     f"Version {current[1].version}</a> is current.</p>")
             if len(history) > 1:
+                # Latest versions only past the cap: a series can
+                # accumulate unbounded signed versions, and linking
+                # every one made this page grow without bound.
+                shown = history[-MAX_RESULTS:]
                 links = ", ".join(
                     f"<a href=\"/collection/{quote(cid)}\">"
                     f"v{c.version}</a>"
-                    for cid, c in history
+                    for cid, c in shown
                 )
+                label = (
+                    f"History (latest {len(shown)} of "
+                    f"{len(history)} versions)"
+                    if len(history) > MAX_RESULTS else "History")
                 parts.append(
-                    f"<p class=\"meta\">History: {links}. "
+                    f"<p class=\"meta\">{label}: {links}. "
                     f"Series: <code>{_esc(collection.series)}</code></p>")
         for work_id in collection.work_ids[:MAX_RESULTS]:
             records = self.node.records_for(work_id)
@@ -4619,16 +4640,14 @@ class Reader:
 
     def curator_page(self, curator: str) -> bytes | None:
         records = self.node.records_for_curator(curator)
-        collections = [
-            item for item in self.node.current_collection_items()
-            if item[1].curator == curator
-        ]
+        # From the curator index, not a whole-shelf scan deriving
+        # every fork to find this curator's lists (see Node).
+        collections = self.node.current_collection_items_for_curator(
+            curator)
         if not collections:
             # A curator whose only list is forked still has a page.
-            collections = [
-                item for item in self.node.collections.items()
-                if item[1].curator == curator
-            ][:1]
+            collections = self.node.collection_items_for_curator(
+                curator)[:1]
         statement = self.node.key_statement_for(curator)
         if not records and not collections and statement is None:
             return None
@@ -4670,9 +4689,21 @@ class Reader:
                 banner += f" Reason given: {_esc(statement.reason)}"
             parts.append(f"<p class=\"meta\">{banner}</p>")
         if collections:
-            parts.append("<h2>Collections</h2>" + "".join(
+            # Capped like the works below: one curator can sign
+            # collections without bound across syncs, and listing
+            # them all made this page megabytes on every reload.
+            shown = sorted(
+                collections,
+                key=lambda item: item[1].name.lower(),
+            )[:MAX_RESULTS]
+            note = (
+                f"<p class=\"meta\">Showing the first "
+                f"{MAX_RESULTS} of {len(collections)} collections "
+                "by name.</p>"
+                if len(collections) > MAX_RESULTS else "")
+            parts.append("<h2>Collections</h2>" + note + "".join(
                 f"<div class=\"work\"><a href=\"/collection/{quote(cid)}\">"
-                f"{_esc(c.name)}</a></div>" for cid, c in collections
+                f"{_esc(c.name)}</a></div>" for cid, c in shown
             ))
         if records:
             parts.append("<h2>Catalogued works</h2>" + "".join(

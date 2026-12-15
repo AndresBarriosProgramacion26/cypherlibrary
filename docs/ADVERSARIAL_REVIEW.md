@@ -1248,3 +1248,35 @@ independent review itself; v1.0 is complete software).
   dominant cost of a load-and-save command; and the
   in-place-mutation and chunk-byte limits above are
   unchanged.
+
+- **Curator page scanned every collection; collection listings
+  rendered without bound (curator-collections hardening,
+  2026-12-15).** The curator *records* index closed the records
+  half of the curator page, but its collections half still
+  derived the current version and every fork of every collection
+  on the shelf to list one curator's, and a series history
+  scanned them all too. Reproduced: 50 curator pages over
+  50,000 collections with one match took ~22.3 s, paid again on
+  every reload. The same pages also rendered without the cap
+  every other listing has: 10,000 collections from one curator
+  made a 5.6 MB curator page, 5,000 forked series a 3.8 MB
+  collections page (one fork's leaders alone unbounded), and a
+  series history linked every version ever signed. Fix: the
+  collections dict's curator index now also keeps first-insertion
+  sequence (catalog order under every mutation route, as the
+  records index does), and `collection_items_for_curator` /
+  `current_collection_items_for_curator` / history answer from
+  it -- a series is scoped by its curator, so one curator's
+  items derive exactly that curator's slice of the whole-shelf
+  current/fork answer; a plain dict swapped in wholesale is
+  scanned, never trusted stale. Reader listings cap at the
+  usual 100 with an honest count: curator collections (first
+  100 by name), forked series and leaders per fork, and history
+  links (latest 100 versions). The same 50 pages now cost
+  ~0.001 s, and the two hostile pages ~61 KB and ~82 KB
+  (`tests/test_curator_collections_hardening.py`). Remaining:
+  whole-shelf listings (collections page, `collection list`)
+  remain linear in collections held by design, the work page
+  still lists every record and edition of one work, and
+  mutating a stored collection's `curator` in place is not
+  tracked, as with the other indexes.

@@ -2531,7 +2531,16 @@ that a work they care about has enough copies. Those are the product.
   went from ~1.1 s rewriting all eight state files to
   ~0.01 s rewriting none, while a section loading cleaned
   (dropped, pruned, or repaired entries) is still written by
-  that save, and only that section. Per-sync fetch-byte
+  that save, and only that section. Curator-collections
+  hardening done (2026-12-15,
+  `tests/test_curator_collections_hardening.py`): the reader
+  curator page and a series history answer from the collections
+  curator index instead of deriving every fork/current version
+  on the shelf (50 pages over 50,000 collections with one match
+  went from ~22.3 s to ~0.001 s), and the curator collections,
+  forked-series/leaders, and history-link listings cap at 100
+  with an honest shown-of-total count where they previously
+  rendered megabytes. Per-sync fetch-byte
   budget done (2026-12-14): item budgets bounded catalog growth
   but not download size, so newly fetched verified chunk bytes
   are capped per sync too (default 2 GiB, CLI

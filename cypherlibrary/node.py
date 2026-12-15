@@ -711,6 +711,11 @@ class _CollectionsByCurator(dict):
 
     def __init__(self, *args, **kwargs):
         self._by_curator: dict[str, dict[str, Collection]] = {}
+        # First-insertion sequence, as in _RecordsByWork, so a
+        # curator's collections list in catalog order even after a
+        # replacement moved one between curators and back.
+        self._sequence: dict[str, int] = {}
+        self._next_sequence = 0
         self.version = 0  # mutation counter, as in _RecordsByWork
         super().__init__()
         if args or kwargs:
@@ -727,6 +732,16 @@ class _CollectionsByCurator(dict):
         """Collection IDs signed by ``curator``, without scanning."""
         return list(self._by_curator.get(curator, ()))
 
+    def items_for_curator(self, curator):
+        """``(collection ID, collection)`` pairs signed by
+        ``curator``, in catalog order, without scanning."""
+        group = self._by_curator.get(curator)
+        if not group:
+            return []
+        return sorted(
+            group.items(),
+            key=lambda item: self._sequence[item[0]])
+
     def curators(self):
         """Every curator key with a collection here, no scanning."""
         return set(self._by_curator)
@@ -739,6 +754,9 @@ class _CollectionsByCurator(dict):
                 self._drop(old_curator, collection_id)
         super().__setitem__(collection_id, collection)
         self.version += 1
+        if collection_id not in self._sequence:
+            self._sequence[collection_id] = self._next_sequence
+            self._next_sequence += 1
         curator = getattr(collection, "curator", "")
         self._by_curator.setdefault(curator, {})[collection_id] = \
             collection
@@ -747,6 +765,7 @@ class _CollectionsByCurator(dict):
         collection = self[collection_id]
         super().__delitem__(collection_id)
         self.version += 1
+        self._sequence.pop(collection_id, None)
         self._drop(getattr(collection, "curator", ""), collection_id)
 
     def pop(self, collection_id, *default):
@@ -761,6 +780,7 @@ class _CollectionsByCurator(dict):
     def popitem(self):
         collection_id, collection = super().popitem()
         self.version += 1
+        self._sequence.pop(collection_id, None)
         self._drop(getattr(collection, "curator", ""), collection_id)
         return collection_id, collection
 
@@ -768,6 +788,7 @@ class _CollectionsByCurator(dict):
         super().clear()
         self.version += 1
         self._by_curator.clear()
+        self._sequence.clear()
 
     def setdefault(self, collection_id, default=None):
         if collection_id in self:
@@ -2025,14 +2046,31 @@ class Node:
     # that key (which is also the key its page resolves by), and
     # cannot persist that way, since collections.json is a list
     # and load re-keys by ID.
+    def collection_items_for_curator(
+        self, curator: str
+    ) -> list[tuple[str, Collection]]:
+        """One curator's collections in catalog order, from the
+        index the collections dict maintains -- the reader curator
+        page and a series history used to scan every collection
+        the shelf had replicated (and derive every fork) to list
+        one curator's, so the page cost linear time in shelf size
+        even for a curator with a single list. A plain dict
+        swapped in wholesale has no index, so it is scanned,
+        never trusted stale."""
+        if isinstance(self.collections, _CollectionsByCurator):
+            return self.collections.items_for_curator(curator)
+        return [(cid, c) for cid, c in self.collections.items()
+                if getattr(c, "curator", "") == curator]
+
     def collection_history_items(
         self, curator: str, series: str
     ) -> list[tuple[str, Collection]]:
         """Every held version of one curator's series, oldest
         first, as (collection ID, collection) pairs."""
         return sorted(
-            ((cid, c) for cid, c in self.collections.items()
-             if c.curator == curator and c.series == series and series),
+            ((cid, c)
+             for cid, c in self.collection_items_for_curator(curator)
+             if c.series == series and series),
             key=lambda item: (item[1].version, item[1].created_at,
                               item[0]),
         )
@@ -2044,14 +2082,11 @@ class Node:
         return [c for _, c in self.collection_history_items(
             curator, series)]
 
-    def collection_fork_items(
-        self,
-    ) -> list[list[tuple[str, Collection]]]:
-        """Forked series (see ``collection_forks``) as
-        (collection ID, collection) pairs, leaders sorted by ID."""
+    @staticmethod
+    def _fork_items_from(items):
         by_series: dict[
             tuple[str, str], list[tuple[str, Collection]]] = {}
-        for cid, collection in self.collections.items():
+        for cid, collection in items:
             if collection.series:
                 by_series.setdefault(
                     (collection.curator, collection.series), []
@@ -2065,6 +2100,13 @@ class Node:
                 forks.append(sorted(leaders, key=lambda item: item[0]))
         return forks
 
+    def collection_fork_items(
+        self,
+    ) -> list[list[tuple[str, Collection]]]:
+        """Forked series (see ``collection_forks``) as
+        (collection ID, collection) pairs, leaders sorted by ID."""
+        return self._fork_items_from(self.collections.items())
+
     def collection_forks(self) -> list[list[Collection]]:
         """Series whose highest version arrived as two different
         signed collections (the curator signed twice at one version,
@@ -2073,18 +2115,19 @@ class Node:
         return [[c for _, c in leaders]
                 for leaders in self.collection_fork_items()]
 
-    def current_collection_items(
-        self,
-    ) -> list[tuple[str, Collection]]:
-        """Current collections (see ``current_collections``) as
-        (collection ID, collection) pairs."""
+    @staticmethod
+    def _current_items_from(items):
+        # A series is scoped by its curator, so deriving forks and
+        # current versions from one curator's items alone gives
+        # exactly that curator's slice of the whole-shelf answer.
+        items = list(items)
         forked = {
             (leaders[0][1].curator, leaders[0][1].series)
-            for leaders in self.collection_fork_items()
+            for leaders in Node._fork_items_from(items)
         }
         current: dict[tuple[str, str], tuple[str, Collection]] = {}
         legacy: list[tuple[str, Collection]] = []
-        for cid, collection in self.collections.items():
+        for cid, collection in items:
             if not collection.series:
                 legacy.append((cid, collection))
                 continue
@@ -2095,6 +2138,22 @@ class Node:
             if held is None or collection.version > held[1].version:
                 current[key] = (cid, collection)
         return legacy + list(current.values())
+
+    def current_collection_items(
+        self,
+    ) -> list[tuple[str, Collection]]:
+        """Current collections (see ``current_collections``) as
+        (collection ID, collection) pairs."""
+        return self._current_items_from(self.collections.items())
+
+    def current_collection_items_for_curator(
+        self, curator: str
+    ) -> list[tuple[str, Collection]]:
+        """One curator's current collections, without scanning
+        every other curator's (see
+        ``collection_items_for_curator``)."""
+        return self._current_items_from(
+            self.collection_items_for_curator(curator))
 
     def current_collections(self) -> list[Collection]:
         """The version of each list a reader should see: the highest
