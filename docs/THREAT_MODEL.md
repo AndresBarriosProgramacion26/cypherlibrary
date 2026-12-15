@@ -513,6 +513,7 @@ says plainly which is which.
   ``image-rendering``/``object-fit``/
   ``object-position``/
   ``aspect-ratio``/
+  ``image-orientation``/
   ``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
@@ -592,6 +593,7 @@ says plainly which is which.
   ``object-fit:<value>``,
   ``object-position:<value>``,
   ``aspect-ratio:<value>``,
+  ``image-orientation:<value>``,
   ``lang:<tag>``}
   parsed
   out of
@@ -1501,6 +1503,51 @@ says plainly which is which.
   shape, and in a browser without
   support for the property, it may
   change nothing shown),
+  and ``image-orientation``
+  declarations reduced to one
+  allowlisted keyword — ``none`` or
+  ``from-image``, lowercase however
+  the book cased it — whether the
+  browser applies the EXIF
+  orientation metadata of the
+  book's images when it shows them
+  (``from-image`` — the initial
+  value, a stated ``initial``
+  stating the same — riding as
+  stated as the explicit reset over
+  a carried value, though the
+  property does not inherit and the
+  carried value rides only inside
+  the element stating it,
+  ``inherit``/``unset`` stating
+  nothing and keeping the enclosing
+  value; the deprecated angle and
+  flip forms, a keyword beside
+  another, a keyword twice,
+  ``revert``, quoted and functional
+  values, and vendor-prefixed
+  spellings not read, an unread
+  value stating nothing while the
+  images beside it still show, and
+  no shorthand read as resetting it;
+  the value is stamped on each image
+  inside the passage, the image's
+  own stated value winning, and the
+  reader re-validates it and emits
+  only the one fixed
+  ``image-orientation`` declaration
+  it names, on the run and on the
+  image it already renders, so a
+  forged marker value never reaches
+  the page; the value only governs
+  whether the browser applies EXIF
+  orientation to images the reader
+  already renders — no image is
+  invented or rotated by the
+  reader — so an image without EXIF
+  orientation metadata, and a
+  browser without support for the
+  property, is unaffected),
   and ``letter-spacing``/
   ``word-spacing`` declarations reduced to one fixed
   spacing/gap each (the stated length never kept), and

@@ -1816,6 +1816,58 @@ the box follows the image's own size
 and shape, and in a browser without
 support for the property, it may
 change nothing shown),
+and a stated CSS
+``image-orientation`` (inline or
+stylesheet class under the same
+cascade; whether the browser
+applies the EXIF orientation
+metadata of the book's images when
+it shows them — only one
+allowlisted keyword, ``none`` or
+``from-image``, lowercase however
+the book cased it, read — carried
+as ``image-orientation:<value>``
+on the run, links, table cells,
+and list items included, and
+stamped on each image inside the
+passage, the image's own stated
+value winning, shown as the one
+fixed ``image-orientation``
+declaration it names, on the run
+and on the image the reader
+already renders, no CSS text from
+the book kept; carried from a
+container around the prose until a
+nested element states its own and
+restored after it, a stated
+``from-image`` — the initial
+value, a stated ``initial``
+stating the same — riding as
+stated as the explicit reset,
+while ``inherit``/``unset`` state
+nothing and keep the enclosing
+value, though the property does
+not inherit and the carried value
+rides only inside the element
+stating it; the deprecated angle
+and flip forms, a keyword beside
+another, a keyword twice,
+``revert``, quoted and functional
+values, and vendor-prefixed
+spellings are not read — an unread
+value states nothing while the
+images beside it still show with
+the value already carried, and no
+shorthand is read as resetting it;
+the value only governs whether the
+browser applies EXIF orientation
+to images the reader already
+renders — no image is invented or
+rotated by the reader — so an
+image without EXIF orientation
+metadata, and a browser without
+support for the property, is
+unaffected),
 and
 a stated CSS ``letter-spacing`` of a positive length
 (``normal`` or a non-positive length switches it off over

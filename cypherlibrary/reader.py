@@ -106,6 +106,7 @@ from .epub_text import (
     normalize_object_fit,
     normalize_object_position,
     normalize_aspect_ratio,
+    normalize_image_orientation,
     normalize_tab_size,
     normalize_text_color,
     normalize_text_justify,
@@ -385,7 +386,10 @@ def _emphasized_html(escaped: str, emphasis: object,
     canonical, and at most
     one ``aspect-ratio:<value>``
     entry whose value re-validates as
-    canonical;
+    canonical, and at most
+    one ``image-orientation:<value>``
+    entry whose value re-validates as
+    allowlisted;
     this checks again so the tags
     are uninjectable by construction, whatever a hand-built
     segment carries. Wrapping order is fixed (position outermost
@@ -1999,6 +2003,59 @@ def _emphasized_html(escaped: str, emphasis: object,
             '<span style="aspect-ratio: '
             f'{aspect_ratio_settings[0]}">'
             f'{escaped}</span>')
+    # A stated image-orientation value
+    # is shown the same way, as the
+    # one fixed ``image-orientation``
+    # declaration it names, composing
+    # with every other stated setting
+    # as the book stated them.
+    # Extraction states at most one; a
+    # hand-built run carrying several
+    # gets the first usable one in
+    # sorted order, re-validated here
+    # to one allowlisted keyword,
+    # lowercase however it was cased
+    # or padded — the deprecated
+    # angle and flip forms, a keyword
+    # beside another, a keyword twice,
+    # and a hostile kind are never
+    # emitted, while each allowlisted
+    # value is emitted as stated,
+    # ``from-image`` — the initial
+    # value a stated ``initial`` also
+    # states — included, and no CSS
+    # text from the book reaches the
+    # page. The declaration on the run
+    # carries the value stated for the
+    # passage; where it takes effect
+    # is the image itself, stamped at
+    # extraction and emitted on the
+    # ``<img>`` (see ``_image_style``).
+    # It only governs whether the
+    # browser applies EXIF orientation
+    # to images the reader already
+    # renders — no image is invented
+    # or rotated here — so an image
+    # without EXIF orientation
+    # metadata is unaffected.
+    image_orientation_settings = sorted(
+        setting for entry in (emphasis
+                              if isinstance(
+                                  emphasis,
+                                  (set, frozenset, list,
+                                   tuple))
+                              else ())
+        if isinstance(entry, str)
+        and entry.startswith("image-orientation:")
+        for setting in [
+            normalize_image_orientation(
+                entry[len("image-orientation:"):])]
+        if setting)
+    if image_orientation_settings:
+        escaped = (
+            '<span style="image-orientation: '
+            f'{image_orientation_settings[0]}">'
+            f'{escaped}</span>')
     # Stated letter spacing is shown at one fixed spacing: the
     # book's stated length never reaches the page, only that
     # the words are spaced.
@@ -2351,35 +2408,45 @@ def _image_style(image: object) -> str:
     and the one fixed ``object-position``
     declaration it stated the same way, and
     the one fixed ``aspect-ratio``
+    declaration it stated the same way, and
+    the one fixed ``image-orientation``
     declaration it stated the same way, each
     when that value re-validates here as
     allowlisted or canonical — ``auto``,
-    ``fill``, ``50% 50%``, and ``auto`` again
-    for the shape, the initial values a
-    stated ``initial`` also states, included,
-    so an image stated back to ``auto``
-    inside a container stated ``pixelated``,
-    back to ``fill`` inside one stated
-    ``cover``, back to ``50% 50%`` inside one
-    stated ``left top``, or back to ``auto``
-    inside one stated ``4 / 3``, keeps its
-    own scaling, fitting, placing, and shape.
-    A hand-built or mutated image carrying a
-    keyword beside another, a keyword twice, a
-    length or offset form, a ratio stated
-    twice, or a zero, negative, or
-    out-of-bounds side or quotient, or a
-    hostile value emits no such declaration,
-    and no CSS text from the book reaches the
-    page. The values only govern how the
-    browser scales this image when it shows
-    it larger or smaller than its own size,
-    how it fits the image into its box, where
-    inside that box it places it, and the
-    shape it gives that box; no image is
-    invented, upscaled, cropped, or resized
-    here, and the container box itself is not
-    recreated."""
+    ``fill``, ``50% 50%``, ``auto`` again
+    for the shape, and ``from-image``, the
+    initial values a stated ``initial``
+    also states, included, so an image
+    stated back to ``auto`` inside a
+    container stated ``pixelated``, back to
+    ``fill`` inside one stated ``cover``,
+    back to ``50% 50%`` inside one stated
+    ``left top``, back to ``auto`` inside
+    one stated ``4 / 3``, or back to
+    ``from-image`` inside one stated
+    ``none``, keeps its own scaling,
+    fitting, placing, shape, and
+    orientation handling. A hand-built or
+    mutated image carrying a keyword beside
+    another, a keyword twice, a length or
+    offset form, a ratio stated twice, a
+    zero, negative, or out-of-bounds side
+    or quotient, a deprecated angle or
+    flip form, or a hostile value emits no
+    such declaration, and no CSS text from
+    the book reaches the page. The values
+    only govern how the browser scales this
+    image when it shows it larger or
+    smaller than its own size, how it fits
+    the image into its box, where inside
+    that box it places it, the shape it
+    gives that box, and whether it applies
+    the image's EXIF orientation metadata;
+    no image is invented, upscaled,
+    cropped, resized, or rotated here, the
+    container box itself is not recreated,
+    and an image without EXIF orientation
+    metadata is unaffected."""
     declarations = ["max-width:100%"]
     rendering = normalize_image_rendering(
         getattr(image, "image_rendering", ""))
@@ -2400,6 +2467,11 @@ def _image_style(image: object) -> str:
     if ratio:
         declarations.append(
             f"aspect-ratio: {ratio}")
+    orientation = normalize_image_orientation(
+        getattr(image, "image_orientation", ""))
+    if orientation:
+        declarations.append(
+            f"image-orientation: {orientation}")
     return ' style="' + ";".join(declarations) + '"'
 
 
