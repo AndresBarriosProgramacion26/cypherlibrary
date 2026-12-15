@@ -227,8 +227,9 @@ def test_full_text_search_header_counts_all_matches():
     assert len(report.hits) == MAX_RESULTS
     assert report.total_hits == TOTAL
     page = Reader(node).search("farol", full_text=True).decode()
-    assert (f"Showing the first {MAX_RESULTS} of {TOTAL} held "
-            "work(s) that match inside their text") in page
+    assert (f"Showing 1–{MAX_RESULTS} of {TOTAL} held "
+            "work(s) that match inside their text "
+            "(page 1 of 2)") in page
     assert page.count("/work/") == MAX_RESULTS
 
 

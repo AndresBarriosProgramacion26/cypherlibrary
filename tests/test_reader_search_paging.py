@@ -8,8 +8,8 @@ before slicing so a work catalogued twice never eats two slots,
 each page stating which works it shows of the total, with
 Previous/Next links preserving the query and facet filters. A
 malformed page number is reported, never silently page one; a page
-past the end clamps to the last page. Full-text search still shows
-its first page only (paging it would re-run the bounded scan).
+past the end clamps to the last page. Full-text search pages the
+same way; see ``tests/test_reader_fulltext_paging.py``.
 """
 
 import http.client

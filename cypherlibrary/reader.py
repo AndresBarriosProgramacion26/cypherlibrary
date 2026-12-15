@@ -3799,22 +3799,36 @@ class Reader:
     ) -> bytes:
         query = query[:MAX_QUERY_LENGTH]
         if error:
+            # The error may name a filter or the page number, so
+            # the wording stays neutral about which it was.
             body = (f"<h1>Search</h1>{_search_form(query)}"
-                    f"<p>That search filter does not work: "
-                    f"{_esc(error)}. Nothing was searched; fix the "
-                    "filter and try again.</p>")
+                    f"<p>That search does not work: "
+                    f"{_esc(error)}. Nothing was searched; fix it "
+                    "and try again.</p>")
             return self._render("Search", body)
         if full_text:
-            report = self.node.search_full_text(query, limit=MAX_RESULTS)
-            # The scan already counted every match before the
-            # limit cut the list; say so instead of presenting
-            # the first page as the whole answer.
+            # The bounded scan already collects and ranks every
+            # hit before its limit cuts the list, so asking for
+            # all of them costs no extra scan and lets the pages
+            # walk the hits in ranked order, like catalog search
+            # below. Hits cannot outnumber held works, which
+            # cannot outnumber manifests. A page past the end
+            # clamps to the last page, like the other listings.
+            report = self.node.search_full_text(
+                query,
+                limit=max(len(self.node.manifests), MAX_RESULTS))
+            total = report.total_hits
+            last_page = max(1, -(-total // MAX_RESULTS))
+            page = min(max(page, 1), last_page)
+            start = (page - 1) * MAX_RESULTS
+            hits = report.hits[start:start + MAX_RESULTS]
             matched = (
-                f"Showing the first {len(report.hits)} of "
-                f"{report.total_hits} held work(s) that match "
-                "inside their text"
-                if report.total_hits > len(report.hits) else
-                f"{len(report.hits)} held work(s) match "
+                f"Showing {start + 1}–{start + len(hits)} of "
+                f"{total} held work(s) that match "
+                "inside their text "
+                f"(page {page} of {last_page})"
+                if last_page > 1 else
+                f"{len(hits)} held work(s) match "
                 "inside their text")
             parts = [
                 f"<h1>Search</h1>{_search_form(query, full_text=True)}",
@@ -3827,15 +3841,33 @@ class Reader:
                 + ". Catalog-only works are never fetched to search "
                 "them.</p>",
             ]
-            for hit in report.hits:
+            for hit in hits:
                 where = f" · {_esc(hit.location)}" if hit.location else ""
                 parts.append(
                     _record_line(self.node, hit.record)
                     + f"<div class=\"meta\">{hit.occurrences} matching "
                     f"word(s){where}</div><div>{_esc(hit.snippet)}</div>"
                 )
-            if not report.hits:
+            if not hits:
                 parts.append("<p>No matches inside held works.</p>")
+            if last_page > 1:
+                links = []
+                if page > 1:
+                    links.append(
+                        "<a href=\"/search?"
+                        + _esc(urlencode(
+                            {"q": query, "full": "1",
+                             "page": page - 1}))
+                        + "\">Previous page</a>")
+                if page < last_page:
+                    links.append(
+                        "<a href=\"/search?"
+                        + _esc(urlencode(
+                            {"q": query, "full": "1",
+                             "page": page + 1}))
+                        + "\">Next page</a>")
+                parts.append(
+                    "<p class=\"meta\">" + " · ".join(links) + "</p>")
             return self._render("Search", "".join(parts))
         # The search already scores every record before its
         # limit cuts the list, so asking for all matches costs
@@ -3844,8 +3876,6 @@ class Reader:
         # slicing, so a work catalogued twice never eats two
         # slots or straddles a page boundary. A page past the
         # end clamps to the last page, like the other listings.
-        # Full-text search above still shows its first page
-        # only: paging it would re-run the bounded scan.
         matches = self.node.search(
             query, limit=max(len(self.node.records), MAX_RESULTS),
             filters=filters)

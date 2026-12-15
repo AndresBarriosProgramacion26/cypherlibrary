@@ -1545,5 +1545,25 @@ independent review itself; v1.0 is complete software).
   anything, and catalog metadata is escaped exactly as
   before (`tests/test_reader_work_page_paging.py`).
   Remaining: full-text search alone still shows its first
-  100 with the total and offers no paging (paging it would
-  re-run the bounded scan).
+  100 with the total and offers no paging (it has since
+  paged too; see below).
+
+- **Full-text search ended at the cap (reader full-text
+  paging, 2026-12-15).** The last unpaged capped listing:
+  with 125 held works matching inside their text, the page
+  showed the first 100 hits and the rest were unreachable
+  from search. The old reason for leaving it -- paging would
+  re-run the bounded scan -- did not hold: the scan already
+  collects and ranks every hit before its limit cuts the
+  list, so asking for all of them costs no extra scan. Fix:
+  `/search?q=...&full=1&page=N` walks the hits in the same
+  ranked order in consecutive 100-hit slices, each page
+  stating which hits it shows of the total; Previous/Next
+  only where such a page exists, preserving the query and
+  the full-text flag (URL-encoded, escaped as before);
+  malformed page numbers are reported and numbers past the
+  end clamp, one shared parser with the other listings.
+  The scanned/skipped/truncated notes and the catalog-only
+  note stay on every page, snippets are escaped exactly as
+  before, and nothing is fetched to search
+  (`tests/test_reader_fulltext_paging.py`).

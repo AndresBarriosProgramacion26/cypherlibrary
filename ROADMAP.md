@@ -2585,8 +2585,8 @@ that a work they care about has enough copies. Those are the product.
   distinct works deduplicated before slicing so a work
   catalogued twice never eats two slots, Previous/Next
   preserving the query and facet filters; full-text search
-  still shows its first page only, since paging it would
-  re-run the bounded scan). Reader curator-works paging done
+  then still showed its first page only, and has since paged
+  too, below). Reader curator-works paging done
   (2026-12-15, `tests/test_reader_curator_works_paging.py`): a
   curator's catalogued works page the same way
   (`/curator/<key>?page=N`, same title order, distinct works
@@ -2630,8 +2630,18 @@ that a work they care about has enough copies. Those are the product.
   listed, a malformed `editions_page` likewise under "Other
   editions", and both malformed report both errors; the
   title and readable-format decision still consider every
-  record). The remaining capped listing, full-text search,
-  still shows its first 100 with the total and no paging. Per-sync fetch-byte
+  record). Reader full-text search paging done (2026-12-15,
+  `tests/test_reader_fulltext_paging.py`): the last unpaged
+  capped listing pages the same way
+  (`/search?q=...&full=1&page=N`, ranked order in consecutive
+  slices, each page stating which hits it shows of the total,
+  Previous/Next preserving the query and the full-text flag;
+  the bounded scan already collects and ranks every hit
+  before its limit cuts the list, so asking for all of them
+  costs no extra scan; the scanned/skipped/truncated and
+  catalog-only notes stay on every page, a malformed page
+  number is reported, and a number past the end clamps to the
+  last page). Per-sync fetch-byte
   budget done (2026-12-14): item budgets bounded catalog growth
   but not download size, so newly fetched verified chunk bytes
   are capped per sync too (default 2 GiB, CLI
