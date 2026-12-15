@@ -1366,11 +1366,10 @@ independent review itself; v1.0 is complete software).
   page dials or fetches anything, and catalog metadata is
   escaped exactly as before
   (`tests/test_reader_catalog_paging.py`). Remaining: the other
-  capped listings (a collection's works, a curator's works, the
-  collections list, "Continue reading", both searches, work-page
-  records/editions) still show their first 100 with the total
-  and offer no paging -- search or narrowing is the way to the
-  rest there.
+  capped listings (a curator's works, "Continue reading", both
+  searches, work-page records/editions) still show their first
+  100 with the total and offer no paging -- search or narrowing
+  is the way to the rest there.
 
 - **Collections list ended at the cap (reader collections paging,
   2026-12-15).** Same gap as the home catalog, one listing over:
@@ -1387,7 +1386,26 @@ independent review itself; v1.0 is complete software).
   forked series are listed there instead of repeating or hiding
   them; the fork count never inflates the paged total
   (`tests/test_reader_collections_paging.py`). Remaining: the
-  other capped listings (a collection's works, a curator's
-  works, "Continue reading", both searches, work-page
-  records/editions) still show their first 100 with the total
-  and offer no paging.
+  other capped listings (a curator's works, "Continue reading",
+  both searches, work-page records/editions) still show their
+  first 100 with the total and offer no paging.
+
+- **Collection works ended at the cap (reader collection-works
+  paging, 2026-12-15).** Same gap again, inside one collection:
+  with 125 works listed, its page showed the first 100 in the
+  curator's order and the remaining 25 were unreachable from it.
+  Fix: `/collection/<id>?page=N` walks the same curator order in
+  consecutive 100-work slices, each page stating which works it
+  shows of the collection total and which page it is,
+  Previous/Next only where such a page exists; malformed page
+  numbers are reported and numbers past the end clamp, exactly
+  as on the home catalog (one shared parser), and an unknown
+  collection is still not found, page parameter or not. The
+  total counts every listed entry, works with no local catalog
+  record included, because they are listed too; the header,
+  history, and fork notes stay on every page, and catalog
+  metadata is escaped exactly as before
+  (`tests/test_reader_collection_works_paging.py`). Remaining:
+  the other capped listings (a curator's works, "Continue
+  reading", both searches, work-page records/editions) still
+  show their first 100 with the total and offer no paging.

@@ -79,7 +79,7 @@ def test_collection_works_cap_with_total():
     node.collections["col"] = _collection(
         "Big list", ["cl1-%064x" % i for i in range(TOTAL)])
     page = Reader(node).collection_page("col").decode()
-    assert (f"Showing the first {MAX_RESULTS} of {TOTAL} works "
+    assert (f"Showing 1–{MAX_RESULTS} of {TOTAL} works "
             "in this collection") in page
     assert page.count("/work/") == MAX_RESULTS
     assert f"Work {TOTAL - 1:04d}" not in page

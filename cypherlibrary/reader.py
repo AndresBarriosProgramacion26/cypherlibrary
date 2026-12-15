@@ -4734,7 +4734,8 @@ class Reader:
                      "with the works — see <a href=\"/help\">help</a> for "
                      "the ways works get here.</p>"))
 
-    def collection_page(self, collection_id: str) -> bytes | None:
+    def collection_page(self, collection_id: str, page: int = 1,
+                        error: str = "") -> bytes | None:
         collection: Collection | None = self.node.collections.get(collection_id)
         if collection is None:
             return None
@@ -4785,15 +4786,47 @@ class Reader:
                 parts.append(
                     f"<p class=\"meta\">{label}: {links}. "
                     f"Series: <code>{_esc(collection.series)}</code></p>")
-        if len(collection.work_ids) > MAX_RESULTS:
-            # The header states the total; without this note the
-            # list below still looked complete at the cap.
+        if error:
             parts.append(
-                f"<p class=\"meta\">Showing the first {MAX_RESULTS} "
-                f"of {len(collection.work_ids)} works in this "
+                f"<p>That page number does not work: "
+                f"{_esc(error)}. Nothing was listed; "
+                f"<a href=\"/collection/{quote(collection_id)}\">"
+                "go to the first page of this collection</a>.</p>")
+            return self._render(collection.name, "".join(parts))
+        # Pages are consecutive MAX_RESULTS slices of the order
+        # the curator listed the works in, like the home catalog
+        # and the collections list; a page past the end clamps to
+        # the last page, whose note says which it is. The total
+        # counts every listed entry, works with no local catalog
+        # record included: they are listed too, as not in the
+        # local catalog, so the denominator is what is listed.
+        last_page = max(
+            1, -(-len(collection.work_ids) // MAX_RESULTS))
+        page = min(max(page, 1), last_page)
+        start = (page - 1) * MAX_RESULTS
+        work_ids = collection.work_ids[start:start + MAX_RESULTS]
+        pager = ""
+        if last_page > 1:
+            parts.append(
+                f"<p class=\"meta\">Showing {start + 1}–"
+                f"{start + len(work_ids)} of "
+                f"{len(collection.work_ids)} works in this "
                 "collection, in the order the curator listed "
-                "them.</p>")
-        for work_id in collection.work_ids[:MAX_RESULTS]:
+                f"them (page {page} of {last_page}).</p>")
+            links = []
+            if page > 1:
+                links.append(
+                    f"<a href=\"/collection/{quote(collection_id)}"
+                    f"?page={page - 1}\">"
+                    "Previous page</a>")
+            if page < last_page:
+                links.append(
+                    f"<a href=\"/collection/{quote(collection_id)}"
+                    f"?page={page + 1}\">"
+                    "Next page</a>")
+            pager = ("<p class=\"meta\">" + " · ".join(links)
+                     + "</p>")
+        for work_id in work_ids:
             records = self.node.records_for(work_id)
             if records:
                 parts.append(_record_line(self.node, records[0]))
@@ -4802,6 +4835,8 @@ class Reader:
                     f"<div class=\"work\"><code>{_esc(work_id)}</code> "
                     "<span class=\"badge\">not in local catalog</span></div>"
                 )
+        if pager:
+            parts.append(pager)
         return self._render(collection.name, "".join(parts))
 
     def curator_page(self, curator: str) -> bytes | None:
@@ -5160,7 +5195,15 @@ def make_reader_server(
                         "Content-Security-Policy": "sandbox",
                     })
             elif path.startswith("/collection/"):
-                self._html(reader.collection_page(path.removeprefix("/collection/")))
+                collection_id = path.removeprefix("/collection/")
+                try:
+                    page = _page_from_params(parse_qs(parsed.query))
+                except ValueError as error:
+                    self._html(reader.collection_page(
+                        collection_id, error=str(error)))
+                else:
+                    self._html(reader.collection_page(
+                        collection_id, page))
             elif path.startswith("/curator/"):
                 curator = path.removeprefix("/curator/")
                 self._html(reader.curator_page(curator)

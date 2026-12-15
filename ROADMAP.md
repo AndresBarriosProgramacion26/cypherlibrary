@@ -2572,9 +2572,15 @@ that a work they care about has enough copies. Those are the product.
   `tests/test_reader_collections_paging.py`): the collections
   list pages the same way (`/collections?page=N`, same name
   order, current-collection total; forked series stay on the
-  first page and later pages say where they are). The other
-  capped listings still show their first 100 with the total and
-  no paging. Per-sync fetch-byte
+  first page and later pages say where they are). Reader
+  collection-works paging done (2026-12-15,
+  `tests/test_reader_collection_works_paging.py`): a
+  collection's works page the same way
+  (`/collection/<id>?page=N`, same curator order, total
+  counting works with no local catalog record, which are listed
+  too; header, history, and fork notes stay on every page).
+  The other capped listings still show their first 100 with the
+  total and no paging. Per-sync fetch-byte
   budget done (2026-12-14): item budgets bounded catalog growth
   but not download size, so newly fetched verified chunk bytes
   are capped per sync too (default 2 GiB, CLI
