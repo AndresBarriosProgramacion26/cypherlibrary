@@ -3252,6 +3252,29 @@ def _search_form(
     )
 
 
+def _catalog_page_from_params(params: dict) -> int:
+    """Home catalog page from the query string, 1-based. Absent
+    means the first page; anything malformed (not a plain whole
+    number, zero, negative) raises ValueError for the page to
+    report, like a malformed search filter -- never a silent
+    first page that looks like the one asked for. A whole number
+    past the last page is not malformed: home() clamps it to the
+    last page, so a bookmark outlives a shrinking catalog. The
+    digit count is capped before int() so an absurd digit string
+    is just a page far past the end, never a crash."""
+    raw = params.get("page", [""])[0].strip()
+    if not raw:
+        return 1
+    if not (raw.isascii() and raw.isdigit()):
+        raise ValueError("page must be a whole number, 1 or more")
+    if len(raw) > 9:
+        return 10 ** 9
+    page = int(raw)
+    if page < 1:
+        raise ValueError("page must be a whole number, 1 or more")
+    return page
+
+
 def _filters_from_params(params: dict) -> SearchFilters:
     """Facet filters from the search form's query string. Comma-
     separated values repeat a facet; anything malformed raises
@@ -3647,19 +3670,46 @@ class Reader:
         )
         return self._render("Display", body)
 
-    def home(self) -> bytes:
-        # One line per distinct work, capped like every other
-        # listing; the header counts records, so the note counts
-        # distinct works -- the denominator of what is listed.
+    def home(self, page: int = 1, error: str = "") -> bytes:
+        if error:
+            body = (f"<h1>Your shelf</h1>{_search_form()}"
+                    f"<p>That page number does not work: "
+                    f"{_esc(error)}. Nothing was listed; "
+                    "<a href=\"/\">go to the first page of the "
+                    "catalog</a>.</p>")
+            return self._render("Your shelf", body)
+        # One line per distinct work, a page of MAX_RESULTS at a
+        # time in the same title order the capped listing always
+        # showed, so pages are consecutive slices with no gaps or
+        # repeats; the header counts records, so the note counts
+        # distinct works -- the denominator of what is listed. A
+        # page past the end clamps to the last page (the note
+        # says which page this is), never an empty catalog that
+        # looks like an empty shelf.
         catalog = _dedupe_by_work(
             sorted(self.node.records.values(), key=lambda r: r.title.lower())
         )
-        records = catalog[:MAX_RESULTS]
-        note = (
-            f"<p class=\"meta\">Showing the first {MAX_RESULTS} of "
-            f"{len(catalog)} works in this shelf's catalog, by "
-            "title. Search to find the rest.</p>"
-            if len(catalog) > MAX_RESULTS else "")
+        last_page = max(1, -(-len(catalog) // MAX_RESULTS))
+        page = min(max(page, 1), last_page)
+        start = (page - 1) * MAX_RESULTS
+        records = catalog[start:start + MAX_RESULTS]
+        note = ""
+        pager = ""
+        if last_page > 1:
+            note = (
+                f"<p class=\"meta\">Showing {start + 1}–"
+                f"{start + len(records)} of {len(catalog)} works "
+                "in this shelf's catalog, by title "
+                f"(page {page} of {last_page}).</p>")
+            links = []
+            if page > 1:
+                links.append(
+                    f"<a href=\"/?page={page - 1}\">Previous page</a>")
+            if page < last_page:
+                links.append(
+                    f"<a href=\"/?page={page + 1}\">Next page</a>")
+            pager = ("<p class=\"meta\">" + " · ".join(links)
+                     + "</p>")
         stats = self.node.stats()
         body = (
             "<h1>Your shelf</h1>"
@@ -3672,6 +3722,7 @@ class Reader:
             + "<h2>Catalog</h2>" + note
             + ("".join(_record_line(self.node, r) for r in records)
                or self._first_run_guide())
+            + pager
         )
         return self._render("Your shelf", body)
 
@@ -4996,7 +5047,13 @@ def make_reader_server(
             parsed = urlparse(self.path)
             path = parsed.path
             if path == "/":
-                self._html(reader.home())
+                try:
+                    page = _catalog_page_from_params(
+                        parse_qs(parsed.query))
+                except ValueError as error:
+                    self._html(reader.home(error=str(error)))
+                else:
+                    self._html(reader.home(page))
             elif path == "/search":
                 params = parse_qs(parsed.query)
                 query = params.get("q", [""])[0]

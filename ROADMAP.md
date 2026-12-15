@@ -2560,7 +2560,16 @@ that a work they care about has enough copies. Those are the product.
   when more matched than the limit shows (records for the
   catalog listing, which lists one block per record; matches
   found for full-text, so the count stays honest when the scan
-  itself hit its cap), and stay quiet at or above the total. Per-sync fetch-byte
+  itself hit its cap), and stay quiet at or above the total.
+  Reader home catalog paging done (2026-12-15,
+  `tests/test_reader_catalog_paging.py`): the home catalog pages
+  past its 100-work cap (`/?page=N`, same title order in
+  consecutive slices, each page stating which works it shows of
+  the distinct-work total, Previous/Next only where such a page
+  exists; a malformed page number is reported like a malformed
+  search filter and a number past the end clamps to the last
+  page). The other capped listings still show their first 100
+  with the total and no paging. Per-sync fetch-byte
   budget done (2026-12-14): item budgets bounded catalog growth
   but not download size, so newly fetched verified chunk bytes
   are capped per sync too (default 2 GiB, CLI

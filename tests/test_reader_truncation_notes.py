@@ -60,7 +60,7 @@ def test_home_catalog_caps_with_distinct_work_count():
     for i in range(10):
         node.records[f"dup{i}"] = _record(i, curator="%064x" % (i + 1))
     page = Reader(node).home().decode()
-    assert (f"Showing the first {MAX_RESULTS} of {TOTAL} works "
+    assert (f"Showing 1–{MAX_RESULTS} of {TOTAL} works "
             "in this shelf's catalog") in page
     catalog = page.split("<h2>Catalog</h2>")[1]
     assert catalog.count("/work/") == MAX_RESULTS

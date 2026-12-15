@@ -1320,7 +1320,10 @@ independent review itself; v1.0 is complete software).
   and what is shown are unchanged. Remaining: listings past
   the cap still offer no paging -- search is the way to the
   rest -- and the CLI search prints only its `--limit` (chosen
-  by the operator, but still without a total).
+  by the operator, but still without a total). (Since closed
+  for the home catalog, which now pages; the other capped
+  listings still do not -- see the home-catalog paging entry
+  below.)
 
 - **CLI search truncated silently at `--limit` (CLI search
   truncation notes, 2026-12-15).** The reader listings learned
@@ -1341,3 +1344,30 @@ independent review itself; v1.0 is complete software).
   (`tests/test_cli_search_truncation.py`). Remaining: listings
   past the cap still offer no paging -- raising `--limit` (or
   narrowing the search) is the way to the rest.
+
+- **Home catalog ended at the cap (reader home catalog paging,
+  2026-12-15).** The truncation notes (above) made the home
+  catalog honest about its 100-work cut, but works past the cut
+  were still unreachable from home -- with 125 works the last 25
+  by title could only be found by searching for them, so
+  browsing a shelf larger than the cap silently meant browsing
+  its first page. Fix: `/?page=N` walks the same title order in
+  consecutive 100-work slices (no gaps, no repeats), each page
+  stating which works it shows of the distinct-work total and
+  which page it is, with Previous/Next links only where such a
+  page exists and carrying nothing but the page number. A
+  malformed page number (non-numeric, zero, negative, decimal)
+  is reported like a malformed search filter, never silently
+  served as page one; a whole number past the end -- however
+  many digits -- clamps to the last page, whose note says so,
+  so a bookmark outlives a shrinking catalog instead of showing
+  an empty catalog that looks like an empty shelf. Only the
+  catalog listing pages: "Continue reading" is unchanged, no
+  page dials or fetches anything, and catalog metadata is
+  escaped exactly as before
+  (`tests/test_reader_catalog_paging.py`). Remaining: the other
+  capped listings (a collection's works, a curator's works, the
+  collections list, "Continue reading", both searches, work-page
+  records/editions) still show their first 100 with the total
+  and offer no paging -- search or narrowing is the way to the
+  rest there.
