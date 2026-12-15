@@ -2738,9 +2738,19 @@ winning its own cascade but not widening a block past
 a constrained container, and ``inherit`` taking the
 enclosing constraint; negative, unitless nonzero,
 viewport-unit, intrinsic-keyword, and functional
-values state nothing, the logical
+values state nothing; the logical
 ``inline-size``/``max-inline-size``/``min-inline-size``
-spellings are not read, and a value on an inline
+spellings are read as this same width family in
+horizontal writing and as the height family in
+vertical writing (the element's own stated
+``writing-mode``, else the inherited one), cascading
+with the physical name in declaration order — inline
+and stylesheet alike, specificity and ``!important``
+deciding across the names — and bounded by the family
+they name on that element, a stylesheet rule keeping
+the value under the union of both families' bounds
+until an element's writing mode says which family it
+names; and a value on an inline
  element, an image,
 a scene break, or inside a table — the table, a row,
 a cell, or the caption's own — is not read), a stated
@@ -2776,9 +2786,11 @@ its own cascade but not freeing a block from a
 constrained container, and ``inherit`` taking the
 enclosing constraint; negative, unitless nonzero,
 viewport-unit, intrinsic-keyword, and functional
-values state nothing, the logical ``block-size``/
+values state nothing; the logical ``block-size``/
 ``max-block-size``/``min-block-size`` spellings are
-not read, and a value on an inline element, an image,
+read as this same height family in horizontal writing
+and as the width family in vertical writing, the same
+way; and a value on an inline element, an image,
 a scene break, or inside a table — the table, a row, a
 cell, or the caption's own — is not read), a stated
 CSS multi-column layout (``column-count`` of 2, 3, or 4

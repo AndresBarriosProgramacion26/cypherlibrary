@@ -46,7 +46,10 @@ catalog per key, dropping only pending partials that purge
 itself unvouched, and EPUB
 float/clear/page-break/break-inside/orphans/widows/
 text-align-last/width/max-width/min-width/
-height/max-height/min-height/columns/font-stretch/hyphens/
+height/max-height/min-height/
+inline-size/max-inline-size/min-inline-size/
+block-size/max-block-size/min-block-size/
+columns/font-stretch/hyphens/
 overflow-wrap/word-break/
 text-decoration-style/text-decoration-thickness/
 text-decoration-color/text-decoration-skip-ink/
@@ -2207,10 +2210,15 @@ that a work they care about has enough copies. Those are the product.
   past it, and ``inherit`` takes the enclosing
   constraint. Negative, unitless, viewport-unit,
   intrinsic-keyword (``fit-content`` and kin), and
-  functional values state nothing, the logical
+  functional values state nothing; the logical
   ``inline-size``/``max-inline-size``/
-  ``min-inline-size`` spellings are not read, and a
-  value on an inline element, an
+  ``min-inline-size`` spellings are read as this same
+  width family in horizontal writing and as the height
+  family in vertical writing (the element's own stated
+  ``writing-mode``, else the inherited one), cascading
+  with the physical name in declaration order and
+  bounded by the family they name, and a value on an
+  inline element, an
   image, a scene break, or inside a table is not
   read. A stated CSS
   ``height``/``max-height``/``min-height`` (the exact
@@ -2240,9 +2248,11 @@ that a work they care about has enough copies. Those are the product.
   it, and ``inherit`` takes the enclosing constraint.
   Negative, unitless, viewport-unit, intrinsic-keyword
   (``fit-content`` and kin), and functional values
-  state nothing, the logical ``block-size``/
+  state nothing; the logical ``block-size``/
   ``max-block-size``/``min-block-size`` spellings are
-  not read, and a value on an inline element, an
+  read as this same height family in horizontal
+  writing and as the width family in vertical writing,
+  the same way, and a value on an inline element, an
   image, a scene break, or inside a table is not
   read. Multi-column
   layout done (2026-12-14): a stated CSS ``column-count``

@@ -780,6 +780,9 @@ says plainly which is which.
   ``caret-color``/
   ``width``/``max-width``/``min-width``/
   ``height``/``max-height``/``min-height``/
+  ``inline-size``/``max-inline-size``/
+  ``min-inline-size``/``block-size``/
+  ``max-block-size``/``min-block-size``/
   ``letter-spacing``/
   ``word-spacing``/
   ``direction``/``text-indent``/``white-space``/``font-size``/
@@ -2182,8 +2185,12 @@ says plainly which is which.
   never reaches the page as CSS text; negative,
   unitless, viewport-unit, intrinsic-keyword, and
   functional values — ``calc()``, ``var()``,
-  ``url()`` — state nothing and fetch nothing, the
-  logical spellings are not read, and a value on an
+  ``url()`` — state nothing and fetch nothing; the
+  logical ``inline-size`` spellings are read only as
+  this same bounded width in horizontal writing (as
+  the bounded height in vertical writing), cascading
+  with the physical name and never kept as CSS text,
+  and a value on an
   inline element, an image, a scene break, or inside
   a table is not read; none of them inherits, a
   container's measure stamping each text block
@@ -2208,8 +2215,11 @@ says plainly which is which.
   as CSS text; negative, unitless, viewport-unit,
   intrinsic-keyword, and functional values —
   ``calc()``, ``var()``, ``url()`` — state nothing and
-  fetch nothing, the logical spellings are not read,
-  and a value on an inline element, an image, a scene
+  fetch nothing; the logical ``block-size`` spellings
+  are read only as this same bounded height in
+  horizontal writing (as the bounded width in
+  vertical writing), the same way, and a value on an
+  inline element, an image, a scene
   break, or inside a table is not read; none of them
   inherits, a container's constraint stamping each
   text block inside it combined with the block's own,

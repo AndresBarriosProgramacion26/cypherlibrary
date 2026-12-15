@@ -3253,7 +3253,10 @@ def _width_declarations(block: object) -> list:
     keeps it where the column allows. Extraction already
     reduces each constraint to one bounded canonical
     length (a maximum clamped to 8–60em or 15–100%, a
-    minimum to 0–32em or 0–100%); this re-checks both
+    minimum to 0–32em or 0–100%; a logical size the book
+    stated — ``inline-size`` in horizontal writing,
+    ``block-size`` in vertical — already rides here as
+    the physical width it names); this re-checks both
     with the shared normalizers so the declarations are
     uninjectable by construction, whatever a hand-built
     block carries. A minimum is further capped at the
@@ -3286,7 +3289,10 @@ def _height_declarations(block: object) -> list:
     Extraction already reduces each constraint to one
     bounded canonical length (an exact height clamped to
     2–40em or 10–100%, a maximum to 6–80em or 15–100%, a
-    minimum to 0–24em or 0–100%); this re-checks each
+    minimum to 0–24em or 0–100%; a logical size the book
+    stated — ``block-size`` in horizontal writing,
+    ``inline-size`` in vertical — already rides here as
+    the physical height it names); this re-checks each
     with the shared normalizers so the declarations are
     uninjectable by construction, whatever a hand-built
     block carries. A stated exact height is shown as a

@@ -5629,18 +5629,23 @@ def _text_decoration_value(value: str) -> str:
     return " ".join(parts)
 
 
-def _decoration_declaration(declarations: str, prop: str,
+def _decoration_declaration(declarations: str, prop,
                             reducer) -> tuple[str, bool]:
     """The ``prop`` a declaration block states, as (value,
     important) with the value already reduced by
     ``reducer``, or ("", False) — the same
     ``!important``/last-valid-wins reading as
     ``_css_declaration``, for the decoration properties
-    whose values are not allowlisted words."""
+    whose values are not allowlisted words. ``prop`` may
+    name several spellings of one property (a physical
+    size beside its logical name): they are read in
+    declaration order together, so the last valid one
+    wins within one importance, as in a browser."""
+    names = (prop,) if isinstance(prop, str) else prop
     found = ("", False)
     for declaration in declarations[:8192].split(";"):
         name, sep, value = declaration.partition(":")
-        if not sep or name.strip().lower() != prop:
+        if not sep or name.strip().lower() not in names:
             continue
         value = value.strip().lower()
         important = value.endswith("!important")
@@ -5742,10 +5747,19 @@ _CLEAR_TAGS = _BLOCK_TAGS | {
 # table, a row, a cell, or the caption's own) is not read:
 # a cell is one place in the grid, as with ``clear``, and
 # an image keeps the reader's own fixed maximum. The
-# logical ``inline-size``/``max-inline-size``/
-# ``min-inline-size`` spellings,
-# the intrinsic keywords (``fit-content``, ``min-content``,
-# ``max-content``), and viewport units are not read.
+# logical size spellings are read as the physical size
+# they name under the element's own writing mode (its
+# stated ``writing-mode``, else the inherited one):
+# ``inline-size``/``max-inline-size``/``min-inline-size``
+# are the width family in horizontal writing and the
+# height family in vertical writing, and
+# ``block-size``/``max-block-size``/``min-block-size``
+# the other way round — one property under two names,
+# cascading together in declaration order, inline and
+# stylesheet alike, and carried only as the bounded
+# physical width/height the reader already shows. The
+# intrinsic keywords (``fit-content``, ``min-content``,
+# ``max-content``) and viewport units are not read.
 _WIDTH_TAGS = (_BLOCK_TAGS - {"tr", "caption"}) | {
     "div", "section", "article", "aside", "nav", "header",
     "footer", "main", "ul", "ol", "dl", "details", "summary",
@@ -5780,8 +5794,10 @@ _WIDTH_TAGS = (_BLOCK_TAGS - {"tr", "caption"}) | {
 # inline element, an image, a scene break, or inside a
 # table is not read, as with width. The logical
 # ``block-size``/``max-block-size``/``min-block-size``
-# spellings, the intrinsic keywords (``fit-content``,
-# ``min-content``, ``max-content``), and viewport units
+# spellings are read as above: the height family in
+# horizontal writing, the width family in vertical
+# writing. The intrinsic keywords (``fit-content``,
+# ``min-content``, ``max-content``) and viewport units
 # are not read.
 _HEIGHT_TAGS = _WIDTH_TAGS
 
@@ -10125,6 +10141,191 @@ def _min_height_value(value: object) -> str:
     return ""
 
 
+# The logical size spellings — ``inline-size`` and
+# ``block-size`` with their ``max-``/``min-`` forms —
+# name the width or the height family depending on the
+# element's writing mode (see _WIDTH_TAGS), so the
+# normalizers below state the horizontal reading
+# (inline is width, block is height) and extraction
+# re-checks a vertical element's value under the other
+# family's bounds before carrying it. A stylesheet rule
+# is reduced before any element's writing mode is known,
+# so a rule keeps the value clamped only to the union
+# of both families' bounds — wide enough that the
+# physical re-check at the element still lands on the
+# same bounded length either way — and the reset
+# markers (``auto``/``none``/``inherit``/a stated zero)
+# ride through unchanged.
+_LOGICAL_EXACT_EM = (2.0, 60.0)
+_LOGICAL_EXACT_PERCENT = (10.0, 100.0)
+_LOGICAL_MAX_EM = (6.0, 80.0)
+_LOGICAL_MAX_PERCENT = (15.0, 100.0)
+_LOGICAL_MIN_EM = (0.0, 32.0)
+_LOGICAL_MIN_PERCENT = (0.0, 100.0)
+
+
+def normalize_inline_size(value: object) -> str:
+    """One stated ``inline-size`` value reduced to its
+    bounded canonical form under the horizontal reading
+    — the width bounds, 8–60em or 15–100% — or ""
+    when it states nothing this reader honours. In
+    vertical writing the same spelling is the height
+    and extraction bounds it as one instead."""
+    return normalize_width(value)
+
+
+def normalize_max_inline_size(value: object) -> str:
+    """One stated ``max-inline-size`` value under the
+    horizontal reading — the max-width bounds — or ""
+    when it states nothing this reader honours."""
+    return normalize_max_width(value)
+
+
+def normalize_min_inline_size(value: object) -> str:
+    """One stated ``min-inline-size`` value under the
+    horizontal reading — the min-width bounds — or ""
+    when it states nothing this reader honours."""
+    return normalize_min_width(value)
+
+
+def normalize_block_size(value: object) -> str:
+    """One stated ``block-size`` value reduced to its
+    bounded canonical form under the horizontal reading
+    — the height bounds, 2–40em or 10–100% — or ""
+    when it states nothing this reader honours. In
+    vertical writing the same spelling is the width
+    and extraction bounds it as one instead."""
+    return normalize_height(value)
+
+
+def normalize_max_block_size(value: object) -> str:
+    """One stated ``max-block-size`` value under the
+    horizontal reading — the max-height bounds — or ""
+    when it states nothing this reader honours."""
+    return normalize_max_height(value)
+
+
+def normalize_min_block_size(value: object) -> str:
+    """One stated ``min-block-size`` value under the
+    horizontal reading — the min-height bounds — or ""
+    when it states nothing this reader honours."""
+    return normalize_min_height(value)
+
+
+def _logical_exact_value(value: object) -> str:
+    """One stated logical exact size reduced for a
+    stylesheet rule: the bounded canonical length under
+    the union bounds, or the ``auto``/``inherit``
+    marker, or "" for every unread value — the same
+    reading as ``_width_value``/``_height_value``, whose
+    physical bounds are applied again at the element."""
+    reduced = _canonical_width(
+        value, _LOGICAL_EXACT_EM, _LOGICAL_EXACT_PERCENT)
+    if reduced:
+        return reduced
+    if isinstance(value, str):
+        word = value.strip().lower()
+        if word in ("auto", "initial", "unset"):
+            return "auto"
+        if word == "inherit":
+            return "inherit"
+    return ""
+
+
+def _logical_max_value(value: object) -> str:
+    """One stated logical maximum size reduced for a
+    stylesheet rule, as ``_logical_exact_value`` with
+    the ``none``/``inherit`` markers."""
+    reduced = _canonical_width(
+        value, _LOGICAL_MAX_EM, _LOGICAL_MAX_PERCENT)
+    if reduced:
+        return reduced
+    if isinstance(value, str):
+        word = value.strip().lower()
+        if word in ("none", "initial", "unset"):
+            return "none"
+        if word == "inherit":
+            return "inherit"
+    return ""
+
+
+def _logical_min_value(value: object) -> str:
+    """One stated logical minimum size reduced for a
+    stylesheet rule, as ``_logical_exact_value`` with
+    the ``auto``/``inherit`` markers and a stated zero
+    kept as ``0em``."""
+    reduced = _canonical_width(
+        value, _LOGICAL_MIN_EM, _LOGICAL_MIN_PERCENT)
+    if reduced and reduced not in ("0em", "0%"):
+        return reduced
+    if isinstance(value, str):
+        word = value.strip().lower()
+        if word in ("auto", "initial", "unset"):
+            return "auto"
+        if word == "inherit":
+            return "inherit"
+        if reduced in ("0em", "0%"):
+            return "0em"
+    return ""
+
+
+# Every size property a declaration block may state,
+# physical and logical, with the reducer a stylesheet
+# rule keeps it under: the physical spellings under
+# their own bounds, the logical ones under the union
+# bounds above, since which family they name is the
+# element's writing mode's to say.
+_SIZE_REDUCERS = {
+    "width": _width_value,
+    "max-width": _max_width_value,
+    "min-width": _min_width_value,
+    "height": _height_value,
+    "max-height": _max_height_value,
+    "min-height": _min_height_value,
+    "inline-size": _logical_exact_value,
+    "max-inline-size": _logical_max_value,
+    "min-inline-size": _logical_min_value,
+    "block-size": _logical_exact_value,
+    "max-block-size": _logical_max_value,
+    "min-block-size": _logical_min_value,
+}
+
+
+def _size_declarations(declarations: str) -> list:
+    """The size properties one declaration block states,
+    as (property, reduced value, important) in the
+    order their winning declarations stand — physical
+    and logical spellings together, so a rule stating
+    both names of one size (``width`` beside
+    ``inline-size``) cascades at the element in the
+    order the book wrote them, as in a browser. Within
+    one property the last valid declaration wins unless
+    an ``!important`` one stands, as everywhere here."""
+    found: dict = {}
+    for position, declaration in enumerate(
+            declarations[:8192].split(";")):
+        name, sep, value = declaration.partition(":")
+        if not sep:
+            continue
+        name = name.strip().lower()
+        reducer = _SIZE_REDUCERS.get(name)
+        if reducer is None:
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        reduced = reducer(value)
+        held = found.get(name)
+        if reduced and (important or held is None
+                        or not held[1]):
+            found[name] = (reduced, important, position)
+    return [(name, value, important)
+            for name, (value, important, _position)
+            in sorted(found.items(),
+                      key=lambda item: item[1][2])]
+
+
 def normalize_direction(value: object) -> str:
     """One stated direction value
     reduced to its canonical form —
@@ -13144,12 +13345,19 @@ def _union_inset(first: str, second: str) -> str:
 def _width_pair(style: str | None,
                 rules: list | None = None, tag: str = "",
                 class_attr: str | None = None,
-                element_id: str | None = None) -> tuple:
+                element_id: str | None = None,
+                writing_mode: str = "") -> tuple:
     """An element's own stated width as
     (max_width, min_width, width), each a bounded canonical
     length or "" when it states none this reader honours,
     under the same cascade as alignment, each property
-    cascading on its own. A stated ``none``/``auto``/
+    cascading on its own. The logical spelling of the
+    width family — ``inline-size`` and kin in horizontal
+    writing, ``block-size`` and kin in vertical writing
+    (``writing_mode`` is the element's own stated mode,
+    else the inherited one) — is the same property under
+    its other name and cascades with the physical one
+    in declaration order. A stated ``none``/``auto``/
     ``initial``/``unset``/zero is "" here — it has already
     won its cascade over a competing declaration, and it
     does not undo a constrained container around the
@@ -13157,15 +13365,17 @@ def _width_pair(style: str | None,
     in a browser. A stated ``inherit`` is "" the same
     way: the enclosing constraint reaches the block by
     that stamping."""
-    max_width = _cascaded_decoration(
-        style, "max-width", _max_width_value, rules, tag,
-        class_attr, element_id)
-    min_width = _cascaded_decoration(
-        style, "min-width", _min_width_value, rules, tag,
-        class_attr, element_id)
-    width = _cascaded_decoration(
-        style, "width", _width_value, rules, tag,
-        class_attr, element_id)
+    logical = ("block" if writing_mode in (
+        "vertical-rl", "vertical-lr") else "inline")
+    max_width = _cascaded_size(
+        style, ("max-width", f"max-{logical}-size"),
+        _max_width_value, rules, tag, class_attr, element_id)
+    min_width = _cascaded_size(
+        style, ("min-width", f"min-{logical}-size"),
+        _min_width_value, rules, tag, class_attr, element_id)
+    width = _cascaded_size(
+        style, ("width", f"{logical}-size"),
+        _width_value, rules, tag, class_attr, element_id)
     return (normalize_max_width(max_width),
             normalize_min_width(min_width),
             normalize_width(width))
@@ -13242,12 +13452,17 @@ def _stamp_width(blocks: list, pair: tuple) -> None:
 def _height_pair(style: str | None,
                  rules: list | None = None, tag: str = "",
                  class_attr: str | None = None,
-                 element_id: str | None = None) -> tuple:
+                 element_id: str | None = None,
+                 writing_mode: str = "") -> tuple:
     """An element's own stated height as
     (max_height, min_height, height), each a bounded
     canonical length or "" when it states none this reader
     honours, under the same cascade as width, each
-    property cascading on its own. A stated ``none``/
+    property cascading on its own. The logical spelling
+    of the height family — ``block-size`` and kin in
+    horizontal writing, ``inline-size`` and kin in
+    vertical writing — cascades with the physical one
+    the same way. A stated ``none``/
     ``auto``/``initial``/``unset``/zero is "" here — it
     has already won its cascade over a competing
     declaration, and it does not undo a constrained
@@ -13255,15 +13470,19 @@ def _height_pair(style: str | None,
     stamped separately, as in a browser. A stated
     ``inherit`` is "" the same way: the enclosing
     constraint reaches the block by that stamping."""
-    max_height = _cascaded_decoration(
-        style, "max-height", _max_height_value, rules, tag,
-        class_attr, element_id)
-    min_height = _cascaded_decoration(
-        style, "min-height", _min_height_value, rules, tag,
-        class_attr, element_id)
-    height = _cascaded_decoration(
-        style, "height", _height_value, rules, tag,
-        class_attr, element_id)
+    logical = ("inline" if writing_mode in (
+        "vertical-rl", "vertical-lr") else "block")
+    max_height = _cascaded_size(
+        style, ("max-height", f"max-{logical}-size"),
+        _max_height_value, rules, tag, class_attr,
+        element_id)
+    min_height = _cascaded_size(
+        style, ("min-height", f"min-{logical}-size"),
+        _min_height_value, rules, tag, class_attr,
+        element_id)
+    height = _cascaded_size(
+        style, ("height", f"{logical}-size"),
+        _height_value, rules, tag, class_attr, element_id)
     return (normalize_max_height(max_height),
             normalize_min_height(min_height),
             normalize_height(height))
@@ -13618,6 +13837,10 @@ class _CssAlignRule:
     ``color-scheme``,
     ``caret-color``,
     ``width``, ``max-width``, ``min-width``,
+    ``height``, ``max-height``, ``min-height``,
+    ``inline-size``, ``max-inline-size``,
+    ``min-inline-size``, ``block-size``,
+    ``max-block-size``, ``min-block-size``,
     ``letter-spacing``,
     ``word-spacing``, ``direction``, ``text-indent``,
     ``white-space``, ``font-size``, ``font-family``, ``font-stretch``,
@@ -13812,9 +14035,10 @@ def _parse_css_rules(text: str, order: int) -> list:
         # quotes, forced-color-adjust,
         # print-color-adjust,
         # accent-color, color-scheme,
-        # caret-color, width, max-width,
-        # min-width, and direction
-        # longhands
+        # caret-color and direction
+        # longhands (the size longhands,
+        # physical and logical, are read
+        # in declaration order below)
         # likewise:
         # their values are not single
         # allowlisted words (``initial`` states
@@ -13899,24 +14123,21 @@ def _parse_css_rules(text: str, order: int) -> list:
                  _color_scheme_value),
                 ("caret-color",
                  _caret_color_value),
-                ("width",
-                 _width_value),
-                ("max-width",
-                 _max_width_value),
-                ("min-width",
-                 _min_width_value),
-                ("height",
-                 _height_value),
-                ("max-height",
-                 _max_height_value),
-                ("min-height",
-                 _min_height_value),
                 ("direction",
                  _direction_value)):
             value, important = _decoration_declaration(
                 declarations, prop, reducer)
             if value:
                 stated.append((prop, value, important))
+        # The size longhands, physical and logical, are
+        # read in declaration order together, so the two
+        # names of one size cascade at the element in the
+        # order the book wrote them; the rule keeps only
+        # each reduced bounded length or reset marker,
+        # the logical spellings under the union bounds
+        # until an element's writing mode says which
+        # family they name.
+        stated.extend(_size_declarations(declarations))
         stated.extend(_emphasis_declarations(declarations))
         # The font-variant longhands and shorthand are
         # read in declaration order the same way, the
@@ -14160,9 +14381,21 @@ class _CssRuleIndex:
     def value(self, prop: str, tag: str,
               class_attr: str | None,
               element_id: str | None) -> tuple[str, bool]:
+        value, important, _key = self.value_keyed(
+            prop, tag, class_attr, element_id)
+        return (value, important)
+
+    def value_keyed(self, prop: str, tag: str,
+                    class_attr: str | None,
+                    element_id: str | None) -> tuple:
+        """As ``value``, with the winning rule's cascade
+        key beside it — so two spellings of one property
+        (a physical size and its logical name) can be
+        compared against each other at the element, where
+        the writing mode says they are one property."""
         bucket = self._props.get(prop)
         if bucket is None:
-            return ("", False)
+            return ("", False, None)
         classes = frozenset((class_attr or "").split()[:64])
         relevant = classes & bucket["classes"]
         seen_id = element_id if element_id in bucket["by_id"] \
@@ -14183,7 +14416,7 @@ class _CssRuleIndex:
         for name in relevant:
             candidates.extend(bucket["by_class"].get(name, ()))
         best: tuple | None = None
-        found = ("", False)
+        found = ("", False, None)
         for key, rule in candidates:
             if rule.tag not in ("", "*") and rule.tag != tag:
                 continue
@@ -14191,7 +14424,7 @@ class _CssRuleIndex:
                 continue
             if best is None or key > best:
                 best = key
-                found = (rule.value, rule.important)
+                found = (rule.value, rule.important, key)
         if len(self._memo) < self._MEMO_CAP:
             self._memo[memo_key] = found
         return found
@@ -14367,6 +14600,55 @@ def _cascaded_decoration(style: str | None, prop: str,
         style or "", prop, reducer)
     sheet, sheet_important = _sheet_value(
         rules or [], prop, tag, class_attr, element_id)
+    if inline and inline_important:
+        return inline
+    if sheet and sheet_important:
+        return sheet
+    return inline or sheet
+
+
+def _sheet_value_keyed(rules: list, prop: str, tag: str,
+                       class_attr: str | None,
+                       element_id: str | None) -> tuple:
+    """As ``_sheet_value``, with the winning rule's
+    cascade key beside the value."""
+    global _css_index_cache
+    if not rules:
+        return ("", False, None)
+    index = _css_index_cache
+    if index is None or not index.matches(rules):
+        index = _CssRuleIndex(rules)
+        _css_index_cache = index
+    return index.value_keyed(prop, tag, class_attr,
+                             element_id)
+
+
+def _cascaded_size(style: str | None, props: tuple,
+                   reducer, rules: list | None,
+                   tag: str, class_attr: str | None,
+                   element_id: str | None) -> str:
+    """One size property's stated value for an element,
+    under its physical and logical names together
+    (``props``): the inline declarations are read in
+    declaration order through the physical family's
+    ``reducer``, the stylesheet winners under each name
+    are compared by their cascade keys (importance,
+    specificity, source order — a rule stating both
+    names keeps them in declaration order, so the later
+    name wins a tie), and inline against stylesheet
+    follows the same cascade as ``_cascaded``. A logical
+    value a rule kept under the union bounds is bounded
+    again by the caller under the physical family it
+    names on this element."""
+    inline, inline_important = _decoration_declaration(
+        style or "", props, reducer)
+    sheet, sheet_important, sheet_key = "", False, None
+    for prop in props:
+        value, important, key = _sheet_value_keyed(
+            rules or [], prop, tag, class_attr, element_id)
+        if value and (sheet_key is None or key > sheet_key):
+            sheet, sheet_important, sheet_key = (
+                value, important, key)
     if inline and inline_important:
         return inline
     if sheet and sheet_important:
@@ -20940,18 +21222,28 @@ def _blocks_from_xml(root: ElementTree.Element,
         # element's — a container's measure constrains the
         # blocks inside it, the reader having no container
         # box to constrain instead.
+        # The element's own writing mode, else the
+        # inherited one the emphasis carries: it says
+        # which physical family a logical size stated
+        # here names.
+        size_writing_mode = _writing_mode(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")) or \
+            _stated_writing_mode(emphasis)
         if tag in _WIDTH_TAGS and not _element_hidden(
                 element, rules):
             _stamp_width(blocks, _width_pair(
                 element.get("style"), rules, tag,
-                element.get("class"), element.get("id")))
+                element.get("class"), element.get("id"),
+                writing_mode=size_writing_mode))
         # A stated height constraint applies the same way
         # (see _HEIGHT_TAGS).
         if tag in _HEIGHT_TAGS and not _element_hidden(
                 element, rules):
             _stamp_height(blocks, _height_pair(
                 element.get("style"), rules, tag,
-                element.get("class"), element.get("id")))
+                element.get("class"), element.get("id"),
+                writing_mode=size_writing_mode))
         if after:
             page_break_holder[0] = True
         return blocks
@@ -22203,12 +22495,17 @@ def _blocks_from_xml(root: ElementTree.Element,
         # A width stated on the html element constrains
         # every block in the chapter, as the body's does
         # inside collect.
+        root_writing_mode = _writing_mode(
+            root.get("style"), rules, _local_name(root.tag),
+            root.get("class"), root.get("id"))
         _stamp_width(blocks, _width_pair(
             root.get("style"), rules, _local_name(root.tag),
-            root.get("class"), root.get("id")))
+            root.get("class"), root.get("id"),
+            writing_mode=root_writing_mode))
         _stamp_height(blocks, _height_pair(
             root.get("style"), rules, _local_name(root.tag),
-            root.get("class"), root.get("id")))
+            root.get("class"), root.get("id"),
+            writing_mode=root_writing_mode))
     return blocks
 
 
@@ -22942,26 +23239,47 @@ class _TextHTMLParser(HTMLParser):
             value = _resolve_align_last(value, stated)
         return value
 
-    def _stated_width(self, tag: str, values: dict) -> tuple:
+    def _stated_width(self, tag: str, values: dict,
+                      writing_mode: str | None = None) -> tuple:
         # One element's own stated width, or
         # ("", "", "") for an element whose stated value
         # is not read (inline, a table part, a scene break).
+        # The writing mode that says which family a
+        # logical size names is the element's own stated
+        # one, else the enclosing one in force where it
+        # opens (the document's own for html/body, passed
+        # in by the caller there).
         if tag not in _WIDTH_TAGS:
             return ("", "", "")
+        if writing_mode is None:
+            writing_mode = _writing_mode(
+                values.get("style"), self._css_rules, tag,
+                values.get("class"), values.get("id")) or \
+                self._effective_writing_mode()
         return _width_pair(
             values.get("style"), self._css_rules, tag,
-            values.get("class"), values.get("id"))
+            values.get("class"), values.get("id"),
+            writing_mode=writing_mode)
 
     def _document_width(self) -> tuple:
         # A width stated on the html or body element
         # constrains every block in the chapter; both
-        # together combine, as in the XML path.
+        # together combine, as in the XML path. A logical
+        # size on the body reads under the body's own
+        # writing mode, else the html element's.
         pair = ("", "", "")
+        inherited_mode = ""
         for tag, attrs in (("html", self._html_attrs),
                            ("body", self._body_attrs)):
             if attrs is not None:
+                mode = _writing_mode(
+                    attrs.get("style"), self._css_rules, tag,
+                    attrs.get("class"), attrs.get("id")) or \
+                    inherited_mode
+                inherited_mode = mode
                 pair = _combine_width_pair(
-                    pair, self._stated_width(tag, attrs))
+                    pair, self._stated_width(
+                        tag, attrs, writing_mode=mode))
         return pair
 
     def _effective_width(self) -> tuple:
@@ -22982,26 +23300,42 @@ class _TextHTMLParser(HTMLParser):
                 pair = _combine_width_pair(pair, entry[18])
         return pair
 
-    def _stated_height(self, tag: str, values: dict) -> tuple:
+    def _stated_height(self, tag: str, values: dict,
+                       writing_mode: str | None = None) -> tuple:
         # One element's own stated height, or
         # ("", "", "") for an element whose stated value
-        # is not read (inline, a table part, a scene break).
+        # is not read (inline, a table part, a scene break),
+        # under the same writing-mode reading as width.
         if tag not in _HEIGHT_TAGS:
             return ("", "", "")
+        if writing_mode is None:
+            writing_mode = _writing_mode(
+                values.get("style"), self._css_rules, tag,
+                values.get("class"), values.get("id")) or \
+                self._effective_writing_mode()
         return _height_pair(
             values.get("style"), self._css_rules, tag,
-            values.get("class"), values.get("id"))
+            values.get("class"), values.get("id"),
+            writing_mode=writing_mode)
 
     def _document_height(self) -> tuple:
         # A height stated on the html or body element
         # constrains every block in the chapter; both
-        # together combine, as in the XML path.
+        # together combine, as in the XML path, under the
+        # same writing-mode reading as width.
         pair = ("", "", "")
+        inherited_mode = ""
         for tag, attrs in (("html", self._html_attrs),
                            ("body", self._body_attrs)):
             if attrs is not None:
+                mode = _writing_mode(
+                    attrs.get("style"), self._css_rules, tag,
+                    attrs.get("class"), attrs.get("id")) or \
+                    inherited_mode
+                inherited_mode = mode
                 pair = _combine_height_pair(
-                    pair, self._stated_height(tag, attrs))
+                    pair, self._stated_height(
+                        tag, attrs, writing_mode=mode))
         return pair
 
     def _effective_height(self) -> tuple:

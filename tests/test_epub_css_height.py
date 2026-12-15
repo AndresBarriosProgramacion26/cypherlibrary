@@ -198,14 +198,15 @@ def test_hostile_and_unread_values():
         '<p style="height: fit-content">Seis.</p>'
         '<p style="height: 12">Sete.</p>'
         '<p style="height: none">Oito.</p>'
-        '<p style="block-size: 12em">Nove.</p>'
+        '<p style="inline-size: 12em">Nove.</p>'
         '<p style="height: 11em; '
         'background: url(https://example.invalid/x)">'
         "Dez.</p>"
         '<p>a <span style="height: 6em">inline</span> '
         "fim.</p>", "")
     # Negative, functional, viewport, intrinsic, unitless,
-    # none, and the logical spelling state nothing; the
+    # and none state nothing (the logical ``inline-size``
+    # spelling states a width, not a height); the
     # valid declaration beside a hostile one counts (Dez);
     # a height on an inline element states nothing.
     assert heights(book) == [
