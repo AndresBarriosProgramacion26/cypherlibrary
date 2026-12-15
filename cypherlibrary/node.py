@@ -554,6 +554,10 @@ class _RecordsByWork(dict):
         self._by_curator: dict[str, dict[str, CatalogRecord]] = {}
         self._sequence: dict[str, int] = {}
         self._next_sequence = 0
+        # Bumped on every mutation route; Node._save compares it
+        # with the version it last wrote to skip re-serializing and
+        # rewriting an unchanged catalog (see _save).
+        self.version = 0
         super().__init__()
         if args or kwargs:
             self.update(*args, **kwargs)
@@ -599,11 +603,13 @@ class _RecordsByWork(dict):
             if old_curator != getattr(record, "curator", ""):
                 self._drop(self._by_curator, old_curator, record_id)
         super().__setitem__(record_id, record)
+        self.version += 1
         self._index(record_id, record)
 
     def __delitem__(self, record_id):
         record = self[record_id]
         super().__delitem__(record_id)
+        self.version += 1
         self._unindex(record_id, record)
 
     def pop(self, record_id, *default):
@@ -617,11 +623,13 @@ class _RecordsByWork(dict):
 
     def popitem(self):
         record_id, record = super().popitem()
+        self.version += 1
         self._unindex(record_id, record)
         return record_id, record
 
     def clear(self):
         super().clear()
+        self.version += 1
         self._by_work.clear()
         self._by_edition.clear()
         self._by_curator.clear()
@@ -702,6 +710,7 @@ class _CollectionsByCurator(dict):
 
     def __init__(self, *args, **kwargs):
         self._by_curator: dict[str, dict[str, Collection]] = {}
+        self.version = 0  # mutation counter, as in _RecordsByWork
         super().__init__()
         if args or kwargs:
             self.update(*args, **kwargs)
@@ -728,6 +737,7 @@ class _CollectionsByCurator(dict):
             if old_curator != getattr(collection, "curator", ""):
                 self._drop(old_curator, collection_id)
         super().__setitem__(collection_id, collection)
+        self.version += 1
         curator = getattr(collection, "curator", "")
         self._by_curator.setdefault(curator, {})[collection_id] = \
             collection
@@ -735,6 +745,7 @@ class _CollectionsByCurator(dict):
     def __delitem__(self, collection_id):
         collection = self[collection_id]
         super().__delitem__(collection_id)
+        self.version += 1
         self._drop(getattr(collection, "curator", ""), collection_id)
 
     def pop(self, collection_id, *default):
@@ -748,11 +759,13 @@ class _CollectionsByCurator(dict):
 
     def popitem(self):
         collection_id, collection = super().popitem()
+        self.version += 1
         self._drop(getattr(collection, "curator", ""), collection_id)
         return collection_id, collection
 
     def clear(self):
         super().clear()
+        self.version += 1
         self._by_curator.clear()
 
     def setdefault(self, collection_id, default=None):
@@ -797,6 +810,7 @@ class _ChunkCountedManifests(dict):
 
     def __init__(self, *args, **kwargs):
         self._chunk_counts: dict[str, int] = {}
+        self.version = 0  # mutation counter, as in _RecordsByWork
         super().__init__()
         if args or kwargs:
             self.update(*args, **kwargs)
@@ -822,11 +836,13 @@ class _ChunkCountedManifests(dict):
         if old is not None:
             self._count(old, -1)
         super().__setitem__(work_id, manifest)
+        self.version += 1
         self._count(manifest, 1)
 
     def __delitem__(self, work_id):
         manifest = self[work_id]
         super().__delitem__(work_id)
+        self.version += 1
         self._count(manifest, -1)
 
     def pop(self, work_id, *default):
@@ -840,11 +856,13 @@ class _ChunkCountedManifests(dict):
 
     def popitem(self):
         work_id, manifest = super().popitem()
+        self.version += 1
         self._count(manifest, -1)
         return work_id, manifest
 
     def clear(self):
         super().clear()
+        self.version += 1
         self._chunk_counts.clear()
 
     def setdefault(self, work_id, default=None):
@@ -1126,6 +1144,11 @@ class Node:
         # never synced or bundled (see fulltext.py). Loaded with the
         # node and pruned to held works at the end of _load.
         self.fulltext_index = FullTextIndex(self.path)
+        # What _save last wrote, per state file: (on-disk stamp,
+        # serialized text, dict version), (None, None, None) for a
+        # file known absent. Empty at start, so the first save
+        # writes everything exactly as it always did.
+        self._saved_state: dict = {}
         if self.path:
             self.path.mkdir(parents=True, exist_ok=True)
             self._load()
@@ -1489,61 +1512,172 @@ class Node:
         # a crash mid-save leaves the previous file whole, and a
         # symlink planted at a state file's name is replaced itself
         # rather than followed onto whatever it points at.
-        def write_json(filename: str, payload: object,
-                       ensure_ascii: bool = True) -> None:
-            write_state_text(
-                self.path / filename,
-                json.dumps(payload, ensure_ascii=ensure_ascii, indent=1),
-            )
+        #
+        # A file whose payload this process already wrote, and
+        # whose on-disk stamp (inode, size, mtime, ctime) is
+        # exactly the stamp that write left, is not rewritten:
+        # every save used to re-serialize and rewrite every state
+        # file and lstat every chunk, so a save that changed only
+        # reputation on a 20,000-record / 20,000-chunk shelf cost
+        # ~1.2 s and rewrote a 15 MB records.json identically,
+        # paid again on every round. The stamp check is what
+        # keeps the old guarantees: a state file deleted, edited,
+        # or swapped for a symlink since the write has a
+        # different (or no, or non-regular) stamp and is written
+        # again, over the name itself. The catalog/collections/
+        # manifest dicts carry a mutation version, so an unchanged
+        # one is not even re-serialized; the smaller sections
+        # compare their serialized text. The first save after
+        # loading still writes everything, as before -- loading
+        # drops bad entries, and that cleaning is persisted.
+        # Mutating a stored record/collection/manifest in place is
+        # not tracked, as with the indexes; they are replaced, not
+        # edited, everywhere in the codebase.
 
-        def write_or_remove(filename: str, payload: object,
+        def stamp_of(path: Path):
+            try:
+                info = path.lstat()
+            except OSError:
+                return None
+            if not stat.S_ISREG(info.st_mode):
+                return ("not-regular", info.st_ino)
+            return (info.st_ino, info.st_size, info.st_mtime_ns,
+                    info.st_ctime_ns)
+
+        def write_json(filename: str, payload,
+                       ensure_ascii: bool = True,
+                       version: int | None = None) -> None:
+            # ``payload`` is a callable so a version-matched file
+            # is skipped without building its payload at all.
+            path = self.path / filename
+            cached = self._saved_state.get(filename)
+            if cached is not None and version is not None \
+                    and cached[2] == version \
+                    and cached[0] is not None \
+                    and stamp_of(path) == cached[0]:
+                return
+            text = json.dumps(payload(), ensure_ascii=ensure_ascii,
+                              indent=1)
+            if cached is not None and cached[1] == text \
+                    and cached[0] is not None \
+                    and stamp_of(path) == cached[0]:
+                self._saved_state[filename] = (cached[0], text, version)
+                return
+            write_state_text(path, text)
+            # A versioned file needs no retained text (the version
+            # is the comparison); keeping a large catalog's whole
+            # serialization in memory just to skip rewriting it
+            # would trade disk work for resident memory.
+            self._saved_state[filename] = (
+                stamp_of(path), text if version is None else None,
+                version)
+
+        def remove(filename: str) -> None:
+            path = self.path / filename
+            if self._saved_state.get(filename) == (None, None, None) \
+                    and not os.path.lexists(path):
+                return
+            path.unlink(missing_ok=True)
+            self._saved_state[filename] = (None, None, None)
+
+        def write_or_remove(filename: str, payload,
                             ensure_ascii: bool = True) -> None:
-            if payload:
-                write_json(filename, payload, ensure_ascii)
+            # ``payload`` is a callable returning a falsy value
+            # when the file should not exist.
+            value = payload()
+            if value:
+                write_json(filename, lambda: value, ensure_ascii)
             else:
-                (self.path / filename).unlink(missing_ok=True)
+                remove(filename)
+
+        def version_of(mapping) -> int | None:
+            # A plain dict swapped in wholesale has no version;
+            # its file then goes through the text comparison.
+            return getattr(mapping, "version", None)
 
         write_json("records.json",
-                   [r.to_dict() for r in self.records.values()], False)
+                   lambda: [r.to_dict()
+                            for r in self.records.values()], False,
+                   version_of(self.records))
         write_json("collections.json",
-                   [c.to_dict() for c in self.collections.values()], False)
+                   lambda: [c.to_dict()
+                            for c in self.collections.values()], False,
+                   version_of(self.collections))
         write_json("manifests.json",
-                   [m.to_dict() for m in self.manifests.values()])
+                   lambda: [m.to_dict()
+                            for m in self.manifests.values()],
+                   version=version_of(self.manifests))
         write_json("pending.json",
-                   [m.to_dict() for m in self.pending.values()])
-        write_json("pinned.json", sorted(self.pinned))
-        write_json("declined.json", sorted(self.declined))
+                   lambda: [m.to_dict()
+                            for m in self.pending.values()],
+                   version=version_of(self.pending))
+        write_json("pinned.json", lambda: sorted(self.pinned))
+        write_json("declined.json", lambda: sorted(self.declined))
         if self.pin_policy is None or self.pin_policy.is_unrestricted:
-            (self.path / "policy.json").unlink(missing_ok=True)
+            remove("policy.json")
         else:
-            write_json("policy.json", self.pin_policy.to_dict())
+            write_json("policy.json",
+                       lambda: self.pin_policy.to_dict())
         write_or_remove("trust.json",
-                        self.trust_list.to_dict()
+                        lambda: self.trust_list.to_dict()
                         if self.trust_list.blocked else None)
         write_or_remove(
             "key_statements.json",
-            [s.to_dict() for s in sorted(
+            lambda: [s.to_dict() for s in sorted(
                 self.key_statements.values(), key=lambda s: s.curator)],
             False)
         write_or_remove(
             "pledges.json",
-            [p.to_dict() for p in sorted(
+            lambda: [p.to_dict() for p in sorted(
                 self.pledges.values(), key=lambda p: p.target)],
             False)
         write_json("peers.json",
-                   [p.to_dict() for p in self.peers.values()], False)
+                   lambda: [p.to_dict()
+                            for p in self.peers.values()], False)
         write_or_remove(
             "holder_statements.json",
-            [s.to_dict() for s in sorted(
-                self.holder_statements.values(), key=lambda s: s.node_key)],
+            lambda: [s.to_dict() for s in sorted(
+                self.holder_statements.values(),
+                key=lambda s: s.node_key)],
             False)
-        write_json("holdings.json", self.holdings, False)
+        write_json("holdings.json", lambda: self.holdings, False)
         write_or_remove(
             "reputation.json",
-            self.reputation.to_list() if len(self.reputation) else None)
+            lambda: self.reputation.to_list()
+            if len(self.reputation) else None)
         self.fulltext_index.save_if_dirty()
         chunk_dir = self.path / "chunks"
         chunk_dir.mkdir(exist_ok=True)
+        # The chunk directory is listed (names and types only,
+        # no per-file stat) and the repair scan below runs only
+        # when the listing disagrees with the chunk set: a chunk
+        # file deleted, an orphan planted, or a symlink swapped
+        # over a chunk's name all show in the listing and are
+        # repaired exactly as before, while an untouched
+        # directory of 20,000 chunks is not lstat-ed file by file
+        # on every save. (The directory's own timestamps were
+        # tried first and are too coarse: an unlink-and-symlink
+        # inside one timestamp tick left them unchanged.)
+        # Editing a chunk file's bytes in place shows in neither
+        # listing nor set, and the old scan left a regular file
+        # as it was anyway; loading re-hashes it.
+        on_disk = {}
+        try:
+            with os.scandir(chunk_dir) as entries:
+                for entry in entries:
+                    # Chunk IDs are hex by construction, so a name
+                    # the shelf holds needs no hex check; only an
+                    # unknown name is checked, to tell an orphan
+                    # chunk from an unrelated file.
+                    if entry.name in self.chunks or \
+                            is_hex(entry.name, 64):
+                        on_disk[entry.name] = entry.is_file(
+                            follow_symlinks=False)
+        except OSError:
+            on_disk = {}
+        if on_disk.keys() == self.chunks.keys() \
+                and all(on_disk.values()):
+            return
         for cid, data in self.chunks.items():
             chunk_file = chunk_dir / cid
             try:

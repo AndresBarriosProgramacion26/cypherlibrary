@@ -2512,7 +2512,16 @@ that a work they care about has enough copies. Those are the product.
   and sync ingest of material signed with a revoked key.
   Anything still acceptable verifies exactly as before; forged
   entries in cheap-refusal positions count under that reason,
-  not as rejected. Per-sync fetch-byte
+  not as rejected. Save-skip hardening done (2026-12-15,
+  `tests/test_save_skip_hardening.py`): a save no longer
+  re-serializes and rewrites every state file and lstats every
+  chunk when nothing changed -- an unchanged save on a
+  20,000-record / 20,000-chunk shelf went from ~1.2 s rewriting
+  all eight state files to ~0.02 s rewriting none, skipping a
+  file only while its on-disk stamp is exactly the one the
+  last write left, so anything deleted, edited, or swapped for
+  a symlink since is still repaired; the first save after
+  loading still writes everything. Per-sync fetch-byte
   budget done (2026-12-14): item budgets bounded catalog growth
   but not download size, so newly fetched verified chunk bytes
   are capped per sync too (default 2 GiB, CLI

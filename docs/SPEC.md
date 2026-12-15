@@ -130,7 +130,19 @@ multiline), and a name with no visible character is refused.
   through an exclusively created temporary file renamed over it, so
   a crash mid-save leaves the previous file whole and a symlink
   planted at a state file's name is replaced itself, never followed
-  onto its target. A chunk file must be a regular file no larger
+  onto its target. A state file whose payload the process
+  already wrote, and whose on-disk stamp (inode, size, mtime,
+  ctime) is exactly the stamp that write left, is not rewritten
+  -- the catalog/collections/manifest dicts carry a mutation
+  version so an unchanged one is not even re-serialized, the
+  smaller sections compare serialized text, and the chunk
+  directory is listed by name and type with the per-file repair
+  scan running only when the listing disagrees with the chunk
+  set. Anything deleted, edited, or swapped for a symlink since
+  the write has a different stamp or listing and is repaired
+  exactly as an always-rewriting save repaired it; the first
+  save after loading still writes everything, persisting the
+  cleaning loading did. A chunk file must be a regular file no larger
   than the protocol's maximum chunk size, refused unread otherwise,
   and a symlink planted at a chunk's name is likewise replaced,
   never written through. The same rule covers file paths the

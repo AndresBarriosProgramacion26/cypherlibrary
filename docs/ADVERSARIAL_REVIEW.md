@@ -831,9 +831,9 @@ independent review itself; v1.0 is complete software).
   adds still save immediately. The same 300-work sync now takes
   0.21 s with one save (`tests/test_batch_save.py`). Remaining:
   a crash mid-batch persists none of that batch — the sync is
-  simply retried, which is the safer side to land on — and one
-  save still rewrites every state file, so very large shelves
-  pay that once per batch, not once per record.
+  simply retried, which is the safer side to land on. One save
+  rewriting every state file was the remaining cost, closed by
+  the save-skip entry at the end of this review.
 
 - **PDF object parsing copied the tail once per fake header.**
   Reproduced: `_parse_objects` searched for `endobj` from every
@@ -1164,3 +1164,37 @@ independent review itself; v1.0 is complete software).
   each, bounded by the section and per-sync caps; that
   verification is the acceptance check itself. Loading a shelf
   from disk still verifies its catalog, as before.
+
+- **Every save rewrote the whole shelf (save-skip hardening,
+  2026-12-15).** Batch ingest saved once per batch, but that one
+  save re-serialized and rewrote every state file and lstat-ed
+  every chunk file, changed or not. Reproduced: on a shelf of
+  20,000 records and 20,000 chunks, a save with nothing changed
+  cost ~1.2 s and rewrote all eight state files identically (a
+  15 MB `records.json`, inode changed), so a round that changed
+  only reputation or holdings paid the whole shelf again, every
+  round, worse as the shelf grows. Fix: `_save` remembers what
+  it wrote -- the on-disk stamp (inode, size, mtime, ctime) of
+  each state file, the mutation version of the catalog,
+  collections, and manifest dicts (maintained on every mutation
+  route, like their indexes), and the serialized text of the
+  smaller sections -- and skips a file only while its stamp is
+  exactly the one that write left, so a file deleted, edited,
+  or swapped for a symlink since is rewritten over its own
+  name exactly as before. The chunk directory is listed by
+  name and type (no per-file stat) and the repair scan runs
+  only when the listing disagrees with the chunk set, so a
+  deleted chunk, a planted orphan, and a symlink over a
+  chunk's name are still repaired; the directory's own
+  timestamps were tried first and are too coarse -- an
+  unlink-and-symlink inside one timestamp tick left them
+  unchanged and the planted link survived, which the existing
+  symlink test caught. The same unchanged save now costs
+  ~0.02 s and rewrites nothing (`tests/test_save_skip_hardening.py`).
+  Remaining: the first save after loading still writes
+  everything (loading drops bad entries and that cleaning is
+  persisted), a chunk file's bytes edited in place are left as
+  they were -- as the old scan also left a regular file -- with
+  loading re-hashing it, and mutating a stored record,
+  collection, or manifest in place is not tracked, as with the
+  indexes; they are replaced, not edited.
