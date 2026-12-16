@@ -6859,6 +6859,65 @@ _SCROLLBAR_WIDTH_TAGS = _BOX_SHADOW_TAGS
 # table, or a cell state nothing.
 _SCROLLBAR_COLOR_TAGS = _BOX_SHADOW_TAGS
 
+# The scrollbar gutter a block may carry, beside
+# its scrollbar colours: a stated CSS
+# ``scrollbar-gutter`` (whether a scrolling
+# panel or code block asks for the scrollbar's
+# space to be reserved even while no bar
+# shows, so its words do not shift when one
+# appears — ``stable``, or ``stable
+# both-edges`` where the space is reserved on
+# both edges so the words stay centred),
+# reduced by ``normalize_scrollbar_gutter``
+# to the canonical ``stable`` or ``stable
+# both-edges``, in that order however the
+# book stated it, never the book's CSS text.
+# ``auto`` is the initial value and reserves
+# no space, so it rides as the reset it is.
+# ``both-edges`` alone, ``stable`` twice,
+# ``auto`` beside another keyword, a length,
+# ``revert``, ``url()``, ``var()``,
+# ``calc()``, and any other value are invalid
+# declarations and take no part in the
+# cascade. In a browser ``scrollbar-gutter``
+# does not inherit, unlike the scrollbar
+# width and colours beside it; this reader
+# carries it at block level all the same, as
+# it carries the overflow — a container's
+# gutter is stamped on each text block inside
+# it, the nearest stated gutter winning
+# whole, a block's own over its container's,
+# and a gutter stated on an inline element or
+# an image alone is not read. That keeps one
+# gutter per block instead of splitting every
+# run, at the honest cost that a gutter
+# stated for one highlighted phrase inside a
+# paragraph, or a reset meant to free one
+# block inside a stable-guttered container,
+# does not ride. A stated ``auto``,
+# ``initial``, or ``unset`` resets the gutter
+# away — ``unset`` states the initial value
+# for a property that does not inherit —
+# winning its cascade but stating no gutter
+# of its own, and ``inherit`` takes the
+# enclosing container's gutter where that is
+# stamped the same way; neither undoes a
+# stable-guttered container around the block,
+# as with the scrollbar colours. The gutter
+# only shows where the block is itself a
+# scroll container — a stated ``overflow:
+# scroll`` or ``auto`` whose contents exceed
+# the box the reader gives it — so a gutter
+# on a plain block changes nothing visible,
+# and it only ever reserves space beside the
+# words, never hides them; printing resets
+# it, as with the scrollbar colours already
+# carried; and a gutter on the html/body
+# page frame, an inline element, an image, a
+# scene break, a table, or a cell states
+# nothing.
+_SCROLLBAR_GUTTER_TAGS = _BOX_SHADOW_TAGS
+
 # The only page breaks a block may carry: a stated CSS
 # ``break-before``/``break-after`` (or the legacy
 # ``page-break-before``/``page-break-after`` aliases) of
@@ -13508,6 +13567,59 @@ def _scrollbar_color_value(value: str) -> str:
     return normalize_scrollbar_color(value)
 
 
+def normalize_scrollbar_gutter(value: object) -> str:
+    """One stated ``scrollbar-gutter`` value
+    reduced to its canonical form — ``stable``
+    or ``stable both-edges``, lowercased and
+    in that order however the book stated it
+    — or "" when it states nothing this
+    reader honours (``auto``, ``initial``,
+    ``unset``, and ``inherit`` included: the
+    initial gutter reserves no space, and an
+    inherited one is the enclosing
+    container's, stamped there; ``both-edges``
+    alone, ``stable`` twice, or ``auto``
+    beside another keyword states nothing
+    either). The reader shares this re-check
+    before emitting a value, so a hand-built
+    block can only ever produce the canonical
+    gutter, however hostile the value it
+    carries."""
+    if not isinstance(value, str):
+        return ""
+    parts = value.strip().lower().split()
+    if parts == ["stable"]:
+        return "stable"
+    if sorted(parts) == ["both-edges", "stable"]:
+        return "stable both-edges"
+    return ""
+
+
+def _scrollbar_gutter_value(value: str) -> str:
+    """One ``scrollbar-gutter`` declaration's
+    value reduced for the cascade: the
+    canonical ``stable`` or ``stable
+    both-edges``, or the reset marker
+    ``auto`` for a stated ``auto``,
+    ``initial``, or ``unset`` (each winning
+    its cascade while stating no gutter;
+    ``unset`` states the initial value here,
+    as the property does not inherit), or the
+    marker ``inherit`` for a stated
+    ``inherit``, or "" when the value states
+    nothing this reader honours —
+    ``both-edges`` alone, a keyword twice, a
+    length, ``revert``, and functional values
+    included — and so takes no part in the
+    cascade at all."""
+    lowered = value.strip().lower()
+    if lowered in ("auto", "initial", "unset"):
+        return "auto"
+    if lowered == "inherit":
+        return "inherit"
+    return normalize_scrollbar_gutter(value)
+
+
 # The bounds a stated outline is clamped to, so no
 # book can break the reader's layout: a ring never
 # thicker than 0.5em, and never set more than 1em
@@ -19034,6 +19146,78 @@ def _stamp_scrollbar_color(blocks: list,
             _stamp_scrollbar_color(
                 block.ordered_blocks, stated)
 
+
+def _scrollbar_gutter(style: str | None,
+                      rules: list | None = None,
+                      tag: str = "",
+                      class_attr: str | None = None,
+                      element_id: str | None = None) -> str:
+    """An element's own stated scrollbar gutter
+    as the canonical ``stable`` or ``stable
+    both-edges``, or "" when it states none
+    this reader honours, under the same
+    cascade as the scrollbar colours: a
+    normal inline style beats normal rules, a
+    stylesheet ``!important`` beats a normal
+    inline style, an inline ``!important``
+    beats everything, and within one
+    declaration block the last valid
+    statement wins unless an ``!important``
+    one stands. A stated
+    ``auto``/``initial``/``unset`` is no
+    gutter here — it has already won its
+    cascade over a competing declaration —
+    and a stated ``inherit`` is no gutter the
+    same way: the enclosing container's
+    gutter reaches the block by stamping,
+    where the block states none of its own."""
+    inline, inline_important = _decoration_declaration(
+        style or "", "scrollbar-gutter",
+        _scrollbar_gutter_value)
+    sheet, sheet_important = _sheet_value(
+        rules or [], "scrollbar-gutter", tag,
+        class_attr, element_id)
+    if inline and inline_important:
+        value = inline
+    elif sheet and sheet_important:
+        value = sheet
+    else:
+        value = inline or sheet
+    if value in ("", "auto", "inherit"):
+        return ""
+    return normalize_scrollbar_gutter(value)
+
+
+def _stamp_scrollbar_gutter(blocks: list,
+                            stated: str) -> None:
+    """Stamp a container's (or the element's own)
+    scrollbar gutter on each text block it
+    holds that states none of its own — the
+    reader carries the gutter at block level,
+    so a container's gutter rides the blocks
+    inside it, as its scrollbar colours do,
+    and the nearest stated gutter wins whole
+    where containers nest. Scene breaks and
+    table rows carry none, and a section's or
+    figure's inner blocks are stamped through
+    the group, whose own element the reader
+    rebuilds bare."""
+    if not stated:
+        return
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            if block.kind in ("hr", "tr"):
+                continue
+            if not block.scrollbar_gutter:
+                block.scrollbar_gutter = stated
+        elif isinstance(block, EpubDetails):
+            _stamp_scrollbar_gutter(
+                [*block.summary_blocks, *block.blocks],
+                stated)
+        elif isinstance(block, EpubFigure):
+            _stamp_scrollbar_gutter(
+                block.ordered_blocks, stated)
+
 def _outline(style: str | None,
              rules: list | None = None,
              tag: str = "",
@@ -19436,6 +19620,7 @@ class _CssAlignRule:
     ``scroll-padding`` and its
     ``scroll-padding-top`` and kin longhands,
     ``scrollbar-width``, ``scrollbar-color``,
+    ``scrollbar-gutter``,
     the ``outline-width``/
     ``outline-style``/``outline-color``/
     ``outline-offset`` longhands (the ``outline``
@@ -20001,6 +20186,15 @@ def _parse_css_rules(text: str, order: int) -> list:
         if value:
             stated.append(
                 ("scrollbar-color", value, important))
+        # Scrollbar gutter likewise: the rule
+        # keeps only the canonical gutter or
+        # reset marker.
+        value, important = _decoration_declaration(
+            declarations, "scrollbar-gutter",
+            _scrollbar_gutter_value)
+        if value:
+            stated.append(
+                ("scrollbar-gutter", value, important))
         # Outline likewise: the rule keeps only each
         # component's bounded canonical value or reset
         # marker, the shorthand already expanded to
@@ -23754,6 +23948,7 @@ class EpubParagraph(str):
     scroll_padding: str
     scrollbar_width: str
     scrollbar_color: str
+    scrollbar_gutter: str
     outline: str
     outline_offset: str
     list_kind: str
@@ -23806,6 +24001,7 @@ class EpubParagraph(str):
                 scroll_padding: str = "",
                 scrollbar_width: str = "",
                 scrollbar_color: str = "",
+                scrollbar_gutter: str = "",
                 outline: str = "",
                 outline_offset: str = ""):
         paragraph = super().__new__(cls, text)
@@ -24220,6 +24416,18 @@ class EpubParagraph(str):
         paragraph.scrollbar_color = (
             normalize_scrollbar_color(
                 scrollbar_color))
+        # Likewise the scrollbar gutter the
+        # book states for this block
+        # (``scrollbar-gutter``, its own or the
+        # nearest container's stamped on it),
+        # the canonical gutter only, so a
+        # scrolling panel keeps the reserved
+        # scrollbar space it asked for; it
+        # carries no words, so search and the
+        # text cap never see it.
+        paragraph.scrollbar_gutter = (
+            normalize_scrollbar_gutter(
+                scrollbar_gutter))
         # Likewise the outline the book states for
         # this block (``outline`` and its longhands,
         # its own or the nearest container's stamped
@@ -27503,6 +27711,17 @@ def _blocks_from_xml(root: ElementTree.Element,
                     element.get("style"), rules, tag,
                     element.get("class"),
                     element.get("id")))
+        # A stated scrollbar gutter applies the
+        # same way (see _SCROLLBAR_GUTTER_TAGS),
+        # stamped on each text block the element
+        # produced that states none of its own.
+        if tag in _SCROLLBAR_GUTTER_TAGS \
+                and not _element_hidden(element, rules):
+            _stamp_scrollbar_gutter(
+                blocks, _scrollbar_gutter(
+                    element.get("style"), rules, tag,
+                    element.get("class"),
+                    element.get("id")))
         # A stated outline applies the same way
         # (see _OUTLINE_TAGS), stamped with its offset
         # on each text block the element produced that
@@ -29022,7 +29241,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -29039,7 +29258,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -29065,7 +29284,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -29268,7 +29487,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -29298,7 +29517,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -29325,7 +29544,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -30476,6 +30695,44 @@ class _TextHTMLParser(HTMLParser):
                     and depth + 1 >= best_depth:
                 best_depth = depth + 1
                 stated = entry[39]
+        return stated
+
+    def _stated_scrollbar_gutter(self, tag: str,
+                                 values: dict) -> str:
+        # One element's own stated scrollbar
+        # gutter, or "" for an element whose
+        # stated value is not read (inline, an
+        # image, a table part, a scene break, the
+        # html/body page frame).
+        if tag not in _SCROLLBAR_GUTTER_TAGS:
+            return ""
+        return _scrollbar_gutter(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _effective_scrollbar_gutter(self) -> str:
+        # The block carries the nearest stated
+        # scrollbar gutter among the open lists'
+        # and open blocks', as in the XML path —
+        # the block's own entry stands deepest, so
+        # it wins where it states one. The
+        # aside/nav/header/footer/main containers
+        # this fallback reads as inline lend no
+        # gutter here, as they lend no scrollbar
+        # colours. The html/body page frame is
+        # not read.
+        best_depth = -1
+        stated = ""
+        for ctx in self._list_stack:
+            if len(ctx) > 41 and ctx[41] \
+                    and ctx[15] + 1 >= best_depth:
+                best_depth = ctx[15] + 1
+                stated = ctx[41]
+        for depth, entry in enumerate(self._block_stack):
+            if len(entry) > 40 and entry[40] \
+                    and depth + 1 >= best_depth:
+                best_depth = depth + 1
+                stated = entry[40]
         return stated
 
     def _stated_outline(self, tag: str,
@@ -31913,6 +32170,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_scrollbar_width(
                 tag, values),
             self._stated_scrollbar_color(
+                tag, values),
+            self._stated_scrollbar_gutter(
                 tag, values)))
 
     def _flush(self, kind: str | None = None,
@@ -31930,7 +32189,7 @@ class _TextHTMLParser(HTMLParser):
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -32058,6 +32317,9 @@ class _TextHTMLParser(HTMLParser):
             _stamp_scrollbar_color(
                 [paragraph],
                 self._effective_scrollbar_color())
+            _stamp_scrollbar_gutter(
+                [paragraph],
+                self._effective_scrollbar_gutter())
             _stamp_outline(
                 [paragraph],
                 *self._effective_outline())
@@ -33319,6 +33581,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_scrollbar_width(
                 tag, values),
             self._stated_scrollbar_color(
+                tag, values),
+            self._stated_scrollbar_gutter(
                 tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
@@ -33435,6 +33699,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_scrollbar_width(
                                              tag, values),
                                          self._stated_scrollbar_color(
+                                             tag, values),
+                                         self._stated_scrollbar_gutter(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -33534,6 +33800,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_scrollbar_width(
                                              tag, values),
                                          self._stated_scrollbar_color(
+                                             tag, values),
+                                         self._stated_scrollbar_gutter(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -33603,6 +33871,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_scrollbar_width(
                 tag, values),
             self._stated_scrollbar_color(
+                tag, values),
+            self._stated_scrollbar_gutter(
                 tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",

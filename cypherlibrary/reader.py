@@ -113,6 +113,7 @@ from .epub_text import (
     normalize_scroll_padding,
     normalize_scrollbar_width,
     normalize_scrollbar_color,
+    normalize_scrollbar_gutter,
     normalize_outline,
     normalize_outline_offset,
     normalize_list_style_position,
@@ -295,7 +296,8 @@ scroll-snap-stop:normal!important;
 scroll-margin:0!important;
 scroll-padding:auto!important;
 scrollbar-width:auto!important;
-scrollbar-color:auto!important}
+scrollbar-color:auto!important;
+scrollbar-gutter:auto!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -3779,6 +3781,36 @@ def _scrollbar_color_declarations(
         return [f"scrollbar-color:{stated}"]
     return []
 
+
+def _scrollbar_gutter_declarations(
+        block: object) -> list:
+    """The block's stated scrollbar gutter as
+    one fixed style declaration: the reserved
+    scrollbar space a scrolling panel or code
+    block asked for, as the book stated it.
+    Extraction already reduces the gutter to
+    its canonical form (the nearest
+    container's gutter already stamped on the
+    blocks inside it); this re-checks it with
+    the shared normalizer so the declaration
+    is uninjectable by construction, whatever
+    a hand-built block carries, and a stated
+    auto/reset rides as nothing, leaving the
+    words plain. The gutter only shows where
+    the block is itself a scroll container,
+    so a plain block changes nothing visible
+    and the words are never hidden. The print
+    stylesheet's
+    ``scrollbar-gutter:auto!important`` still
+    wins over this declaration, so paper
+    reserves no space for a bar that never
+    shows."""
+    stated = normalize_scrollbar_gutter(
+        getattr(block, "scrollbar_gutter", ""))
+    if stated:
+        return [f"scrollbar-gutter:{stated}"]
+    return []
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -4243,6 +4275,8 @@ def _align_attr(block: object) -> str:
         _scrollbar_width_declarations(block))
     declarations.extend(
         _scrollbar_color_declarations(block))
+    declarations.extend(
+        _scrollbar_gutter_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -5746,6 +5780,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _scrollbar_color_declarations(
+                                block))
+                        declarations.extend(
+                            _scrollbar_gutter_declarations(
                                 block))
                         declarations.extend(
                             _outline_declarations(

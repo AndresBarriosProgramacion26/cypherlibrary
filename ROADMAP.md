@@ -2871,6 +2871,36 @@ that a work they care about has enough copies. Those are the product.
   container, so colours on a plain block
   change nothing visible and never hide the
   words, and printing resets them.
+  A stated ``scrollbar-gutter`` rides beside
+  the colours: the canonical ``stable`` or
+  ``stable both-edges`` — the reserved
+  scrollbar space a scrolling panel or code
+  block asks for, so its words do not shift
+  when the bar appears — read inline and
+  from stylesheets under the same cascade,
+  a container's gutter stamped on each
+  block inside it with the nearest stated
+  gutter winning whole, although the
+  property does not inherit in a browser
+  (the gutter riding at block level as the
+  overflow does), a stated ``auto`` (the
+  initial value), ``initial``, or ``unset``
+  resetting it away, and ``inherit``
+  taking the container's gutter;
+  ``both-edges`` alone, ``stable`` twice,
+  ``auto`` beside another keyword, a
+  length, ``revert``, ``url()``, ``var()``,
+  ``calc()``, any other value, and a gutter
+  on the page frame, an inline element, an
+  image, a table, or a cell state nothing
+  either; the gutter only shows where the
+  block is itself a scroll container, a
+  stated ``overflow: scroll`` or ``auto``
+  whose contents exceed its box, so a
+  gutter on a plain block changes nothing
+  visible and it only ever reserves space
+  beside the words, never hides them, and
+  printing resets it.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

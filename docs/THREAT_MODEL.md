@@ -2705,7 +2705,29 @@ says plainly which is which.
   the colours only show where the block
   is itself a scroll container and can
   never hide the words, and printing
-  resets them), the snapping
+  resets them); the reserved scrollbar
+  space a scroll container asks for is
+  read beside the colours as
+  ``scrollbar-gutter`` declarations reduced
+  to the canonical ``stable`` or ``stable
+  both-edges`` (no length, ``url()``,
+  ``var()``, or ``calc()``; the reader
+  re-validates the gutter with the shared
+  normalizer before emitting it, so a book
+  cannot make the reader fetch a gutter
+  definition or smuggle a declaration
+  through a scrollbar-gutter token; a
+  container's gutter stamps each block
+  inside it with the nearest stated gutter
+  winning whole, although the property
+  does not inherit in a browser, and
+  ``both-edges`` alone, ``stable`` twice,
+  and any other value state nothing and
+  fetch nothing; the gutter only shows
+  where the block is itself a scroll
+  container and only ever reserves space
+  beside the words, never hides them, and
+  printing resets it), the snapping
   only shows where the block is a scroll
   container, and printing resets it), and
   ``display`` declarations reduced to hidden or shown (only

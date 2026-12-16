@@ -3711,7 +3711,46 @@ and never hide the words; the reader
 re-validates the canonical pair before
 emitting it, and the print stylesheet's
 reset still wins over the emitted
-declaration), and
+declaration), a stated scrollbar gutter
+(``scrollbar-gutter``, read inline and from
+stylesheets under the same cascade as the
+scrollbar colours, reduced to the canonical
+``stable`` or ``stable both-edges``, in that
+order however the book stated it, a stated
+``auto`` alone riding as the reset it is);
+in a browser the property does not inherit,
+unlike the scrollbar width and colours
+beside it, but this reader carries it at
+block level as it carries the overflow, so a
+container's gutter is stamped on each text
+block inside it, the nearest stated gutter
+winning whole over a container's, a stated
+``auto``, ``initial``, or ``unset``
+resetting it away while winning its cascade
+— ``unset`` stating the initial value for a
+property that does not inherit — and
+``inherit`` taking the enclosing
+container's stamped gutter, neither undoing
+a stable-guttered container, and a gutter
+stated on an inline element or an image
+alone not read; ``both-edges`` alone,
+``stable`` twice, ``auto`` beside another
+keyword, a length, ``revert``, ``url()``,
+``var()``, ``calc()``, any other value, and
+a gutter stated on the html/body page
+frame, an inline element, an image, a
+table, or a table cell state nothing
+either; the gutter only shows where the
+block is itself a scroll container — a
+stated ``overflow: scroll`` or ``auto``
+whose contents exceed the box the reader
+gives it — so a gutter on a plain block
+changes nothing visible and it only ever
+reserves space beside the words, never
+hides them; the reader re-validates the
+canonical gutter before emitting it, and the
+print stylesheet's reset still wins over the
+emitted declaration), and
 hidden content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides
