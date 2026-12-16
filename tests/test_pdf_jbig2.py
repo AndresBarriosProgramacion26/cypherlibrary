@@ -402,16 +402,112 @@ def test_symbol_dictionary_and_text_region_decode():
         for row in SYMBOL_ROWS]
 
 
+
+# Huffman-coded symbol dictionary and text region: two glyphs
+# (3x4 and 4x4) in one height class, stamped side by side.
+# Delta height/widths from standard tables B.4/B.2, the
+# collective bitmap uncompressed (bitmap size zero) in the
+# first vector and MMR-coded (the Group 4 pattern's halves,
+# 8x8 each) in the second, export runs from table B.1; the
+# text region states first S / delta S / delta T from tables
+# B.6/B.8/B.11 and a run-coded symbol ID table (both IDs one
+# bit), the procedure resuming on a byte boundary after it.
+# The third vector states its delta widths from a custom
+# tables segment instead. Coded with a test encoder written
+# from the T.88 procedures and verified pixel for pixel
+# against an independent PDF renderer's JBIG2 decoder before
+# the bytes were frozen here.
+HUFFMAN_DICTIONARY = bytes.fromhex(
+    "000000020000000000001400010000000200000002"
+    "e1c2fc00be52b25e0080")
+HUFFMAN_TEXT_REGION = bytes.fromhex(
+    "00000003062002010000002e000000100000000800000000"
+    "00000000040011000000000002010000000000000000000000000000000000000d50")
+HUFFMAN_ROWS = [
+    [int(bit) for bit in row] for row in (
+        "1010111100000000",
+        "0100100100000000",
+        "1010100100000000",
+        "0100111100000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000")]
+
+
+def test_huffman_symbol_dictionary_and_text_region_decode():
+    stream = jbig2_stream(page_info(), HUFFMAN_DICTIONARY,
+                          HUFFMAN_TEXT_REGION)
+    rows = decode_jbig2(stream, 16, 8)
+    assert [list(row) for row in rows] == HUFFMAN_ROWS
+    pdf = scanned(stream)
+    assert [list(row) for row in served_rows(pdf)] == [
+        [0 if pixel else 255 for pixel in row]
+        for row in HUFFMAN_ROWS]
+    # The same dictionary in the globals stream.
+    pdf = scanned(
+        jbig2_stream(page_info(), HUFFMAN_TEXT_REGION),
+        extra=b"/DecodeParms << /JBIG2Globals 31 0 R >>",
+        objects={31: (b"<< /Length %d >>" % len(HUFFMAN_DICTIONARY),
+                      HUFFMAN_DICTIONARY)})
+    assert [list(row) for row in served_rows(pdf)] == [
+        [0 if pixel else 255 for pixel in row]
+        for row in HUFFMAN_ROWS]
+
+
+def test_huffman_mmr_collective_bitmap_decodes():
+    dictionary = bytes.fromhex(
+        "000000020000000000002200010000000200000002"
+        "e9d5fc049b7822e8bf8d045d60bfb51193505c0040040080")
+    text = bytes.fromhex(
+        "00000003062002010000002e000000100000000800000000"
+        "00000000040011000000000002010000000000000000000000000000000000000340")
+    rows = decode_jbig2(
+        jbig2_stream(page_info(), dictionary, text), 16, 8)
+    # The two halves of the Group 4 pattern, stamped at x=0
+    # and x=8, in T.88 polarity (1 = black).
+    assert [''.join(str(pixel) for pixel in row) for row in rows] == [
+        ''.join('1' if value == 0 else '0' for value in row)
+        for row in EXPECTED_ROWS]
+
+
+def test_huffman_custom_tables_segment_decodes():
+    tables = bytes.fromhex(
+        "000000023500000000000d05000000000000000486849100")
+    dictionary = bytes.fromhex(
+        "00000003002002000000001300310000000200000002"
+        "e04400be52b25e0080")
+    text = bytes.fromhex(
+        "00000004062003010000002e000000100000000800000000"
+        "00000000040011000000000002010000000000000000000000000000000000000d50")
+    rows = decode_jbig2(
+        jbig2_stream(page_info(), tables, dictionary, text), 16, 8)
+    assert [list(row) for row in rows] == HUFFMAN_ROWS
+    # A custom selector with no tables segment referred to is
+    # refused, never read as a standard table.
+    with pytest.raises(Jbig2Error, match="custom table"):
+        decode_jbig2(jbig2_stream(
+            page_info(), dictionary, text), 16, 8)
+    # A truncated Huffman stream is refused, never padded
+    # with invented integers.
+    truncated = HUFFMAN_DICTIONARY[:-6]
+    truncated = truncated[:7] + bytes([len(truncated) - 11]) \
+        + truncated[8:]
+    with pytest.raises(Jbig2Error):
+        decode_jbig2(jbig2_stream(
+            page_info(), truncated, HUFFMAN_TEXT_REGION), 16, 8)
+
 def test_symbol_machinery_beyond_the_slice_refused():
-    # Huffman-coded dictionary (flag bit 0) and text region:
-    # refused by name, never stamped at a guessed position.
+    # Huffman coding combined with refinement/aggregate
+    # symbols or refined instances: refused by name, never
+    # stamped at a guessed position.
     huffman_dict = bytearray(SYMBOL_DICTIONARY)
-    huffman_dict[11 + 1] |= 0x01  # segment data flags, low byte
+    huffman_dict[11 + 1] |= 0x03  # SDHUFF | SDREFAGG
     with pytest.raises(Jbig2Error, match="Huffman"):
         decode_jbig2(jbig2_stream(
             page_info(), bytes(huffman_dict), TEXT_REGION), 16, 8)
     huffman_text = bytearray(TEXT_REGION)
-    huffman_text[12 + 17 + 1] |= 0x01
+    huffman_text[12 + 17 + 1] |= 0x03  # SBHUFF | SBREFINE
     with pytest.raises(Jbig2Error, match="Huffman"):
         decode_jbig2(jbig2_stream(
             page_info(), SYMBOL_DICTIONARY,

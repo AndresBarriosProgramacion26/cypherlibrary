@@ -4435,8 +4435,13 @@ stamped bitmap re-coded against its dictionary symbol) and
 refinement/aggregate dictionary symbols (a new symbol
 re-coded against an earlier one, or stamped together from
 several, refined instances included) decode, and
-Huffman-coded symbol/text JBIG2 is refused at serve time by
-name; a stream that does not decode as its header claims
+Huffman-coded symbol dictionaries/text regions decode too
+(standard tables B.1 to B.15, custom tables segments,
+collective bitmaps MMR-coded or uncompressed, the run-coded
+symbol ID table; a truncated Huffman stream is refused,
+never padded); Huffman coding combined with
+refinement/aggregate symbols or refined instances is
+refused at serve time by name; a stream that does not decode as its header claims
 is refused at serve time. Images are addressed by index
 (`GET /image/<work-id>/<index>`, shared with EPUB) with `nosniff`
 and a sandbox policy, shown where the page paints them: the page

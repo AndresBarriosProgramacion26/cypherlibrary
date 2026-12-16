@@ -36,8 +36,13 @@ templates 0 (thirteen context pixels, two of them adaptive, one
 in each bitmap) and 1 (ten), typical prediction included (a row
 may leave every pixel whose 3x3 reference neighbourhood is
 uniform uncoded, taking that uniform value).
-Everything else JBIG2 defines — Huffman-coded
-dictionaries/text — raises
+Huffman-coded symbol dictionaries and text regions decode
+too — the standard tables B.1 to B.15, custom tables from
+tables segments, collective bitmaps MMR-coded or
+uncompressed, and the run-coded symbol ID table a Huffman
+text region carries. Huffman coding combined with
+refinement/aggregate symbols or refined text instances
+raises
 :class:`Jbig2Error`
 rather than guessing, so the reader drops such an image instead
 of showing a wrong page.
@@ -83,12 +88,7 @@ _PROFILES = 52
 _TABLES = 53
 _EXTENSION = 62
 
-# Segments that paint (or prepare painting) with machinery this
-# slice does not decode. Meeting one means the page would come out
-# wrong, so the whole image is refused, never partially shown.
-_UNSUPPORTED_PAINTING = {
-    _TABLES: "custom Huffman tables",
-}
+_UNSUPPORTED_PAINTING = {}
 
 _MAX_SEGMENTS = 4096
 _MAX_REFERRED = 4096
@@ -408,6 +408,260 @@ def _iaid_decode(decoder: _MqDecoder, offset: int,
     return prev - (1 << length)
 
 
+
+# --- Huffman decoding (T.88 annex B) --------------------------------
+#
+# A Huffman table is a list of lines (value, prefix length, range
+# length, prefix). Decoding reads a prefix, then ``range length``
+# plain bits added to the line's value. Two range lengths are
+# special: _HUFF_OOB is the out-of-band value (returned as None,
+# ending a width class or a strip) and _HUFF_LOW reads a 32-bit
+# offset subtracted from the line's value, covering everything
+# below the table's stated range. The standard tables B.1 to
+# B.15 below are transcribed from annex B.5; their prefixes are
+# the canonical ones annex B.3 assigns from the prefix lengths
+# (in B.3 the large-width line's seven-bit prefix is 1111110).
+_HUFF_OOB = -1
+_HUFF_LOW = -2
+
+_HUFFMAN_TABLES = {
+    # B.1: bitmap sizes, aggregate instance counts, export runs.
+    1: ((0, 1, 4, 0x0), (16, 2, 8, 0x2), (272, 3, 16, 0x6),
+        (65808, 3, 32, 0x7)),
+    # B.2: symbol delta widths.
+    2: ((0, 1, 0, 0x0), (1, 2, 0, 0x2), (2, 3, 0, 0x6),
+        (3, 4, 3, 0xe), (11, 5, 6, 0x1e), (75, 6, 32, 0x3e),
+        (0, 6, _HUFF_OOB, 0x3f)),
+    # B.3: symbol delta widths, negative deltas allowed.
+    3: ((0, 1, 0, 0x0), (1, 2, 0, 0x2), (2, 3, 0, 0x6),
+        (3, 4, 3, 0xe), (11, 5, 6, 0x1e), (0, 6, _HUFF_OOB, 0x3e),
+        (75, 7, 32, 0x7e), (-256, 8, 8, 0xfe),
+        (-257, 8, _HUFF_LOW, 0xff)),
+    # B.4: symbol delta heights.
+    4: ((1, 1, 0, 0x0), (2, 2, 0, 0x2), (3, 3, 0, 0x6),
+        (4, 4, 3, 0xe), (12, 5, 6, 0x1e), (76, 5, 32, 0x1f)),
+    # B.5: symbol delta heights, negative deltas allowed.
+    5: ((1, 1, 0, 0x0), (2, 2, 0, 0x2), (3, 3, 0, 0x6),
+        (4, 4, 3, 0xe), (12, 5, 6, 0x1e), (76, 6, 32, 0x3e),
+        (-255, 7, 8, 0x7e), (-256, 7, _HUFF_LOW, 0x7f)),
+    # B.6 / B.7: first S of a text strip.
+    6: ((0, 2, 7, 0x0), (128, 3, 7, 0x2), (256, 3, 8, 0x3),
+        (-1024, 4, 9, 0x8), (-512, 4, 8, 0x9), (-256, 4, 7, 0xa),
+        (-32, 4, 5, 0xb), (512, 4, 9, 0xc), (1024, 4, 10, 0xd),
+        (-2048, 5, 10, 0x1c), (-128, 5, 6, 0x1d), (-64, 5, 5, 0x1e),
+        (-2049, 6, _HUFF_LOW, 0x3e), (2048, 6, 32, 0x3f)),
+    7: ((-512, 3, 8, 0x0), (256, 3, 8, 0x1), (512, 3, 9, 0x2),
+        (1024, 3, 10, 0x3), (-1024, 4, 9, 0x8), (-256, 4, 7, 0x9),
+        (-32, 4, 5, 0xa), (0, 4, 5, 0xb), (128, 4, 7, 0xc),
+        (-128, 5, 6, 0x1a), (-64, 5, 5, 0x1b), (32, 5, 5, 0x1c),
+        (64, 5, 6, 0x1d), (-1025, 5, _HUFF_LOW, 0x1e),
+        (2048, 5, 32, 0x1f)),
+    # B.8 / B.9 / B.10: subsequent S deltas in a text strip.
+    8: ((0, 2, 1, 0x0), (0, 2, _HUFF_OOB, 0x1), (4, 3, 4, 0x4),
+        (-1, 4, 0, 0xa), (22, 4, 4, 0xb), (38, 4, 5, 0xc),
+        (2, 5, 0, 0x1a), (70, 5, 6, 0x1b), (134, 5, 7, 0x1c),
+        (3, 6, 0, 0x3a), (20, 6, 1, 0x3b), (262, 6, 7, 0x3c),
+        (646, 6, 10, 0x3d), (-2, 7, 0, 0x7c), (390, 7, 8, 0x7d),
+        (-15, 8, 3, 0xfc), (-5, 8, 1, 0xfd), (-7, 9, 1, 0x1fc),
+        (-3, 9, 0, 0x1fd), (-16, 9, _HUFF_LOW, 0x1fe),
+        (1670, 9, 32, 0x1ff)),
+    9: ((0, 2, _HUFF_OOB, 0x0), (-1, 3, 1, 0x2), (1, 3, 1, 0x3),
+        (7, 3, 5, 0x4), (-3, 4, 1, 0xa), (43, 4, 5, 0xb),
+        (75, 4, 6, 0xc), (3, 5, 1, 0x1a), (139, 5, 7, 0x1b),
+        (267, 5, 8, 0x1c), (5, 6, 1, 0x3a), (39, 6, 2, 0x3b),
+        (523, 6, 8, 0x3c), (1291, 6, 11, 0x3d), (-5, 7, 1, 0x7c),
+        (779, 7, 9, 0x7d), (-31, 8, 4, 0xfc), (-11, 8, 2, 0xfd),
+        (-15, 9, 2, 0x1fc), (-7, 9, 1, 0x1fd),
+        (-32, 9, _HUFF_LOW, 0x1fe), (3339, 9, 32, 0x1ff)),
+    10: ((-2, 2, 2, 0x0), (6, 2, 6, 0x1), (0, 2, _HUFF_OOB, 0x2),
+         (-3, 5, 0, 0x18), (2, 5, 0, 0x19), (70, 5, 5, 0x1a),
+         (3, 6, 0, 0x36), (102, 6, 5, 0x37), (134, 6, 6, 0x38),
+         (198, 6, 7, 0x39), (326, 6, 8, 0x3a), (582, 6, 9, 0x3b),
+         (1094, 6, 10, 0x3c), (-21, 7, 4, 0x7a), (-4, 7, 0, 0x7b),
+         (4, 7, 0, 0x7c), (2118, 7, 11, 0x7d), (-5, 8, 0, 0xfc),
+         (5, 8, 0, 0xfd), (-22, 8, _HUFF_LOW, 0xfe),
+         (4166, 8, 32, 0xff)),
+    # B.11 / B.12 / B.13: delta T between text strips.
+    11: ((1, 1, 0, 0x0), (2, 2, 1, 0x2), (4, 4, 0, 0xc),
+         (5, 4, 1, 0xd), (7, 5, 1, 0x1c), (9, 5, 2, 0x1d),
+         (13, 6, 2, 0x3c), (17, 7, 2, 0x7a), (21, 7, 3, 0x7b),
+         (29, 7, 4, 0x7c), (45, 7, 5, 0x7d), (77, 7, 6, 0x7e),
+         (141, 7, 32, 0x7f)),
+    12: ((1, 1, 0, 0x0), (2, 2, 0, 0x2), (3, 3, 1, 0x6),
+         (5, 5, 0, 0x1c), (6, 5, 1, 0x1d), (8, 6, 1, 0x3c),
+         (10, 7, 0, 0x7a), (11, 7, 1, 0x7b), (13, 7, 2, 0x7c),
+         (17, 7, 3, 0x7d), (25, 7, 4, 0x7e), (41, 8, 5, 0xfe),
+         (73, 8, 32, 0xff)),
+    13: ((1, 1, 0, 0x0), (2, 3, 0, 0x4), (7, 3, 3, 0x5),
+         (3, 4, 0, 0xc), (5, 4, 1, 0xd), (4, 5, 0, 0x1c),
+         (15, 6, 1, 0x3a), (17, 6, 2, 0x3b), (21, 6, 3, 0x3c),
+         (29, 6, 4, 0x3d), (45, 6, 5, 0x3e), (77, 7, 6, 0x7e),
+         (141, 7, 32, 0x7f)),
+    # B.14 / B.15: refinement deltas and offsets.
+    14: ((0, 1, 0, 0x0), (-2, 3, 0, 0x4), (-1, 3, 0, 0x5),
+         (1, 3, 0, 0x6), (2, 3, 0, 0x7)),
+    15: ((0, 1, 0, 0x0), (-1, 3, 0, 0x4), (1, 3, 0, 0x5),
+         (-2, 4, 0, 0xc), (2, 4, 0, 0xd), (-4, 5, 1, 0x1c),
+         (3, 5, 1, 0x1d), (-8, 6, 2, 0x3c), (5, 6, 2, 0x3d),
+         (-24, 7, 4, 0x7c), (9, 7, 4, 0x7d),
+         (-25, 7, _HUFF_LOW, 0x7e), (25, 7, 32, 0x7f)),
+}
+
+
+def _canonical_huffman(lines):
+    """Assign canonical prefixes (T.88 B.3) to ``(value, prefix
+    length, range length)`` lines given in assignment order: by
+    increasing prefix length, lines of one length in the order
+    given. A zero prefix length states no code for that line.
+    Over-subscribed lengths are refused."""
+    assigned = [None] * len(lines)
+    code = 0
+    longest = max((line[1] for line in lines), default=0)
+    if longest > 64:
+        raise Jbig2Error("JBIG2 Huffman prefix is too long")
+    for length in range(1, longest + 1):
+        for index, (value, prefix_len, range_len) in enumerate(lines):
+            if prefix_len != length:
+                continue
+            if code >= (1 << length):
+                raise Jbig2Error(
+                    "JBIG2 Huffman table is over-subscribed")
+            assigned[index] = (value, length, range_len, code)
+            code += 1
+        code <<= 1
+    return tuple(line for line in assigned if line is not None)
+
+
+class _HuffmanReader:
+    """A most-significant-bit-first reader over one segment's
+    coded bytes. Reading past the segment is refused, never
+    padded: a truncated Huffman stream would otherwise decode
+    invented integers."""
+
+    __slots__ = ("data", "bitpos")
+
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+        self.bitpos = 0
+
+    def bits(self, count: int) -> int:
+        if count < 0 or self.bitpos + count > 8 * len(self.data):
+            raise Jbig2Error("JBIG2 Huffman stream runs past its segment")
+        value = 0
+        for _ in range(count):
+            byte = self.data[self.bitpos >> 3]
+            value = (value << 1) | ((byte >> (7 - (self.bitpos & 7))) & 1)
+            self.bitpos += 1
+        return value
+
+    def decode(self, table) -> int | None:
+        """One Huffman-coded integer, or None for out-of-band."""
+        if len(table) == 1 and table[0][1] == 0:
+            return table[0][0]  # the only symbol needs no code
+        if not table:
+            raise Jbig2Error("JBIG2 Huffman table states no codes")
+        code = 0
+        longest = max(line[1] for line in table)
+        for length in range(1, longest + 1):
+            code = (code << 1) | self.bits(1)
+            for value, prefix_len, range_len, prefix in table:
+                if prefix_len == length and prefix == code:
+                    if range_len == _HUFF_OOB:
+                        return None
+                    if range_len == _HUFF_LOW:
+                        return value - self.bits(32)
+                    return value + self.bits(range_len)
+        raise Jbig2Error("JBIG2 Huffman code matches no table line")
+
+    def align(self) -> None:
+        """Skip to the next byte boundary (before a collective
+        bitmap, whose bytes are not Huffman-coded)."""
+        self.bitpos = (self.bitpos + 7) & ~7
+
+    @property
+    def byte_offset(self) -> int:
+        return self.bitpos >> 3
+
+    def advance_bytes(self, count: int) -> None:
+        if count < 0 or self.byte_offset + count > len(self.data):
+            raise Jbig2Error("JBIG2 Huffman stream runs past its segment")
+        self.bitpos += 8 * count
+
+
+def _custom_huffman_table(segment: _Segment):
+    """One tables segment (T.88 7.4.13, annex B.2): a flags byte
+    (out-of-band stated, prefix-length field width, range-length
+    field width), signed HTLOW/HTHIGH bounds, then (prefix
+    length, range length) pairs tiling HTLOW up to HTHIGH, then
+    the lower-range, upper-range and optional out-of-band lines
+    in that order. Prefixes are assigned canonically in the
+    order the lines are stated."""
+    data = segment.data
+    if len(data) < 9:
+        raise Jbig2Error("truncated JBIG2 tables segment")
+    flags = data[0]
+    low = int.from_bytes(data[1:5], "big", signed=True)
+    high = int.from_bytes(data[5:9], "big", signed=True)
+    if low >= high:
+        raise Jbig2Error("JBIG2 Huffman table bounds are empty")
+    prefix_width = ((flags >> 1) & 0x07) + 1
+    range_width = ((flags >> 4) & 0x07) + 1
+    reader = _HuffmanReader(data[9:])
+    lines = []
+    value = low
+    while value < high:
+        if len(lines) >= 65536:
+            raise Jbig2Error("JBIG2 Huffman table has too many lines")
+        prefix_len = reader.bits(prefix_width)
+        range_len = reader.bits(range_width)
+        if range_len > 32:
+            raise Jbig2Error("JBIG2 Huffman range is too wide")
+        lines.append((value, prefix_len, range_len))
+        value += 1 << range_len
+    if value != high:
+        raise Jbig2Error(
+            "JBIG2 Huffman table lines do not tile their bounds")
+    lines.append((low - 1, reader.bits(prefix_width), _HUFF_LOW))
+    lines.append((high, reader.bits(prefix_width), 32))
+    if flags & 0x01:
+        lines.append((0, reader.bits(prefix_width), _HUFF_OOB))
+    return _canonical_huffman(lines)
+
+
+class _TablePicker:
+    """Resolves a segment's Huffman table selectors in the order
+    the segment states them: a selector naming a standard table
+    takes it, the custom selector takes the next referred-to
+    tables segment, and a reserved selector is refused."""
+
+    def __init__(self, segment: _Segment, tables: dict) -> None:
+        self.custom = [tables[number] for number in segment.referred
+                       if number in tables]
+        self.at = 0
+
+    def pick(self, selector: int, standards: tuple,
+             custom_selector: int = 3):
+        # ``standards`` maps selector values to standard table
+        # numbers, with None for a reserved value; the selector
+        # one past the last standard (3 for a two-bit field with
+        # two or three standards, 1 for a one-bit field) is the
+        # custom table.
+        if selector != custom_selector:
+            if selector >= len(standards) \
+                    or standards[selector] is None:
+                raise Jbig2Error(
+                    "JBIG2 Huffman table selector is reserved")
+            return _HUFFMAN_TABLES[standards[selector]]
+        if self.at >= len(self.custom):
+            raise Jbig2Error(
+                "JBIG2 Huffman segment states a custom table it "
+                "does not refer to")
+        table = self.custom[self.at]
+        self.at += 1
+        return table
+
+
+
 def _parse_segments(data: bytes) -> list[_Segment]:
     """Walk an embedded-organisation segment sequence, validating
     each header (T.88 7.2): four-byte segment number, flags byte
@@ -568,8 +822,9 @@ _MAX_INSTANCES = 1000000
 def _symbol_dictionary(
         segment: _Segment,
         dictionaries: dict[int, list[list[bytearray]]],
+        tables: dict | None = None,
 ) -> list[list[bytearray]]:
-    """One arithmetic-coded symbol dictionary (T.88 6.5, 7.4.2):
+    """One symbol dictionary (T.88 6.5, 7.4.2):
     the exported symbols, as bitmaps.
 
     Input symbols are the exported symbols of the referred-to
@@ -592,16 +847,24 @@ def _symbol_dictionary(
     default. Symbol IDs are coded in as many bits as the total
     symbol count (input plus new) needs. Export flags close the
     segment as alternating run lengths (not exported first)
-    over input plus new symbols. Huffman-coded dictionaries are
-    refused by name.
+    over input plus new symbols.
+
+    A Huffman-coded dictionary (SDHUFF) states no adaptive
+    pixels: delta heights and widths come from the selected
+    Huffman tables, and each height class's symbols arrive as
+    one collective bitmap — MMR-coded in the stated number of
+    bytes, or uncompressed when that size is zero — starting at
+    the next byte boundary and sliced apart by the stated
+    widths. Export runs use table B.1. Huffman coding combined
+    with refinement/aggregate symbols is refused by name.
     """
     data = segment.data
     if len(data) < 2:
         raise Jbig2Error("truncated JBIG2 symbol dictionary")
     flags = int.from_bytes(data[0:2], "big")
     if flags & 0x0001:
-        raise Jbig2Error(
-            "JBIG2 Huffman-coded symbol dictionary is not decoded yet")
+        return _huffman_symbol_dictionary(
+            segment, dictionaries, tables or {})
     refagg = bool(flags & 0x0002)
     template = (flags >> 10) & 0x03
     refine_template = (flags >> 12) & 0x01
@@ -628,6 +891,8 @@ def _symbol_dictionary(
     num_new = int.from_bytes(data[at + 4:at + 8], "big")
     inputs: list[list[bytearray]] = []
     for referred in segment.referred:
+        if tables and referred in tables:
+            continue  # a Huffman table, not an input dictionary
         if referred not in dictionaries:
             raise Jbig2Error(
                 "JBIG2 symbol dictionary refers to a segment that "
@@ -752,6 +1017,129 @@ def _symbol_dictionary(
     return exported
 
 
+
+def _huffman_symbol_dictionary(segment, dictionaries, tables):
+    """The Huffman-coded form of a symbol dictionary (T.88
+    6.5.5, 6.5.9): see ``_symbol_dictionary``."""
+    data = segment.data
+    flags = int.from_bytes(data[0:2], "big")
+    if flags & 0x0002:
+        raise Jbig2Error(
+            "JBIG2 Huffman-coded refinement/aggregate symbol "
+            "dictionary is not decoded yet")
+    if len(data) < 10:
+        raise Jbig2Error("truncated JBIG2 symbol dictionary")
+    picker = _TablePicker(segment, tables)
+    dh_table = picker.pick((flags >> 2) & 0x03, (4, 5, None))
+    dw_table = picker.pick((flags >> 4) & 0x03, (2, 3, None))
+    bmsize_table = picker.pick(
+        (flags >> 6) & 0x01, (1,), custom_selector=1)
+    num_exported = int.from_bytes(data[2:6], "big")
+    num_new = int.from_bytes(data[6:10], "big")
+    inputs: list[list[bytearray]] = []
+    for referred in segment.referred:
+        if referred in tables:
+            continue
+        if referred not in dictionaries:
+            raise Jbig2Error(
+                "JBIG2 symbol dictionary refers to a segment that "
+                "is not a decoded symbol dictionary")
+        inputs.extend(dictionaries[referred])
+    if num_new > _MAX_SYMBOLS or len(inputs) + num_new > _MAX_SYMBOLS \
+            or num_exported > len(inputs) + num_new:
+        raise Jbig2Error("JBIG2 symbol dictionary claims too many symbols")
+    reader = _HuffmanReader(data[10:])
+    symbols = list(inputs)
+    pixels = sum(len(row) * len(symbol)
+                 for symbol in inputs for row in symbol[:1])
+    decoded = 0
+    height = 0
+    while decoded < num_new:
+        delta_height = reader.decode(dh_table)
+        if delta_height is None or delta_height <= 0:
+            raise Jbig2Error("bad JBIG2 symbol delta height")
+        height += delta_height
+        if height > _MAX_SYMBOL_SIDE:
+            raise Jbig2Error("JBIG2 symbol is too tall")
+        widths = []
+        width = 0
+        while True:
+            delta_width = reader.decode(dw_table)
+            if delta_width is None:
+                break
+            width += delta_width
+            if width <= 0 or width > _MAX_SYMBOL_SIDE:
+                raise Jbig2Error("bad JBIG2 symbol width")
+            widths.append(width)
+            pixels += width * height
+            if pixels > _MAX_SYMBOL_PIXELS:
+                raise Jbig2Error("JBIG2 symbols claim too many pixels")
+            if decoded + len(widths) > num_new:
+                raise Jbig2Error(
+                    "JBIG2 symbol dictionary decodes more symbols "
+                    "than it states")
+        if not widths:
+            raise Jbig2Error(
+                "JBIG2 symbol height class states no symbols")
+        bitmap_size = reader.decode(bmsize_table)
+        if bitmap_size is None or bitmap_size < 0:
+            raise Jbig2Error("bad JBIG2 collective bitmap size")
+        reader.align()
+        total_width = sum(widths)
+        if total_width * height > _MAX_SYMBOL_PIXELS:
+            raise Jbig2Error("JBIG2 symbols claim too many pixels")
+        if bitmap_size == 0:
+            # Uncompressed: each row padded to a byte boundary,
+            # most significant bit first.
+            stride = (total_width + 7) // 8
+            start = reader.byte_offset
+            if start + stride * height > len(reader.data):
+                raise Jbig2Error(
+                    "JBIG2 collective bitmap runs past its segment")
+            collective = [
+                bytearray(
+                    (reader.data[start + y * stride + (x >> 3)]
+                     >> (7 - (x & 7))) & 1
+                    for x in range(total_width))
+                for y in range(height)]
+            reader.advance_bytes(stride * height)
+        else:
+            start = reader.byte_offset
+            if start + bitmap_size > len(reader.data):
+                raise Jbig2Error(
+                    "JBIG2 collective bitmap runs past its segment")
+            try:
+                collective = decode_ccitt(
+                    reader.data[start:start + bitmap_size],
+                    total_width, height, k=-1)
+            except CcittError as error:
+                raise Jbig2Error(str(error)) from error
+            reader.advance_bytes(bitmap_size)
+        at = 0
+        for symbol_width in widths:
+            symbols.append([row[at:at + symbol_width]
+                            for row in collective])
+            at += symbol_width
+        decoded += len(widths)
+    exported: list[list[bytearray]] = []
+    index = 0
+    flag = 0
+    while index < len(symbols):
+        run = reader.decode(_HUFFMAN_TABLES[1])
+        if run is None or run < 0 or index + run > len(symbols):
+            raise Jbig2Error("bad JBIG2 symbol export run")
+        if flag:
+            exported.extend(symbols[index:index + run])
+        index += run
+        flag = 1 - flag
+    if len(exported) != num_exported:
+        raise Jbig2Error(
+            "JBIG2 symbol dictionary exports a different number "
+            "of symbols than it states")
+    return exported
+
+
+
 def _text_instances(
         decoder: _MqDecoder, offsets: dict[str, int],
         symbols: list[list[bytearray]], width: int, height: int,
@@ -760,7 +1148,8 @@ def _text_instances(
         ds_offset: int, refine: bool, refine_template: int,
         refine_adaptive: list[tuple[int, int]] | None,
         gr_offset: int, code_length: int,
-        strip_end_required: bool = False) -> list[bytearray]:
+        strip_end_required: bool = False,
+        huffman=None) -> list[bytearray]:
     """Stamp ``instances`` symbol instances onto a fresh
     ``width`` x ``height`` bitmap over ``default_pixel``: the
     text-region procedure (T.88 6.4) shared by text region
@@ -780,7 +1169,14 @@ def _text_instances(
     may instead simply stop at the count, and producers do."""
     region = [bytearray([default_pixel]) * width
               for _ in range(height)]
-    first = _ia_decode(decoder, offsets["iadt"])
+
+    def integer(name):
+        if huffman is not None:
+            reader, named_tables, _id_table = huffman
+            return reader.decode(named_tables[name])
+        return _ia_decode(decoder, offsets[name])
+
+    first = integer("iadt")
     if first is None:
         raise Jbig2Error("bad JBIG2 text region first strip")
     strip_t = -first * strip_height
@@ -791,8 +1187,8 @@ def _text_instances(
         strip_count += 1
         if strip_count > instances + 1:
             raise Jbig2Error("JBIG2 text region has too many strips")
-        delta_t = _ia_decode(decoder, offsets["iadt"])
-        delta_first_s = _ia_decode(decoder, offsets["iafs"])
+        delta_t = integer("iadt")
+        delta_first_s = integer("iafs")
         if delta_t is None or delta_first_s is None:
             raise Jbig2Error("bad JBIG2 text strip position")
         strip_t += delta_t * strip_height
@@ -801,20 +1197,32 @@ def _text_instances(
         first_in_strip = True
         while True:
             if not first_in_strip:
-                delta_s = _ia_decode(decoder, offsets["iads"])
+                delta_s = integer("iads")
                 if delta_s is None:
                     break
                 cursor_s += delta_s + ds_offset
             first_in_strip = False
             if strip_height > 1:
-                t_offset = _ia_decode(decoder, offsets["iait"])
+                if huffman is not None:
+                    # The in-strip T offset is a plain fixed-width
+                    # field beside Huffman coding, not a table.
+                    t_offset = huffman[0].bits(
+                        strip_height.bit_length() - 1)
+                else:
+                    t_offset = _ia_decode(decoder, offsets["iait"])
                 if t_offset is None or not 0 <= t_offset < strip_height:
                     raise Jbig2Error(
                         "bad JBIG2 text instance T offset")
             else:
                 t_offset = 0
-            symbol_id = _iaid_decode(
-                decoder, offsets["iaid"], code_length)
+            if huffman is not None:
+                symbol_id = huffman[0].decode(huffman[2])
+                if symbol_id is None:
+                    raise Jbig2Error(
+                        "JBIG2 text instance symbol out of range")
+            else:
+                symbol_id = _iaid_decode(
+                    decoder, offsets["iaid"], code_length)
             if symbol_id >= len(symbols):
                 raise Jbig2Error("JBIG2 text instance symbol out of range")
             symbol = symbols[symbol_id]
@@ -892,8 +1300,9 @@ def _text_instances(
 def _text_region(
         segment: _Segment, page_width: int, page_height: int,
         dictionaries: dict[int, list[list[bytearray]]],
+        tables: dict | None = None,
 ) -> tuple[list[bytearray], int, int, int]:
-    """One immediate arithmetic-coded text region (T.88 6.4,
+    """One immediate text region (T.88 6.4,
     7.4.3): region information, then strips of symbol instances
     stamped onto a region bitmap over its default pixel.
 
@@ -914,7 +1323,18 @@ def _text_region(
     re-coded against the symbol under the region's refinement
     template (template 0's two adaptive pixels follow the flags),
     and the refined bitmap is what stamps and advances the
-    cursor. Huffman-coded regions are refused by name.
+    cursor.
+
+    A Huffman-coded region (SBHUFF) states its table selectors
+    after the flags — first S, subsequent S and delta T from the
+    standard or referred-to custom tables — and, after the
+    instance count, its own symbol ID table: thirty-five
+    four-bit run-code lengths, then each symbol's ID code
+    length run-coded with them (32 repeats the previous length
+    3-6 times, 33 repeats zero 3-10 times, 34 repeats zero
+    11-138 times), the ID prefixes assigned canonically. The
+    in-strip T offset is a plain fixed-width field. Huffman
+    coding combined with refined instances is refused by name.
     """
     data = segment.data
     if len(data) < 17 + 2 + 4:
@@ -931,12 +1351,20 @@ def _text_region(
             or x > page_width or y > page_height:
         raise Jbig2Error("JBIG2 text region outside the page")
     flags = int.from_bytes(data[17:19], "big")
-    if flags & 0x0001:
-        raise Jbig2Error(
-            "JBIG2 Huffman-coded text region is not decoded yet")
+    huffman = bool(flags & 0x0001)
     refine = bool(flags & 0x0002)
+    if huffman and refine:
+        raise Jbig2Error(
+            "JBIG2 Huffman-coded refined text region is not "
+            "decoded yet")
     refine_template = (flags >> 15) & 0x01
     at = 19
+    huffman_flags = 0
+    if huffman:
+        if len(data) < at + 2 + 4:
+            raise Jbig2Error("truncated JBIG2 text region")
+        huffman_flags = int.from_bytes(data[at:at + 2], "big")
+        at += 2
     refine_adaptive = None
     if refine and refine_template == 0:
         if len(data) < at + 4 + 4:
@@ -962,6 +1390,8 @@ def _text_region(
         raise Jbig2Error("JBIG2 text region claims too many instances")
     symbols: list[list[bytearray]] = []
     for referred in segment.referred:
+        if tables and referred in tables:
+            continue  # a Huffman table, not a symbol dictionary
         if referred not in dictionaries:
             raise Jbig2Error(
                 "JBIG2 text region refers to a segment that is "
@@ -969,6 +1399,55 @@ def _text_region(
         symbols.extend(dictionaries[referred])
     if instances and not symbols:
         raise Jbig2Error("JBIG2 text region has no symbols to stamp")
+    if huffman:
+        picker = _TablePicker(segment, tables or {})
+        named_tables = {
+            "iafs": picker.pick(
+                huffman_flags & 0x03, (6, 7, None)),
+            "iads": picker.pick(
+                (huffman_flags >> 2) & 0x03, (8, 9, 10)),
+            "iadt": picker.pick(
+                (huffman_flags >> 4) & 0x03, (11, 12, 13)),
+        }
+        reader = _HuffmanReader(data[at + 4:])
+        run_table = _canonical_huffman([
+            (value, reader.bits(4), 0) for value in range(35)])
+        code_lengths: list[int] = []
+        while len(code_lengths) < len(symbols):
+            value = reader.decode(run_table)
+            if value is None or value > 34:
+                raise Jbig2Error(
+                    "bad JBIG2 symbol ID code length run")
+            if value < 32:
+                code_lengths.append(value)
+            elif value == 32:
+                if not code_lengths:
+                    raise Jbig2Error(
+                        "JBIG2 symbol ID run repeats no length")
+                code_lengths.extend(
+                    [code_lengths[-1]] * (3 + reader.bits(2)))
+            elif value == 33:
+                code_lengths.extend([0] * (3 + reader.bits(3)))
+            else:
+                code_lengths.extend([0] * (11 + reader.bits(7)))
+            if len(code_lengths) > len(symbols):
+                raise Jbig2Error(
+                    "JBIG2 symbol ID table states too many lengths")
+        # The text region procedure itself begins on the next
+        # byte boundary after the symbol ID table.
+        reader.align()
+        id_table = _canonical_huffman([
+            (index, length, 0)
+            for index, length in enumerate(code_lengths)])
+        if instances and not id_table:
+            raise Jbig2Error(
+                "JBIG2 symbol ID table states no codes")
+        region = _text_instances(
+            None, {}, symbols, width, height, instances,
+            strip_height, corner, transposed, default_pixel,
+            combine, ds_offset, False, refine_template, None,
+            0, 0, huffman=(reader, named_tables, id_table))
+        return region, x, y, operator
     code_length = max(0, (len(symbols) - 1).bit_length())
     # IAFS, IADS, IADT and IAIT integer sets, then the symbol
     # IDs. The first integer and each strip's delta T share the
@@ -1374,11 +1853,14 @@ def decode_jbig2(data: bytes, width: int, height: int,
         raise Jbig2Error("JBIG2 image has no size")
     dictionaries: dict[int, list[list[bytearray]]] = {}
     pattern_dictionaries: dict[int, _PatternDictionary] = {}
+    tables: dict[int, tuple] = {}
     if globals_data:
         for segment in _parse_segments(globals_data):
-            if segment.type == _SYMBOL_DICTIONARY:
+            if segment.type == _TABLES:
+                tables[segment.number] = _custom_huffman_table(segment)
+            elif segment.type == _SYMBOL_DICTIONARY:
                 dictionaries[segment.number] = _symbol_dictionary(
-                    segment, dictionaries)
+                    segment, dictionaries, tables)
             elif segment.type == _PATTERN_DICTIONARY:
                 pattern_dictionaries[segment.number] = \
                     _pattern_dictionary(segment)
@@ -1429,10 +1911,12 @@ def decode_jbig2(data: bytes, width: int, height: int,
             painted = True
         elif segment.type == _SYMBOL_DICTIONARY:
             dictionaries[segment.number] = _symbol_dictionary(
-                segment, dictionaries)
+                segment, dictionaries, tables)
         elif segment.type == _PATTERN_DICTIONARY:
             pattern_dictionaries[segment.number] = \
                 _pattern_dictionary(segment)
+        elif segment.type == _TABLES:
+            tables[segment.number] = _custom_huffman_table(segment)
         elif segment.type in (_IMMEDIATE_HALFTONE_REGION,
                               _IMMEDIATE_LOSSLESS_HALFTONE_REGION):
             if page is None:
@@ -1448,7 +1932,7 @@ def decode_jbig2(data: bytes, width: int, height: int,
                 raise Jbig2Error(
                     "JBIG2 region before its page information")
             rows, x, y, operator = _text_region(
-                segment, width, height, dictionaries)
+                segment, width, height, dictionaries, tables)
             _combine(page, rows, x, y, operator)
             painted = True
         elif segment.type in (
@@ -1472,7 +1956,7 @@ def decode_jbig2(data: bytes, width: int, height: int,
                     segment, width, height)
             elif segment.type == _INTERMEDIATE_TEXT_REGION:
                 rows, _, _, _ = _text_region(
-                    segment, width, height, dictionaries)
+                    segment, width, height, dictionaries, tables)
             elif segment.type == _INTERMEDIATE_HALFTONE_REGION:
                 rows, _, _, _ = _halftone_region(
                     segment, width, height, pattern_dictionaries)
