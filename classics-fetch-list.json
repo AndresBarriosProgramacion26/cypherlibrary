@@ -1,0 +1,277 @@
+{
+  "format": "cypherlibrary-fetch-list/1",
+  "works": [
+    {
+      "url": "https://www.gutenberg.org/cache/epub/55752/pg55752.epub",
+      "title": "Dom Casmurro",
+      "author": "Machado de Assis",
+      "year": 1899,
+      "language": "pt",
+      "edition": "Original Portuguese text, source eBook #55752",
+      "license": "Public domain: the author died in 1908, so a life-plus-70-years term has expired, and the source catalog states this copy is public domain in the USA. The operator checks the edition in hand before signing.",
+      "provenance": "Curated public-domain source copy, source eBook #55752 (catalog page https://www.gutenberg.org/ebooks/55752); fetched from the stated address and checked by the operator before signing.",
+      "tags": [
+        "classic",
+        "public-domain",
+        "starter-commons"
+      ],
+      "format": "epub"
+    },
+    {
+      "url": "https://www.gutenberg.org/cache/epub/67740/pg67740.epub",
+      "title": "Iracema",
+      "author": "José de Alencar",
+      "year": 1865,
+      "language": "pt",
+      "edition": "Original Portuguese text (1890 edition with a biographical notice), source eBook #67740",
+      "license": "Public domain: the author died in 1877, so a life-plus-70-years term has expired, and the source catalog states this copy is public domain in the USA. The operator checks the edition in hand before signing.",
+      "provenance": "Curated public-domain source copy, source eBook #67740 (catalog page https://www.gutenberg.org/ebooks/67740); fetched from the stated address and checked by the operator before signing.",
+      "tags": [
+        "classic",
+        "public-domain",
+        "starter-commons"
+      ],
+      "format": "epub"
+    },
+    {
+      "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Os_sert%C3%B5es_1905.pdf",
+      "title": "Os Sertões",
+      "author": "Euclides da Cunha",
+      "year": 1902,
+      "language": "pt",
+      "edition": "Original Portuguese text, third corrected edition scan (1905)",
+      "license": "Public domain: the author died in 1909, so a life-plus-70-years term has expired, and the source catalog states this copy is public domain in the USA. The operator checks the edition in hand before signing.",
+      "provenance": "Curated public-domain source copy: a mechanical scan of the 1905 third edition, stated public domain in Brazil and the USA on its file page https://commons.wikimedia.org/wiki/File:Os_sert%C3%B5es_1905.pdf; fetched from the stated address and checked by the operator before signing.",
+      "tags": [
+        "classic",
+        "public-domain",
+        "starter-commons"
+      ],
+      "format": "pdf"
+    },
+    {
+      "url": "https://www.gutenberg.org/cache/epub/67535/pg67535.epub",
+      "title": "Triste Fim de Policarpo Quaresma",
+      "author": "Lima Barreto",
+      "year": 1915,
+      "language": "pt",
+      "edition": "Original Portuguese text (1915 edition, old spelling 'Polycarpo' on its title page), source eBook #67535",
+      "license": "Public domain: the author died in 1922, so a life-plus-70-years term has expired, and the source catalog states this copy is public domain in the USA. The operator checks the edition in hand before signing.",
+      "provenance": "Curated public-domain source copy, source eBook #67535 (catalog page https://www.gutenberg.org/ebooks/67535); fetched from the stated address and checked by the operator before signing.",
+      "tags": [
+        "classic",
+        "public-domain",
+        "starter-commons"
+      ],
+      "format": "epub"
+    },
+    {
+      "url": "https://www.gutenberg.org/cache/epub/40409/pg40409.epub",
+      "title": "Os Maias",
+      "author": "Eça de Queirós",
+      "year": 1888,
+      "language": "pt",
+      "edition": "Original Portuguese text ('episodios da vida romantica', both volumes in one file), source eBook #40409",
+      "license": "Public domain: the author died in 1900, so a life-plus-70-years term has expired, and the source catalog states this copy is public domain in the USA. The operator checks the edition in hand before signing.",
+      "provenance": "Curated public-domain source copy, source eBook #40409 (catalog page https://www.gutenberg.org/ebooks/40409); fetched from the stated address and checked by the operator before signing.",
+      "tags": [
+        "classic",
+        "public-domain",
+        "starter-commons"
+      ],
+      "format": "epub"
+    },
+    {
+      "url": "https://www.gutenberg.org/cache/epub/2000/pg2000.epub",
+      "title": "Don Quijote de la Mancha",
+      "author": "Miguel de Cervantes",
+      "year": 1605,
+      "language": "es",
+      "edition": "Original Spanish text (both parts; source title 'Don Quijote'), source eBook #2000",
+      "license": "Public domain: the author died in 1616, so a life-plus-70-years term has expired, and the source catalog states this copy is public domain in the USA. The operator checks the edition in hand before signing.",
+      "provenance": "Curated public-domain source copy, source eBook #2000 (catalog page https://www.gutenberg.org/ebooks/2000); fetched from the stated address and checked by the operator before signing.",
+      "tags": [
+        "classic",
+        "public-domain",
+        "starter-commons"
+      ],
+      "format": "epub"
+    },
+    {
+      "url": "https://www.gutenberg.org/cache/epub/1524/pg1524.epub",
+      "title": "Hamlet",
+      "author": "William Shakespeare",
+      "year": 1603,
+      "language": "en",
+      "edition": "Original English text, source eBook #1524",
+      "license": "Public domain: the author died in 1616, so a life-plus-70-years term has expired, and the source catalog states this copy is public domain in the USA. The operator checks the edition in hand before signing.",
+      "provenance": "Curated public-domain source copy, source eBook #1524 (catalog page https://www.gutenberg.org/ebooks/1524); fetched from the stated address and checked by the operator before signing.",
+      "tags": [
+        "classic",
+        "public-domain",
+        "starter-commons"
+      ],
+      "format": "epub"
+    },
+    {
+      "url": "https://www.gutenberg.org/cache/epub/1342/pg1342.epub",
+      "title": "Pride and Prejudice",
+      "author": "Jane Austen",
+      "year": 1813,
+      "language": "en",
+      "edition": "Original English text, source eBook #1342",
+      "license": "Public domain: the author died in 1817, so a life-plus-70-years term has expired, and the source catalog states this copy is public domain in the USA. The operator checks the edition in hand before signing.",
+      "provenance": "Curated public-domain source copy, source eBook #1342 (catalog page https://www.gutenberg.org/ebooks/1342); fetched from the stated address and checked by the operator before signing.",
+      "tags": [
+        "classic",
+        "public-domain",
+        "starter-commons"
+      ],
+      "format": "epub"
+    },
+    {
+      "url": "https://www.gutenberg.org/cache/epub/84/pg84.epub",
+      "title": "Frankenstein; or, The Modern Prometheus",
+      "author": "Mary Shelley",
+      "year": 1818,
+      "language": "en",
+      "edition": "Original English text, source eBook #84",
+      "license": "Public domain: the author died in 1851, so a life-plus-70-years term has expired, and the source catalog states this copy is public domain in the USA. The operator checks the edition in hand before signing.",
+      "provenance": "Curated public-domain source copy, source eBook #84 (catalog page https://www.gutenberg.org/ebooks/84); fetched from the stated address and checked by the operator before signing.",
+      "tags": [
+        "classic",
+        "public-domain",
+        "starter-commons"
+      ],
+      "format": "epub"
+    },
+    {
+      "url": "https://www.gutenberg.org/cache/epub/17489/pg17489.epub",
+      "title": "Les Misérables Tome I: Fantine",
+      "author": "Victor Hugo",
+      "year": 1862,
+      "language": "fr",
+      "edition": "Original French text, Tome I of five, source eBook #17489",
+      "license": "Public domain: the author died in 1885, so a life-plus-70-years term has expired, and the source catalog states this copy is public domain in the USA. The operator checks the edition in hand before signing.",
+      "provenance": "Curated public-domain source copy, source eBook #17489 (catalog page https://www.gutenberg.org/ebooks/17489); fetched from the stated address and checked by the operator before signing.",
+      "tags": [
+        "classic",
+        "public-domain",
+        "starter-commons"
+      ],
+      "format": "epub"
+    },
+    {
+      "url": "https://www.gutenberg.org/cache/epub/17493/pg17493.epub",
+      "title": "Les Misérables Tome II: Cosette",
+      "author": "Victor Hugo",
+      "year": 1862,
+      "language": "fr",
+      "edition": "Original French text, Tome II of five, source eBook #17493",
+      "license": "Public domain: the author died in 1885, so a life-plus-70-years term has expired, and the source catalog states this copy is public domain in the USA. The operator checks the edition in hand before signing.",
+      "provenance": "Curated public-domain source copy, source eBook #17493 (catalog page https://www.gutenberg.org/ebooks/17493); fetched from the stated address and checked by the operator before signing.",
+      "tags": [
+        "classic",
+        "public-domain",
+        "starter-commons"
+      ],
+      "format": "epub"
+    },
+    {
+      "url": "https://www.gutenberg.org/cache/epub/17494/pg17494.epub",
+      "title": "Les Misérables Tome III: Marius",
+      "author": "Victor Hugo",
+      "year": 1862,
+      "language": "fr",
+      "edition": "Original French text, Tome III of five, source eBook #17494",
+      "license": "Public domain: the author died in 1885, so a life-plus-70-years term has expired, and the source catalog states this copy is public domain in the USA. The operator checks the edition in hand before signing.",
+      "provenance": "Curated public-domain source copy, source eBook #17494 (catalog page https://www.gutenberg.org/ebooks/17494); fetched from the stated address and checked by the operator before signing.",
+      "tags": [
+        "classic",
+        "public-domain",
+        "starter-commons"
+      ],
+      "format": "epub"
+    },
+    {
+      "url": "https://www.gutenberg.org/cache/epub/17518/pg17518.epub",
+      "title": "Les Misérables Tome IV: L'idylle rue Plumet et l'épopée rue Saint-Denis",
+      "author": "Victor Hugo",
+      "year": 1862,
+      "language": "fr",
+      "edition": "Original French text, Tome IV of five, source eBook #17518",
+      "license": "Public domain: the author died in 1885, so a life-plus-70-years term has expired, and the source catalog states this copy is public domain in the USA. The operator checks the edition in hand before signing.",
+      "provenance": "Curated public-domain source copy, source eBook #17518 (catalog page https://www.gutenberg.org/ebooks/17518); fetched from the stated address and checked by the operator before signing.",
+      "tags": [
+        "classic",
+        "public-domain",
+        "starter-commons"
+      ],
+      "format": "epub"
+    },
+    {
+      "url": "https://www.gutenberg.org/cache/epub/17519/pg17519.epub",
+      "title": "Les Misérables Tome V: Jean Valjean",
+      "author": "Victor Hugo",
+      "year": 1862,
+      "language": "fr",
+      "edition": "Original French text, Tome V of five, source eBook #17519",
+      "license": "Public domain: the author died in 1885, so a life-plus-70-years term has expired, and the source catalog states this copy is public domain in the USA. The operator checks the edition in hand before signing.",
+      "provenance": "Curated public-domain source copy, source eBook #17519 (catalog page https://www.gutenberg.org/ebooks/17519); fetched from the stated address and checked by the operator before signing.",
+      "tags": [
+        "classic",
+        "public-domain",
+        "starter-commons"
+      ],
+      "format": "epub"
+    },
+    {
+      "url": "https://www.gutenberg.org/cache/epub/2554/pg2554.epub",
+      "title": "Crime and Punishment",
+      "author": "Fyodor Dostoevsky",
+      "year": 1866,
+      "language": "en",
+      "edition": "English translation by Constance Garnett (1914), itself in the public domain; not the Russian original, source eBook #2554",
+      "license": "Public domain: the author died in 1881 and this named English translation is itself in the public domain; the source catalog states this copy is public domain in the USA. A modern translation would not be: the operator checks the edition in hand before signing.",
+      "provenance": "Curated public-domain source copy, source eBook #2554 (catalog page https://www.gutenberg.org/ebooks/2554); fetched from the stated address and checked by the operator before signing.",
+      "tags": [
+        "classic",
+        "public-domain",
+        "starter-commons"
+      ],
+      "format": "epub"
+    },
+    {
+      "url": "https://www.gutenberg.org/cache/epub/2600/pg2600.epub",
+      "title": "War and Peace",
+      "author": "Leo Tolstoy",
+      "year": 1869,
+      "language": "en",
+      "edition": "English translation by Louise and Aylmer Maude (1922-1923), itself in the public domain; not the Russian original, source eBook #2600",
+      "license": "Public domain: the author died in 1910 and this named English translation is itself in the public domain; the source catalog states this copy is public domain in the USA. A modern translation would not be: the operator checks the edition in hand before signing.",
+      "provenance": "Curated public-domain source copy, source eBook #2600 (catalog page https://www.gutenberg.org/ebooks/2600); fetched from the stated address and checked by the operator before signing.",
+      "tags": [
+        "classic",
+        "public-domain",
+        "starter-commons"
+      ],
+      "format": "epub"
+    },
+    {
+      "url": "https://www.gutenberg.org/cache/epub/76/pg76.epub",
+      "title": "Adventures of Huckleberry Finn",
+      "author": "Mark Twain",
+      "year": 1884,
+      "language": "en",
+      "edition": "Original English text, source eBook #76",
+      "license": "Public domain: the author died in 1910, so a life-plus-70-years term has expired, and the source catalog states this copy is public domain in the USA. The operator checks the edition in hand before signing.",
+      "provenance": "Curated public-domain source copy, source eBook #76 (catalog page https://www.gutenberg.org/ebooks/76); fetched from the stated address and checked by the operator before signing.",
+      "tags": [
+        "classic",
+        "public-domain",
+        "starter-commons"
+      ],
+      "format": "epub"
+    }
+  ]
+}
