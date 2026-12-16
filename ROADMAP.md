@@ -476,11 +476,21 @@ that a work they care about has enough copies. Those are the product.
   `verify`) wrapping the same single-file app, a launcher that
   finds Python 3.10+ and opens the reader on a per-user shelf
   under `~/Library/Application Support/CypherLibrary`, and an
-  honest `README-FIRST.txt`. Still missing: signing the Linux
-  package and signing/notarizing the macOS bundle (pending the
-  maintainer's certificate/developer-account decision), a Windows
-  native package, an installer for someone without Python, and
-  auto-update (a new version is a new file). EPUB raster images
+  honest `README-FIRST.txt`. Native Windows package done
+  (2026-12-16): `scripts/build_windows_package.py` builds a
+  deterministic, standard-library-only `.zip` holding a
+  `CypherLibrary` folder (`cypherlibrary/winpackage.py`: sorted
+  entries, zip-epoch timestamps, fixed modes, checksum file beside
+  it, hostile-input `verify`) wrapping the same single-file app, a
+  CRLF `CypherLibrary.cmd` launcher that finds Python 3.10+ via the
+  `py` launcher or `python` — running the version check, which
+  rejects the Microsoft Store stub — and opens the reader on a
+  per-user shelf under `%LOCALAPPDATA%\CypherLibrary`, a
+  `manifest.json` recording the version and app hash, and an
+  honest `README-FIRST.txt`. Still missing: signing the Linux,
+  macOS, and Windows packages (optional post-v1.0 polish, not a
+  gate or pending decision), an installer for someone without
+  Python, and auto-update (a new version is a new file). EPUB raster images
   done (2026-12-12): the PNG/JPEG/GIF/WebP images a chapter embeds
   show where the chapter places them in reading order (an image
   inside a paragraph splits it there; figure/div/SVG-cover shapes

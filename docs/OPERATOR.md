@@ -29,6 +29,16 @@ first launch warns and needs a right-click Open, Python 3.10+ must
 already be installed, and there is no auto-update. Verify it the
 same way before opening:
 `scripts/build_macos_app.py verify <package.zip> <package.zip.sha256>`.
+On Windows, `scripts/build_windows_package.py build . dist` builds
+a `CypherLibrary` folder as a `.zip` (double-click
+`CypherLibrary.cmd`; launcher opening the reader on a per-user
+shelf under `%LOCALAPPDATA%\CypherLibrary`, overridable with
+`CYPHERLIBRARY_DATA`, interpreter overridable with
+`CYPHERLIBRARY_PYTHON`); it is unsigned, so SmartScreen may warn on
+first launch, Python 3.10+ must already be installed, and there is
+no auto-update. Verify it the same way before opening:
+`scripts/build_windows_package.py verify <package.zip>
+<package.zip.sha256>`.
 
 ## Start a shelf
 

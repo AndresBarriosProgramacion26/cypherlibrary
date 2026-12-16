@@ -4,8 +4,9 @@ There is no signed installer or package-index release yet, and Python
 3.10+ is still required. What exists is a reproducible source archive,
 a reproducible single-file app (`cypherlibrary.pyz`), and a
 reproducible native package for Debian-style Linux (`.deb`, unsigned),
-and a reproducible macOS app bundle (`.zip`, unsigned and not
-notarized): the same
+a reproducible macOS app bundle (`.zip`, unsigned and not
+notarized), and a reproducible Windows package folder (`.zip`,
+unsigned): the same
 tree always builds byte-identical output, so anyone can check that a
 downloaded archive or app file is exactly what a checkout produces.
 
@@ -137,6 +138,40 @@ been made yet. Python 3.10+ is required, not bundled, and there is
 no auto-update. Verification proves structure and integrity, not
 who built it.
 
+## Native package (Windows folder, unsigned)
+
+```bash
+.venv/bin/python scripts/build_windows_package.py build . dist
+.venv/bin/python scripts/build_windows_package.py verify \
+    dist/CypherLibrary-<version>-windows.zip \
+    dist/CypherLibrary-<version>-windows.zip.sha256 .
+```
+
+The package is constructed in pure standard-library Python
+(`cypherlibrary/winpackage.py`): a deterministic `.zip` (sorted
+entries, zip-epoch timestamps, fixed modes and compression, a
+checksum file beside it) holding a `CypherLibrary` folder — the
+same single-file app, a `CypherLibrary.cmd` launcher (CRLF, as
+batch labels require) that finds Python 3.10+ via the `py` launcher
+or `python` (running the version check, which rejects the
+Microsoft Store stub) and opens the reader on a per-user shelf
+under `%LOCALAPPDATA%\CypherLibrary` (`CYPHERLIBRARY_DATA`
+overrides the shelf, `CYPHERLIBRARY_PYTHON` the interpreter), a
+`manifest.json` recording the version and the app's SHA-256, the
+license, and a `README-FIRST.txt`. The optional source-directory
+argument to `verify` additionally checks the bundled app and
+license byte for byte against that tree. Verification treats the
+package as hostile input — exactly the package entry set, no
+extra/missing/duplicate/absolute/traversing/symlinked entries,
+capped sizes, exact launcher and README templates, a manifest
+whose fields match, and the bundled app checked against its
+recorded hash — and extracts and installs nothing. The package is
+**unsigned**: SmartScreen may warn on first launch, so it should
+only be opened from a source whose checksum was checked. Signing
+is optional post-v1.0 polish. Python 3.10+ is required, not
+bundled, and there is no auto-update. Verification proves
+structure and integrity, not who built it.
+
 ## Signing (operator step, not automated)
 
 An unsigned checksum proves the archive matches its manifest, not who
@@ -149,6 +184,7 @@ so a compromised checkout cannot mint a "signed" release.
 ## Still missing
 
 Signing the Linux package, signing and notarizing the macOS bundle,
-a Windows native package, a signed installer a non-technical person
-can use without Python, and a package-index release. This document and tooling are
+signing the Windows package, an installer a non-technical person
+can use without Python, and a package-index release — all optional
+post-v1.0 polish, none a v1.0 gate. This document and tooling are
 the verifiable step before those, not a substitute for them.
