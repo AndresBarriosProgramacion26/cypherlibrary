@@ -194,7 +194,7 @@ adulterado é rejeitado.
 | Reputação local de pares: esta prateleira lembra o que ela mesma observou em cada endereço de par — catálogos que responderam ou falharam, blocos cujos bytes verificaram e blocos cujos bytes não verificaram (`reputation list`, `reputation reset [endereço]`) — e o `sync-known` disca primeiro para os pares melhores, escolhe o melhor endereço conhecido de cada par e pula por um tempo limitado (um minuto dobrando até no máximo uma hora; `sync-known --force` disca mesmo assim, e um `sync <url>` explícito nunca é pulado) um endereço que vive falhando. A busca de blocos também pergunta primeiro aos pares mais bem conhecidos. Um bloco ausente não conta nada (a maioria dos pares legitimamente não tem a maioria dos blocos), e uma falha de catálogo através de um proxy SOCKS5 não é culpa do par, pois pode ser do proxy. O arquivo é carregado como entrada hostil (ele viaja em prateleiras copiadas): varredura limitada, o duplicado mais novo vence, entradas sem nenhuma observação são descartadas e cada termo da nota satura, para um contador plantado ou antigo não fixar a ordem de discagem. A chave do endereço é canônica (caixa do hospedeiro, ponto final, porta padrão, grafias alternativas de IP literal e segmentos de ponto no caminho nomeiam o mesmo ponto), então um par não escapa do tempo de espera reanunciando outra grafia, e um endereço com query nunca é registrado — dobrá-lo sobre o endereço puro deixaria um anúncio hostil envenenar o histórico de uma prateleira saudável | Reputação compartilhada — de propósito: uma nota propagada seria uma máquina de Sybil e difamação, pois chaves novas são grátis e uma nota que ninguém aqui observou não prova nada. Uma nota boa só compra ser perguntado primeiro; cada registro e bloco é verificado exatamente como o de um par desconhecido |
 | 3012 testes passando e demonstração de ponta a ponta | Qualquer servidor central, conta ou botão de apagar |
 
-**Estado:** ~77% rumo à v1.0, definida como software completo
+**Estado:** ~80% rumo à v1.0, definida como software completo
 (semente, endurecimento adversarial, descoberta com arquivos de diretório de pares,
 leitor com progresso/marcadores locais, busca retomável multipar,
 pacotes de catálogo, política do operador, preenchimento por
@@ -210,15 +210,19 @@ Não é uma revisão independente; essa ainda está por vir.
 
 ## Ajuda bem-vinda — isto é uma mensagem numa garrafa
 
-Estado honesto, dezembro de 2026: a LIV está em cerca de **77% do
+Estado honesto, dezembro de 2026: a LIV está em cerca de **80% do
 caminho para a v1.0**. O ciclo central funciona e é testado —
 adicionar uma obra, catalogá-la com registro assinado, replicá-la para
 outro nó, desligar a origem, e a obra continua lá, verificável por
-hash. O que **ainda não** aconteceu é o teste completo de aceitação de
-uso humano: instalar do zero seguindo só estas instruções, usar como
-uma pessoa não técnica usaria, e confirmar que continua legível com a
-origem desligada. Até isso passar, trate isto como um protótipo que
-funciona, não como uma biblioteca pronta. Ainda não existe uma rede
+hash. O primeiro teste de aceitação de uso humano passou em
+2026-12-16 (instalar do zero seguindo só estas instruções, adicionar,
+buscar, replicar para uma segunda prateleira, origem desligada,
+recuperação verificada byte a byte, legível no leitor local — ver
+docs/ACCEPTANCE.md). Os bloqueios restantes estão nomeados lá: a
+instalação ainda é venv/pip no terminal (sem instalador assinado),
+o uso em Android barato/offline entre aparelhos não foi provado, e a
+coleção curada de clássicos de domínio público segue aberta. Trate
+isto como um protótipo que funciona, não como uma biblioteca pronta. Ainda não existe uma rede
 viva de voluntários — construí-la é a meta pós-1.0, e ela precisa
 mais de gente do que de código.
 
