@@ -5419,7 +5419,16 @@ asserts the at-risk flag, not knowledge of the loss itself.
   translation cataloged under another title does not match.
   The check dials, pins, and changes nothing. The
   operator supplies copies (`add`, `add-many`, `fetch-list`)
-  and checks the edition in hand.
+  and checks the edition in hand. One curated source copy per
+  classic (five tomes for Les Misérables) ships as
+  `classics-fetch-list.json`, each entry stating its edition,
+  license, and provenance and pinned by sha256 and size to the
+  exact copy fetched and checked on 2026-12-16, when all
+  thirteen classics (seventeen works) were shelved, signed as
+  one collection, replicated to a second shelf, and served
+  hash-identically from it after the origin was switched off;
+  a fetch that returns different bytes fails the pin instead
+  of signing them.
 - **Classics collection** (`commons classics --publish
   [--json]`, mutually exclusive with `--check`) signs the
   classics this shelf actually holds as one followable

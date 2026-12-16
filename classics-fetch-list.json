@@ -15,7 +15,9 @@
         "public-domain",
         "starter-commons"
       ],
-      "format": "epub"
+      "format": "epub",
+      "sha256": "f829e8a0f8bae2d3072929c8c337d7771a919ab3756521e717d82e510fe82b48",
+      "size": 227279
     },
     {
       "url": "https://www.gutenberg.org/cache/epub/67740/pg67740.epub",
@@ -31,7 +33,9 @@
         "public-domain",
         "starter-commons"
       ],
-      "format": "epub"
+      "format": "epub",
+      "sha256": "85e31def78c9fabcae19ea56f1cfd6969a70c1145e5eea45927a41d027bbb8de",
+      "size": 153682
     },
     {
       "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Os_sert%C3%B5es_1905.pdf",
@@ -47,7 +51,9 @@
         "public-domain",
         "starter-commons"
       ],
-      "format": "pdf"
+      "format": "pdf",
+      "sha256": "1d9161bd687b5c57464a8f1f68bd9d74260ea4797f1fb93afd5260edb33099e3",
+      "size": 16078088
     },
     {
       "url": "https://www.gutenberg.org/cache/epub/67535/pg67535.epub",
@@ -63,7 +69,9 @@
         "public-domain",
         "starter-commons"
       ],
-      "format": "epub"
+      "format": "epub",
+      "sha256": "15ab0aba93bbedcb45d1128becd3c9fc8419b8e9efaa0909bd23fa40cac785f0",
+      "size": 255261
     },
     {
       "url": "https://www.gutenberg.org/cache/epub/40409/pg40409.epub",
@@ -79,7 +87,9 @@
         "public-domain",
         "starter-commons"
       ],
-      "format": "epub"
+      "format": "epub",
+      "sha256": "2ce710fe2255186a9b8c1fcb944b234a972d66a0baf4cb89f6b52c92ac01f450",
+      "size": 691272
     },
     {
       "url": "https://www.gutenberg.org/cache/epub/2000/pg2000.epub",
@@ -95,7 +105,9 @@
         "public-domain",
         "starter-commons"
       ],
-      "format": "epub"
+      "format": "epub",
+      "sha256": "0609e0b6ca462bfcf7d0c3798f67e542664198c10b403ed3764fb0ba8213c8b9",
+      "size": 983401
     },
     {
       "url": "https://www.gutenberg.org/cache/epub/1524/pg1524.epub",
@@ -111,7 +123,9 @@
         "public-domain",
         "starter-commons"
       ],
-      "format": "epub"
+      "format": "epub",
+      "sha256": "d792610dc371e61f6b4514565a958bc96d417a0ca3dd896dd87b01e2fbe58d99",
+      "size": 214077
     },
     {
       "url": "https://www.gutenberg.org/cache/epub/1342/pg1342.epub",
@@ -127,7 +141,9 @@
         "public-domain",
         "starter-commons"
       ],
-      "format": "epub"
+      "format": "epub",
+      "sha256": "cb0d439ee71c4a14f18249759ad5bf1f753b201a298ccb0b10b53536bf5818b6",
+      "size": 609131
     },
     {
       "url": "https://www.gutenberg.org/cache/epub/84/pg84.epub",
@@ -143,7 +159,9 @@
         "public-domain",
         "starter-commons"
       ],
-      "format": "epub"
+      "format": "epub",
+      "sha256": "4af39abf2fce568360b493c01d3d1a1be8cdf01ab2d819cac58c32b9320af4d6",
+      "size": 294205
     },
     {
       "url": "https://www.gutenberg.org/cache/epub/17489/pg17489.epub",
@@ -159,7 +177,9 @@
         "public-domain",
         "starter-commons"
       ],
-      "format": "epub"
+      "format": "epub",
+      "sha256": "72d637f17434491184c483d8f426d787a2eea82f4697946a6bacc964443e3666",
+      "size": 362791
     },
     {
       "url": "https://www.gutenberg.org/cache/epub/17493/pg17493.epub",
@@ -175,7 +195,9 @@
         "public-domain",
         "starter-commons"
       ],
-      "format": "epub"
+      "format": "epub",
+      "sha256": "937b99bc39be3b4da6af37046eca7877293e3486488b996e933c9dfeb664af86",
+      "size": 329549
     },
     {
       "url": "https://www.gutenberg.org/cache/epub/17494/pg17494.epub",
@@ -191,7 +213,9 @@
         "public-domain",
         "starter-commons"
       ],
-      "format": "epub"
+      "format": "epub",
+      "sha256": "fe1e74a7e559c2341de80b947d1e02076276ee31c058c26ce92a4ea4dafb8a92",
+      "size": 295816
     },
     {
       "url": "https://www.gutenberg.org/cache/epub/17518/pg17518.epub",
@@ -207,7 +231,9 @@
         "public-domain",
         "starter-commons"
       ],
-      "format": "epub"
+      "format": "epub",
+      "sha256": "e60bda3a603a4a5973614374ff47721cc89b0a901a930ae1c062262ffb1d8945",
+      "size": 397343
     },
     {
       "url": "https://www.gutenberg.org/cache/epub/17519/pg17519.epub",
@@ -223,7 +249,9 @@
         "public-domain",
         "starter-commons"
       ],
-      "format": "epub"
+      "format": "epub",
+      "sha256": "a1ad1d652d88a1da3d59354c592cb17095b86b00e9e25f94635baa8158af13a8",
+      "size": 349750
     },
     {
       "url": "https://www.gutenberg.org/cache/epub/2554/pg2554.epub",
@@ -239,7 +267,9 @@
         "public-domain",
         "starter-commons"
       ],
-      "format": "epub"
+      "format": "epub",
+      "sha256": "1cde50fdc6b23cb0733380078d2a0f9fd01d62126284dcdd90fdc21d2bf5c1b0",
+      "size": 627089
     },
     {
       "url": "https://www.gutenberg.org/cache/epub/2600/pg2600.epub",
@@ -255,7 +285,9 @@
         "public-domain",
         "starter-commons"
       ],
-      "format": "epub"
+      "format": "epub",
+      "sha256": "5d361cf994b5846958aed0f0ee3edcaa732dfc26670a483545b8129aceadc19e",
+      "size": 1802784
     },
     {
       "url": "https://www.gutenberg.org/cache/epub/76/pg76.epub",
@@ -271,7 +303,9 @@
         "public-domain",
         "starter-commons"
       ],
-      "format": "epub"
+      "format": "epub",
+      "sha256": "86dfe26d0b6e3adff51ead29456157e7b4a552d0129314fd1195c03b499008ef",
+      "size": 347233
     }
   ]
 }

@@ -6,7 +6,7 @@ shelf and a reader needs to read, built and tested. A *living
 network* — many independent volunteers, an independent security
 review, a starter commons preserved by enough shelves — is the
 post-1.0 goal below; software alone cannot produce it, so it no
-longer sets the percentage. Current estimate: **~90%** (first human-use acceptance run passed 2026-12-16, docs/ACCEPTANCE.md; zero-cost unsigned .deb + checksum install proven 2026-12-16 (docs/ACCEPTANCE.md); visible reader aesthetic pass and curated classics sources landed 2026-12-16; signing and physical cheap-Android proof are post-v1.0 limits, not gates; remaining: PDF JPEG 2000 and the Huffman/refinement-aggregate remainder of JBIG2 (MMR and arithmetic generic regions, typical prediction, the extended template, arithmetic symbol/text with refined instances, halftone and generic refinement regions included, decode since 2026-12-16), the curated classics actually on a shelf as a signed collection, final acceptance) (seed,
+longer sets the percentage. Current estimate: **~92%** (first human-use acceptance run passed 2026-12-16, docs/ACCEPTANCE.md; zero-cost unsigned .deb + checksum install proven 2026-12-16 (docs/ACCEPTANCE.md); visible reader aesthetic pass landed and the curated classics were actually shelved, signed, and replicated origin-off with pinned sources 2026-12-16; signing and physical cheap-Android proof are post-v1.0 limits, not gates; remaining: PDF JPEG 2000 and the Huffman/refinement-aggregate remainder of JBIG2 (MMR and arithmetic generic regions, typical prediction, the extended template, arithmetic symbol/text with refined instances, halftone and generic refinement regions included, decode since 2026-12-16), final acceptance) (seed,
 adversarial ingest hardening, discovery with peer directory files,
 reader with local progress/bookmarks, resumable multi-peer fetching,
 catalog bundles, operator policy, EPUB/PDF metadata prefill, bulk
@@ -4825,6 +4825,17 @@ whether the world uses it is the next goal, not this one.
   copies its operator supplies and checks — so a great
   collection on a living shelf remains adoption, not
   software; the tooling side of this item is complete.
+  Shelved for real (2026-12-16): every curated source copy
+  was fetched, its own stated title/author/rights checked
+  against the entry (the 1905 title page for Os Sertões),
+  and its sha256/size pinned in the shipped fetch list, so a
+  later fetch refuses different bytes; all thirteen classics
+  (seventeen works, 24,018,751 bytes) were added to a shelf,
+  signed as one "CypherLibrary Classics" collection,
+  replicated to a second shelf, and served hash-identically
+  from it after the origin was switched off. The publish
+  report now states classics and works separately instead of
+  "17 of 13".
 - [~] A security-review package: protocol spec, threat model, and
   adversarial tests packaged so an independent reviewer can audit
   without reverse-engineering intent. (The independent review

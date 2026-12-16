@@ -24,9 +24,15 @@ source states its edition or translation and its rights basis in
 the record's license and provenance, so the next volunteer can
 check the claim instead of trusting it. The two Russian classics
 are sourced in named public-domain English translations, stated
-as such; every other source is the original language. No byte
-pin is stated: a pin nobody verified would be a false promise, so
-the first operator to fetch a copy can pin what they checked.
+as such; every other source is the original language. Every
+source carries the sha256 and size of the exact copy that was
+fetched, checked against its stated edition, and shelved on
+2026-12-16 (13 of 13 classics, 17 works, replicated to a second
+shelf that served a work hash-identically after the origin was
+switched off), so a later fetch refuses different bytes instead
+of silently signing whatever the address serves that day. A
+source that legitimately re-issues its file will fail the pin
+until a curator re-checks the new copy and updates it.
 
 The list mixes Portuguese-language classics with world literature
 in its original languages. It is a starting shelf, not a canon:
@@ -224,6 +230,8 @@ class ClassicSource:
     provenance: str
     url: str
     format: str
+    sha256: str = ""
+    size: int = 0
 
     def to_fetch_entry(self) -> dict:
         return {
@@ -238,6 +246,8 @@ class ClassicSource:
             "tags": ["classic", "public-domain",
                      "starter-commons"],
             "format": self.format,
+            "sha256": self.sha256,
+            "size": self.size,
         }
 
 
@@ -251,7 +261,7 @@ def _source_license(death_year: int) -> str:
 
 
 def _epub_source(classic, title, author, year, language,
-                 edition, license_text, ebook_no):
+                 edition, license_text, ebook_no, sha256, size):
     url = (f"https://www.gutenberg.org/cache/epub/{ebook_no}"
            f"/pg{ebook_no}.epub")
     return ClassicSource(
@@ -264,27 +274,28 @@ def _epub_source(classic, title, author, year, language,
             f"https://www.gutenberg.org/ebooks/{ebook_no}); "
             "fetched from the stated address and checked by "
             "the operator before signing."),
-        url=url, format="epub")
+        url=url, format="epub", sha256=sha256, size=size)
 
 
 # One source copy per classic, in classics-list order, except
 # Les Misérables, whose French text is shelved as its five
 # tomes. Every address was checked against its source catalog
 # page on 2026-12-16: title, author, language, and the
-# catalog's public-domain statement. No sha256 pin is stated,
-# because none was verified against the fetched bytes; a pin
-# nobody checked would be a false promise.
+# catalog's public-domain statement; then every copy was
+# fetched, its own stated title/author/rights (the 1905 title
+# page for Os Sertões) checked against the entry, and the
+# sha256/size below pinned from those exact bytes.
 CLASSIC_SOURCES: tuple[ClassicSource, ...] = (
     _epub_source(
         "Dom Casmurro", "Dom Casmurro", "Machado de Assis",
         1899, "pt",
         "Original Portuguese text, source eBook #55752",
-        _source_license(1908), 55752),
+        _source_license(1908), 55752, "f829e8a0f8bae2d3072929c8c337d7771a919ab3756521e717d82e510fe82b48", 227279),
     _epub_source(
         "Iracema", "Iracema", "José de Alencar", 1865, "pt",
         "Original Portuguese text (1890 edition with a "
         "biographical notice), source eBook #67740",
-        _source_license(1877), 67740),
+        _source_license(1877), 67740, "85e31def78c9fabcae19ea56f1cfd6969a70c1145e5eea45927a41d027bbb8de", 153682),
     ClassicSource(
         classic_title="Os Sertões", title="Os Sertões",
         author="Euclides da Cunha", year=1902, language="pt",
@@ -301,7 +312,7 @@ CLASSIC_SOURCES: tuple[ClassicSource, ...] = (
             "before signing."),
         url=("https://commons.wikimedia.org/wiki/"
              "Special:FilePath/Os_sert%C3%B5es_1905.pdf"),
-        format="pdf"),
+        format="pdf", sha256="1d9161bd687b5c57464a8f1f68bd9d74260ea4797f1fb93afd5260edb33099e3", size=16078088),
     _epub_source(
         "Triste Fim de Policarpo Quaresma",
         "Triste Fim de Policarpo Quaresma", "Lima Barreto",
@@ -309,53 +320,53 @@ CLASSIC_SOURCES: tuple[ClassicSource, ...] = (
         "Original Portuguese text (1915 edition, old "
         "spelling 'Polycarpo' on its title page), source "
         "eBook #67535",
-        _source_license(1922), 67535),
+        _source_license(1922), 67535, "15ab0aba93bbedcb45d1128becd3c9fc8419b8e9efaa0909bd23fa40cac785f0", 255261),
     _epub_source(
         "Os Maias", "Os Maias", "Eça de Queirós", 1888, "pt",
         "Original Portuguese text ('episodios da vida "
         "romantica', both volumes in one file), source "
         "eBook #40409",
-        _source_license(1900), 40409),
+        _source_license(1900), 40409, "2ce710fe2255186a9b8c1fcb944b234a972d66a0baf4cb89f6b52c92ac01f450", 691272),
     _epub_source(
         "Don Quijote de la Mancha",
         "Don Quijote de la Mancha", "Miguel de Cervantes",
         1605, "es",
         "Original Spanish text (both parts; source title "
         "'Don Quijote'), source eBook #2000",
-        _source_license(1616), 2000),
+        _source_license(1616), 2000, "0609e0b6ca462bfcf7d0c3798f67e542664198c10b403ed3764fb0ba8213c8b9", 983401),
     _epub_source(
         "Hamlet", "Hamlet", "William Shakespeare", 1603,
         "en", "Original English text, source eBook #1524",
-        _source_license(1616), 1524),
+        _source_license(1616), 1524, "d792610dc371e61f6b4514565a958bc96d417a0ca3dd896dd87b01e2fbe58d99", 214077),
     _epub_source(
         "Pride and Prejudice", "Pride and Prejudice",
         "Jane Austen", 1813, "en",
         "Original English text, source eBook #1342",
-        _source_license(1817), 1342),
+        _source_license(1817), 1342, "cb0d439ee71c4a14f18249759ad5bf1f753b201a298ccb0b10b53536bf5818b6", 609131),
     _epub_source(
         "Frankenstein; or, The Modern Prometheus",
         "Frankenstein; or, The Modern Prometheus",
         "Mary Shelley", 1818, "en",
         "Original English text, source eBook #84",
-        _source_license(1851), 84),
+        _source_license(1851), 84, "4af39abf2fce568360b493c01d3d1a1be8cdf01ab2d819cac58c32b9320af4d6", 294205),
     _epub_source(
         "Les Misérables", "Les Misérables Tome I: Fantine",
         "Victor Hugo", 1862, "fr",
         "Original French text, Tome I of five, source "
         "eBook #17489",
-        _source_license(1885), 17489),
+        _source_license(1885), 17489, "72d637f17434491184c483d8f426d787a2eea82f4697946a6bacc964443e3666", 362791),
     _epub_source(
         "Les Misérables", "Les Misérables Tome II: Cosette",
         "Victor Hugo", 1862, "fr",
         "Original French text, Tome II of five, source "
         "eBook #17493",
-        _source_license(1885), 17493),
+        _source_license(1885), 17493, "937b99bc39be3b4da6af37046eca7877293e3486488b996e933c9dfeb664af86", 329549),
     _epub_source(
         "Les Misérables", "Les Misérables Tome III: Marius",
         "Victor Hugo", 1862, "fr",
         "Original French text, Tome III of five, source "
         "eBook #17494",
-        _source_license(1885), 17494),
+        _source_license(1885), 17494, "fe1e74a7e559c2341de80b947d1e02076276ee31c058c26ce92a4ea4dafb8a92", 295816),
     _epub_source(
         "Les Misérables",
         "Les Misérables Tome IV: L'idylle rue Plumet et "
@@ -363,14 +374,14 @@ CLASSIC_SOURCES: tuple[ClassicSource, ...] = (
         "Victor Hugo", 1862, "fr",
         "Original French text, Tome IV of five, source "
         "eBook #17518",
-        _source_license(1885), 17518),
+        _source_license(1885), 17518, "e60bda3a603a4a5973614374ff47721cc89b0a901a930ae1c062262ffb1d8945", 397343),
     _epub_source(
         "Les Misérables",
         "Les Misérables Tome V: Jean Valjean",
         "Victor Hugo", 1862, "fr",
         "Original French text, Tome V of five, source "
         "eBook #17519",
-        _source_license(1885), 17519),
+        _source_license(1885), 17519, "a1ad1d652d88a1da3d59354c592cb17095b86b00e9e25f94635baa8158af13a8", 349750),
     _epub_source(
         "Crime and Punishment", "Crime and Punishment",
         "Fyodor Dostoevsky", 1866, "en",
@@ -382,7 +393,7 @@ CLASSIC_SOURCES: tuple[ClassicSource, ...] = (
         "domain; the source catalog states this copy is "
         "public domain in the USA. A modern translation "
         "would not be: the operator checks the edition in "
-        "hand before signing.", 2554),
+        "hand before signing.", 2554, "1cde50fdc6b23cb0733380078d2a0f9fd01d62126284dcdd90fdc21d2bf5c1b0", 627089),
     _epub_source(
         "War and Peace", "War and Peace", "Leo Tolstoy",
         1869, "en",
@@ -394,13 +405,13 @@ CLASSIC_SOURCES: tuple[ClassicSource, ...] = (
         "domain; the source catalog states this copy is "
         "public domain in the USA. A modern translation "
         "would not be: the operator checks the edition in "
-        "hand before signing.", 2600),
+        "hand before signing.", 2600, "5d361cf994b5846958aed0f0ee3edcaa732dfc26670a483545b8129aceadc19e", 1802784),
     _epub_source(
         "Adventures of Huckleberry Finn",
         "Adventures of Huckleberry Finn", "Mark Twain",
         1884, "en",
         "Original English text, source eBook #76",
-        _source_license(1910), 76),
+        _source_license(1910), 76, "86dfe26d0b6e3adff51ead29456157e7b4a552d0129314fd1195c03b499008ef", 347233),
 )
 
 FETCH_LIST_FORMAT = "cypherlibrary-fetch-list/1"
@@ -480,6 +491,15 @@ def validate_classic_sources(
                     "is not the original "
                     f"{entry.language!r} and the edition "
                     "does not name a translation")
+            if len(source.sha256) != 64 or any(
+                    ch not in "0123456789abcdef"
+                    for ch in source.sha256):
+                problems.append(
+                    f"{label}: sha256 pin is not 64 hex "
+                    "characters of a checked copy")
+            if source.size <= 0:
+                problems.append(
+                    f"{label}: size pin is not positive")
             if "public domain" not in source.license.lower():
                 problems.append(
                     f"{label}: license does not state the "

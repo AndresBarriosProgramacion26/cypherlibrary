@@ -3179,9 +3179,11 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(f"Classics collection "
                       f"{report['collection_action']}: "
-                      f"{report['included_count']} of "
+                      f"{report['classics_included']} of "
                       f"{report['total']} curated classics "
-                      f"included ({report['held']} held, "
+                      f"included as "
+                      f"{report['included_count']} work(s) "
+                      f"({report['held']} held, "
                       f"{report['catalog_only']} catalog-only, "
                       f"{report['missing']} missing), all "
                       "pinned.")

@@ -42,8 +42,11 @@ def test_fetch_list_parses_with_every_entry_ready():
         assert entry.title and entry.author
         assert "public domain" in entry.license.lower()
         assert entry.provenance
-        # No pin nobody verified against the fetched bytes.
-        assert entry.sha256 == ""
+        # Every source is pinned to the exact copy that was
+        # fetched and checked on 2026-12-16, so a later fetch
+        # refuses different bytes instead of signing them.
+        assert len(entry.sha256) == 64
+        assert entry.size > 0
 
 
 def test_shipped_fetch_list_file_matches_the_sources():
