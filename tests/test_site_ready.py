@@ -193,3 +193,14 @@ def test_download_button_and_how_it_works():
         digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
         assert digest in html, f"page must print {name}'s sha256"
     assert "Baixar o LIV para Windows" in html
+
+
+def test_site_mentions_writing_and_commenting():
+    # The showcase must not undersell the app: signed notes,
+    # following curators and writing/publishing shipped in the
+    # reader, so the site says they exist.
+    html = _site_text()["index.html"]
+    assert "Não é só guardar: é conversar e escrever" in html
+    assert "Comentar e resenhar" in html
+    assert "Seguir curadores" in html
+    assert "Escrever e publicar" in html
