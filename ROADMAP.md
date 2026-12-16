@@ -3318,6 +3318,52 @@ that a work they care about has enough copies. Those are the product.
   and the reader's own controls outside
   the block are unaffected — and
   printing resets it to ``normal``.
+  A stated ``text-box-trim`` on a text
+  block rides beside the initial
+  letter: the one canonical keyword —
+  the flush leading a heading or a
+  caption is set with, the extra
+  half-leading space above the first
+  line and below the last trimmed
+  away, ``text-box-trim: trim-both``,
+  or at one end only,
+  ``trim-start``/``trim-end`` — read
+  inline and from stylesheets under
+  the same cascade, a container's trim
+  stamped on each block inside it with
+  the nearest stated keyword winning
+  whole, a stated ``none`` (the
+  initial value, the line box keeping
+  its full leading) or
+  ``initial``/``unset`` resetting it
+  away, ``inherit`` taking the
+  container's trim, and a block's own
+  trim escaping the container's whole;
+  ``auto`` and ``normal`` (not values
+  of this property), ``trim`` alone, a
+  second keyword, a quoted value, a
+  backslash escape, ``url()``,
+  ``revert``, ``var()``, ``calc()``, a
+  vendor-prefixed spelling, the
+  ``text-box`` shorthand, any other
+  value, and a trim on the page frame,
+  an inline element, an image, a
+  table, or a cell stamp no block
+  either and fetch nothing — the trim
+  rides at block level as the initial
+  letter does, so a trim stated for one
+  container trims every block inside
+  it rather than only its first and
+  last; the trim only ever takes
+  leading space away — no word is
+  moved, hidden, or taken from the
+  text, and where the browser does not
+  support the property the block reads
+  with its full leading — the words
+  stay on the page and in search, and
+  the reader's own controls outside
+  the block are unaffected — and
+  printing resets it to ``none``.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

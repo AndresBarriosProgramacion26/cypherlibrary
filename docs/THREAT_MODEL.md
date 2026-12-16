@@ -3029,6 +3029,25 @@ says plainly which is which.
   text, a block escapes a container by stating a size
   of its own, the reader's own controls outside the block
   are unaffected, and printing resets it to ``normal``),
+  the text box trim a
+  block asks for is read beside the initial letter as ``text-box-trim`` declarations
+  reduced to the one canonical keyword
+  (``trim-start``, ``trim-end``, or
+  ``trim-both``, lowercased; no ``url()``,
+  ``var()``, ``calc()``, or vendor-prefixed spelling; the
+  reader re-validates the keyword with the shared normalizer
+  before emitting it, so a book cannot smuggle a
+  declaration through a trim — a second keyword,
+  quotes, and backslashes state nothing — or make
+  the reader fetch anything; ``auto`` and ``normal`` are not
+  values of this property and any other value stamping no
+  block and fetching nothing; a container's trim
+  stamps each block inside it with the nearest stated
+  keyword winning whole; the trim only ever takes
+  leading space away — no word is moved, hidden, or taken from the text — the words stay on the page, in search, and in the plain
+  text, a block escapes a container by stating a trim
+  of its own, the reader's own controls outside the block
+  are unaffected, and printing resets it to ``none``),
   the snapping
   only shows where the block is a scroll
   container, and printing resets it), and

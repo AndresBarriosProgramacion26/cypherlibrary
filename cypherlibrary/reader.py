@@ -86,6 +86,7 @@ from .epub_text import (
     normalize_box_decoration_break,
     normalize_hyphenate_character,
     normalize_initial_letter,
+    normalize_text_box_trim,
     normalize_font_optical_sizing,
     normalize_font_variant_emoji,
     normalize_font_synthesis,
@@ -318,7 +319,8 @@ font-language-override:normal!important;
 font-kerning:auto!important;
 box-decoration-break:slice!important;
 hyphenate-character:auto!important;
-initial-letter:normal!important}
+initial-letter:normal!important;
+text-box-trim:none!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -4302,6 +4304,43 @@ def _initial_letter_declarations(
     return []
 
 
+def _text_box_trim_declarations(
+        block: object) -> list:
+    """The block's stated text box trim
+    as one fixed style declaration:
+    whether the extra leading space
+    above its first line, below its
+    last, or both is trimmed away, as
+    the book stated it. Extraction
+    already reduces the trim to the one
+    canonical keyword (the nearest
+    container's trim already stamped on
+    the blocks inside it); this
+    re-checks it with the shared
+    normalizer so the declaration is
+    uninjectable by construction,
+    whatever a hand-built block carries,
+    and a stated none/reset rides as
+    nothing, leaving the block with its
+    full leading. The trim only ever
+    takes leading space away — no word
+    is moved or hidden — and where the
+    browser does not support the
+    property the block reads with its
+    full leading; the words stay on the
+    page and the reader's own controls
+    outside the block are unaffected.
+    The print stylesheet's
+    ``text-box-trim:none!important``
+    still wins over this declaration, so
+    paper carries the full leading."""
+    stated = normalize_text_box_trim(
+        getattr(block, "text_box_trim", ""))
+    if stated:
+        return [f"text-box-trim:{stated}"]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -4752,6 +4791,8 @@ def _align_attr(block: object) -> str:
         _hyphenate_character_declarations(block))
     declarations.extend(
         _initial_letter_declarations(block))
+    declarations.extend(
+        _text_box_trim_declarations(block))
     declarations.extend(
         _overflow_declarations(block))
     declarations.extend(
@@ -6270,6 +6311,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _initial_letter_declarations(
+                                block))
+                        declarations.extend(
+                            _text_box_trim_declarations(
                                 block))
                         declarations.extend(
                             _overflow_declarations(
