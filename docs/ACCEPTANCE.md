@@ -81,3 +81,27 @@ Honest limits: the package is unsigned, so the checksum proves
 integrity against the published hash, not who built it; Python
 3.10+ is a declared dependency, not bundled; this proves the
 Debian-family install path on this VM, not every platform.
+
+## Executable final-acceptance harness
+
+`scripts/final_acceptance.py` (standard library only) turns the
+human-use acceptance above into a repeatable run. It installs from
+zero into a temporary venv, opens the reader on an empty shelf
+(first-run guidance, startup URL line, port-in-use message without a
+traceback, dark/gold/serif theme markers in the served CSS), adds a
+short original work to shelf A, searches and reads it in the browser
+reader, syncs a separate node B from A, switches A off, and confirms
+B still serves the work byte-identical and hash-verifiable. Each step
+prints PASS/FAIL/SKIP with evidence; the exit code is 0 only when no
+step fails.
+
+```sh
+python3 scripts/final_acceptance.py               # full run, installs
+python3 scripts/final_acceptance.py --skip-install  # fast rehearsal
+python3 scripts/final_acceptance.py --keep          # keep the temp dir
+```
+
+A `--skip-install` run is a rehearsal, never the verdict. The harness
+reports evidence; it does not declare v1.0 done. The final verdict
+belongs to a human/coordinator reviewing this report together with
+the adversarial pass and the hidden rigorous-client checks.
