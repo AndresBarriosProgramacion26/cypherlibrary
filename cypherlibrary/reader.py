@@ -92,6 +92,7 @@ from .epub_text import (
     normalize_initial_letter_align,
     normalize_font_palette,
     normalize_overflow_anchor,
+    normalize_hyphenate_limit_chars,
     normalize_font_optical_sizing,
     normalize_font_variant_emoji,
     normalize_font_synthesis,
@@ -330,7 +331,8 @@ text-box-edge:auto!important;
 margin-trim:none!important;
 initial-letter-align:auto!important;
 font-palette:normal!important;
-overflow-anchor:auto!important}
+overflow-anchor:auto!important;
+hyphenate-limit-chars:auto!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -4560,6 +4562,47 @@ def _overflow_anchor_declarations(
     return []
 
 
+def _hyphenate_limit_chars_declarations(
+        block: object) -> list:
+    """The block's stated hyphenation
+    limits as one fixed style
+    declaration: how short a word may
+    be and still break across lines,
+    and how few characters may be left
+    before and after the break, as the
+    book stated them. Extraction
+    already reduces the limits to the
+    canonical one to three integers
+    (the nearest container's limits
+    already stamped on the blocks
+    inside it, a stated ``auto`` reset
+    riding as nothing, leaving the
+    reader's own limits standing);
+    this re-checks them with the
+    shared normalizer so the
+    declaration is uninjectable by
+    construction, whatever a
+    hand-built block carries. The
+    limits only govern where a word
+    may break — no word is moved or
+    hidden — and where the browser
+    does not support the property the
+    block breaks by the browser's own
+    limits; the words stay on the page
+    and the reader's own controls
+    outside the block are unaffected.
+    The print stylesheet's
+    ``hyphenate-limit-chars:auto!important``
+    still wins over this declaration,
+    so paper carries the reader's own
+    limits."""
+    stated = normalize_hyphenate_limit_chars(
+        getattr(block, "hyphenate_limit_chars", ""))
+    if stated:
+        return [f"hyphenate-limit-chars:{stated}"]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -5022,6 +5065,8 @@ def _align_attr(block: object) -> str:
         _font_palette_declarations(block))
     declarations.extend(
         _overflow_anchor_declarations(block))
+    declarations.extend(
+        _hyphenate_limit_chars_declarations(block))
     declarations.extend(
         _overflow_declarations(block))
     declarations.extend(
@@ -6558,6 +6603,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _overflow_anchor_declarations(
+                                block))
+                        declarations.extend(
+                            _hyphenate_limit_chars_declarations(
                                 block))
                         declarations.extend(
                             _overflow_declarations(

@@ -3187,6 +3187,33 @@ says plainly which is which.
   of its own, the reader's own controls
   outside the block are unaffected, and
   printing resets it to ``auto``),
+  the hyphenation limits a block asks for are read
+  beside the hyphenate character as
+  ``hyphenate-limit-chars`` declarations reduced
+  to one to three canonical integers, each from 1
+  to 100 (leading zeros and a leading ``+``
+  dropped; no ``url()``, ``var()``, ``calc()``, or
+  vendor-prefixed spelling; the reader
+  re-validates the integers with the shared
+  normalizer before emitting them, so a book
+  cannot smuggle a declaration through a limit — a
+  fourth integer, a zero, negative, fractional, or
+  over-100 value, a unit or percentage, quotes,
+  and backslashes state nothing — or make the
+  reader fetch anything; ``none``, ``normal``, and
+  ``revert`` are not values of this property and
+  any other value stamping no block and fetching
+  nothing; a container's limits stamp each block
+  inside it with the nearest stated limits winning
+  whole, and a stated ``auto`` reset does not undo
+  a limited container's stamp; the limits only
+  govern where a word may break — no word is
+  moved, hidden, or taken from the text — the
+  words stay on the page, in search, and in the
+  plain text, a block escapes a container by
+  stating limits of its own, the reader's own
+  controls outside the block are unaffected, and
+  printing resets them to ``auto``),
   the snapping
   only shows where the block is a scroll
   container, and printing resets it), and

@@ -3597,6 +3597,47 @@ that a work they care about has enough copies. Those are the product.
   search, and the reader's own controls
   outside the block are unaffected — and
   printing resets it to ``auto``.
+  A stated ``hyphenate-limit-chars`` on a text
+  block rides beside the hyphenate character: one
+  to three space-separated integers, each from 1
+  to 100 — how short a word may be and still break
+  across lines, and how few characters may be left
+  before and after the break,
+  ``hyphenate-limit-chars: 6 3 2`` breaking no
+  word under six characters and leaving at least
+  three before the hyphen and two after it so a
+  break never strands a syllable in a narrow
+  column — read inline and from stylesheets under
+  the same cascade, reduced to the canonical
+  integers with leading zeros and a leading ``+``
+  dropped, a container's limits stamped on each
+  block inside it with the nearest stated limits
+  winning whole, a stated ``auto`` (the initial
+  value, the limits left to the reader and
+  language) or ``initial``/``unset`` resetting
+  them, ``inherit`` taking the container's limits,
+  and a stated reset not undoing a limited
+  container's stamp, and a block's own limits
+  escaping the container's whole; ``none``,
+  ``normal``, and ``revert`` (not values of this
+  property), a fourth integer, a zero, negative,
+  fractional, or over-100 value, a unit or
+  percentage, a quoted value, a backslash escape,
+  ``url()``, ``var()``, ``calc()``, a
+  vendor-prefixed spelling, any other value, and
+  limits on the page frame, an inline element, an
+  image, a scene break, a table, or a cell stamp
+  no block either and fetch nothing — the limits
+  ride at block level as the hyphenate character
+  does, so limits stated for one container govern
+  every block inside it; the limits only govern
+  where a word may break — no word is moved,
+  hidden, or taken from the text, and where the
+  browser does not support the property the block
+  breaks by the browser's own limits — the words
+  stay on the page and in search, and the reader's
+  own controls outside the block are unaffected —
+  and printing resets them to ``auto``.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute
