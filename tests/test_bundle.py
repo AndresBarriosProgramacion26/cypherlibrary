@@ -42,7 +42,8 @@ def test_round_trip_is_catalog_only_and_then_sync_completes():
 
     reader = Node("reader")
     report = import_bundle(reader, bundle)
-    assert report == {"records": 1, "collections": 1, "manifests": 1,
+    assert report == {"records": 1, "collections": 1, "notes": 0,
+                      "manifests": 1,
                       "peers": 1, "key_statements": 0, "holders": 0,
                       "duplicates": 0,
                       "rejected": 0, "skipped": 0,

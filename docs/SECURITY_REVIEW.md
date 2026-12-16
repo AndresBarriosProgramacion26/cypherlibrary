@@ -59,7 +59,7 @@ this package: `__init__.py`, `__main__.py`, `_ed25519.py`,
 `holders.py`, `holepunch.py`, `httpserver.py`, `identity.py`, `jbig2.py`, `jpeg2000.py`,
 `jpeg2000_decode.py`, `jpeg2000_tier1.py`,
 `jpeg2000_wavelet.py`, `keystatements.py`,
-`macospackage.py`, `metadata.py`, `node.py`, `pdf_text.py`, `peers.py`, `pledges.py`,
+`macospackage.py`, `metadata.py`, `node.py`, `notes.py`, `pdf_text.py`, `peers.py`, `pledges.py`,
 `policy.py`, `portmap.py`, `punchinvite.py`, `punchtransport.py`,
 `ratelimit.py`,
 `reachability.py`,
@@ -83,7 +83,7 @@ are present and signed, never that they are true.
 | Invariant | Tests |
 |---|---|
 | A work is its hash: chunks verify individually and assembled bytes must hash to the work ID before anything is pinned or served as held; a tampered or poisoned manifest cannot replace a held work | `test_work.py`, `test_adversarial.py`, `test_fetch.py`, `test_node.py` |
-| Catalog records, collections, key statements, peer announcements and directories, holder statements, and blocklists are accepted only with a valid signature and structurally sane fields (types/bounds checked before the signature); a blocked or revoked curator's material is refused and purged | `test_catalog.py`, `test_collections.py`, `test_keystatements.py`, `test_trust.py`, `test_shared_blocklist.py`, `test_holders.py`, `test_peers.py`, `test_directory.py` |
+| Catalog records, collections, signed notes (comments/reviews bound to a work hash, capped per work and per key, refused for unknown works), key statements, peer announcements and directories, holder statements, and blocklists are accepted only with a valid signature and structurally sane fields (types/bounds checked before the signature); a blocked or revoked curator's material is refused and purged | `test_catalog.py`, `test_collections.py`, `test_keystatements.py`, `test_trust.py`, `test_shared_blocklist.py`, `test_holders.py`, `test_peers.py`, `test_directory.py`, `test_signed_notes.py` |
 | Hostile files (bundles, commons packages, directories, fetch lists, backups, release archives, native .deb packages, native macOS app bundles, native Windows packages) are size/count-capped before or during parsing, verified entry by entry, and import dials, pins, and fetches nothing beyond what the command states (a fetch-list `--apply` and a commons adopt do exactly the fetching/pledging they state, nothing earlier) | `test_bundle.py`, `test_commons.py`, `test_commons_hardening.py`, `test_directory.py`, `test_fetchlist.py`, `test_backup.py`, `test_backup_hardening.py`, `test_release.py`, `test_release_hardening.py`, `test_bulk.py`, `test_debpackage.py`, `test_macospackage.py`, `test_winpackage.py` |
 | Hostile EPUB/PDF bytes are parsed under byte/text/count caps, DTDs and archive escapes are refused, nothing is extracted to disk, and extracted text is escaped, raster images are magic-checked or re-encoded, and SVG is served only as a sanitized rebuild before the reader serves them | `test_metadata.py`, `test_pdf_metadata.py`, `test_epub_text.py`, `test_pdf_text.py`, `test_epub_images.py`, `test_pdf_images.py`, `test_reader.py` |
 | The fuzzed parsers refuse mutated garbage in their documented way (no crash found at the seeds run; sampling is not proof): coverage-guided mutation fuzzing of the byte parsers and signed-object verification enumerated under Reproduce below — backup restore, relay, gateway/proxy replies, release verification, HTTP handling, punch-transport datagrams, and rendezvous bodies are **not** fuzz targets and rely on their unit/hardening tests | `test_fuzz_parsers.py`, `scripts/fuzz_parsers.py` |
@@ -115,7 +115,7 @@ byte parsers `verify_commons`, `parse_directory`,
 `decode_jpeg2000`; signed-object
 verification for `CatalogRecord`, `Collection`, `KeyStatement`,
 `PeerAnnouncement`, `PeerDirectory`, `HolderStatement`,
-`Manifest`; plus bundle import (`import_bundle`, at a tenth of
+`Manifest`, `SignedNote`; plus bundle import (`import_bundle`, at a tenth of
 the iterations) and `parse_blocklist`. Anything not named here
 is not fuzzed.
 

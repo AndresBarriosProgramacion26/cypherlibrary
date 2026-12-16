@@ -188,6 +188,7 @@ from .metadata import (
     extract_pdf_metadata,
 )
 from .node import Node
+from .notes import MAX_NOTE_TEXT
 from .peers import literal_ip_for_host
 from .reading import MAX_NOTE_LENGTH, STATUSES, ReadingState
 from .search import SearchFilters
@@ -196,6 +197,9 @@ from .work import IntegrityError, is_hex, is_valid_work_id, work_id_for
 MAX_QUERY_LENGTH = 500
 MAX_RESULTS = 100
 MAX_FORM_BYTES = 8192
+# A signed note is up to MAX_NOTE_TEXT characters; URL-encoding
+# can triple non-ASCII bytes, so its form cap is larger.
+MAX_NOTE_FORM_BYTES = 64 * 1024
 # One uploaded book, whole, in memory: generous for a book
 # (the largest starter classic is 16 MiB), bounded so a hostile
 # or accidental giant file cannot pin the reader. Bigger works
@@ -6140,6 +6144,95 @@ class Reader:
                 raise ValueError(str(error)) from error
             return record.work_id, False
 
+    def add_note(self, work_id: str, fields: dict) -> None:
+        """Sign a comment/review about a work with this shelf's
+        curator key and keep it, ready to replicate. Raises
+        ValueError with a friendly reason."""
+        kind = fields.get("kind", "comment").strip() or "comment"
+        rating_text = fields.get("rating", "").strip()
+        rating = None
+        if rating_text:
+            try:
+                rating = int(rating_text)
+            except ValueError:
+                raise ValueError("the rating must be 1 to 5 stars")
+            if not 1 <= rating <= 5:
+                raise ValueError("the rating must be 1 to 5 stars")
+            kind = "review"
+        with self._add_lock:
+            self.node.publish_note(
+                self._curator_identity(), work_id,
+                fields.get("text", ""), kind=kind, rating=rating)
+
+    def _notes_html(self, work_id: str, error: str = "",
+                    values: dict | None = None) -> str:
+        """Signed comments/reviews about this work, and the form
+        to write one. Notes are signed records replicated between
+        shelves; there is no central moderation — this shelf shows
+        what it kept, and curators you block are hidden."""
+        import time as _time
+
+        v = values or {}
+        notes = self.node.notes_for(work_id)
+        parts = ["<h2>Notes from readers</h2>"]
+        if error:
+            parts.append(
+                f"<p><strong>That note did not post:</strong> "
+                f"{_esc(error)}</p>")
+        if not notes:
+            parts.append(
+                "<p class=\"meta\">No signed notes about this work "
+                "on this shelf yet. Yours can be the first.</p>")
+        for note in notes:
+            when = _time.strftime(
+                "%Y-%m-%d", _time.gmtime(note.created_at)) \
+                if note.created_at else "undated"
+            label = "Review" if note.kind == "review" else "Comment"
+            stars = ""
+            if note.rating:
+                stars = " " + "★" * note.rating + "☆" * (5 - note.rating)
+            paragraphs = "".join(
+                f"<p>{_esc(block).replace(chr(10), '<br>')}</p>"
+                for block in note.text.split("\n\n") if block.strip())
+            parts.append(
+                "<div class=\"work\">"
+                f"<div class=\"meta\">{label}{stars} · "
+                f"<a href=\"/curator/{quote(note.curator)}\">"
+                f"{_esc(note.curator_pseudonym)}</a> · {when} "
+                "(claimed date, signed note)</div>"
+                f"{paragraphs}</div>")
+        kind = v.get("kind", "comment")
+        rating = v.get("rating", "")
+        kind_options = "".join(
+            f"<option value=\"{k}\""
+            f"{' selected' if kind == k else ''}>{k.capitalize()}</option>"
+            for k in ("comment", "review"))
+        rating_options = "<option value=\"\">no rating</option>" + "".join(
+            f"<option value=\"{r}\""
+            f"{' selected' if rating == str(r) else ''}>"
+            f"{'★' * r}</option>"
+            for r in range(1, 6))
+        parts.append(
+            "<h3>Write a note</h3>"
+            "<p class=\"meta\">Signed with this shelf's curator key "
+            "and replicated to other shelves like the catalog. "
+            "There is no central moderation: each reader follows "
+            "and blocks curators for themselves.</p>"
+            f"<form action=\"/note/{quote(work_id)}\" method=\"post\">"
+            f"<input type=\"hidden\" name=\"token\" "
+            f"value=\"{self.form_token}\">"
+            f"<p><label>Kind <select name=\"kind\">{kind_options}"
+            "</select></label> "
+            f"<label>Rating <select name=\"rating\">"
+            f"{rating_options}</select></label></p>"
+            "<p><label>Your note<br>"
+            f"<textarea name=\"text\" rows=\"6\" cols=\"60\" "
+            f"maxlength=\"{MAX_NOTE_TEXT}\" required>"
+            f"{_esc(v.get('text', ''))}</textarea></label></p>"
+            "<p><button type=\"submit\">Sign and post note</button></p>"
+            "</form>")
+        return "".join(parts)
+
     def home(self, page: int = 1, error: str = "",
              reading_page: int = 1,
              reading_error: str = "") -> bytes:
@@ -6355,7 +6448,8 @@ class Reader:
     def work_page(self, work_id: str, page: int = 1,
                   error: str = "", editions_page: int = 1,
                   editions_error: str = "",
-                  notice: str = "") -> bytes | None:
+                  notice: str = "", note_error: str = "",
+                  note_values: dict | None = None) -> bytes | None:
         records = self.node.records_for(work_id)
         if not records and work_id not in self.node.manifests:
             return None
@@ -6473,6 +6567,7 @@ class Reader:
                     "<p class=\"meta\">" + " · ".join(links)
                     + "</p>")
         parts.append("<h2>Your reading</h2>" + self._progress_form(work_id))
+        parts.append(self._notes_html(work_id, note_error, note_values))
         # The editions page the same way, in the order the capped
         # listing always showed; a malformed ``editions_page`` is
         # reported under its heading only, even when there are no
@@ -7971,6 +8066,47 @@ def make_reader_server(
                            extra={"Location":
                                   f"/work/{quote(work_id)}?{flag}"})
                 return
+            if path.startswith("/note/"):
+                # Signing a note changes what this shelf publishes,
+                # so it carries the same per-process form token as
+                # add/progress/display.
+                work_id = path.removeprefix("/note/")
+                if not is_valid_work_id(work_id) or (
+                    not reader.node.records_for(work_id)
+                    and work_id not in reader.node.manifests
+                ):
+                    self._html(None)
+                    return
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    length = -1
+                if length < 0 or length > MAX_NOTE_FORM_BYTES:
+                    self._send(b"note form too large",
+                               "text/plain; charset=utf-8", status=413)
+                    return
+                fields = {
+                    key: values[0] for key, values in parse_qs(
+                        self.rfile.read(length).decode(
+                            "utf-8", "replace")).items()
+                }
+                if not secrets.compare_digest(
+                        fields.get("token", ""), reader.form_token):
+                    self._send(b"bad form token",
+                               "text/plain; charset=utf-8", status=403)
+                    return
+                try:
+                    reader.add_note(work_id, fields)
+                except ValueError as error:
+                    body = reader.work_page(
+                        work_id, note_error=str(error),
+                        note_values=fields)
+                    self._html(body, status=400)
+                    return
+                self._send(b"", "text/plain; charset=utf-8", status=303,
+                           extra={"Location":
+                                  f"/work/{quote(work_id)}?noted=1#notes"})
+                return
             if path != "/display" and not path.startswith("/progress/"):
                 self._html(None)
                 return
@@ -8141,7 +8277,11 @@ def make_reader_server(
                         if params.get("added") == ["1"] else
                         "That exact file is already on your shelf — "
                         "same content, same work, nothing duplicated."
-                        if params.get("already") == ["1"] else "")
+                        if params.get("already") == ["1"] else
+                        "Your note was signed with this shelf's "
+                        "curator key and is ready to replicate to "
+                        "other shelves."
+                        if params.get("noted") == ["1"] else "")
                     self._html(reader.work_page(
                         work_id, page, error=error,
                         editions_page=editions_page,

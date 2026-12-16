@@ -17,6 +17,12 @@ says plainly which is which.
 - **Forged catalog entries.** Records and collections are signed. A
   forged or edited record fails verification and is refused during
   sync.
+- **Forged notes.** Comments and reviews are signed records bound to
+  a work's hash, verified before a shelf stores or shows them, and
+  bounded per work and per key. What this does not resist is honest
+  spam from real keys: there is no central moderation, by design —
+  each reader blocks the curators they do not want to read, and a
+  blocked or revoked key's notes are purged from that shelf.
 - **Search delisting.** Search runs over each node's local catalog
   copy. There is no search index to quietly edit for everyone.
 - **Origin disappearance.** Once replicated, a work no longer needs

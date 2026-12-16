@@ -43,6 +43,11 @@ pegam, e este foi feito para passar fácil de pessoa para pessoa — que
    na cópia local do catálogo — sem servidor de busca — e obtém a obra
    de qualquer nó que a tenha, verificando cada bloco contra seu hash
    antes de entregar uma única página.
+4. **Leitores escrevem de volta.** Um comentário ou resenha é uma nota
+   assinada presa ao hash da obra, replicada como o catálogo. Sem
+   conta, sem moderação central: cada leitor segue e bloqueia
+   curadores por si, e a página da obra no leitor traz as notas e o
+   formulário para escrever uma.
 
 ## O limite honesto
 

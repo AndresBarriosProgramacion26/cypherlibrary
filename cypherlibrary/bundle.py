@@ -42,6 +42,7 @@ from typing import TYPE_CHECKING
 from .catalog import CatalogRecord, Collection
 from .holders import HolderStatement
 from .keystatements import KeyStatement
+from .notes import SignedNote
 from .peers import PeerAnnouncement
 from .statefile import loads_bounded_json
 from .work import IntegrityError, Manifest
@@ -56,6 +57,7 @@ BUNDLE_FORMAT = "cypherlibrary-catalog-bundle/1"
 MAX_BUNDLE_BYTES = 64 * 1024**2
 MAX_BUNDLE_RECORDS = 100_000
 MAX_BUNDLE_COLLECTIONS = 10_000
+MAX_BUNDLE_NOTES = 10_000
 MAX_BUNDLE_MANIFESTS = 100_000
 MAX_BUNDLE_PEERS = 1_000
 MAX_BUNDLE_KEY_STATEMENTS = 10_000
@@ -113,6 +115,7 @@ def export_bundle(node: "Node", *, exported_at: int | None = None) -> bytes:
     """
     records = [r for r in node.records.values() if r.verify()]
     collections = [c for c in node.collections.values() if c.verify()]
+    notes = [n for n in node.notes.values() if n.verify()]
     vouched = {
         (r.work_id, r.size, r.chunk_count, r.merkle_root) for r in records
     }
@@ -134,6 +137,7 @@ def export_bundle(node: "Node", *, exported_at: int | None = None) -> bytes:
         "exported_at": int(time.time()) if exported_at is None else exported_at,
         "records": [r.to_dict() for r in sorted(records, key=lambda r: r.record_id)],
         "collections": [c.to_dict() for c in sorted(collections, key=lambda c: c.collection_id)],
+        "notes": [n.to_dict() for n in sorted(notes, key=lambda n: n.note_id)],
         "manifests": [m.to_dict() for m in sorted(manifests, key=lambda m: m.work_id)],
         "peers": [p.to_dict() for p in sorted(peers, key=lambda p: p.node_key)],
         "key_statements": [s.to_dict() for s in sorted(statements, key=lambda s: s.curator)],
@@ -217,7 +221,8 @@ def import_bundle(
     if not isinstance(payload, dict) or payload.get("format") != BUNDLE_FORMAT:
         raise BundleError(f"not a {BUNDLE_FORMAT} bundle")
 
-    report = {"records": 0, "collections": 0, "manifests": 0, "peers": 0,
+    report = {"records": 0, "collections": 0, "notes": 0,
+              "manifests": 0, "peers": 0,
               "key_statements": 0, "holders": 0,
               "duplicates": 0, "rejected": 0, "skipped": 0,
               "new_curators": 0,
@@ -365,6 +370,38 @@ def import_bundle(
         else:
             node.collections[collection.collection_id] = collection
             report["collections"] += 1
+
+    # Signed notes after records, so a note about a work this
+    # bundle itself catalogues is known by the time it is judged;
+    # same budgets, same refusal of blocked/dead keys before
+    # verification. Older bundles have no notes section.
+    for entry in _section(payload, "notes", MAX_BUNDLE_NOTES, report):
+        if not isinstance(entry, dict):
+            report["rejected"] += 1
+            continue
+        try:
+            note = SignedNote.from_dict(entry)
+        except TypeError:
+            report["rejected"] += 1
+            continue
+        if not note.validate() or node.trust_list.is_blocked(
+            note.curator
+        ) or not node._statement_accepts(note.curator, note.created_at):
+            report["rejected"] += 1
+        elif node.notes.get(note.note_id) == note:
+            report["duplicates"] += 1
+        elif not note.verify():
+            report["rejected"] += 1
+        elif note.note_id in node.notes:
+            report["duplicates"] += 1
+        elif not admit(note.curator):
+            pass  # deferred by an intake budget: counted, not stored
+        elif node.add_note(note, save=False, _preverified=True):
+            report["notes"] += 1
+        else:
+            # Unknown work or per-work caps full: refused, and a
+            # re-import after the work is catalogued can admit it.
+            report["rejected"] += 1
 
     report["deferred_new_curators"] = len(deferred_keys)
     report["deferred_curators"] = len(deferred_curator_keys)

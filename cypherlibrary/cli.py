@@ -892,6 +892,26 @@ def main(argv: list[str] | None = None) -> int:
         "--remove", action="append", default=[], metavar="WORK_ID",
         help="remove a work (repeatable)")
 
+    note_cmd = sub.add_parser(
+        "note", help="signed comments and reviews about a work: "
+        "sign one with your curator key, list the ones this shelf "
+        "kept; notes replicate on sync like the catalog, and there "
+        "is no central moderation — block a curator to hide theirs")
+    note_sub = note_cmd.add_subparsers(
+        dest="note_command", required=True)
+    note_add = note_sub.add_parser(
+        "add", help="sign a comment or review about a known work")
+    note_add.add_argument("work_id")
+    note_add.add_argument("text", help="the note text")
+    note_add.add_argument(
+        "--kind", choices=("comment", "review"), default="comment")
+    note_add.add_argument(
+        "--rating", type=int, default=None,
+        help="1-5 stars (reviews only; implies --kind review)")
+    note_list = note_sub.add_parser(
+        "list", help="list signed notes about a work on this shelf")
+    note_list.add_argument("work_id")
+
     unpin = sub.add_parser(
         "unpin", help="stop preserving a work here: prune its chunks "
         "(shared chunks stay), keep the catalog record, and refuse to "
@@ -3061,6 +3081,32 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  series: {collection.series}")
         print(f"  version id: {collection.collection_id}")
         print(f"  replaces: {collection.previous}")
+        return 0
+
+    if args.command == "note":
+        if args.note_command == "add":
+            identity = _load_or_create_identity(data_dir)
+            kind = "review" if args.rating is not None else args.kind
+            try:
+                note = node.publish_note(
+                    identity, args.work_id, args.text,
+                    kind=kind, rating=args.rating)
+            except ValueError as error:
+                print(str(error), file=sys.stderr)
+                return 1
+            print(f"Signed {note.kind} {note.note_id} "
+                  f"by {note.curator_pseudonym} about {note.work_id}.")
+            print("It replicates to other shelves on sync, like "
+                  "the catalog.")
+            return 0
+        notes = node.notes_for(args.work_id)
+        if not notes:
+            print("No signed notes about that work on this shelf.")
+            return 0
+        for note in notes:
+            stars = f" {'*' * note.rating}" if note.rating else ""
+            print(f"[{note.kind}{stars}] {note.curator_pseudonym}: "
+                  f"{_printable(note.text)}")
         return 0
 
     if args.command == "unpin":

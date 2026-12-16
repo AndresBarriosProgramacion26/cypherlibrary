@@ -108,6 +108,33 @@ name and description obey the same text rule as catalog records
 (no terminal/direction controls; the description may be
 multiline), and a name with no visible character is refused.
 
+## 4A. Signed notes (comments and reviews)
+
+A note is a signed comment or review bound to one work by its
+content hash (`work_id`), signed with the same curator key that
+signs catalog records and collections. **Note ID**:
+`cl1note-<sha256(canonical unsigned note)>`; a random nonce in the
+signed payload makes two identical notes by one key distinct
+records. A review may carry a rating of 1-5; a comment may not.
+Text is bounded (5,000 characters, multiline, the same
+no-terminal/direction-controls rule as catalog fields) and the
+claimed `created_at` is the signer's word, not proof — shelves
+order by it, no rule depends on it.
+
+Notes replicate like catalog records: in sync (`notes` in the
+`/catalog` payload), in catalog bundles, under the same fresh-key
+and per-curator intake budgets, plus storage caps of 1,000 notes
+per work and 50 per curator per work. A shelf accepts a note only
+about a work it knows (a catalog record or a manifest); notes
+about unknown works are refused rather than stored as unbounded
+spam surface, and a later sync re-offers them once the work is
+known. Blocked curators' notes are refused and purged; a key
+revocation purges the key's notes and a rotation purges its
+later-dated ones, exactly as for records. There is no central
+moderation and no account: identity is the key, each reader
+follows and blocks curators for themselves, and spam is bounded
+by the caps and budgets, not solved.
+
 ## 5. Nodes, pinning, and sync
 
 - A **node** is a volunteer's shelf. It stores catalog records,

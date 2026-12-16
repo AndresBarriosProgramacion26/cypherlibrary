@@ -64,6 +64,7 @@ from .httpserver import (
 )
 from .identity import Identity
 from .keystatements import KIND_REVOKE, KeyStatement, supersedes
+from .notes import MAX_NOTE_TEXT, NOTE_KINDS, SignedNote
 from .peers import PeerAnnouncement, PeerDirectory, is_public_address
 from .pledges import MAX_PLEDGE_FUTURE_SKEW, MAX_PLEDGES, Pledge
 from .policy import PinPolicy
@@ -97,6 +98,14 @@ from .work import (
 # neither its catalog nor a single chunk response may be unbounded.
 MAX_RECORDS_PER_SYNC = 100_000
 MAX_COLLECTIONS_PER_SYNC = 10_000
+MAX_NOTES_PER_SYNC = 10_000
+# Signed-note storage caps: comments are cheap to mint, so a
+# work keeps at most this many notes, and one key at most this
+# many notes on the same work. Excess is refused at ingest
+# (counted rejected on sync), never silently evicting older
+# notes a reader may already have seen.
+MAX_NOTES_PER_WORK = 1_000
+MAX_NOTES_PER_CURATOR_PER_WORK = 50
 # Fresh-key flood budget: curator keys are free to mint, so the caps
 # above still let one peer fill a shelf with 100,000 records from
 # keys this shelf has never seen (blocking is per-key and local, so
@@ -1156,6 +1165,8 @@ class Node:
         self.records: dict[str, CatalogRecord] = _RecordsByWork()
         self.collections: dict[str, Collection] = \
             _CollectionsByCurator()
+        # Signed comments/reviews by note ID (see notes.py).
+        self.notes: dict[str, SignedNote] = {}
         self.manifests: dict[str, Manifest] = _ChunkCountedManifests()
         # Incomplete works: manifest kept, some chunks held, never
         # pinned or served as held until assembly verifies.
@@ -1410,6 +1421,25 @@ class Node:
         if clean:
             self._saved_state["collections.json"] = (
                 stamp, None, self.collections.version, digest)
+        entries, stamp, digest = load_list("notes.json")
+        if stamp is None:
+            seed_absent("notes.json")
+        else:
+            seed("notes.json", stamp, digest)
+        for data in entries:
+            if not isinstance(data, dict):
+                continue
+            try:
+                note = SignedNote.from_dict(data)
+                verified = note.verify()
+            except (TypeError, ValueError, AttributeError):
+                continue
+            if verified and not self.trust_list.is_blocked(
+                note.curator
+            ) and self._statement_accepts(
+                note.curator, note.created_at
+            ) and self._note_caps_allow(note):
+                self.notes.setdefault(note.note_id, note)
         manifest_keys = {"work_id", "size", "chunk_size",
                          "chunk_ids", "merkle_root"}
         entries, stamp, digest = load_list("manifests.json")
@@ -1821,6 +1851,11 @@ class Node:
                         lambda: self.trust_list.to_dict()
                         if self.trust_list.blocked else None)
         write_or_remove(
+            "notes.json",
+            lambda: [n.to_dict() for n in sorted(
+                self.notes.values(), key=lambda n: n.note_id)],
+            False)
+        write_or_remove(
             "key_statements.json",
             lambda: [s.to_dict() for s in sorted(
                 self.key_statements.values(), key=lambda s: s.curator)],
@@ -2013,6 +2048,97 @@ class Node:
         if is_new and save:
             self._save()
         return is_new
+
+    # -- signed notes (comments and reviews) -------------------------
+    def _note_caps_allow(self, note: SignedNote) -> bool:
+        """Per-work and per-curator-per-work storage caps. A note
+        already held always passes (it is not new storage)."""
+        if note.note_id in self.notes:
+            return True
+        on_work = [n for n in self.notes.values()
+                   if n.work_id == note.work_id]
+        if len(on_work) >= MAX_NOTES_PER_WORK:
+            return False
+        mine = sum(1 for n in on_work
+                   if n.curator.lower() == note.curator.lower())
+        return mine < MAX_NOTES_PER_CURATOR_PER_WORK
+
+    def add_note(self, note: SignedNote, save: bool = True,
+                 _preverified: bool = False) -> bool:
+        """Accept a signed note if it verifies, its curator is not
+        blocked, no key statement refuses it, the work is known to
+        this shelf (a catalog record or a manifest — notes about
+        works nobody here has heard of are unbounded spam surface,
+        and a later sync re-offers the note once the work is
+        known), and the per-work caps allow it."""
+        if not isinstance(note, SignedNote):
+            return False
+        if self.trust_list.is_blocked(note.curator):
+            return False
+        if not self._statement_accepts(note.curator, note.created_at):
+            return False
+        if not _preverified:
+            if note.validate() and \
+                    self.notes.get(note.note_id) == note:
+                return False  # exact duplicate, verified when held
+            if not note.verify():
+                return False
+        if note.work_id not in self.manifests \
+                and not self.records_for(note.work_id):
+            return False
+        if not self._note_caps_allow(note):
+            return False
+        is_new = note.note_id not in self.notes
+        self.notes[note.note_id] = note
+        if is_new and save:
+            self._save()
+        return is_new
+
+    def publish_note(self, identity: Identity, work_id: str,
+                     text: str, kind: str = "comment",
+                     rating: int | None = None) -> SignedNote:
+        """Sign a comment/review with this shelf's curator key and
+        keep it. Refuses a dead key, an unknown work, and text the
+        network would refuse at ingest, with a reason a person can
+        act on."""
+        self._refuse_dead_key(identity, "notes")
+        if kind not in NOTE_KINDS:
+            raise ValueError("a note is a comment or a review")
+        if rating is not None and kind != "review":
+            raise ValueError("only a review carries a rating")
+        text = text.strip()
+        if not text:
+            raise ValueError("write something first — the note is empty")
+        if len(text) > MAX_NOTE_TEXT:
+            raise ValueError(
+                f"that note is longer than {MAX_NOTE_TEXT} characters; "
+                "shorten it and post again")
+        if work_id not in self.manifests \
+                and not self.records_for(work_id):
+            raise ValueError(
+                "this shelf does not know that work, so it cannot "
+                "keep a note about it")
+        note = SignedNote(work_id=work_id, text=text, kind=kind,
+                          rating=rating)
+        note.sign_with(identity)
+        if not note.validate():
+            raise ValueError(
+                "the note failed validation (control or "
+                "direction-override characters in the text?)")
+        if not self.add_note(note, _preverified=True):
+            raise ValueError(
+                "this shelf refused the note (blocked curator key, "
+                "or the per-work note caps are full)")
+        return note
+
+    def notes_for(self, work_id: str) -> list[SignedNote]:
+        """Signed notes about one work, oldest claimed date first.
+        Blocked curators' notes are purged on block and filtered
+        here too, so a hand-planted note cannot show either."""
+        notes = [n for n in self.notes.values()
+                 if n.work_id == work_id
+                 and not self.trust_list.is_blocked(n.curator)]
+        return sorted(notes, key=lambda n: (n.created_at, n.note_id))
 
     def publish_collection(
         self, identity: Identity, name: str, work_ids: list[str], description: str = ""
@@ -2643,6 +2769,12 @@ class Node:
         ]
         for collection_id in purged_collections:
             del self.collections[collection_id]
+        purged_notes = [
+            note_id for note_id, note in self.notes.items()
+            if note.curator.lower() == key and doomed(note.created_at)
+        ]
+        for note_id in purged_notes:
+            del self.notes[note_id]
         # Only pending works this purge may have unvouched are
         # candidates: dropping every unvouched pending partial on
         # any curator's purge let an unrelated revocation delete
@@ -2670,6 +2802,7 @@ class Node:
         return {
             "records_purged": len(purged_records),
             "collections_purged": len(purged_collections),
+            "notes_purged": len(purged_notes),
             "pending_dropped": dropped_pending,
             "bytes_freed": freed,
         }
@@ -2689,6 +2822,7 @@ class Node:
         report = {"newly_blocked": 0, "already_blocked": 0,
                   "skipped_own": 0, "skipped_publisher": 0,
                   "records_purged": 0, "collections_purged": 0,
+                  "notes_purged": 0,
                   "pending_dropped": 0, "bytes_freed": 0}
         for key in blocklist.blocked:
             if own and key == own:
@@ -2704,6 +2838,7 @@ class Node:
             purged = self._purge_curator_material(key)
             report["newly_blocked"] += 1
             for field in ("records_purged", "collections_purged",
+                          "notes_purged",
                           "pending_dropped", "bytes_freed"):
                 report[field] += purged[field]
         if report["newly_blocked"]:
@@ -2745,7 +2880,8 @@ class Node:
         purges only its later-dated material. Pinned works stay
         pinned either way. Returns what was purged."""
         report = {"accepted": False, "records_purged": 0,
-                  "collections_purged": 0, "pending_dropped": 0,
+                  "collections_purged": 0, "notes_purged": 0,
+                  "pending_dropped": 0,
                   "bytes_freed": 0}
         if not isinstance(statement, KeyStatement):
             return report
@@ -3185,6 +3321,7 @@ class Node:
             "name": self.name,
             "records": len(self.records),
             "collections": len(self.collections),
+            "notes": len(self.notes),
             "works_pinned": len(self.pinned),
             "works_held": sum(1 for wid in self.manifests if self.has_work(wid)),
             "works_pending": len(self.pending),
@@ -3382,6 +3519,7 @@ class Node:
             known.update(self.collections.curators())
         else:
             known.update(c.curator for c in self.collections.values())
+        known.update(n.curator for n in self.notes.values())
         if self.pin_policy is not None:
             known.update(self.pin_policy.curators)
             targets = list(self.pin_policy.collections)
@@ -3434,7 +3572,7 @@ class Node:
     def _ingest(self, records, collections, manifests, chunk_source,
                 source_labels=None, claimed_holders=None,
                 served_holders=None, key_statements=(),
-                chunk_availability=None) -> dict:
+                chunk_availability=None, notes=()) -> dict:
         """Shared ingest path for in-process and HTTP sync.
 
         ``chunk_source`` is one callable ``(chunk_id) -> bytes | None``
@@ -3467,7 +3605,8 @@ class Node:
         # only when the manifest was not proven poisoning: chunks
         # fetched for a false manifest prove nothing about the work.
         served_sightings: dict[str, set] = {}
-        report = {"records": 0, "collections": 0, "works": 0,
+        report = {"records": 0, "collections": 0, "notes": 0,
+                  "works": 0,
                   "chunks": 0, "pending": 0, "rejected": 0, "skipped": 0,
                   "key_statements": 0, "new_curators": 0,
                   "deferred_new_curator_items": 0,
@@ -3602,6 +3741,29 @@ class Node:
                 report["records"] += 1
             if self._accepts(record, selected_works, pledged_works):
                 wanted.setdefault(record.work_id, []).append(record)
+        # Signed notes replicate under the same budgets as records
+        # and collections: a fresh key's comment flood is deferred
+        # exactly like its catalog flood, and notes about works
+        # this shelf does not know are refused (add_note) rather
+        # than stored as unbounded spam surface.
+        for note in list(notes)[:MAX_NOTES_PER_SYNC]:
+            if not isinstance(note, SignedNote):
+                report["rejected"] += 1
+                continue
+            if note.note_id in self.notes:
+                continue  # duplicate: no budget, nothing changes
+            if self.trust_list.is_blocked(note.curator) \
+                    or not self._statement_accepts(
+                        note.curator, note.created_at) \
+                    or not note.verify():
+                report["rejected"] += 1
+                continue
+            if not admit(note.curator):
+                continue
+            if self.add_note(note, save=False, _preverified=True):
+                report["notes"] += 1
+            else:
+                report["rejected"] += 1
         report["deferred_new_curators"] = len(deferred_keys)
         report["deferred_curators"] = len(deferred_curator_keys)
         stored_bytes = sum(len(c) for c in self.chunks.values())
@@ -3931,11 +4093,12 @@ class Node:
         from whichever peer has it. No single peer needs the whole
         work, and a peer withholding or corrupting a chunk is routed
         around when another peer serves it."""
-        records, collections, statements = [], [], []
+        records, collections, statements, notes = [], [], [], []
         manifests: dict[str, list[Manifest]] = {}
         for other in others:
             records.extend(other.records.values())
             collections.extend(other.collections.values())
+            notes.extend(other.notes.values())
             statements.extend(other.key_statements.values())
             for work_id, manifest in other.manifests.items():
                 candidates = manifests.setdefault(work_id, [])
@@ -3963,6 +4126,7 @@ class Node:
             chunk_availability=[
                 (set(other.chunks), None) for other in others
             ],
+            notes=notes,
         )
         announcements = [
             announcement
@@ -4035,6 +4199,7 @@ class Node:
             return 200, {
                 "records": [r.to_dict() for r in node.records.values() if r.validate()],
                 "collections": [c.to_dict() for c in node.collections.values() if c.validate()],
+                "notes": [n.to_dict() for n in node.notes.values() if n.validate()],
                 "manifests": [m.to_dict() for m in node.manifests.values() if m.validate()],
                 "key_statements": [s.to_dict() for s in node.key_statements.values() if s.validate()],
                 "availability": availability,
@@ -4288,7 +4453,7 @@ class Node:
                     f"peer response is not valid JSON: {error}"
                 ) from error
 
-        records, collections, statements = [], [], []
+        records, collections, statements, notes = [], [], [], []
         manifests: dict[str, list[Manifest]] = {}
         claimed: dict[str, list[str]] = {}
         availability_by_base: dict[str, object] = {}
@@ -4334,6 +4499,8 @@ class Node:
 
             records.extend(parse_list("records", CatalogRecord.from_dict))
             collections.extend(parse_list("collections", Collection.from_dict))
+            # Older peers do not send notes; missing means empty.
+            notes.extend(parse_list("notes", SignedNote.from_dict))
             # Older peers do not send key_statements; parse_list
             # treats a missing section as empty.
             statements.extend(parse_list("key_statements", KeyStatement.from_dict))
@@ -4396,6 +4563,7 @@ class Node:
             chunk_availability=[
                 availability_by_base.get(base) for base in ordered_bases
             ],
+            notes=notes,
         )
         report["peers_failed"] = peers_failed
         # Discovery gossip, best-effort: an older peer without /peers,

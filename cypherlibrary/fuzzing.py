@@ -43,6 +43,7 @@ from .commons import verify_commons
 from .epub_text import extract_epub_text
 from .fetchlist import parse_fetch_list
 from .holders import HolderStatement
+from .notes import SignedNote
 from .jpeg2000 import parse_codestream, parse_packets, unwrap_jp2
 from .jpeg2000_decode import decode_jpeg2000
 from .keystatements import KeyStatement
@@ -156,7 +157,7 @@ _BYTE_TARGETS = (
 # came from hostile JSON must return False, never raise.
 _OBJECT_CLASSES = (
     CatalogRecord, Collection, KeyStatement, PeerAnnouncement,
-    PeerDirectory, HolderStatement, Manifest,
+    PeerDirectory, HolderStatement, Manifest, SignedNote,
 )
 
 _HOSTILE_VALUES = (

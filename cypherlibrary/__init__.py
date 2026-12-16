@@ -53,6 +53,7 @@ from .fetchlist import (
 )
 from .fulltext import FullTextHit, FullTextIndex, FullTextReport
 from .health import HOLDING_FRESH_SECONDS
+from .notes import SignedNote
 from .holders import HolderStatement
 from .epub_text import (
     EpubCell,
@@ -188,6 +189,7 @@ __all__ = [
     "ExtractedMetadata",
     "CatalogRecord",
     "Collection",
+    "SignedNote",
     "DirectoryError",
     "DoctorReport",
     "Finding",

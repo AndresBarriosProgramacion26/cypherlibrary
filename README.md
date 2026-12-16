@@ -48,6 +48,11 @@ will go by VOX: LIV keeps, VOX speaks.
    search their local copy of the catalog — no search server — and
    retrieve a work from any node that holds it, verifying every chunk
    against its hash before a single page is handed over.
+4. **Readers write back.** A comment or review is a signed note bound
+   to the work's hash, replicated like the catalog. No account, no
+   central moderation: each reader follows and blocks curators for
+   themselves, and the reader's work page carries the notes and the
+   form to write one.
 
 ```text
 curator (key only) ──add + sign──► volunteer node ──gossip──► volunteer nodes
