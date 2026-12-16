@@ -60,6 +60,26 @@ cópias barato, verificável e difícil de erradicar.
 
 Requer Python 3.10+.
 
+**Para a maioria das pessoas: estes 4 comandos.** A partir de uma
+cópia deste projeto, isto instala a LIV, coloca as obras iniciais que
+acompanham o projeto na sua prateleira (quatro obras curtas escritas
+para a CypherLibrary e dedicadas ao domínio público, CC0 — para a sua
+primeira prateleira não começar vazia) e sobe o leitor:
+
+```bash
+python -m venv .venv
+.venv/bin/pip install .
+.venv/bin/cypherlibrary --data ./prateleira commons seed
+.venv/bin/cypherlibrary --data ./prateleira read
+# depois abra http://127.0.0.1:8789 no seu navegador
+```
+
+É só isso para começar a ler. Tudo o que vem abaixo — os outros
+caminhos de instalação (aplicativo de arquivo único, pacote Debian,
+aplicativo para macOS, pacote para Windows), adicionar os seus
+próprios livros, testes e servir uma prateleira para outros nós —
+está aí para quando você quiser; pule até lá.
+
 ```bash
 # a partir de uma cópia deste projeto:
 python -m venv .venv && .venv/bin/pip install -r requirements.txt

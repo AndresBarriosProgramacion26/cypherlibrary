@@ -57,7 +57,11 @@ from .fulltext import (
 )
 from .health import prune_holdings, record_observation, sanitize_holdings
 from .holders import HolderStatement
-from .httpserver import HANDLER_TIMEOUT_SECONDS, BoundedThreadingHTTPServer
+from .httpserver import (
+    HANDLER_TIMEOUT_SECONDS,
+    BoundedThreadingHTTPServer,
+    display_url,
+)
 from .identity import Identity
 from .keystatements import KIND_REVOKE, KeyStatement, supersedes
 from .peers import PeerAnnouncement, PeerDirectory, is_public_address
@@ -4172,7 +4176,9 @@ class Node:
             tls_context=context,
         )
         scheme = "https" if context is not None else "http"
-        print(f"{self.name} serving on {scheme}://{host}:{server.server_address[1]} (Ctrl+C to stop)", flush=True)
+        print(f"Shelf serving at "
+              f"{display_url(host, server.server_address[1], scheme)} "
+              "— Ctrl+C to stop", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
@@ -4450,4 +4456,4 @@ def serve_in_thread(
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     scheme = "https" if tls_context is not None else "http"
-    return server, f"{scheme}://{host}:{server.server_address[1]}"
+    return server, display_url(host, server.server_address[1], scheme)

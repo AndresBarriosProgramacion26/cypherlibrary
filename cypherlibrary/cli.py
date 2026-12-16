@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import errno
 import json
 import os
 import stat
@@ -63,6 +64,7 @@ from .commons import (
 )
 from .doctor import audit_shelf, format_report
 from .drill import KNOWN_SCENARIOS, format_drill_report, run_drills
+from .httpserver import display_url
 from .identity import (
     Identity,
     load_identity_file,
@@ -456,15 +458,29 @@ def _checked_tls_ca(spec):
 
 
 def _reader_url(host: str, port: int) -> str:
-    """The address to show/open for a reader bound to ``host``.
+    """The address to show/open for a reader bound to ``host``."""
+    return display_url(host, port)
 
-    A wildcard bind is reached locally through loopback; an IPv6
-    literal needs brackets in a URL.
+
+def _startup_bind_error(what: str, already: str, host: str, port: int,
+                        scheme: str, error: BaseException) -> int:
+    """Report a failed ``read``/``serve`` bind without a traceback.
+
+    The likeliest cause by far is the same command already running
+    in another terminal, so say that first, with the address that
+    probably already works and a concrete alternative port.
     """
-    shown = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
-    if ":" in shown and not shown.startswith("["):
-        shown = f"[{shown}]"
-    return f"http://{shown}:{port}"
+    url = display_url(host, port, scheme)
+    suggested = port + 1 if 0 < port < 65535 else 8789
+    if isinstance(error, OSError) and error.errno == errno.EADDRINUSE:
+        print(f"Port {port} is already in use — {already} at {url}. "
+              f"Open that address, or start this one on another "
+              f"port with --port {suggested}.", file=sys.stderr)
+    else:
+        print(f"Cannot start {what} at {url}: {error}. Check "
+              f"--host and --port (for example --port {suggested}) "
+              "and try again.", file=sys.stderr)
+    return 1
 
 
 def _print_deferred_hint(report: dict) -> None:
@@ -4561,7 +4577,13 @@ def main(argv: list[str] | None = None) -> int:
                 0.5, webbrowser.open,
                 args=(_reader_url(args.host, args.port),),
             ).start()
-        serve_reader(node, host=args.host, port=args.port)
+        try:
+            serve_reader(node, host=args.host, port=args.port,
+                         data_dir=args.data)
+        except (OSError, OverflowError) as error:
+            return _startup_bind_error(
+                "the reader", "the reader may already be running",
+                args.host, args.port, "http", error)
         return 0
 
     if args.command == "serve":
@@ -4655,6 +4677,11 @@ def main(argv: list[str] | None = None) -> int:
         except TlsConfigError as error:
             print(f"Refused to serve: {error}", file=sys.stderr)
             return 1
+        except (OSError, OverflowError) as error:
+            return _startup_bind_error(
+                "the shelf", "a shelf may already be serving",
+                args.host, args.port,
+                "https" if tls_cert else "http", error)
         return 0
 
     return 2

@@ -47,6 +47,7 @@ from __future__ import annotations
 import html
 import re
 import secrets
+import shlex
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlencode, urlparse
@@ -62,7 +63,11 @@ from .display import (
     TYPEFACES,
     DisplaySettings,
 )
-from .httpserver import HANDLER_TIMEOUT_SECONDS, BoundedThreadingHTTPServer
+from .httpserver import (
+    HANDLER_TIMEOUT_SECONDS,
+    BoundedThreadingHTTPServer,
+    display_url,
+)
 from .epub_text import (
     EpubDetails,
     EpubEmphasis,
@@ -5569,8 +5574,16 @@ class Reader:
     """
 
     def __init__(self, node: Node, reading: ReadingState | None = None,
-                 display: DisplaySettings | None = None) -> None:
+                 display: DisplaySettings | None = None,
+                 data_dir: str | None = None) -> None:
         self.node = node
+        # The --data value this reader was started with, exactly as
+        # typed, so example commands on the empty-shelf/help pages
+        # stock this shelf and not the default one.  Falls back to
+        # the node's own path; an in-memory node has neither and
+        # its examples carry no --data.
+        self.data_dir = data_dir if data_dir is not None else (
+            str(node.path) if node.path is not None else None)
         self.reading = reading if reading is not None else ReadingState(node.path)
         self.display = display if display is not None \
             else DisplaySettings(node.path)
@@ -5695,44 +5708,76 @@ class Reader:
                 + "".join(parts) + pager), reading_page
 
 
+    def _command(self, rest: str) -> str:
+        """An example CLI command that stocks *this* shelf.
+
+        ``--data`` is a global option, so it goes before the
+        subcommand, carrying the exact value this reader was
+        started with (shell-quoted, then HTML-escaped like every
+        other untrusted string on the page).  Without it, a reader
+        started with ``--data ./shelf`` who copies an example
+        literally stocks the default shelf instead and reloads to
+        the same empty page, with no error anywhere.
+        """
+        prefix = "cypherlibrary"
+        if self.data_dir:
+            prefix += f" --data {shlex.quote(self.data_dir)}"
+        return f"<code>{_esc(prefix)} {rest}</code>"
+
     def _first_run_guide(self) -> str:
         """What an empty shelf shows instead of a dead end.
 
         The reader deliberately never adds, syncs, or dials anything
         itself, so a first-time reader who only opens the browser
-        needs the three honest ways works arrive here, with the exact
-        commands, and the reason there is no built-in catalogue to
-        browse: no central server holds one.
+        needs the honest ways works arrive here, easiest first, with
+        the exact commands, and the reason there is no built-in
+        catalogue to browse: no central server holds one.
         """
+        data_note = (
+            "The examples already carry this shelf's "
+            "<code>--data</code> folder, so they stock the shelf you "
+            "are looking at. "
+            if self.data_dir else
+            "Run them with the same <code>--data</code> folder this "
+            "reader was started with. "
+        )
         return (
             "<h2>Getting your first works</h2>"
             "<p>This shelf is empty, and that is expected on a first "
             "run: CypherLibrary (LIV) has no central catalogue and no "
             "account to sign into, so nothing arrives until you bring "
-            "works in one of these three ways. Run the commands in a "
-            "terminal, with the same <code>--data</code> folder this "
-            "reader was started with; if you run the single-file app, "
-            "replace <code>cypherlibrary</code> with "
+            "works in one of these ways. Run the commands in a "
+            "terminal. " + data_note +
+            "If you run the single-file app, replace "
+            "<code>cypherlibrary</code> with "
             "<code>python3 cypherlibrary.pyz</code>. Then reload this "
             "page.</p>"
             "<ol>"
+            "<li><strong>Start with the bundled starter works</strong> "
+            "— the easiest first step, one command and nothing is "
+            "dialed:<br>"
+            + self._command("commons seed")
+            + "<br>That pins a few short works written for "
+            "CypherLibrary and dedicated to the public domain (CC0, "
+            "stated in each work), so the shelf is no longer empty. "
+            "Seed works, not a great library yet.</li>"
             "<li><strong>Add a book file you already have</strong> "
             "(EPUB, PDF, TXT, or MD):<br>"
-            "<code>cypherlibrary add --use-epub-metadata book.epub</code>"
-            "<br>For a PDF use <code>--use-pdf-metadata</code>; for a "
-            "whole folder, <code>cypherlibrary add-many folder</code> "
-            "shows a plan first and signs nothing until you add "
+            + self._command("add --use-epub-metadata book.epub")
+            + "<br>For a PDF use <code>--use-pdf-metadata</code>; for a "
+            "whole folder, " + self._command("add-many folder")
+            + " shows a plan first and signs nothing until you add "
             "<code>--apply</code>.</li>"
             "<li><strong>Sync from another shelf</strong> whose "
             "address someone gave you:<br>"
-            "<code>cypherlibrary sync https://shelf.example</code>"
-            "<br>Syncing is always your explicit action — opening "
+            + self._command("sync https://shelf.example")
+            + "<br>Syncing is always your explicit action — opening "
             "this reader never contacts anyone.</li>"
             "<li><strong>Import a file someone handed you</strong> — "
             "a catalog bundle or a starter-commons package:<br>"
-            "<code>cypherlibrary import-catalog bundle.json</code> or "
-            "<code>cypherlibrary commons adopt commons.json</code>"
-            "<br>Importing dials nobody; a later sync fetches the "
+            + self._command("import-catalog bundle.json")
+            + " or " + self._command("commons adopt commons.json")
+            + "<br>Importing dials nobody; a later sync fetches the "
             "works themselves.</li>"
             "</ol>"
             "<p>Works marked <em>catalog only</em> are known to this "
@@ -5781,11 +5826,11 @@ class Reader:
             "itself remain the book's, and your browser's zoom "
             "still works on top.</p>"
             "<h2>If something looks wrong</h2>"
-            "<p><code>cypherlibrary doctor</code> audits this shelf "
+            "<p>" + self._command("doctor") + " audits this shelf "
             "read-only and names any problem with a suggested next "
-            "step; <code>cypherlibrary backup backup.zip</code> "
-            "copies the shelf into one archive first. Neither dials "
-            "anyone.</p>"
+            "step; " + self._command("backup backup.zip")
+            + " copies the shelf into one archive first. Neither "
+            "dials anyone.</p>"
         )
         return self._render("Help", body)
 
@@ -7614,12 +7659,13 @@ MAX_CONCURRENT_REQUESTS = 32
 def make_reader_server(
     node: Node, host: str = "127.0.0.1", port: int = 0,
     max_concurrent_requests: int = MAX_CONCURRENT_REQUESTS,
+    data_dir: str | None = None,
 ) -> ThreadingHTTPServer:
     if isinstance(max_concurrent_requests, bool) \
             or not isinstance(max_concurrent_requests, int) \
             or max_concurrent_requests < 1:
         raise ValueError("max_concurrent_requests must be at least 1")
-    reader = Reader(node)
+    reader = Reader(node, data_dir=data_dir)
     loopback_only = _is_loopback_bind(host)
 
     class Handler(BaseHTTPRequestHandler):
@@ -7910,13 +7956,20 @@ def make_reader_server(
     )
 
 
-def serve_reader(node: Node, host: str = "127.0.0.1", port: int = 8789) -> None:
-    server = make_reader_server(node, host, port)
-    print(f"Reader for {node.name} at http://{host}:{server.server_address[1]} "
-          "(Ctrl+C to stop)")
+def serve_reader(node: Node, host: str = "127.0.0.1", port: int = 8789,
+                 data_dir: str | None = None) -> None:
+    server = make_reader_server(node, host, port, data_dir=data_dir)
+    # flush: when stdout is a pipe or a log file it is block-buffered,
+    # and an unflushed startup line leaves the person staring at a
+    # silent terminal that looks hung.  The address shown is the one
+    # that works from this machine (wildcard -> loopback, IPv6 in
+    # brackets), with the port actually bound.
+    print(f"Reader at {display_url(host, server.server_address[1])} "
+          "— Ctrl+C to stop", flush=True)
     if not _is_loopback_bind(host):
         print("Warning: bound beyond loopback — anyone who can reach this "
-              "port can read every work held here. Use `serve` for peers.")
+              "port can read every work held here. Use `serve` for peers.",
+              flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -7925,9 +7978,10 @@ def serve_reader(node: Node, host: str = "127.0.0.1", port: int = 8789) -> None:
         server.server_close()
 
 
-def serve_reader_in_thread(node: Node, host: str = "127.0.0.1", port: int = 0):
+def serve_reader_in_thread(node: Node, host: str = "127.0.0.1", port: int = 0,
+                           data_dir: str | None = None):
     """Start the reader in a background thread (tests/demo)."""
-    server = make_reader_server(node, host, port)
+    server = make_reader_server(node, host, port, data_dir=data_dir)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    return server, f"http://{host}:{server.server_address[1]}"
+    return server, display_url(host, server.server_address[1])
