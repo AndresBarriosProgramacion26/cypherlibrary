@@ -3460,6 +3460,50 @@ that a work they care about has enough copies. Those are the product.
   search, and the reader's own controls
   outside the block are unaffected — and
   printing resets it to ``none``.
+  A stated ``initial-letter-align`` on a text
+  block rides beside the initial letter:
+  the one canonical keyword — how the drop
+  cap a chapter opening sets aligns against
+  the text beside it, ``alphabetic`` on the
+  alphabetic baseline, ``hanging`` on the
+  hanging baseline, ``ideographic`` on the
+  ideographic baseline,
+  ``initial-letter-align: hanging`` beside
+  the ``initial-letter`` size it aligns —
+  read inline and from stylesheets under
+  the same cascade, a container's alignment
+  stamped on each block inside it with the
+  nearest stated keyword winning
+  whole, a stated ``auto`` (the initial
+  value, the alignment chosen from the
+  script of the letter itself)
+  or ``initial``/``unset`` resetting it
+  away, ``inherit`` taking the container's
+  alignment, and a block's own alignment
+  escaping the container's whole;
+  ``normal``, ``none``, and ``revert`` (not
+  values of this property), a second
+  keyword, a quoted value, a backslash
+  escape, ``url()``, ``var()``, ``calc()``, a
+  vendor-prefixed spelling, any other
+  value, and an alignment on the page frame, an
+  inline element, an image, a scene break,
+  a table, or a cell stamp no block either
+  and fetch nothing — the alignment rides at
+  block level as the initial letter does, so
+  an alignment stated for one container rides
+  every block inside it, and an ``auto``
+  reset meant to realign one block inside an
+  aligned container does not ride; the
+  alignment only ever aligns a first letter
+  the book itself marks — no letter is
+  invented, moved, or taken from the text,
+  and where the browser does not support the
+  property the block reads at the automatic
+  alignment — the words stay on the page and in
+  search, and the reader's own controls
+  outside the block are unaffected — and
+  printing resets it to ``auto``.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

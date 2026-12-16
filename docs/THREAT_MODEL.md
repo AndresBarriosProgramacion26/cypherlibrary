@@ -3099,6 +3099,28 @@ says plainly which is which.
   a container by stating a trim of its own, the reader's own
   controls outside the block are unaffected, and printing
   resets it to ``none``),
+  the initial letter alignment a
+  block asks for is read beside the initial letter as
+  ``initial-letter-align`` declarations
+  reduced to the one canonical keyword
+  (``alphabetic``, ``hanging``, or ``ideographic``,
+  lowercased; no ``url()``,
+  ``var()``, ``calc()``, or vendor-prefixed spelling; the
+  reader re-validates the keyword with the shared normalizer
+  before emitting it, so a book cannot smuggle a declaration
+  through an alignment — a second keyword, quotes, and
+  backslashes state nothing — or make the
+  reader fetch anything; ``normal``, ``none``, and ``revert``
+  are not values of this property and any other value stamping
+  no block and fetching nothing; a container's alignment
+  stamps each block inside it with the nearest stated
+  keyword winning whole; the alignment only ever aligns a
+  first letter the book itself marks — no letter is invented,
+  moved, or taken from the text — the words stay on
+  the page, in search, and in the plain text, a block escapes
+  a container by stating an alignment of its own, the reader's own
+  controls outside the block are unaffected, and printing
+  resets it to ``auto``),
   the snapping
   only shows where the block is a scroll
   container, and printing resets it), and

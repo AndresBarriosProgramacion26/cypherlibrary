@@ -89,6 +89,7 @@ from .epub_text import (
     normalize_text_box_trim,
     normalize_text_box_edge,
     normalize_margin_trim,
+    normalize_initial_letter_align,
     normalize_font_optical_sizing,
     normalize_font_variant_emoji,
     normalize_font_synthesis,
@@ -324,7 +325,8 @@ hyphenate-character:auto!important;
 initial-letter:normal!important;
 text-box-trim:none!important;
 text-box-edge:auto!important;
-margin-trim:none!important}
+margin-trim:none!important;
+initial-letter-align:auto!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -4419,6 +4421,47 @@ def _margin_trim_declarations(
     return []
 
 
+def _initial_letter_align_declarations(
+        block: object) -> list:
+    """The block's stated initial letter
+    alignment as one fixed style
+    declaration: how the drop cap the
+    book set — the first letter sized by
+    ``initial-letter`` — aligns against
+    the text beside it, alphabetic,
+    hanging, or ideographic, as the book
+    stated it. Extraction already reduces
+    the alignment to the one canonical
+    keyword (the nearest container's
+    alignment already stamped on the
+    blocks inside it); this re-checks it
+    with the shared normalizer so the
+    declaration is uninjectable by
+    construction, whatever a hand-built
+    block carries, and a stated
+    auto/reset rides as nothing, leaving
+    the automatic alignment chosen from
+    the letter's own script. The
+    alignment only ever aligns a first
+    letter the book itself marks — no
+    letter is invented or moved — and
+    where the browser does not support
+    the property the block reads at the
+    automatic alignment; the words stay
+    on the page and the reader's own
+    controls outside the block are
+    unaffected. The print stylesheet's
+    ``initial-letter-align:auto!important``
+    still wins over this declaration, so
+    paper carries the automatic
+    alignment."""
+    stated = normalize_initial_letter_align(
+        getattr(block, "initial_letter_align", ""))
+    if stated:
+        return [f"initial-letter-align:{stated}"]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -4875,6 +4918,8 @@ def _align_attr(block: object) -> str:
         _text_box_edge_declarations(block))
     declarations.extend(
         _margin_trim_declarations(block))
+    declarations.extend(
+        _initial_letter_align_declarations(block))
     declarations.extend(
         _overflow_declarations(block))
     declarations.extend(
@@ -6402,6 +6447,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _margin_trim_declarations(
+                                block))
+                        declarations.extend(
+                            _initial_letter_align_declarations(
                                 block))
                         declarations.extend(
                             _overflow_declarations(
