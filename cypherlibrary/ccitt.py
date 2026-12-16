@@ -273,3 +273,27 @@ def decode_ccitt(data: bytes, width: int, height: int, *,
         rows.append(row)
         reference = row
     return rows
+
+
+def decode_ccitt_prefix(data: bytes, width: int,
+                        height: int) -> tuple[list[bytearray], int]:
+    """Decode one Group 4 (MMR) bitmap at the start of ``data``
+    and report how many bytes it occupied, so a caller holding
+    several concatenated MMR bitmaps (JBIG2 halftone gray-scale
+    bitplanes) can find the next one. The end-of-block code (two
+    end-of-line codes) is consumed when present, and the count
+    is rounded up to a whole byte, which is where the next
+    bitmap starts."""
+    if width <= 0 or height <= 0:
+        raise CcittError("fax image has no size")
+    reader = _BitReader(data)
+    rows: list[bytearray] = []
+    reference = bytearray(width)
+    for _ in range(height):
+        row = _decode_2d_row(reader, width, reference)
+        rows.append(row)
+        reference = row
+    if reader.skip_eol():
+        reader.skip_eol()
+    reader.align_byte()
+    return rows, reader.pos // 8

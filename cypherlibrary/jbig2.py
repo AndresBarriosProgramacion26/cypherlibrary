@@ -20,10 +20,13 @@ sample polarity is the caller's job.
 Arithmetic-coded symbol dictionaries and text regions — the
 usual scanned-text encoding, dictionary in the globals stream or
 the page stream — decode too, in every reference corner, with
-strips of 1, 2, 4 or 8 rows, transposed or not. Everything else
+strips of 1, 2, 4 or 8 rows, transposed or not. Pattern
+dictionaries and halftone regions decode too — MMR or arithmetic
+collective patterns and Gray-coded gray-scale bitplanes on a
+grid at any offset or angle, with the skip mask for cells that
+fall entirely outside the region. Everything else
 JBIG2 defines — Huffman-coded dictionaries/text, refined
-instances, pattern dictionaries and halftone regions, refinement
-regions — raises :class:`Jbig2Error` rather
+instances, refinement regions — raises :class:`Jbig2Error` rather
 than guessing, so the reader drops such an image instead of
 showing a wrong page.
 
@@ -37,7 +40,7 @@ swallowing whatever follows it.
 
 from __future__ import annotations
 
-from .ccitt import CcittError, decode_ccitt
+from .ccitt import CcittError, decode_ccitt, decode_ccitt_prefix
 
 
 class Jbig2Error(ValueError):
@@ -73,10 +76,7 @@ _EXTENSION = 62
 # wrong, so the whole image is refused, never partially shown.
 _UNSUPPORTED_PAINTING = {
     _INTERMEDIATE_TEXT_REGION: "intermediate text region",
-    _PATTERN_DICTIONARY: "pattern dictionary",
-    _INTERMEDIATE_HALFTONE_REGION: "halftone region",
-    _IMMEDIATE_HALFTONE_REGION: "halftone region",
-    _IMMEDIATE_LOSSLESS_HALFTONE_REGION: "halftone region",
+    _INTERMEDIATE_HALFTONE_REGION: "intermediate halftone region",
     _INTERMEDIATE_GENERIC_REFINEMENT_REGION: "refinement region",
     _IMMEDIATE_GENERIC_REFINEMENT_REGION: "refinement region",
     _IMMEDIATE_LOSSLESS_GENERIC_REFINEMENT_REGION:
@@ -297,6 +297,7 @@ def _arithmetic_generic_region(
         template: int, adaptive: list[tuple[int, int]],
         typical: bool = False, extended: bool = False,
         decoder: _MqDecoder | None = None, context_offset: int = 0,
+        skip: list[bytearray] | None = None,
 ) -> list[bytearray]:
     """Decode an arithmetic-coded generic region bitmap.
 
@@ -310,7 +311,7 @@ def _arithmetic_generic_region(
     which is how T.88 lays that segment out.
     """
     for dx, dy in adaptive:
-        if dy > 0 or dy < -128 or dx < -128 or dx > 127 \
+        if dy > 0 or dy < -128 or dx < -255 or dx > 127 \
                 or (dy == 0 and dx >= 0):
             raise Jbig2Error(
                 "JBIG2 adaptive template pixel out of field")
@@ -339,6 +340,8 @@ def _arithmetic_generic_region(
         row = bytearray(width)
         rows.append(row)
         for x in range(width):
+            if skip is not None and skip[y][x]:
+                continue  # not coded; reads as 0 (T.88 6.2.5.2)
             context = 0
             for bit, (dx, dy) in enumerate(layout):
                 px, py = x + dx, y + dy
@@ -793,6 +796,213 @@ def _text_region(
                 break
     return region, x, y, operator
 
+# Bounds for halftone pages: the collective pattern bitmap and
+# the gray-scale grid are each bounded before allocation, like
+# the symbol dictionary's symbols.
+_MAX_PATTERNS = 65536
+_MAX_PATTERN_PIXELS = 64 * 1024 * 1024
+_MAX_GRID_CELLS = 16 * 1024 * 1024
+
+# The nominal adaptive-template pixels of each generic template,
+# which pattern dictionaries and halftone gray-scale planes use
+# where the segment does not state its own (T.88 6.6, 6.7): a
+# pattern dictionary replaces the first with (-pattern width, 0)
+# so a pattern is predicted from the same place in the pattern
+# before it.
+_NOMINAL_ADAPTIVE = (
+    ((3, -1), (-3, -1), (2, -2), (-2, -2)),
+    ((3, -1),),
+    ((2, -1),),
+    ((2, -1),),
+)
+
+
+class _PatternDictionary:
+    __slots__ = ("patterns", "width", "height", "gray_max")
+
+    def __init__(self, patterns, width, height, gray_max):
+        self.patterns = patterns
+        self.width = width
+        self.height = height
+        self.gray_max = gray_max
+
+
+def _pattern_dictionary(segment: _Segment) -> _PatternDictionary:
+    """One pattern dictionary (T.88 6.7, 7.4.4): ``GRAYMAX + 1``
+    patterns of ``HDPW`` x ``HDPH`` pixels, decoded as one
+    collective bitmap that many patterns wide — MMR, or MQ
+    arithmetic coding under the stated template with the first
+    adaptive pixel at (-HDPW, 0) — then sliced apart."""
+    data = segment.data
+    if len(data) < 7:
+        raise Jbig2Error("truncated JBIG2 pattern dictionary")
+    flags = data[0]
+    pattern_width = data[1]
+    pattern_height = data[2]
+    gray_max = int.from_bytes(data[3:7], "big")
+    if pattern_width == 0 or pattern_height == 0:
+        raise Jbig2Error("JBIG2 pattern has no size")
+    count = gray_max + 1
+    collective_width = count * pattern_width
+    if count > _MAX_PATTERNS \
+            or collective_width * pattern_height \
+            > _MAX_PATTERN_PIXELS:
+        raise Jbig2Error(
+            "JBIG2 pattern dictionary claims too many pixels")
+    if flags & 0x01:
+        try:
+            collective = decode_ccitt(
+                data[7:], collective_width, pattern_height, k=-1)
+        except CcittError as error:
+            raise Jbig2Error(str(error)) from error
+    else:
+        template = (flags >> 1) & 0x03
+        adaptive = [(-pattern_width, 0)] + list(
+            _NOMINAL_ADAPTIVE[template][1:])
+        collective = _arithmetic_generic_region(
+            data[7:], collective_width, pattern_height,
+            template, adaptive)
+    patterns = [
+        [row[i * pattern_width:(i + 1) * pattern_width]
+         for row in collective]
+        for i in range(count)
+    ]
+    return _PatternDictionary(
+        patterns, pattern_width, pattern_height, gray_max)
+
+
+def _halftone_region(
+        segment: _Segment, page_width: int, page_height: int,
+        dictionaries: dict[int, _PatternDictionary],
+) -> tuple[list[bytearray], int, int, int]:
+    """One immediate halftone region (T.88 6.6, 7.4.5): a grid
+    of patterns from the referred-to pattern dictionary, chosen
+    by a gray-scale image coded as Gray-coded bitplanes, most
+    significant first, each plane a generic region (MMR, or MQ
+    arithmetic coding under the stated template with the nominal
+    adaptive pixels, all planes on one arithmetic stream).
+
+    Cell (column ng, row mg) lands at
+    x = (HGX + mg*HRY + ng*HRX) >> 8,
+    y = (HGY + mg*HRX - ng*HRY) >> 8,
+    so the grid may be rotated; the shift floors, including for
+    negative origins. With HENABLESKIP, cells whose pattern
+    would fall entirely outside the region are not coded in the
+    bitplanes at all and read as gray value 0. Patterns are
+    combined over the region's default pixel with HCOMBOP."""
+    data = segment.data
+    if len(data) < 17 + 1 + 16 + 4:
+        raise Jbig2Error("truncated JBIG2 halftone region")
+    width = int.from_bytes(data[0:4], "big")
+    height = int.from_bytes(data[4:8], "big")
+    x = int.from_bytes(data[8:12], "big")
+    y = int.from_bytes(data[12:16], "big")
+    operator = data[16] & 0x07
+    if operator > 4:
+        raise Jbig2Error("bad JBIG2 combination operator")
+    if width == 0 or height == 0 \
+            or width > page_width or height > page_height \
+            or x > page_width or y > page_height:
+        raise Jbig2Error("JBIG2 halftone region outside the page")
+    flags = data[17]
+    mmr = bool(flags & 0x01)
+    template = (flags >> 1) & 0x03
+    enable_skip = bool(flags & 0x08)
+    combine = (flags >> 4) & 0x07
+    if combine > 4:
+        raise Jbig2Error("bad JBIG2 combination operator")
+    default_pixel = 1 if flags & 0x80 else 0
+    if mmr and enable_skip:
+        raise Jbig2Error(
+            "JBIG2 halftone skip mask beside MMR coding is "
+            "not decoded")
+    grid_width = int.from_bytes(data[18:22], "big")
+    grid_height = int.from_bytes(data[22:26], "big")
+    grid_x = int.from_bytes(data[26:30], "big", signed=True)
+    grid_y = int.from_bytes(data[30:34], "big", signed=True)
+    vector_x = int.from_bytes(data[34:36], "big")
+    vector_y = int.from_bytes(data[36:38], "big")
+    if grid_width == 0 or grid_height == 0 \
+            or grid_width * grid_height > _MAX_GRID_CELLS:
+        raise Jbig2Error("JBIG2 halftone grid is too large")
+    if len(segment.referred) != 1 \
+            or segment.referred[0] not in dictionaries:
+        raise Jbig2Error(
+            "JBIG2 halftone region refers to a segment that is "
+            "not a decoded pattern dictionary")
+    dictionary = dictionaries[segment.referred[0]]
+
+    def cell_position(ng: int, mg: int) -> tuple[int, int]:
+        return ((grid_x + mg * vector_y + ng * vector_x) >> 8,
+                (grid_y + mg * vector_x - ng * vector_y) >> 8)
+
+    skip = None
+    if enable_skip:
+        skip = []
+        for mg in range(grid_height):
+            row = bytearray(grid_width)
+            for ng in range(grid_width):
+                cell_x, cell_y = cell_position(ng, mg)
+                if cell_x + dictionary.width <= 0 \
+                        or cell_x >= width \
+                        or cell_y + dictionary.height <= 0 \
+                        or cell_y >= height:
+                    row[ng] = 1
+            skip.append(row)
+    # Gray-scale bitplanes (T.88 annex C): enough planes to
+    # state GRAYMAX, most significant first; each plane's true
+    # value is its coded value XOR the next-more-significant
+    # plane's true value.
+    planes_count = max(1, dictionary.gray_max.bit_length())
+    values = [bytearray(grid_width) if planes_count <= 8
+              else [0] * grid_width
+              for _ in range(grid_height)]
+    coded = data[38:]
+    decoder = None
+    if not mmr and planes_count:
+        decoder = _MqDecoder(
+            coded, 1 << len(_TEMPLATES[template]))
+    previous: list[bytearray] | None = None
+    for plane_index in range(planes_count - 1, -1, -1):
+        if mmr:
+            try:
+                plane, consumed = decode_ccitt_prefix(
+                    coded, grid_width, grid_height)
+            except CcittError as error:
+                raise Jbig2Error(str(error)) from error
+            coded = coded[consumed:]
+        else:
+            plane = _arithmetic_generic_region(
+                b"", grid_width, grid_height, template,
+                list(_NOMINAL_ADAPTIVE[template]),
+                decoder=decoder, skip=skip)
+        if previous is not None:
+            for mg in range(grid_height):
+                plane_row = plane[mg]
+                previous_row = previous[mg]
+                for ng in range(grid_width):
+                    plane_row[ng] ^= previous_row[ng]
+        for mg in range(grid_height):
+            plane_row = plane[mg]
+            value_row = values[mg]
+            for ng in range(grid_width):
+                if plane_row[ng]:
+                    value_row[ng] |= 1 << plane_index
+        previous = plane
+    region = [bytearray([default_pixel]) * width
+              for _ in range(height)]
+    for mg in range(grid_height):
+        for ng in range(grid_width):
+            # A value past GRAYMAX (possible when it is not one
+            # less than a power of two) stamps the darkest
+            # pattern, as reference decoders do.
+            value = min(values[mg][ng], dictionary.gray_max)
+            cell_x, cell_y = cell_position(ng, mg)
+            _combine(region, dictionary.patterns[value],
+                     cell_x, cell_y, combine)
+    return region, x, y, operator
+
+
 def decode_jbig2(data: bytes, width: int, height: int,
                  globals_data: bytes = b"") -> list[bytearray]:
     """Decode a PDF ``JBIG2Decode`` stream to ``height`` rows of
@@ -803,19 +1013,24 @@ def decode_jbig2(data: bytes, width: int, height: int,
     information segment must agree (its height may be the unknown
     striped value, in which case the stated height stands), and no
     region may exceed the page. ``globals_data`` is the decoded
-    ``/JBIG2Globals`` stream when present; symbol dictionaries
-    there (the usual scanned-text layout) are decoded and may be
-    referred to by the page's text regions, as may dictionaries
-    in the page stream itself.
+    ``/JBIG2Globals`` stream when present; symbol and pattern
+    dictionaries there (the usual scanned-text layout) are
+    decoded and may be referred to by the page's text and
+    halftone regions, as may dictionaries in the page stream
+    itself.
     """
     if width <= 0 or height <= 0:
         raise Jbig2Error("JBIG2 image has no size")
     dictionaries: dict[int, list[list[bytearray]]] = {}
+    pattern_dictionaries: dict[int, _PatternDictionary] = {}
     if globals_data:
         for segment in _parse_segments(globals_data):
             if segment.type == _SYMBOL_DICTIONARY:
                 dictionaries[segment.number] = _symbol_dictionary(
                     segment, dictionaries)
+            elif segment.type == _PATTERN_DICTIONARY:
+                pattern_dictionaries[segment.number] = \
+                    _pattern_dictionary(segment)
             elif segment.type in _UNSUPPORTED_PAINTING:
                 raise Jbig2Error(
                     f"JBIG2 {_UNSUPPORTED_PAINTING[segment.type]} "
@@ -854,6 +1069,18 @@ def decode_jbig2(data: bytes, width: int, height: int,
         elif segment.type == _SYMBOL_DICTIONARY:
             dictionaries[segment.number] = _symbol_dictionary(
                 segment, dictionaries)
+        elif segment.type == _PATTERN_DICTIONARY:
+            pattern_dictionaries[segment.number] = \
+                _pattern_dictionary(segment)
+        elif segment.type in (_IMMEDIATE_HALFTONE_REGION,
+                              _IMMEDIATE_LOSSLESS_HALFTONE_REGION):
+            if page is None:
+                raise Jbig2Error(
+                    "JBIG2 region before its page information")
+            rows, x, y, operator = _halftone_region(
+                segment, width, height, pattern_dictionaries)
+            _combine(page, rows, x, y, operator)
+            painted = True
         elif segment.type in (_IMMEDIATE_TEXT_REGION,
                               _IMMEDIATE_LOSSLESS_TEXT_REGION):
             if page is None:

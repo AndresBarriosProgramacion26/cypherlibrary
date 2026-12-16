@@ -13,8 +13,11 @@ too, typical prediction included (a row may repeat the row
 above) and the extended template's twelve adaptive pixels
 (T.88 amendment 2) included; arithmetic-coded symbol
 dictionaries and text regions (every reference corner, strip
-heights 1/2/4/8, transposed or not) decode too, while Huffman-coded symbol/text, halftone
-and refinement machinery are refused by name rather than shown
+heights 1/2/4/8, transposed or not) decode too, and pattern dictionaries/
+halftone regions decode too (MMR or arithmetic collective
+patterns, Gray-coded gray-scale bitplanes, rotated grids and
+the skip mask included), while Huffman-coded symbol/text and
+refinement machinery are refused by name rather than shown
 wrong — that is the honest remainder of JBIG2.
 
 The MMR bitmap is the independent Group 4 vector from
@@ -459,3 +462,120 @@ def test_text_region_strips_corners_transposed_decode():
         rows = decode_jbig2(stream, 16, 8)
         assert [''.join('#' if v else '.' for v in row)
                 for row in rows] == list(expected)
+
+
+# Halftone regions: a pattern dictionary of four 2x2 patterns
+# (blank, checker, three-quarter, solid) and a 4x2 grid of gray
+# values [[0, 1, 2, 3], [3, 2, 1, 0]] coded as Gray-coded
+# bitplanes, most significant first. Coded with the same test
+# encoder (arithmetic) and an independent Group 4 encoder (MMR),
+# and verified pixel for pixel against an independent PDF
+# renderer's JBIG2 decoder before freezing — rotated grid and
+# negative origin included. The skip-mask vector is the
+# exception: that renderer paints it wrong, so it rests on the
+# T.88 6.6.5.1 mask procedure (cells whose pattern falls
+# entirely outside the region are not coded and read as 0).
+PATTERN_DICTIONARY_MMR = bytes.fromhex(
+    "000000021000010000000f010202000000032e88ed820a002002")
+HALFTONE_MMR = bytes.fromhex(
+    "000000031620020100000031000000100000000800000000"
+    "0000000004010000000400000002000000000000000002000000"
+    "0a105001001004bc004004")
+PATTERN_DICTIONARY_ARITHMETIC = bytes.fromhex(
+    "000000021000010000000d0002020000000339adfe8effac")
+HALFTONE_ARITHMETIC = bytes.fromhex(
+    "00000003162002010000002b000000100000000800000000"
+    "0000000004000000000400000002000000000000000002000000"
+    "35259affac")
+HALFTONE_ROWS = (
+    "..#.####........", "...##.##........",
+    "#####...........", "###..#..........",
+    "................", "................",
+    "................", "................")
+
+
+def test_halftone_regions_decode():
+    for dictionary, region in (
+            (PATTERN_DICTIONARY_MMR, HALFTONE_MMR),
+            (PATTERN_DICTIONARY_ARITHMETIC, HALFTONE_ARITHMETIC),
+            (PATTERN_DICTIONARY_MMR, HALFTONE_ARITHMETIC),
+            (PATTERN_DICTIONARY_ARITHMETIC, HALFTONE_MMR)):
+        stream = jbig2_stream(page_info(), dictionary, region)
+        rows = decode_jbig2(stream, 16, 8)
+        assert [''.join('#' if v else '.' for v in row)
+                for row in rows] == list(HALFTONE_ROWS)
+    # Through the PDF image path, polarity turned round.
+    pdf = scanned(jbig2_stream(
+        page_info(), PATTERN_DICTIONARY_MMR, HALFTONE_MMR))
+    assert [list(row) for row in served_rows(pdf)] == [
+        [0 if pixel == '#' else 255 for pixel in row]
+        for row in HALFTONE_ROWS]
+    # The dictionary in the globals stream, as producers may
+    # write it: the page stream carries only the region.
+    globals_data = bytearray(PATTERN_DICTIONARY_MMR)
+    globals_data[6] = 0  # page association: globals
+    pdf = scanned(
+        jbig2_stream(page_info(), HALFTONE_MMR),
+        extra=b"/DecodeParms << /JBIG2Globals 31 0 R >>",
+        objects={31: (b"<< /Length %d >>" % len(globals_data),
+                      bytes(globals_data))})
+    assert [list(row) for row in served_rows(pdf)] == [
+        [0 if pixel == '#' else 255 for pixel in row]
+        for row in HALFTONE_ROWS]
+
+
+def test_halftone_rotated_grid_and_skip_mask():
+    # The same MMR halftone with grid vector (512, 256): each
+    # column steps two pixels right and one up, each row one
+    # right and two down.
+    rotated = bytearray(HALFTONE_MMR)
+    rotated[12 + 36:12 + 38] = (256).to_bytes(2, "big")
+    stream = jbig2_stream(
+        page_info(), PATTERN_DICTIONARY_MMR, bytes(rotated))
+    rows = decode_jbig2(stream, 16, 8)
+    assert [''.join('#' if v else '.' for v in row)
+            for row in rows] == [
+        "...#.#..........", "...##.#.........",
+        ".###............", ".##.............",
+        "................", "................",
+        "................", "................"]
+    # Skip mask: a 6x3 grid of the solid pattern starting two
+    # cells left and one cell above the region; the cells that
+    # fall entirely outside are not coded in the bitplanes.
+    skip_region = bytes.fromhex(
+        "00000003162002010000002b000000100000000800000000"
+        "0000000004080000000600000003fffffc00fffffe0002000000"
+        "fcad8dffac")
+    stream = jbig2_stream(
+        page_info(), PATTERN_DICTIONARY_ARITHMETIC, skip_region)
+    rows = decode_jbig2(stream, 16, 8)
+    assert [''.join('#' if v else '.' for v in row)
+            for row in rows] == [
+        "########........", "########........",
+        "########........", "########........",
+        "................", "................",
+        "................", "................"]
+
+
+def test_halftone_machinery_beyond_the_slice_refused():
+    # A halftone region referring to a dictionary that is not
+    # there, an intermediate halftone region, and a skip mask
+    # beside MMR coding (which T.88 forbids): refused by name.
+    orphan = bytearray(HALFTONE_MMR)
+    orphan[6] = 9  # referred-to segment number
+    with pytest.raises(Jbig2Error, match="pattern dictionary"):
+        decode_jbig2(jbig2_stream(
+            page_info(), PATTERN_DICTIONARY_MMR,
+            bytes(orphan)), 16, 8)
+    intermediate = bytearray(HALFTONE_MMR)
+    intermediate[4] = 20  # intermediate halftone region type
+    with pytest.raises(Jbig2Error, match="intermediate halftone"):
+        decode_jbig2(jbig2_stream(
+            page_info(), PATTERN_DICTIONARY_MMR,
+            bytes(intermediate)), 16, 8)
+    mmr_skip = bytearray(HALFTONE_MMR)
+    mmr_skip[12 + 17] |= 0x08  # HENABLESKIP beside HMMR
+    with pytest.raises(Jbig2Error, match="skip mask"):
+        decode_jbig2(jbig2_stream(
+            page_info(), PATTERN_DICTIONARY_MMR,
+            bytes(mmr_skip)), 16, 8)

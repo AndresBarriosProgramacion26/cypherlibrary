@@ -3364,10 +3364,10 @@ says plainly which is which.
   — no object number or name from the book or the request selects
   bytes. Encrypted PDFs are refused rather than guessed at. What
   remains is the content itself — a hostile book can still *say*
-  and *show* anything — plus honest gaps: JPEG 2000 images, JBIG2 beyond generic
-  and arithmetic symbol/text regions, and images inside form
+  and *show* anything — plus honest gaps: JPEG 2000 images, JBIG2 beyond generic,
+  arithmetic symbol/text and halftone regions, and images inside form
   XObjects are not shown
-  (JBIG2 generic and arithmetic symbol/text regions, CCITT fax scanned pages and
+  (JBIG2 generic, arithmetic symbol/text and halftone regions, CCITT fax scanned pages and
   one-bit image-mask stencils decode under the same caps,
   JBIG2 segment headers and region sizes bounded by the stated
   page before anything is allocated, runs bounded by the stated
