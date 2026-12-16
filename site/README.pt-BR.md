@@ -22,14 +22,18 @@ reverificadas. A cópia publicada é a raiz da branch órfã
   endereços-fonte, para a página não carregar nada de fora. Licença e
   proveniência de cada cópia ficam naquela lista e em
   `cypherlibrary/classics.py`.
+- `books/` — as 17 obras em domínio público em si, um arquivo por
+  obra, idênticas byte a byte aos hashes fixados em
+  `classics.json`. Cada card da prateleira liga para o seu arquivo,
+  para o visitante abrir ou baixar o livro direto da página.
 - `.nojekyll` — avisa o recurso Pages da hospedagem para servir os
   arquivos exatamente como estão.
 
 A página diz os limites com clareza: "incensurável" é uma direção,
 não um feitiço — se nenhum nó guardar uma obra, ela desaparece. A
 seção do navegador descreve o nó leve em WebRTC como planejado;
-esta página, por si, não conecta com nenhum par e não baixa livro
-nenhum.
+esta página, por si, não conecta com nenhum par — os livros baixam
+dela como arquivos comuns.
 
 ## Passos para publicar (feito na v1.0; repita para atualizar)
 

@@ -20,13 +20,18 @@ source.
   the repository root, with source addresses omitted so the page
   loads nothing external. License and provenance for each copy live
   in that fetch list and in `cypherlibrary/classics.py`.
+- `books/` — the 17 public-domain works themselves, one file per
+  work, byte-identical to the sha256 pins in `classics.json`. Each
+  shelf card links to its file, so a visitor can open or download
+  the book straight from the page.
 - `.nojekyll` — tells the hosting Pages feature to serve the files
   exactly as they are.
 
 The page states its limits plainly: "uncensorable" is a direction,
 not a spell — if no node keeps a work, it disappears. The browser
 section describes the planned WebRTC light node as planned; this
-page itself connects to no peer and downloads no book.
+page itself connects to no peer — the books download from it as
+plain files.
 
 ## Publish steps (done at v1.0; repeat to update)
 

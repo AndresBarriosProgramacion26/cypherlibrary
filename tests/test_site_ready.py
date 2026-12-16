@@ -121,3 +121,20 @@ def test_publish_steps_name_the_gh_pages_route():
         assert "gh-pages" in text
     assert "not published yet" not in _site_text()["README.md"]
     assert "ainda não publicado" not in _site_text()["README.pt-BR.md"]
+
+
+def test_every_card_downloads_the_pinned_book():
+    # A shelf a visitor cannot take a book from is a poster, not a
+    # library: every work is hosted under books/, byte-identical to
+    # its pin, and linked from the page.
+    import hashlib
+
+    site_data = json.loads(_site_text()["classics.json"])
+    html = _site_text()["index.html"]
+    for work in site_data["works"]:
+        path = SITE / work["file"]
+        assert path.is_file(), work["file"]
+        raw = path.read_bytes()
+        assert len(raw) == work["size"], work["file"]
+        assert hashlib.sha256(raw).hexdigest() == work["sha256"]
+        assert f'href="{work["file"]}"' in html, work["file"]
