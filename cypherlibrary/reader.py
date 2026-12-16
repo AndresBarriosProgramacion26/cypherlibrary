@@ -83,6 +83,7 @@ from .epub_text import (
     normalize_font_variant_east_asian,
     normalize_font_variant_position,
     normalize_font_kerning,
+    normalize_box_decoration_break,
     normalize_font_optical_sizing,
     normalize_font_variant_emoji,
     normalize_font_synthesis,
@@ -310,7 +311,8 @@ touch-action:auto!important;
 font-feature-settings:normal!important;
 font-variation-settings:normal!important;
 font-language-override:normal!important;
-font-kerning:auto!important}
+font-kerning:auto!important;
+box-decoration-break:slice!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -4069,6 +4071,44 @@ def _font_kerning_declarations(block: object) -> list:
         return [f"font-kerning:{stated}"]
     return []
 
+def _box_decoration_break_declarations(
+        block: object) -> list:
+    """The block's stated box decoration
+    break as one fixed style
+    declaration: whether every fragment
+    of the boxed block keeps the full
+    border, padding, background, and
+    shadow where the box breaks across
+    lines or pages, as the book stated
+    it. Extraction already reduces the
+    break behaviour to the one
+    canonical keyword (the nearest
+    container's cloning already stamped
+    on the blocks inside it); this
+    re-checks it with the shared
+    normalizer so the declaration is
+    uninjectable by construction,
+    whatever a hand-built block
+    carries, and a stated slice/reset
+    rides as nothing, leaving the
+    reader cutting the decoration at
+    the break. The keyword only shows
+    where the block's decoration
+    breaks; the words stay on the page
+    and the reader's own controls
+    outside the block are unaffected.
+    The print stylesheet's
+    ``box-decoration-break:slice!important``
+    still wins over this declaration,
+    so paper carries the plain sliced
+    decoration."""
+    stated = normalize_box_decoration_break(
+        getattr(block, "box_decoration_break", ""))
+    if stated:
+        return [f"box-decoration-break:{stated}"]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -4513,6 +4553,8 @@ def _align_attr(block: object) -> str:
         _background_blend_mode_declarations(block))
     declarations.extend(
         _isolation_declarations(block))
+    declarations.extend(
+        _box_decoration_break_declarations(block))
     declarations.extend(
         _overflow_declarations(block))
     declarations.extend(
@@ -6022,6 +6064,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _isolation_declarations(
+                                block))
+                        declarations.extend(
+                            _box_decoration_break_declarations(
                                 block))
                         declarations.extend(
                             _overflow_declarations(

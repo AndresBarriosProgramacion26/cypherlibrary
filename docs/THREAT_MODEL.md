@@ -2915,7 +2915,24 @@ says plainly which is which.
   the words stay on the page, in search, and in the plain
   text, a block escapes a container by stating a keyword
   of its own, the reader's own controls outside the block
-  are unaffected, and printing resets it to ``auto``),
+  are unaffected, and printing resets it to ``auto``); the box decoration break a
+  block asks for is read beside the isolation as ``box-decoration-break`` declarations
+  reduced to their canonical form (the one keyword
+  ``clone``, lowercased; no ``url()``,
+  ``var()``, ``calc()``, or vendor-prefixed spelling; the
+  reader re-validates the form with the shared normalizer
+  before emitting it, so a book cannot smuggle a
+  declaration through a keyword — a second keyword, a
+  quoted keyword, and backslashes state nothing — or make
+  the reader fetch anything; ``auto`` and ``none`` are not
+  values of this property and any other value stamping no
+  block and fetching nothing; a container's break behaviour
+  stamps each block inside it with the nearest stated
+  keyword winning whole; the keyword only shows where the
+  block's decoration breaks — the words stay on the page, in search, and in the plain
+  text, a block escapes a container by stating a keyword
+  of its own, the reader's own controls outside the block
+  are unaffected, and printing resets it to ``slice``),
   the snapping
   only shows where the block is a scroll
   container, and printing resets it), and

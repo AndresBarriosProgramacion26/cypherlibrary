@@ -3157,6 +3157,40 @@ that a work they care about has enough copies. Those are the product.
   letters — the words stay on the page and in search, and
   the reader's own controls outside the block are
   unaffected — and printing resets it to ``auto``.
+  A stated ``box-decoration-break`` on a boxed
+  block rides beside the isolation: its canonical
+  form — how a boxed note's border, padding,
+  background, radius, and shadow behave where its
+  box breaks across lines, columns, or pages,
+  ``clone`` wrapping every fragment in the full
+  decoration, as a callout split over two pages
+  keeps its frame on both halves — read inline and
+  from stylesheets under the same cascade, the one
+  keyword lowercased however the book cased it, a
+  container's break behaviour stamped on each block
+  inside it with the nearest stated keyword winning
+  whole, a stated ``slice`` (the initial value, the
+  decoration cut at the break as if the box were
+  whole) or ``initial``/``unset`` resetting it
+  away, ``inherit`` taking the container's break
+  behaviour, and a block's own keyword escaping the
+  container's whole; ``auto`` and ``none`` (not
+  values of this property), two keywords, a quoted
+  keyword, a backslash escape, ``url()``,
+  ``revert``, ``var()``, ``calc()``, a
+  vendor-prefixed spelling, any other value, and a
+  break behaviour on the page frame, an inline
+  element, an image, a table, or a cell stamp no
+  block either and fetch nothing — the break
+  behaviour rides at block level as the isolation
+  does, so a ``clone`` stated for one highlighted
+  phrase inside a paragraph does not ride; the
+  keyword only shows where the block's decoration
+  breaks, so a ``clone`` on a plain unboxed block
+  changes nothing visible — the words stay on the
+  page and in search, and the reader's own controls
+  outside the block are unaffected — and printing
+  resets it to ``slice``.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

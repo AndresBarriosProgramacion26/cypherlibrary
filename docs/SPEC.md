@@ -4022,7 +4022,32 @@ block's letters — the words stay on the page, in search, and
 in the plain text, and the reader's own controls outside the
 block are unaffected; the reader re-validates the canonical
 form before emitting it, and the print stylesheet's reset to
-``auto`` still wins over the emitted declaration), and
+``auto`` still wins over the emitted declaration), a stated box
+decoration break on a boxed block
+(``box-decoration-break``, read inline and from stylesheets under the same cascade as
+the isolation, reduced to its canonical form of the
+one keyword ``clone``, lowercased however the
+book cased it, a stated ``slice`` alone riding as the reset
+it is — ``slice`` is the initial value, the decoration cut at the break as if the box were whole); this reader carries it at block level as
+it carries the isolation, so a container's break behaviour
+is stamped on each text block inside it, the nearest stated
+keyword winning whole over a container's, a stated ``slice``
+or ``initial``/``unset`` resetting it away while winning its cascade,
+and ``inherit`` taking the enclosing
+container's stamped break behaviour, neither
+undoing a container, which a block escapes only by stating a
+keyword of its own, and a break behaviour stated on an inline element
+or an image alone stamping no block;
+``auto`` and ``none`` (not values of this property), two keywords, a quoted keyword, a backslash
+escape, ``url()``, ``revert``, ``var()``, ``calc()``, a
+vendor-prefixed spelling, any other value, and a break behaviour
+stated on the html/body page frame, an image, a table, or a
+table cell stamp no block either and fetch nothing; the
+keyword only shows where the block's decoration breaks, so a ``clone`` on a plain unboxed block changes nothing visible — the words stay on the page, in search, and
+in the plain text, and the reader's own controls outside the
+block are unaffected; the reader re-validates the canonical
+form before emitting it, and the print stylesheet's reset to
+``slice`` still wins over the emitted declaration), and
 hidden content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides
