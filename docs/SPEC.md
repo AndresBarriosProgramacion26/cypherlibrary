@@ -3995,7 +3995,34 @@ the reader's own controls outside the block are
 unaffected; the reader re-validates the
 canonical form before emitting it, and the print
 stylesheet's reset to ``normal`` still wins over
-the emitted declaration), and
+the emitted declaration), a stated font
+kerning on a boxed block (``font-kerning``, read inline and from stylesheets under the same cascade as
+the language override, reduced to its canonical form of the
+one keyword ``normal`` or ``none``, lowercased however the
+book cased it, a stated ``auto`` alone riding as the reset
+it is — ``auto`` is the initial value, the reader letting
+the font decide); this reader carries it at block level as
+it carries the language override, so a container's kerning
+is stamped on each text block inside it, the nearest stated
+keyword winning whole over a container's, a stated ``auto``
+or ``initial`` resetting it away while winning its cascade,
+and ``inherit`` and ``unset`` taking the enclosing
+container's stamped kerning (the property inherits), neither
+undoing a container, which a block escapes only by stating a
+keyword of its own, and kerning stated on an inline element
+or an image alone stamping no block (a run inside the block
+still carries its own stated kerning, as runs always have);
+two keywords, a length, a quoted keyword, a backslash
+escape, ``url()``, ``revert``, ``var()``, ``calc()``, a
+vendor-prefixed spelling, any other value, and kerning
+stated on the html/body page frame, an image, a table, or a
+table cell stamp no block either and fetch nothing; the
+kerning only changes how closely the reader's font fits that
+block's letters — the words stay on the page, in search, and
+in the plain text, and the reader's own controls outside the
+block are unaffected; the reader re-validates the canonical
+form before emitting it, and the print stylesheet's reset to
+``auto`` still wins over the emitted declaration), and
 hidden content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides

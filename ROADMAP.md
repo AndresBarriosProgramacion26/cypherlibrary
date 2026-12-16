@@ -3122,6 +3122,31 @@ that a work they care about has enough copies. Those are the product.
   search, and the reader's own controls outside
   the block are unaffected — and printing
   resets it to ``normal``.
+  A stated ``font-kerning`` on a boxed block rides beside
+  the language override: its canonical form — whether the
+  font's own kerning pairs, the tighter fit of an ``AV``
+  or a ``To``, shape the block's words, ``normal`` asking
+  for them and ``none`` switching them off for a passage
+  set letter by letter — read inline and from stylesheets
+  under the same cascade, the one keyword lowercased
+  however the book cased it, a container's kerning
+  stamped on each block inside it with the nearest stated
+  keyword winning whole, a stated ``auto`` (the initial
+  value, the reader letting the font decide) or
+  ``initial`` resetting it away, ``inherit`` and
+  ``unset`` taking the container's kerning (the property
+  inherits), and a block's own keyword escaping the
+  container's whole; two keywords, a length, a quoted
+  keyword, a backslash escape, ``url()``, ``revert``,
+  ``var()``, ``calc()``, a vendor-prefixed spelling, any
+  other value, and kerning on the page frame, an image, a
+  table, or a cell stamp no block either and fetch
+  nothing — a run inside the block still carries its own
+  stated kerning, as runs always have; the kerning only
+  changes how closely the reader's font fits that block's
+  letters — the words stay on the page and in search, and
+  the reader's own controls outside the block are
+  unaffected — and printing resets it to ``auto``.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

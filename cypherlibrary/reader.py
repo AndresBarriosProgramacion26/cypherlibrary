@@ -309,7 +309,8 @@ user-select:auto!important;
 touch-action:auto!important;
 font-feature-settings:normal!important;
 font-variation-settings:normal!important;
-font-language-override:normal!important}
+font-language-override:normal!important;
+font-kerning:auto!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -4038,6 +4039,36 @@ def _font_language_override_declarations(
                 + stated.replace('"', "'")]
     return []
 
+
+def _font_kerning_declarations(block: object) -> list:
+    """The block's stated font kerning as
+    one fixed style declaration: whether
+    the font's own kerning pairs shape the
+    block's words, as the book stated it.
+    Extraction already reduces the kerning
+    to its canonical keyword (the nearest
+    container's kerning already stamped on
+    the blocks inside it); this re-checks
+    it with the shared normalizer so the
+    declaration is uninjectable by
+    construction, whatever a hand-built
+    block carries, and a stated auto/reset
+    rides as nothing, leaving the reader
+    letting the font decide. The kerning
+    only changes how closely the font fits
+    the block's letters; the words stay on
+    the page and the reader's own controls
+    outside the block are unaffected. The
+    print stylesheet's
+    ``font-kerning:auto!important`` still
+    wins over this declaration, so paper
+    carries the font's own decision."""
+    stated = normalize_font_kerning(
+        getattr(block, "font_kerning", ""))
+    if stated in ("normal", "none"):
+        return [f"font-kerning:{stated}"]
+    return []
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -4516,6 +4547,8 @@ def _align_attr(block: object) -> str:
         _font_variation_settings_declarations(block))
     declarations.extend(
         _font_language_override_declarations(block))
+    declarations.extend(
+        _font_kerning_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -6038,6 +6071,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _font_language_override_declarations(
+                                block))
+                        declarations.extend(
+                            _font_kerning_declarations(
                                 block))
                         declarations.extend(
                             _outline_declarations(

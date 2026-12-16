@@ -2879,7 +2879,25 @@ says plainly which is which.
   in the plain text, a block escapes a container
   by stating a tag of its own, the reader's own
   controls outside the block are unaffected, and
-  printing resets it to ``normal``), the snapping
+  printing resets it to ``normal``); the font kerning a
+  block asks for is read beside the language override as ``font-kerning`` declarations
+  reduced to their canonical form (the one keyword
+  ``normal`` or ``none``, lowercased; no ``url()``,
+  ``var()``, ``calc()``, or vendor-prefixed spelling; the
+  reader re-validates the form with the shared normalizer
+  before emitting it, so a book cannot smuggle a
+  declaration through a keyword — a second keyword, a
+  length, quotes, and backslashes state nothing — or make
+  the reader fetch anything; any other value stamping no
+  block and fetching nothing; a container's kerning
+  stamps each block inside it with the nearest stated
+  keyword winning whole; the kerning only changes how
+  closely the reader's font fits that block's letters —
+  the words stay on the page, in search, and in the plain
+  text, a block escapes a container by stating a keyword
+  of its own, the reader's own controls outside the block
+  are unaffected, and printing resets it to ``auto``),
+  the snapping
   only shows where the block is a scroll
   container, and printing resets it), and
   ``display`` declarations reduced to hidden or shown (only

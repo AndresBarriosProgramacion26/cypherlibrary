@@ -7348,6 +7348,65 @@ _FONT_VARIATION_SETTINGS_TAGS = _BOX_SHADOW_TAGS
 # table, or a cell states nothing.
 _FONT_LANGUAGE_OVERRIDE_TAGS = _BOX_SHADOW_TAGS
 
+# The font kerning a block may carry,
+# beside its language override: a stated
+# CSS ``font-kerning`` (whether the font's
+# own kerning pairs — the tighter fit of
+# an ``AV`` or a ``To`` — shape the
+# block's words: ``normal`` asks for them,
+# ``none`` switches them off for a passage
+# set letter by letter, a heading whose
+# pairs the book would rather space
+# evenly), reduced by
+# ``normalize_font_kerning`` to its
+# canonical form — the one keyword,
+# lowercased however the book cased it —
+# never the book's CSS text. ``auto`` is
+# the initial value, the reader letting
+# the font decide, so it rides as the
+# reset it is. Two keywords, a length, a
+# quoted keyword, a backslash escape,
+# ``url()``, ``var()``, ``calc()``,
+# ``revert``, a vendor-prefixed spelling,
+# and any other value are invalid
+# declarations and take no part in the
+# cascade; nothing is fetched. In a
+# browser ``font-kerning`` inherits; this
+# reader carries it at block level as it
+# carries the language override — a
+# container's kerning is stamped on each
+# text block inside it, the nearest
+# stated keyword winning whole, a block's
+# own over its container's, and kerning
+# stated on an inline element or an image
+# alone stamps no block (a run inside the
+# block still carries its own stated
+# kerning, as runs always have). That
+# keeps one keyword per block beside the
+# runs' own, so a boxed block's fit shows
+# even where no run inside it states
+# any. A stated ``auto`` or ``initial``
+# resets the kerning away, winning its
+# cascade but stating none of its own,
+# and ``inherit`` — or ``unset``, which
+# states the same for an inherited
+# property — takes the enclosing
+# container's kerning where stamped the
+# same way; neither undoes a container
+# around the block, as with the language
+# override. The kerning only changes how
+# closely the reader's font fits the
+# block's letters; the words stay on the
+# page, in search, and in the plain text,
+# the reader's own controls outside the
+# block are unaffected, and printing
+# resets the kerning to ``auto``; and
+# kerning on the html/body page frame, an
+# inline element, an image, a scene
+# break, a table, or a cell states
+# nothing.
+_FONT_KERNING_TAGS = _BOX_SHADOW_TAGS
+
 # The only page breaks a block may carry: a stated CSS
 # ``break-before``/``break-after`` (or the legacy
 # ``page-break-before``/``page-break-after`` aliases) of
@@ -7891,12 +7950,17 @@ _ALTERNATES_PREFIX = "alternates:"
 # starts in, so it rides as no word at all — it is
 # read only as the reset that takes an enclosing
 # setting away. A keyword beside another, a
-# keyword twice, ``inherit``/``unset``/``initial``/
-# ``revert``, quoted or functional values
-# (``var()``, ``calc()``, ``url()``), and
+# keyword twice, ``revert``, quoted or functional
+# values (``var()``, ``calc()``, ``url()``), and
 # vendor-prefixed spellings are not read: an unread
 # value states nothing, so the words beside it
 # still show with the setting already carried.
+# ``inherit``/``unset``/``initial`` stated inline
+# state nothing here either; a stylesheet rule
+# keeps them as the markers the boxed-block
+# reading below cascades with (``initial`` as the
+# ``auto`` reset, ``inherit``/``unset`` keeping the
+# enclosing setting).
 # Kerning is no part of the ``font-variant``
 # shorthand, so that shorthand neither states nor
 # resets it; the ``font`` shorthand is not read at
@@ -14567,6 +14631,32 @@ def _font_language_override_value(value: str) -> str:
     return normalize_font_language_override(value)
 
 
+def _font_kerning_value(value: str) -> str:
+    """One ``font-kerning`` declaration's
+    value reduced for the cascade: the
+    canonical keyword, or the reset marker
+    ``auto`` for a stated ``auto`` or
+    ``initial`` (each winning its cascade
+    while stating no kerning of its own),
+    or the marker ``inherit`` for a stated
+    ``inherit`` or ``unset`` (the property
+    inherits, so ``unset`` states the
+    same), or "" when the value states
+    nothing this reader honours — two
+    keywords, a length, ``url()``,
+    ``var()``, ``calc()``, ``revert``
+    included — and so takes no part in the
+    cascade at all."""
+    if len(value) > 2048:
+        return ""
+    lowered = value.strip().lower()
+    if lowered in ("auto", "initial"):
+        return "auto"
+    if lowered in ("inherit", "unset"):
+        return "inherit"
+    return normalize_font_kerning(value)
+
+
 # The bounds a stated outline is clamped to, so no
 # book can break the reader's layout: a ring never
 # thicker than 0.5em, and never set more than 1em
@@ -20608,6 +20698,80 @@ def _stamp_font_language_override(
                 block.ordered_blocks, stated)
 
 
+def _block_font_kerning(style: str | None,
+                        rules: list | None = None,
+                        tag: str = "",
+                        class_attr: str | None = None,
+                        element_id: str | None = None) -> str:
+    """An element's own stated font kerning
+    as the canonical keyword, or "" when
+    it states none this reader honours,
+    under the same cascade as the language
+    override: a normal inline style beats
+    normal rules, a stylesheet
+    ``!important`` beats a normal inline
+    style, an inline ``!important`` beats
+    everything, and within one declaration
+    block the last valid statement wins
+    unless an ``!important`` one stands. A
+    stated ``auto``/``initial`` is no
+    kerning here — it has already won its
+    cascade over a competing declaration
+    — and a stated ``inherit``/``unset``
+    is no kerning the same way: the
+    enclosing container's kerning reaches
+    the block by stamping, where the block
+    states none of its own."""
+    inline, inline_important = _decoration_declaration(
+        style or "", "font-kerning",
+        _font_kerning_value)
+    sheet, sheet_important = _sheet_value(
+        rules or [], "font-kerning", tag,
+        class_attr, element_id)
+    if inline and inline_important:
+        value = inline
+    elif sheet and sheet_important:
+        value = sheet
+    else:
+        value = inline or sheet
+    if value in ("", "auto", "inherit"):
+        return ""
+    reduced = normalize_font_kerning(value)
+    return reduced if reduced in ("normal", "none") else ""
+
+
+def _stamp_font_kerning(blocks: list,
+                        stated: str) -> None:
+    """Stamp a container's (or the element's
+    own) font kerning on each text block
+    it holds that states none of its own
+    — the reader carries the kerning at
+    block level, so a container's kerning
+    rides the blocks inside it, as its
+    language override does, and the
+    nearest stated keyword wins whole
+    where containers nest. Scene breaks
+    and table rows carry none, and a
+    section's or figure's inner blocks are
+    stamped through the group, whose own
+    element the reader rebuilds bare."""
+    if not stated:
+        return
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            if block.kind in ("hr", "tr"):
+                continue
+            if not block.font_kerning:
+                block.font_kerning = stated
+        elif isinstance(block, EpubDetails):
+            _stamp_font_kerning(
+                [*block.summary_blocks, *block.blocks],
+                stated)
+        elif isinstance(block, EpubFigure):
+            _stamp_font_kerning(
+                block.ordered_blocks, stated)
+
+
 def _outline(style: str | None,
              rules: list | None = None,
              tag: str = "",
@@ -21015,6 +21179,7 @@ class _CssAlignRule:
     ``font-feature-settings``,
     ``font-variation-settings``,
     ``font-language-override``,
+    ``font-kerning``,
     the ``outline-width``/
     ``outline-style``/``outline-color``/
     ``outline-offset`` longhands (the ``outline``
@@ -21188,8 +21353,6 @@ def _parse_css_rules(text: str, order: int) -> list:
                               ("text-combine-upright",
                                _TEXT_COMBINES),
                               ("white-space", _WHITE_SPACES),
-                              ("font-kerning",
-                               _FONT_KERNING_VALUES),
                               ("text-justify",
                                _TEXT_JUSTIFY_VALUES),
                               ("line-break",
@@ -21716,6 +21879,15 @@ def _parse_css_rules(text: str, order: int) -> list:
             stated.append(
                 ("font-language-override", value,
                  important))
+        # Font kerning likewise: the rule
+        # keeps only the canonical keyword
+        # or reset marker.
+        value, important = _decoration_declaration(
+            declarations, "font-kerning",
+            _font_kerning_value)
+        if value:
+            stated.append(
+                ("font-kerning", value, important))
         # Outline likewise: the rule keeps only each
         # component's bounded canonical value or reset
         # marker, the shorthand already expanded to
@@ -23093,11 +23265,13 @@ def _font_kerning(style: str | None,
                   class_attr: str | None = None,
                   element_id: str | None = None) -> str:
     """An element's stated CSS ``font-kerning``, one
-    of ``_FONT_KERNING_VALUES`` or "" when it states
-    none this reader honours, under the same cascade
-    as alignment. ``auto`` is stated, not absent: it
-    switches off a kerning setting an enclosing
-    element stated, as ``font-kerning`` inherits."""
+    of ``_FONT_KERNING_VALUES`` — or the ``inherit``
+    marker a stylesheet rule may keep — or "" when
+    it states none this reader honours, under the
+    same cascade as alignment. ``auto`` is stated,
+    not absent: it switches off a kerning setting
+    an enclosing element stated, as ``font-kerning``
+    inherits."""
     return _cascaded(style, "font-kerning",
                      _FONT_KERNING_VALUES, rules, tag,
                      class_attr, element_id)
@@ -25476,6 +25650,7 @@ class EpubParagraph(str):
     font_feature_settings: str
     font_variation_settings: str
     font_language_override: str
+    font_kerning: str
     outline: str
     outline_offset: str
     list_kind: str
@@ -25535,6 +25710,7 @@ class EpubParagraph(str):
                 font_feature_settings: str = "",
                 font_variation_settings: str = "",
                 font_language_override: str = "",
+                font_kerning: str = "",
                 outline: str = "",
                 outline_offset: str = ""):
         paragraph = super().__new__(cls, text)
@@ -26029,6 +26205,19 @@ class EpubParagraph(str):
         paragraph.font_language_override = (
             normalize_font_language_override(
                 font_language_override))
+        # Likewise the font kerning the book
+        # states for this block
+        # (``font-kerning``, its own or the
+        # nearest container's stamped on
+        # it), the canonical keyword only, so
+        # a passage keeps the letter fit it
+        # was set with; it carries no words,
+        # so search and the text cap never
+        # see it.
+        _kerning = normalize_font_kerning(font_kerning)
+        paragraph.font_kerning = (
+            _kerning if _kerning in ("normal", "none")
+            else "")
         # Likewise the outline the book states for
         # this block (``outline`` and its longhands,
         # its own or the nearest container's stamped
@@ -29397,6 +29586,18 @@ def _blocks_from_xml(root: ElementTree.Element,
                     element.get("style"), rules, tag,
                     element.get("class"),
                     element.get("id")))
+        # A stated font kerning applies the
+        # same way (see _FONT_KERNING_TAGS),
+        # stamped on each text block the
+        # element produced that states none
+        # of its own.
+        if tag in _FONT_KERNING_TAGS \
+                and not _element_hidden(element, rules):
+            _stamp_font_kerning(
+                blocks, _block_font_kerning(
+                    element.get("style"), rules, tag,
+                    element.get("class"),
+                    element.get("id")))
         # A stated outline applies the same way
         # (see _OUTLINE_TAGS), stamped with its offset
         # on each text block the element produced that
@@ -30916,7 +31117,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -30933,7 +31134,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -30959,7 +31160,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -31162,7 +31363,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -31192,7 +31393,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -31219,7 +31420,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -32642,6 +32843,45 @@ class _TextHTMLParser(HTMLParser):
                     and depth + 1 >= best_depth:
                 best_depth = depth + 1
                 stated = entry[46]
+        return stated
+
+    def _stated_font_kerning(
+            self, tag: str, values: dict) -> str:
+        # One element's own stated font
+        # kerning, or "" for an element
+        # whose stated value is not read
+        # (inline, an image, a table part, a
+        # scene break, the html/body page
+        # frame).
+        if tag not in _FONT_KERNING_TAGS:
+            return ""
+        return _block_font_kerning(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _effective_font_kerning(self) -> str:
+        # The block carries the nearest stated
+        # font kerning among the open lists'
+        # and open blocks', as in the XML
+        # path — the block's own entry stands
+        # deepest, so it wins where it states
+        # one. The aside/nav/header/footer/
+        # main containers this fallback reads
+        # as inline lend no kerning here, as
+        # they lend no language override. The
+        # html/body page frame is not read.
+        best_depth = -1
+        stated = ""
+        for ctx in self._list_stack:
+            if len(ctx) > 48 and ctx[48] \
+                    and ctx[15] + 1 >= best_depth:
+                best_depth = ctx[15] + 1
+                stated = ctx[48]
+        for depth, entry in enumerate(self._block_stack):
+            if len(entry) > 47 and entry[47] \
+                    and depth + 1 >= best_depth:
+                best_depth = depth + 1
+                stated = entry[47]
         return stated
 
     def _stated_outline(self, tag: str,
@@ -34092,6 +34332,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_font_variation_settings(
                 tag, values),
             self._stated_font_language_override(
+                tag, values),
+            self._stated_font_kerning(
                 tag, values)))
 
     def _flush(self, kind: str | None = None,
@@ -34109,7 +34351,7 @@ class _TextHTMLParser(HTMLParser):
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -34258,6 +34500,9 @@ class _TextHTMLParser(HTMLParser):
             _stamp_font_language_override(
                 [paragraph],
                 self._effective_font_language_override())
+            _stamp_font_kerning(
+                [paragraph],
+                self._effective_font_kerning())
             _stamp_outline(
                 [paragraph],
                 *self._effective_outline())
@@ -35532,6 +35777,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_font_variation_settings(
                 tag, values),
             self._stated_font_language_override(
+                tag, values),
+            self._stated_font_kerning(
                 tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
@@ -35662,6 +35909,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_font_variation_settings(
                                              tag, values),
                                          self._stated_font_language_override(
+                                             tag, values),
+                                         self._stated_font_kerning(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -35775,6 +36024,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_font_variation_settings(
                                              tag, values),
                                          self._stated_font_language_override(
+                                             tag, values),
+                                         self._stated_font_kerning(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -35857,6 +36108,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_font_variation_settings(
                 tag, values),
             self._stated_font_language_override(
+                tag, values),
+            self._stated_font_kerning(
                 tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
