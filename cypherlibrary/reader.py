@@ -5357,6 +5357,7 @@ def _page(title: str, body: str, body_class: str = "") -> bytes:
         "<nav aria-label=\"Library\"><a href=\"/\">Shelf</a>"
         "<a href=\"/add\">Add a book</a>"
         "<a href=\"/collections\">Collections</a>"
+        "<a href=\"/following\">Following</a>"
         "<a href=\"/display\">Display</a>"
         "<a href=\"/help\">Help</a></nav></header>"
         f"<main id=\"main\" tabindex=\"-1\">{body}</main>"
@@ -6164,6 +6165,96 @@ class Reader:
                 self._curator_identity(), work_id,
                 fields.get("text", ""), kind=kind, rating=rating)
 
+    def _follow_form(self, curator: str, return_to: str) -> str:
+        """Follow/unfollow button for one curator key. Following
+        is a local reader choice only — never published."""
+        following = self.node.is_following(curator)
+        action = "unfollow" if following else "follow"
+        label = "Unfollow" if following else "Follow"
+        badge = (" <strong>curator you follow</strong>"
+                 if following else "")
+        return (
+            f"{badge} <form action=\"/follow/{quote(curator)}\" "
+            f"method=\"post\" style=\"display:inline\">"
+            f"<input type=\"hidden\" name=\"token\" "
+            f"value=\"{self.form_token}\">"
+            f"<input type=\"hidden\" name=\"action\" "
+            f"value=\"{action}\">"
+            f"<input type=\"hidden\" name=\"return_to\" "
+            f"value=\"{_esc(return_to)}\">"
+            f"<button type=\"submit\">{label}</button></form>")
+
+    def following_page(self) -> bytes:
+        """Curators you follow, their recent signed notes across
+        works, and their current collections. Chronological by
+        claimed date; no ranking, no engagement metrics."""
+        import time as _time
+
+        followed = sorted(self.node.followed_curators)
+        parts = ["<h1>Curators you follow</h1>",
+                 "<p class=\"meta\">Following is your choice on this "
+                 "shelf only — it is never published, signed, or "
+                 "shared. Notes and collections from curators you "
+                 "follow are shown first on each work and replicate "
+                 "preferentially within the same budgets as "
+                 "everyone else.</p>"]
+        if not followed:
+            parts.append(
+                "<p>You do not follow any curator yet. Open a "
+                "curator's page — from a work's catalog line or a "
+                "note's byline — and choose Follow.</p>")
+            return self._render("Curators you follow", "".join(parts))
+        from .identity import pseudonym_for
+        parts.append("<h2>Following</h2>")
+        for key in followed:
+            parts.append(
+                "<div class=\"work\"><div class=\"meta\">"
+                f"<a href=\"/curator/{quote(key)}\">"
+                f"{_esc(pseudonym_for(key))}</a>"
+                + self._follow_form(key, "/following")
+                + "</div></div>")
+        notes = self.node.followed_notes()
+        parts.append("<h2>Recent notes from curators you follow</h2>")
+        if not notes:
+            parts.append("<p class=\"meta\">No signed notes from "
+                         "them on this shelf yet.</p>")
+        for note in notes:
+            when = _time.strftime(
+                "%Y-%m-%d", _time.gmtime(note.created_at)) \
+                if note.created_at else "undated"
+            records = self.node.records_for(note.work_id)
+            title = records[0].title if records else note.work_id
+            label = "Review" if note.kind == "review" else "Comment"
+            stars = ""
+            if note.rating:
+                stars = " " + "★" * note.rating + "☆" * (5 - note.rating)
+            paragraphs = "".join(
+                f"<p>{_esc(block).replace(chr(10), '<br>')}</p>"
+                for block in note.text.split("\n\n") if block.strip())
+            parts.append(
+                "<div class=\"work\">"
+                f"<div class=\"meta\">{label}{stars} · "
+                f"<a href=\"/curator/{quote(note.curator)}\">"
+                f"{_esc(note.curator_pseudonym)}</a> · {when} "
+                "(claimed date, signed note) · on "
+                f"<a href=\"/work/{quote(note.work_id)}\">"
+                f"{_esc(title)}</a></div>"
+                f"{paragraphs}</div>")
+        collections = self.node.followed_collections()
+        parts.append("<h2>Collections from curators you follow</h2>")
+        if not collections:
+            parts.append("<p class=\"meta\">No current collections "
+                         "from them on this shelf yet.</p>")
+        for collection_id, collection in collections:
+            parts.append(
+                "<div class=\"work\">"
+                f"<div class=\"meta\"><a href=\"/collection/"
+                f"{quote(collection_id)}\">"
+                f"{_esc(collection.name)}</a> · by "
+                f"<a href=\"/curator/{quote(collection.curator)}\">"
+                f"{_esc(collection.curator_pseudonym)}</a></div></div>")
+        return self._render("Curators you follow", "".join(parts))
+
     def _notes_html(self, work_id: str, error: str = "",
                     values: dict | None = None) -> str:
         """Signed comments/reviews about this work, and the form
@@ -6199,7 +6290,10 @@ class Reader:
                 f"<div class=\"meta\">{label}{stars} · "
                 f"<a href=\"/curator/{quote(note.curator)}\">"
                 f"{_esc(note.curator_pseudonym)}</a> · {when} "
-                "(claimed date, signed note)</div>"
+                "(claimed date, signed note)"
+                + self._follow_form(note.curator,
+                                    f"/work/{work_id}")
+                + "</div>"
                 f"{paragraphs}</div>")
         kind = v.get("kind", "comment")
         rating = v.get("rating", "")
@@ -7803,11 +7897,17 @@ class Reader:
             collections = self.node.collection_items_for_curator(
                 curator)[:1]
         statement = self.node.key_statement_for(curator)
-        if not records and not collections and statement is None:
+        own_notes = [n for n in self.node.notes.values()
+                     if n.curator.lower() == curator.lower()
+                     and not self.node.trust_list.is_blocked(
+                         n.curator)]
+        if not records and not collections and statement is None \
+                and not own_notes:
             return None
         pseudonym = (
             records[0].curator_pseudonym if records
             else collections[0][1].curator_pseudonym if collections
+            else own_notes[0].curator_pseudonym if own_notes
             else statement.curator_pseudonym
         )
         parts = [
@@ -7815,6 +7915,10 @@ class Reader:
             "<p class=\"meta\">A pseudonymous curator key. Following a curator "
             "means trusting their judgement, not an account or a name.</p>",
             f"<p class=\"meta\">Curator key: <code>{_esc(curator)}</code></p>",
+            "<p class=\"meta\">Following is local to this shelf "
+            "and never published."
+            + self._follow_form(curator, f"/curator/{curator}")
+            + "</p>",
         ]
         if statement is not None:
             # The reason is signer-asserted text: escaped like every
@@ -8066,6 +8170,61 @@ def make_reader_server(
                            extra={"Location":
                                   f"/work/{quote(work_id)}?{flag}"})
                 return
+            if path.startswith("/follow/"):
+                # Following changes local reader state, so it
+                # carries the same per-process form token.
+                curator = path.removeprefix("/follow/")
+                if not is_hex(curator, 64):
+                    self._html(None)
+                    return
+                try:
+                    length = int(
+                        self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    length = -1
+                if length < 0 or length > MAX_FORM_BYTES:
+                    self._send(b"form too large",
+                               "text/plain; charset=utf-8",
+                               status=413)
+                    return
+                fields = {
+                    key: values[0] for key, values in parse_qs(
+                        self.rfile.read(length).decode(
+                            "utf-8", "replace")).items()
+                }
+                if not secrets.compare_digest(
+                        fields.get("token", ""), reader.form_token):
+                    self._send(b"bad form token",
+                               "text/plain; charset=utf-8",
+                               status=403)
+                    return
+                try:
+                    if fields.get("action") == "follow":
+                        reader.node.follow_curator(curator)
+                    elif fields.get("action") == "unfollow":
+                        reader.node.unfollow_curator(curator)
+                    else:
+                        raise ValueError("unknown follow action")
+                except ValueError as error:
+                    self._send(str(error).encode("utf-8"),
+                               "text/plain; charset=utf-8",
+                               status=400)
+                    return
+                # Return target is allowlisted, never an open
+                # redirect: only this shelf's own pages.
+                target = fields.get("return_to", "")
+                if target != "/following" and not (
+                        target.startswith("/curator/")
+                        and is_hex(
+                            target.removeprefix("/curator/"), 64)
+                        or target.startswith("/work/")
+                        and is_valid_work_id(
+                            target.removeprefix("/work/"))):
+                    target = "/following"
+                self._send(b"", "text/plain; charset=utf-8",
+                           status=303,
+                           extra={"Location": target})
+                return
             if path.startswith("/note/"):
                 # Signing a note changes what this shelf publishes,
                 # so it carries the same per-process form token as
@@ -8240,6 +8399,8 @@ def make_reader_server(
                 self._html(reader.help_page())
             elif path == "/display":
                 self._html(reader.display_page())
+            elif path == "/following":
+                self._html(reader.following_page())
             elif path == "/collections":
                 try:
                     page = _page_from_params(parse_qs(parsed.query))

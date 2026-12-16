@@ -106,6 +106,11 @@ MAX_NOTES_PER_SYNC = 10_000
 # notes a reader may already have seen.
 MAX_NOTES_PER_WORK = 1_000
 MAX_NOTES_PER_CURATOR_PER_WORK = 50
+# Followed curators: a purely local reader choice (who you follow
+# is your business, so it is never signed, gossiped, or bundled).
+# Capped like the blocklist so a corrupt or hostile follows file
+# cannot make the reader scan unboundedly.
+MAX_FOLLOWED_CURATORS = 256
 # Fresh-key flood budget: curator keys are free to mint, so the caps
 # above still let one peer fill a shelf with 100,000 records from
 # keys this shelf has never seen (blocking is per-key and local, so
@@ -1167,6 +1172,9 @@ class Node:
             _CollectionsByCurator()
         # Signed comments/reviews by note ID (see notes.py).
         self.notes: dict[str, SignedNote] = {}
+        # Curator keys this reader follows: local-only highlighting
+        # and replication preference, never published.
+        self.followed_curators: set[str] = set()
         self.manifests: dict[str, Manifest] = _ChunkCountedManifests()
         # Incomplete works: manifest kept, some chunks held, never
         # pinned or served as held until assembly verifies.
@@ -1675,6 +1683,31 @@ class Node:
                 )
             self.declined = set(declined)
             seed("declined.json", stamp, digest)
+        # Follows fail closed like the policy: a corrupt file must
+        # stop the node, never silently drop who the reader chose
+        # to follow (or invent follows nobody chose).
+        follows_file = self.path / "follows.json"
+        if os.path.lexists(follows_file):
+            stamp = _state_file_stamp(follows_file)
+            try:
+                raw_follows, digest = read_state_json_with_digest(
+                    follows_file)
+                if not isinstance(raw_follows, list):
+                    raise ValueError("follows must be a JSON list")
+                if len(raw_follows) > MAX_FOLLOWED_CURATORS:
+                    raise ValueError("too many followed curators")
+                self.followed_curators = {
+                    normalize_curator_key(key) for key in raw_follows}
+                seed("follows.json", stamp, digest)
+            except (OSError, ValueError) as error:
+                raise ValueError(
+                    f"refusing to start with unreadable followed "
+                    f"curators in {follows_file}: {error}. Fix or "
+                    f"delete the file; deleting it means following "
+                    f"nobody."
+                ) from error
+        else:
+            seed_absent("follows.json")
         # Pledges fail closed like the policy: a corrupt file must
         # stop the node, never silently drop a commitment the
         # operator made to keep a collection alive.
@@ -1850,6 +1883,9 @@ class Node:
         write_or_remove("trust.json",
                         lambda: self.trust_list.to_dict()
                         if self.trust_list.blocked else None)
+        write_or_remove("follows.json",
+                        lambda: sorted(self.followed_curators)
+                        if self.followed_curators else None)
         write_or_remove(
             "notes.json",
             lambda: [n.to_dict() for n in sorted(
@@ -2132,13 +2168,78 @@ class Node:
         return note
 
     def notes_for(self, work_id: str) -> list[SignedNote]:
-        """Signed notes about one work, oldest claimed date first.
-        Blocked curators' notes are purged on block and filtered
-        here too, so a hand-planted note cannot show either."""
+        """Signed notes about one work: curators this reader
+        follows first, then oldest claimed date first within each
+        group. No ranking beyond that local choice. Blocked
+        curators' notes are purged on block and filtered here too,
+        so a hand-planted note cannot show either."""
         notes = [n for n in self.notes.values()
                  if n.work_id == work_id
                  and not self.trust_list.is_blocked(n.curator)]
-        return sorted(notes, key=lambda n: (n.created_at, n.note_id))
+        return sorted(notes, key=lambda n: (
+            not self.is_following(n.curator),
+            n.created_at, n.note_id))
+
+    # -- followed curators (local reader choice) -------------------
+    def is_following(self, curator: object) -> bool:
+        """True if this reader follows the key. Blocked beats
+        followed, always."""
+        return (isinstance(curator, str)
+                and curator.lower() in self.followed_curators
+                and not self.trust_list.is_blocked(curator))
+
+    def follow_curator(self, curator: str) -> bool:
+        """Follow a curator key on this shelf only. Returns True
+        if newly followed. Never published: no signed record, no
+        gossip, no bundle carries who you follow."""
+        key = normalize_curator_key(curator)
+        if self.trust_list.is_blocked(key):
+            raise ValueError(
+                "that curator is blocked on this shelf; unblock "
+                "them before following")
+        if key in self.followed_curators:
+            return False
+        if len(self.followed_curators) >= MAX_FOLLOWED_CURATORS:
+            raise ValueError(
+                f"this shelf already follows "
+                f"{MAX_FOLLOWED_CURATORS} curators; unfollow one "
+                f"first")
+        self.followed_curators.add(key)
+        self._save()
+        return True
+
+    def unfollow_curator(self, curator: str) -> bool:
+        """Stop following a curator key. Returns True if they
+        were followed. Their material stays; only the local
+        highlighting and replication preference end."""
+        key = normalize_curator_key(curator)
+        if key not in self.followed_curators:
+            return False
+        self.followed_curators.discard(key)
+        self._save()
+        return True
+
+    def followed_notes(self, limit: int = 50) -> list[SignedNote]:
+        """Recent signed notes from followed curators, across all
+        works, newest claimed date first (claimed, not proven —
+        callers label it). Chronological only: no ranking, no
+        engagement metrics."""
+        notes = [n for n in self.notes.values()
+                 if self.is_following(n.curator)]
+        notes.sort(key=lambda n: (n.created_at, n.note_id),
+                   reverse=True)
+        return notes[:max(0, limit)]
+
+    def followed_collections(
+            self) -> list[tuple[str, Collection]]:
+        """Current collections from followed curators, newest
+        claimed date first, as (collection ID, collection)."""
+        items = [(cid, c) for cid, c
+                 in self.current_collection_items()
+                 if self.is_following(c.curator)]
+        items.sort(key=lambda item: (item[1].created_at, item[0]),
+                   reverse=True)
+        return items
 
     def publish_collection(
         self, identity: Identity, name: str, work_ids: list[str], description: str = ""
@@ -2709,6 +2810,8 @@ class Node:
         """
         key = normalize_curator_key(curator)
         newly = self.trust_list.block(key)
+        # Blocked beats followed: blocking ends the follow too.
+        self.followed_curators.discard(key)
         purged = self._purge_curator_material(key)
         self._save()
         return {"curator": key, "newly_blocked": newly, **purged}
@@ -3520,6 +3623,11 @@ class Node:
         else:
             known.update(c.curator for c in self.collections.values())
         known.update(n.curator for n in self.notes.values())
+        # Followed curators are known by the reader's own choice:
+        # their material is not fresh-key budgeted, so following
+        # preferentially replicates their notes/collections/records
+        # within the same per-curator and byte budgets as everyone.
+        known.update(self.followed_curators)
         if self.pin_policy is not None:
             known.update(self.pin_policy.curators)
             targets = list(self.pin_policy.collections)

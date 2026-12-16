@@ -47,7 +47,11 @@ pegam, e este foi feito para passar fácil de pessoa para pessoa — que
    assinada presa ao hash da obra, replicada como o catálogo. Sem
    conta, sem moderação central: cada leitor segue e bloqueia
    curadores por si, e a página da obra no leitor traz as notas e o
-   formulário para escrever uma.
+   formulário para escrever uma. Seguir um curador é local à sua
+   prateleira e nunca publicado: as notas dele vêm primeiro em cada
+   obra, as notas e coleções recentes dele se juntam na página
+   Following do leitor (cronológico, sem ranking), e o material dele
+   replica preferencialmente dentro dos mesmos orçamentos de todos.
 
 ## O limite honesto
 

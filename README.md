@@ -52,7 +52,11 @@ will go by VOX: LIV keeps, VOX speaks.
    to the work's hash, replicated like the catalog. No account, no
    central moderation: each reader follows and blocks curators for
    themselves, and the reader's work page carries the notes and the
-   form to write one.
+   form to write one. Following a curator is local to your shelf and
+   never published: their notes come first on each work, their recent
+   notes and collections gather on the reader's Following page
+   (chronological, no ranking), and their material replicates
+   preferentially within the same budgets as everyone else.
 
 ```text
 curator (key only) ──add + sign──► volunteer node ──gossip──► volunteer nodes

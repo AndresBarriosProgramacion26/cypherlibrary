@@ -892,6 +892,24 @@ def main(argv: list[str] | None = None) -> int:
         "--remove", action="append", default=[], metavar="WORK_ID",
         help="remove a work (repeatable)")
 
+    follow_cmd = sub.add_parser(
+        "follow", help="curators you follow on this shelf: their "
+        "notes and collections are highlighted and replicate "
+        "preferentially; following is local only and never "
+        "published")
+    follow_sub = follow_cmd.add_subparsers(
+        dest="follow_command", required=True)
+    follow_sub.add_parser(
+        "list", help="list followed curator keys")
+    follow_add = follow_sub.add_parser(
+        "add", help="follow a curator public key (64 hex; "
+        "'search' and the reader's curator page show it)")
+    follow_add.add_argument("curator_key")
+    follow_remove = follow_sub.add_parser(
+        "remove", help="stop following a curator key (their "
+        "material stays; only highlighting ends)")
+    follow_remove.add_argument("curator_key")
+
     note_cmd = sub.add_parser(
         "note", help="signed comments and reviews about a work: "
         "sign one with your curator key, list the ones this shelf "
@@ -3081,6 +3099,31 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  series: {collection.series}")
         print(f"  version id: {collection.collection_id}")
         print(f"  replaces: {collection.previous}")
+        return 0
+
+    if args.command == "follow":
+        if args.follow_command == "list":
+            if not node.followed_curators:
+                print("You do not follow any curator on this shelf.")
+                return 0
+            for key in sorted(node.followed_curators):
+                print(f"{pseudonym_for(key)}  {key}")
+            return 0
+        try:
+            if args.follow_command == "add":
+                newly = node.follow_curator(args.curator_key)
+                key = args.curator_key.strip().lower()
+                print(f"{'Now following' if newly else 'Already following'} "
+                      f"{pseudonym_for(key)} ({key}). Following is "
+                      f"local to this shelf and never published.")
+            else:
+                was = node.unfollow_curator(args.curator_key)
+                key = args.curator_key.strip().lower()
+                print(f"{'Unfollowed' if was else 'Was not following'} "
+                      f"{pseudonym_for(key)} ({key}).")
+        except ValueError as error:
+            print(str(error), file=sys.stderr)
+            return 1
         return 0
 
     if args.command == "note":

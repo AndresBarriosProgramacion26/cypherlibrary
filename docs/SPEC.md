@@ -135,6 +135,22 @@ moderation and no account: identity is the key, each reader
 follows and blocks curators for themselves, and spam is bounded
 by the caps and budgets, not solved.
 
+**Following a curator** is a purely local reader choice
+(`follows.json` on the shelf, capped at 256 keys, fail-closed on
+load): it is never signed, gossiped, or bundled, because who you
+follow is your business. On a work page, notes from followed
+curators come first, marked as such, chronological by claimed
+date within each group; the reader's Following page lists their
+recent notes and current collections across works, same order.
+There is no ranking algorithm and no engagement metric. A followed
+curator counts as known for the fresh-key intake budget, so their
+material replicates preferentially within the same per-curator and
+byte budgets as everyone else — following is preference, not an
+unbounded auto-download. Blocked beats followed: blocking ends
+the follow and purges as above, and a blocked key cannot be
+followed until unblocked. Discovery of curators still comes from
+works, notes, and collections you encounter; there is no directory.
+
 ## 5. Nodes, pinning, and sync
 
 - A **node** is a volunteer's shelf. It stores catalog records,
