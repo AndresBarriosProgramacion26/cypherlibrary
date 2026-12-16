@@ -210,7 +210,7 @@ The work outlived its origin node, and a forgery was refused.
 | Local peer reputation: this shelf remembers what it itself observed at each peer address — catalog fetches that succeeded or failed, chunks whose bytes verified, chunks whose bytes did not (`reputation list`, `reputation reset [address]`) — and `sync-known` dials better peers first, picks a peer's best-known address, and skips an address that keeps failing for a bounded backoff (a minute doubling to at most an hour; `sync-known --force` dials anyway, and an explicit `sync <url>` is never skipped). Chunk fetching likewise asks better-known peers first. A missing chunk counts for nothing (most peers legitimately lack most chunks), and a catalog failure through a SOCKS5 proxy is not blamed on the peer, since it may be the proxy's. The file is loaded as hostile input (it travels in copied shelves): bounded scan, newest duplicate wins, no-observation entries dropped, and every score term saturates so a planted or ancient counter cannot pin the dialing order. The address key is canonical (host case, trailing dot, default port, alternate IP-literal spellings, and path dot segments all name the same endpoint), so a peer cannot shed its backoff by re-announcing a respelling, and an address carrying a query string is never recorded — folding it onto the bare address would let a hostile announcement poison a healthy shelf's history | Shared reputation — deliberately: a gossiped score would be a Sybil and defamation machine, since fresh keys are free and a score nobody here observed proves nothing. A good score buys only being asked first; every record and chunk is verified exactly as for an unknown peer, and a peer that behaves for a while and then corrupts is caught by the same hashes, just asked first once |
 | 3021 passing tests and an end-to-end demo | Any central server, account, or delete switch |
 
-**Status:** ~77% toward v1.0, defined as complete software (seed,
+**Status:** ~80% toward v1.0, defined as complete software (seed,
 adversarial ingest hardening, discovery with peer directory files,
 reader with local progress/bookmarks, resumable multi-peer fetching,
 catalog bundles, operator policy, EPUB/PDF metadata prefill, bulk
@@ -239,15 +239,19 @@ budgets, unpinning, and backups.
 
 ## Help wanted — this is a message in a bottle
 
-Honest state, December 2026: LIV is about **77% of the way to v1.0**.
+Honest state, December 2026: LIV is about **80% of the way to v1.0**.
 The core loop works and is tested — add a work, catalogue it with a
 signed record, replicate it to another node, switch the origin off,
-and the work is still there, hash-verifiable. What has **not** happened
-yet is the full human-use acceptance run: installing from zero by
-following only these instructions, using it as a non-technical person
-would, and confirming it stays readable with the origin gone. Until
-that passes, treat this as a working prototype, not a finished
-library. There is no living network of volunteers yet — building one
+and the work is still there, hash-verifiable. The first human-use
+acceptance run passed on 2026-12-16 (install from zero following
+only these instructions, add, search, replicate to a second shelf,
+origin off, byte-identical verified retrieval, readable in the
+local reader — see [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md)).
+Remaining blockers are named there: install is still venv/pip in a
+terminal (no signed installer yet), cheap-Android/offline
+device-to-device use is unproven, and the curated public-domain
+classics collection is still open. Treat this as a working
+prototype, not a finished library. There is no living network of volunteers yet — building one
 is the post-1.0 goal, and it needs people more than it needs code.
 
 Concrete help that would move this forward:
