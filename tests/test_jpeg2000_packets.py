@@ -11,6 +11,7 @@ headers, POC, segment-splitting code-block styles).
 """
 
 import dataclasses
+import time
 import unittest
 
 from cypherlibrary.jpeg2000 import (
@@ -240,6 +241,127 @@ class RefusalTests(unittest.TestCase):
         with self.assertRaisesRegex(
                 Jpeg2000Error, "runs past the tile-part"):
             parse_packets(codestream, header)
+
+
+class BoundsTests(unittest.TestCase):
+    """parse_packets enforces the decoder's size bounds itself,
+    from the header, before allocating precinct/code-block state:
+    a caller handing it a parsed header directly (the fuzz
+    harness does) must not be able to make it build state for a
+    hostile SIZ. Each case would allocate gigabytes if the check
+    moved after the state building, so a fast named refusal is
+    the regression evidence."""
+
+    def header_of(self, data=GRAY_LOSSLESS):
+        codestream = unwrap_jp2(data).codestream
+        return codestream, parse_codestream(codestream)
+
+    def test_giant_siz_refused_before_state(self):
+        # A real codestream whose SIZ claims a million pixels a
+        # side: parse_codestream accepts the header shape, and
+        # parse_packets must refuse it by name, immediately.
+        codestream = bytes.fromhex(
+            "ff4f"
+            "ff510029" "0000" "000f4240" "000f4240" "00000000"
+            "00000000" "000f4240" "000f4240" "00000000" "00000000"
+            "0001" "070101"
+            "ff52000c" "00" "00" "0001" "00" "02" "02" "02" "00" "01"
+            "ff5c000a" "40" "50505050505050"
+            "ff90000a" "0000" "00000011" "00" "01"
+            "ff93" "000102"
+            "ffd9")
+        header = parse_codestream(codestream)
+        started = time.monotonic()
+        with self.assertRaisesRegex(Jpeg2000Error, "per-side bound"):
+            parse_packets(codestream, header)
+        self.assertLess(time.monotonic() - started, 5)
+
+    def test_100k_by_100k_siz_refused_before_state(self):
+        # The exact hostile shape from the JPX integration review:
+        # a tiny codestream whose SIZ claims 100000x100000. Refused
+        # by the per-side bound before any precinct/code-block
+        # state for ten billion pixels can be allocated.
+        codestream = bytes.fromhex(
+            "ff4f"
+            "ff510029" "0000" "000186a0" "000186a0" "00000000"
+            "00000000" "000186a0" "000186a0" "00000000" "00000000"
+            "0001" "070101"
+            "ff52000c" "00" "00" "0001" "00" "02" "02" "02" "00" "01"
+            "ff5c000a" "40" "50505050505050"
+            "ff90000a" "0000" "00000011" "00" "01"
+            "ff93" "000102"
+            "ffd9")
+        header = parse_codestream(codestream)
+        self.assertEqual((header.width, header.height),
+                         (100_000, 100_000))
+        started = time.monotonic()
+        with self.assertRaisesRegex(Jpeg2000Error, "per-side bound"):
+            parse_packets(codestream, header)
+        self.assertLess(time.monotonic() - started, 5)
+
+    def test_pixel_cap_refused_before_state(self):
+        codestream, header = self.header_of()
+        header.width, header.height = 20_000, 20_000
+        header.tile_width, header.tile_height = 20_000, 20_000
+        with self.assertRaisesRegex(Jpeg2000Error, "pixels"):
+            parse_packets(codestream, header)
+
+    def test_precinct_explosion_within_pixel_cap_refused(self):
+        # 4000x4000 is exactly at the pixel cap, but 1x1 precincts
+        # state 16M precincts in one tile: refused arithmetically,
+        # before any geometry or tag tree is built for them.
+        codestream, header = self.header_of(GRAY_NL0)
+        header.width, header.height = 4_000, 4_000
+        header.tile_width, header.tile_height = 4_000, 4_000
+        header.coding_style = dataclasses.replace(
+            header.coding_style, decomposition_levels=0,
+            precincts_stated=True, precinct_sizes=((0, 0),))
+        started = time.monotonic()
+        with self.assertRaisesRegex(Jpeg2000Error, "precincts"):
+            parse_packets(codestream, header)
+        self.assertLess(time.monotonic() - started, 5)
+
+    def test_code_block_explosion_within_precinct_cap_refused(self):
+        # One precinct, but 4x4 code-blocks over 4000x4000 in two
+        # components state 2M code-blocks: refused from the exact
+        # geometry count, before tag trees/per-block state exist.
+        codestream, header = self.header_of(GRAY_NL0)
+        header.width, header.height = 4_000, 4_000
+        header.tile_width, header.tile_height = 4_000, 4_000
+        header.components = header.components * 2
+        header.coding_style = dataclasses.replace(
+            header.coding_style, decomposition_levels=0,
+            code_block_width=4, code_block_height=4)
+        with self.assertRaisesRegex(Jpeg2000Error, "code-blocks"):
+            parse_packets(codestream, header)
+
+    def test_packet_explosion_refused_before_state(self):
+        codestream, header = self.header_of()
+        header.coding_style = dataclasses.replace(
+            header.coding_style, layers=2_000_000)
+        with self.assertRaisesRegex(Jpeg2000Error, "packets"):
+            parse_packets(codestream, header)
+
+    def test_tighter_injectable_caps_refuse_real_vectors(self):
+        # The fuzz target's defense in depth: same real vectors,
+        # caps tightened below what they state, each refused by
+        # the bound it crosses — and accepted at the defaults.
+        codestream, header = self.header_of(GRAY_PRECINCTS)
+        self.assertEqual(len(parse_packets(codestream, header)), 16)
+        for caps, pattern in (
+                ({"max_dimension": 8}, "per-side bound"),
+                ({"max_pixels": 100}, "pixels"),
+                ({"max_packets": 4}, "packets"),
+                ({"max_precinct_states": 2}, "precincts"),
+                ({"max_code_block_states": 3}, "code-blocks")):
+            with self.subTest(caps=caps):
+                with self.assertRaisesRegex(Jpeg2000Error, pattern):
+                    parse_packets(codestream, header, **caps)
+
+    def test_nonpositive_cap_refused(self):
+        codestream, header = self.header_of()
+        with self.assertRaisesRegex(Jpeg2000Error, "cap is not positive"):
+            parse_packets(codestream, header, max_pixels=0)
 
 
 if __name__ == "__main__":

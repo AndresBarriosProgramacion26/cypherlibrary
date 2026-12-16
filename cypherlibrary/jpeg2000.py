@@ -702,8 +702,27 @@ def parse_codestream(data: bytes) -> CodestreamHeader:
 # tag-tree values and pass counts are bounded, and after the last
 # packet of a tile its tile-parts must be consumed exactly — a
 # leftover or shortfall means the headers were misread or forged.
+#
+# The caps below are enforced by ``parse_packets`` itself, from the
+# header arithmetic, before any precinct/code-block state for a
+# tile is allocated — a caller that hands it a parsed header
+# directly (the fuzz harness does) gets the same bounds the
+# whole-image decoder applies in ``jpeg2000_decode`` (same
+# dimension/pixel/packet/precinct values, so a stream the decoder
+# would refuse for size is refused here too, by name, instead of
+# demanding the state first). Code-block states are the one bound
+# the decoder does not need separately: each state carries two tag
+# trees, so a million of them in one tile is already a few hundred
+# megabytes of bookkeeping, while a 16-megapixel image in ordinary
+# 32x32-or-larger code-blocks needs only tens of thousands per
+# component. Callers may pass tighter caps; looser ones are the
+# caller's explicit choice.
 
-MAX_PACKETS = 4_000_000
+MAX_DIMENSION = 20_000
+MAX_PIXELS = 16_000_000
+MAX_PACKETS = 1_000_000
+MAX_PRECINCT_STATES = 65_536  # per tile, all components/resolutions
+MAX_CODE_BLOCK_STATES = 1_000_000  # per tile, all components/resolutions
 MAX_CONTRIBUTIONS = 16_000_000
 _MAX_PASSES = 200  # 3 passes per bit-plane, at most 38+guard planes
 _MAX_ZERO_BITPLANES = 64
@@ -1089,12 +1108,66 @@ def _read_passes(reader: _BitReader) -> int:
     return passes
 
 
-def parse_packets(data: bytes, header: CodestreamHeader) -> list[Packet]:
+def _check_cap(value: int, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or value <= 0:
+        raise Jpeg2000Error(f"JPEG 2000 {name} cap is not positive")
+    return value
+
+
+def _precinct_count(header: CodestreamHeader, tile_index: int,
+                    component: int, resolution: int) -> int:
+    """Precincts in one tile-component-resolution, counted with
+    the B.12 arithmetic ``_precinct_geometries`` uses, without
+    building the geometry list — so a hostile count is refused
+    before anything is allocated for it."""
+    style = header.style_for(component)
+    levels = style.decomposition_levels
+    if resolution > levels:
+        return 0
+    comp = header.components[component]
+    tx0, ty0, tx1, ty1 = _tile_bounds(header, tile_index)
+    tcx0, tcx1 = _ceil_div(tx0, comp.x_step), _ceil_div(tx1, comp.x_step)
+    tcy0, tcy1 = _ceil_div(ty0, comp.y_step), _ceil_div(ty1, comp.y_step)
+    shift = levels - resolution
+    trx0, trx1 = _ceil_div(tcx0, 1 << shift), _ceil_div(tcx1, 1 << shift)
+    try0, try1 = _ceil_div(tcy0, 1 << shift), _ceil_div(tcy1, 1 << shift)
+    if trx1 <= trx0 or try1 <= try0:
+        return 0
+    if style.precincts_stated:
+        ppx, ppy = style.precinct_sizes[resolution]
+    else:
+        ppx = ppy = 15
+    if resolution > 0 and (ppx == 0 or ppy == 0):
+        raise Jpeg2000Error(
+            "JPEG 2000 precinct exponent is zero above the lowest "
+            "resolution, which T.800 does not allow")
+    wide = _ceil_div(trx1, 1 << ppx) - trx0 // (1 << ppx)
+    high = _ceil_div(try1, 1 << ppy) - try0 // (1 << ppy)
+    return wide * high
+
+
+def parse_packets(data: bytes, header: CodestreamHeader, *,
+                  max_dimension: int = MAX_DIMENSION,
+                  max_pixels: int = MAX_PIXELS,
+                  max_packets: int = MAX_PACKETS,
+                  max_precinct_states: int = MAX_PRECINCT_STATES,
+                  max_code_block_states: int = MAX_CODE_BLOCK_STATES,
+                  ) -> list[Packet]:
     """Decode every packet header of a codestream whose headers
     ``parse_codestream`` already validated, locating each
     code-block contribution's bytes. See the scope note above:
     LRCP/RLCP, no POC/tile overrides, no packed headers, code-block
-    style 0 — anything else is refused by name, not misread."""
+    style 0 — anything else is refused by name, not misread.
+
+    Size bounds are checked from the header before the state they
+    would demand is allocated: dimension/pixels up front, then per
+    tile the precinct count arithmetically, the packet and
+    contribution totals the tile implies, and the exact code-block
+    count from the precinct geometry — all before that tile's tag
+    trees and per-block state exist. The caps default to the
+    whole-image decoder's bounds; a caller fuzzing or listing may
+    pass tighter ones."""
     style = header.coding_style
     if header.packed_packet_headers:
         raise Jpeg2000Error(
@@ -1118,12 +1191,47 @@ def parse_packets(data: bytes, header: CodestreamHeader) -> list[Packet]:
                 "JPEG 2000 code-block styles that split contributions "
                 "into segments (termination/bypass) are not decoded yet")
 
+    max_dimension = _check_cap(max_dimension, "dimension")
+    max_pixels = _check_cap(max_pixels, "pixel")
+    max_packets = _check_cap(max_packets, "packet")
+    max_precinct_states = _check_cap(max_precinct_states, "precinct")
+    max_code_block_states = _check_cap(
+        max_code_block_states, "code-block")
+    if not header.components:
+        raise Jpeg2000Error("JPEG 2000 codestream states no components")
+    if len(header.components) > MAX_COMPONENTS:
+        raise Jpeg2000Error(
+            f"JPEG 2000 codestream states {len(header.components)} "
+            f"components, more than the {MAX_COMPONENTS} this "
+            "reader decodes")
+    if header.width <= 0 or header.height <= 0:
+        raise Jpeg2000Error(
+            f"JPEG 2000 image is {header.width}x{header.height}, "
+            "not a positive size")
+    if header.width > max_dimension or header.height > max_dimension:
+        raise Jpeg2000Error(
+            f"JPEG 2000 image is {header.width}x{header.height}, "
+            f"beyond the {max_dimension}-per-side bound")
+    if header.width * header.height > max_pixels:
+        raise Jpeg2000Error(
+            f"JPEG 2000 image is {header.width}x{header.height}, "
+            f"more than the {max_pixels} pixels this reader accepts")
+    if header.tile_count > MAX_TILES:
+        raise Jpeg2000Error(
+            f"JPEG 2000 image states {header.tile_count} tiles, "
+            f"more than the {MAX_TILES} this reader decodes")
+
     layers = style.layers
     max_resolution = max(
         header.style_for(c).decomposition_levels
         for c in range(len(header.components)))
     packets: list[Packet] = []
     contribution_total = 0
+    # Header-implied totals, accumulated per tile before that
+    # tile's state is allocated, so the walk below never builds
+    # packets/contributions past the caps either.
+    packets_estimated = 0
+    contributions_estimated = 0
 
     parts_by_tile: dict[int, list[TilePart]] = {}
     for part in header.tile_parts:
@@ -1137,6 +1245,53 @@ def parse_packets(data: bytes, header: CodestreamHeader) -> list[Packet]:
                 f"JPEG 2000 tile {tile_index} has no tile-part")
         reader = _BitReader(
             data, [(part.data_offset, part.data_length) for part in parts])
+        # Bound this tile before allocating its state: precincts
+        # counted arithmetically first (no geometry list for a
+        # hostile count), then the exact code-block count from
+        # the geometry, and only then the tag trees/per-block
+        # state. Packets are layers x precincts and contributions
+        # at most layers x code-blocks, so both totals are also
+        # refused here rather than mid-walk.
+        tile_precincts = 0
+        for component in range(len(header.components)):
+            levels = header.style_for(component).decomposition_levels
+            for resolution in range(levels + 1):
+                tile_precincts += _precinct_count(
+                    header, tile_index, component, resolution)
+                if tile_precincts > max_precinct_states:
+                    raise Jpeg2000Error(
+                        f"JPEG 2000 tile {tile_index} states more "
+                        f"than {max_precinct_states} precincts, "
+                        "more than this reader decodes")
+        packets_estimated += layers * tile_precincts
+        if packets_estimated > max_packets:
+            raise Jpeg2000Error(
+                f"JPEG 2000 codestream states {packets_estimated} "
+                f"packets (layers x precincts), more than the "
+                f"{max_packets} this reader decodes")
+        geometries: dict[tuple[int, int], list[_PrecinctGeometry]] = {}
+        tile_code_blocks = 0
+        for component in range(len(header.components)):
+            levels = header.style_for(component).decomposition_levels
+            for resolution in range(levels + 1):
+                tile_geometries = _precinct_geometries(
+                    header, tile_index, component, resolution)
+                geometries[(component, resolution)] = tile_geometries
+                for geometry in tile_geometries:
+                    for subband in geometry.subbands:
+                        columns, rows = geometry.block_grid(subband)
+                        tile_code_blocks += columns * rows
+                        if tile_code_blocks > max_code_block_states:
+                            raise Jpeg2000Error(
+                                f"JPEG 2000 tile {tile_index} states "
+                                f"more than {max_code_block_states} "
+                                "code-blocks, more than this reader "
+                                "decodes")
+        contributions_estimated += layers * tile_code_blocks
+        if contributions_estimated > MAX_CONTRIBUTIONS:
+            raise Jpeg2000Error(
+                "JPEG 2000 codestream states more than "
+                f"{MAX_CONTRIBUTIONS} code-block contributions")
         # Precinct state per (component, resolution): geometry plus
         # the tag trees and per-block state that persist across layers.
         states: dict[tuple[int, int], list[_PrecinctState]] = {}
@@ -1144,8 +1299,7 @@ def parse_packets(data: bytes, header: CodestreamHeader) -> list[Packet]:
             levels = header.style_for(component).decomposition_levels
             for resolution in range(levels + 1):
                 precinct_states = []
-                for geometry in _precinct_geometries(
-                        header, tile_index, component, resolution):
+                for geometry in geometries[(component, resolution)]:
                     inclusion, zero_bitplanes, blocks = [], [], []
                     for subband in geometry.subbands:
                         columns, rows = geometry.block_grid(subband)
@@ -1179,10 +1333,10 @@ def parse_packets(data: bytes, header: CodestreamHeader) -> list[Packet]:
         for layer, resolution, component in packet_order():
             precinct_states = states.get((component, resolution), [])
             for precinct_index, state in enumerate(precinct_states):
-                if len(packets) >= MAX_PACKETS:
+                if len(packets) >= max_packets:
                     raise Jpeg2000Error(
                         f"JPEG 2000 codestream states more than "
-                        f"{MAX_PACKETS} packets")
+                        f"{max_packets} packets")
                 if style.sop_markers:
                     body = reader.expect_marker(_SOP, "SOP")
                     if len(body) != 2 or _u16(body, 0) != sop_sequence % 65536:

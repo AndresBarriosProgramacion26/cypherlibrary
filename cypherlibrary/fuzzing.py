@@ -131,10 +131,18 @@ _BYTE_TARGETS = (
     ("parse_jpeg2000_header",
      lambda data: parse_codestream(unwrap_jp2(data).codestream),
      _JPEG2000_SEED),
+    # Packet parsing under tight caps, like the decode target
+    # below: parse_packets enforces its own header bounds before
+    # allocating precinct/code-block state, and the fuzz target
+    # tightens them further so a mutated SIZ claiming a large
+    # image is refused in microseconds, not after building state
+    # for it (defense in depth — either layer alone must hold).
     ("parse_jpeg2000_packets",
      lambda data: parse_packets(
          unwrap_jp2(data).codestream,
-         parse_codestream(unwrap_jp2(data).codestream)),
+         parse_codestream(unwrap_jp2(data).codestream),
+         max_dimension=200, max_pixels=10_000, max_packets=10_000,
+         max_precinct_states=4_096, max_code_block_states=16_384),
      _JPEG2000_SEED),
     # Whole-image decoding under tight caps, so a mutated header
     # claiming a large image is refused before it is decoded.
