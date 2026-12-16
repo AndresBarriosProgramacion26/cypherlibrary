@@ -9,8 +9,9 @@ other image, combined over the page's default pixel with the five
 combination operators, T.88 polarity (1 = black) turned round into
 PDF samples. Arithmetic-coded generic regions (MQ coder, templates 0-3,
 adaptive-template pixels where the segment puts them) decode
-too; typical prediction, the extended template, and the
-symbol/text, halftone and refinement machinery are refused by
+too, typical prediction included (a row may repeat the row
+above); the extended template and the symbol/text, halftone
+and refinement machinery are refused by
 name rather than shown wrong — that is the honest remainder of
 JBIG2.
 
@@ -189,9 +190,46 @@ def test_arithmetic_generic_regions_decode():
         for row in CHECKERBOARD]
 
 
+# Rows A A B B B A C C: every template with typical prediction
+# on, so most rows arrive as repeats of the row above.
+TYPICAL_ROWS = [
+    [int(bit) for bit in row] for row in (
+        "1011001001101001", "1011001001101001",
+        "0010111010001100", "0010111010001100",
+        "0010111010001100", "1011001001101001",
+        "1110000110101110", "1110000110101110")]
+TYPICAL_VECTORS = [
+    (0, [(3, -1), (-3, -1), (2, -2), (-2, -2)],
+     "33bfe96fda1b59b33c5f"),
+    (1, [(3, -1)], "3387497b2d0dacd99e2fff"),
+    (2, [(2, -1)], "2df64aec686d697585ff"),
+    (3, [(2, -1)], "33bfe96fda1b596843bfff"),
+]
+
+
+def test_typical_prediction_repeated_rows_decode():
+    for template, adaptive, coded in TYPICAL_VECTORS:
+        stream = jbig2_stream(
+            page_info(),
+            arithmetic_region(template, adaptive, coded,
+                              flags_extra=0x08))
+        rows = decode_jbig2(stream, 16, 8)
+        assert [list(row) for row in rows] == TYPICAL_ROWS
+    # A repeated first row copies the all-white row before it:
+    # blank, blank, A, A, blank, blank, A, blank.
+    stream = jbig2_stream(
+        page_info(),
+        arithmetic_region(2, [(2, -1)], "b9a188855cf9b842ff",
+                          flags_extra=0x08))
+    rows = decode_jbig2(stream, 16, 8)
+    blank = [0] * 16
+    assert [list(row) for row in rows] == [
+        blank, blank, TYPICAL_ROWS[0], TYPICAL_ROWS[0],
+        blank, blank, TYPICAL_ROWS[0], blank]
+
+
 def test_unsupported_machinery_refused_not_shown_wrong():
-    # Typical prediction and the extended template, named.
-    typical = arithmetic_region(2, [(2, -1)], "00", flags_extra=0x08)
+    # The extended template, named.
     extended = arithmetic_region(0, [(3, -1)] * 4, "00",
                                  flags_extra=0x10)
     # An adaptive pixel below the current row reads pixels that
@@ -199,16 +237,13 @@ def test_unsupported_machinery_refused_not_shown_wrong():
     out_of_field = arithmetic_region(2, [(0, 1)], "00")
     # A text region referring to a symbol dictionary.
     text_region = segment(2, 6, b"\x00" * 30, referred=(1,))
-    for stream in (jbig2_stream(page_info(), typical),
-                   jbig2_stream(page_info(), extended),
+    for stream in (jbig2_stream(page_info(), extended),
                    jbig2_stream(page_info(), out_of_field),
                    jbig2_stream(page_info(), text_region)):
         pdf = scanned(stream)
         # Listed by header like a CCITT claim, but serving refuses
         # rather than painting a wrong page.
         assert extract_pdf_image(pdf, 0) is None
-    with pytest.raises(Jbig2Error, match="typical prediction"):
-        decode_jbig2(jbig2_stream(page_info(), typical), 16, 8)
     with pytest.raises(Jbig2Error, match="extended template"):
         decode_jbig2(jbig2_stream(page_info(), extended), 16, 8)
     with pytest.raises(Jbig2Error, match="out of field"):

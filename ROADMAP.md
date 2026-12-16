@@ -3894,8 +3894,9 @@ that a work they care about has enough copies. Those are the product.
   embedded segment stream is parsed and validated, regions are
   combined over the page default pixel with the five operators,
   T.88 polarity is turned round into PDF samples, and
-  `/JBIG2Globals` headers are validated; typical prediction,
-  the extended template, and symbol/text, halftone and
+  `/JBIG2Globals` headers are validated; typical prediction
+  (repeated rows) decodes too; the extended template and
+  symbol/text, halftone and
   refinement segments are refused by name, never shown wrong. CCITT fax
   scanned pages decode since 2026-12-13 — Group 3 1D/2D and
   Group 4 to PNG under the same caps, DecodeParms honoured,

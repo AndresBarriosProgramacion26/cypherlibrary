@@ -4417,7 +4417,8 @@ picture's size; a colour-key `/Mask` array (per-component min/max ranges over ra
 a header claiming a stencil it cannot be (more than one bit,
 a colour space, a JPEG) is refused. JPEG 2000 images, JBIG2 beyond generic regions, and
 images inside form XObjects are not listed rather than shown
-broken; JBIG2 immediate generic regions, MMR or arithmetic-coded, decode
+broken; JBIG2 immediate generic regions, MMR or arithmetic-coded
+with typical prediction, decode
 (segment headers validated, five combination operators over
 the page default pixel, T.88 1-is-black turned round into PDF
 samples, `/JBIG2Globals` validated but not painted from), and
@@ -5472,7 +5473,7 @@ encryption of works, no storage proofs or replication incentives, no
 in-place PDF/EPUB layout (EPUB images, SVG included after
 sanitizing, show where the chapter places them in reading order,
 not CSS layout or
-positioning; PDF raster images show where the page paints them in content-stream order, not visual position; PDF JPEG 2000 images are not decoded and JBIG2 decodes as generic regions (MMR or arithmetic-coded); CCITT fax scanned pages decode), no signed
+positioning; PDF raster images show where the page paints them in content-stream order, not visual position; PDF JPEG 2000 images are not decoded and JBIG2 decodes as generic regions (MMR or arithmetic-coded, typical prediction included); CCITT fax scanned pages decode), no signed
 installer or package-index release yet (installing
 the package provides a `cypherlibrary` command and
 `read --open`, and `scripts/build_zipapp.py` builds

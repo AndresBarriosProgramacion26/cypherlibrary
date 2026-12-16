@@ -8,13 +8,15 @@ a page information segment plus immediate generic regions, coded
 either with MMR (the Group 4 fax coding, decoded by
 :mod:`cypherlibrary.ccitt`) or with the MQ arithmetic coder under
 generic templates 0-3 and the adaptive-template pixels the segment
-states, combined onto the page with the five combination operators
+states, with typical prediction (a row may repeat the row above
+instead of coding every pixel), combined onto the page with the
+five combination operators
 over the page's default pixel value. Rows come back as bytearrays
 of 0/1 with 1 = black, the T.88 convention; turning that into PDF
 sample polarity is the caller's job.
 
-Everything else JBIG2 defines — typical prediction and the
-extended template in generic regions, symbol dictionaries and text
+Everything else JBIG2 defines — the extended template in generic
+regions, symbol dictionaries and text
 regions (the usual scanned-text encoding), pattern dictionaries
 and halftone regions, refinement regions — raises
 :class:`Jbig2Error` rather than guessing, so the reader drops such
@@ -264,9 +266,19 @@ _TEMPLATES = (
 )
 
 
+# Typical prediction (T.88 6.2.5.7): at the start of every row,
+# the first included, one SLTP bit is decoded under a fixed
+# context per template; it toggles LTP, and while LTP is 1 the
+# row is a copy of the row above (all white before the first row)
+# and no pixels are coded for it. Encoders set this on scanned
+# pages, where blank and repeated rows are common.
+_SLTP_CONTEXT = (0x9B25, 0x0795, 0x00E5, 0x0195)
+
+
 def _arithmetic_generic_region(
         data: bytes, width: int, height: int,
         template: int, adaptive: list[tuple[int, int]],
+        typical: bool = False,
 ) -> list[bytearray]:
     """Decode an arithmetic-coded generic region bitmap.
 
@@ -287,7 +299,14 @@ def _arithmetic_generic_region(
         layout.append(next(taken) if entry is None else entry)
     decoder = _MqDecoder(data, 1 << len(layout))
     rows: list[bytearray] = []
+    ltp = 0
     for y in range(height):
+        if typical:
+            ltp ^= decoder.decode(_SLTP_CONTEXT[template])
+            if ltp:
+                rows.append(bytearray(rows[-1]) if rows
+                            else bytearray(width))
+                continue
         row = bytearray(width)
         rows.append(row)
         for x in range(width):
@@ -396,8 +415,8 @@ def _generic_region(segment: _Segment, page_width: int,
     """One immediate generic region segment (T.88 7.4.6): region
     information (size, position, combination operator), generic
     flags, then the coded bitmap: MMR, or MQ arithmetic coding
-    under templates 0-3 (typical prediction and the extended
-    template raise, naming the limit)."""
+    under templates 0-3 with typical prediction when stated (the
+    extended template raises, naming the limit)."""
     data = segment.data
     if len(data) < 18:
         raise Jbig2Error("truncated JBIG2 generic region")
@@ -423,10 +442,6 @@ def _generic_region(segment: _Segment, page_width: int,
     # bit 3 typical prediction, bit 4 the extended template. The
     # adaptive-template pixels follow the flags as signed byte
     # pairs — four for template 0, one for the others.
-    if flags & 0x08:
-        raise Jbig2Error(
-            "JBIG2 generic region with typical prediction is not "
-            "decoded yet")
     if flags & 0x10:
         raise Jbig2Error(
             "JBIG2 generic region with the extended template is "
@@ -443,7 +458,8 @@ def _generic_region(segment: _Segment, page_width: int,
         for i in range(pairs)
     ]
     rows = _arithmetic_generic_region(
-        data[18 + 2 * pairs:], width, height, template, adaptive)
+        data[18 + 2 * pairs:], width, height, template, adaptive,
+        typical=bool(flags & 0x08))
     return rows, x, y, operator
 
 
