@@ -70,6 +70,24 @@ makes keeping copies cheap, verifiable, and hard to stamp out.
 
 Requires Python 3.10+.
 
+**Most people: these 4 commands.** From a checkout of this project,
+this installs LIV, puts the bundled starter works on your shelf (four
+short works written for CypherLibrary and dedicated to the public
+domain, CC0 — so your first shelf is not empty), and starts the reader:
+
+```bash
+python -m venv .venv
+.venv/bin/pip install .
+.venv/bin/cypherlibrary --data ./shelf commons seed
+.venv/bin/cypherlibrary --data ./shelf read
+# then open http://127.0.0.1:8789 in your browser
+```
+
+That is all you need to start reading. Everything below — the other
+install paths (single-file app, Debian package, macOS bundle, Windows
+package), adding your own books, tests, and serving a shelf to peers —
+is there when you want it; skip it until then.
+
 ```bash
 # from a checkout of this project:
 python -m venv .venv && .venv/bin/pip install -r requirements.txt
