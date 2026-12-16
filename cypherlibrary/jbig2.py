@@ -39,10 +39,11 @@ uniform uncoded, taking that uniform value).
 Huffman-coded symbol dictionaries and text regions decode
 too — the standard tables B.1 to B.15, custom tables from
 tables segments, collective bitmaps MMR-coded or
-uncompressed, and the run-coded symbol ID table a Huffman
-text region carries. Huffman coding combined with
-refinement/aggregate symbols or refined text instances
-raises
+uncompressed, the run-coded symbol ID table a Huffman
+text region carries, and refined instances in a Huffman text
+region (the refinement bitmap arithmetic-coded in its own
+stated-size block after a byte boundary). Huffman coding
+combined with refinement/aggregate dictionary symbols raises
 :class:`Jbig2Error`
 rather than guessing, so the reader drops such an image instead
 of showing a wrong page.
@@ -1169,10 +1170,14 @@ def _text_instances(
     may instead simply stop at the count, and producers do."""
     region = [bytearray([default_pixel]) * width
               for _ in range(height)]
+    # Refinement contexts retained across a Huffman region's
+    # refined instances (each bitmap's arithmetic stream is its
+    # own stated-size block, but the contexts persist).
+    gr_state: list = [None, None]
 
     def integer(name):
         if huffman is not None:
-            reader, named_tables, _id_table = huffman
+            reader, named_tables, _id_table, _refine_tables = huffman
             return reader.decode(named_tables[name])
         return _ia_decode(decoder, offsets[name])
 
@@ -1227,19 +1232,62 @@ def _text_instances(
                 raise Jbig2Error("JBIG2 text instance symbol out of range")
             symbol = symbols[symbol_id]
             if refine:
-                refine_flag = _ia_decode(decoder, offsets["iari"])
-                if refine_flag not in (0, 1):
-                    raise Jbig2Error(
-                        "bad JBIG2 text instance refine flag")
-                if refine_flag:
-                    deltas = [
-                        _ia_decode(decoder, offsets[name])
-                        for name in ("iardw", "iardh", "iardx", "iardy")
-                    ]
-                    if any(delta is None for delta in deltas):
+                if huffman is not None:
+                    # Huffman refinement (T.88 6.4.11): the
+                    # refine flag is one plain bit, the deltas
+                    # and offsets come from the selected Huffman
+                    # tables, then a bitmap size, a skip to the
+                    # next byte boundary, and the refinement
+                    # bitmap arithmetic-coded in exactly that
+                    # many bytes under a fresh arithmetic decoder
+                    # (the refinement contexts themselves persist
+                    # across the region's instances).
+                    reader, _named, _ids, refine_tables = huffman
+                    refine_flag = reader.bits(1)
+                    if refine_flag:
+                        deltas = [
+                            reader.decode(refine_tables[name])
+                            for name in ("rdw", "rdh", "rdx", "rdy")
+                        ]
+                        bitmap_size = reader.decode(
+                            refine_tables["rsize"])
+                        if any(delta is None for delta in deltas) \
+                                or bitmap_size is None \
+                                or bitmap_size < 0:
+                            raise Jbig2Error(
+                                "bad JBIG2 text instance "
+                                "refinement deltas")
+                        reader.align()
+                        start = reader.byte_offset
+                        if start + bitmap_size > len(reader.data):
+                            raise Jbig2Error(
+                                "JBIG2 refinement bitmap runs "
+                                "past its segment")
+                        block = reader.data[
+                            start:start + bitmap_size]
+                        reader.advance_bytes(bitmap_size)
+                    else:
+                        deltas = None
+                        block = None
+                else:
+                    refine_flag = _ia_decode(
+                        decoder, offsets["iari"])
+                    if refine_flag not in (0, 1):
                         raise Jbig2Error(
-                            "bad JBIG2 text instance refinement "
-                            "deltas")
+                            "bad JBIG2 text instance refine flag")
+                    block = None
+                    if refine_flag:
+                        deltas = [
+                            _ia_decode(decoder, offsets[name])
+                            for name in ("iardw", "iardh",
+                                         "iardx", "iardy")
+                        ]
+                        if any(delta is None
+                               for delta in deltas):
+                            raise Jbig2Error(
+                                "bad JBIG2 text instance "
+                                "refinement deltas")
+                if refine_flag:
                     delta_width, delta_height, ref_dx, ref_dy = \
                         deltas
                     refined_width = (len(symbol[0]) if symbol
@@ -1259,12 +1307,31 @@ def _text_instances(
                     # established against an independent
                     # renderer, growing, shrinking and offset
                     # instances alike.
-                    symbol = _refinement_bitmap(
-                        b"", refined_width, refined_height, symbol,
-                        refine_template, refine_adaptive,
-                        decoder=decoder, context_offset=gr_offset,
-                        dx=-(delta_width // 2 + ref_dx),
-                        dy=-(delta_height // 2 + ref_dy))
+                    if block is not None:
+                        contexts = 8192 if refine_template == 0 \
+                            else 1024
+                        block_decoder = _MqDecoder(block, contexts)
+                        if gr_state[0] is not None:
+                            block_decoder.index[:] = gr_state[0]
+                            block_decoder.mps[:] = gr_state[1]
+                        symbol = _refinement_bitmap(
+                            b"", refined_width, refined_height,
+                            symbol, refine_template,
+                            refine_adaptive,
+                            decoder=block_decoder,
+                            dx=-(delta_width // 2 + ref_dx),
+                            dy=-(delta_height // 2 + ref_dy))
+                        gr_state[0] = bytes(block_decoder.index)
+                        gr_state[1] = bytes(block_decoder.mps)
+                    else:
+                        symbol = _refinement_bitmap(
+                            b"", refined_width, refined_height,
+                            symbol, refine_template,
+                            refine_adaptive,
+                            decoder=decoder,
+                            context_offset=gr_offset,
+                            dx=-(delta_width // 2 + ref_dx),
+                            dy=-(delta_height // 2 + ref_dy))
             symbol_height = len(symbol)
             symbol_width = len(symbol[0]) if symbol_height else 0
             # Right-side corners (and, transposed, the bottom
@@ -1353,10 +1420,6 @@ def _text_region(
     flags = int.from_bytes(data[17:19], "big")
     huffman = bool(flags & 0x0001)
     refine = bool(flags & 0x0002)
-    if huffman and refine:
-        raise Jbig2Error(
-            "JBIG2 Huffman-coded refined text region is not "
-            "decoded yet")
     refine_template = (flags >> 15) & 0x01
     at = 19
     huffman_flags = 0
@@ -1409,6 +1472,23 @@ def _text_region(
             "iadt": picker.pick(
                 (huffman_flags >> 4) & 0x03, (11, 12, 13)),
         }
+        # Refinement selectors follow in stated order, so custom
+        # tables are taken in that order too.
+        refine_tables = None
+        if refine:
+            refine_tables = {
+                "rdw": picker.pick(
+                    (huffman_flags >> 6) & 0x03, (14, 15, None)),
+                "rdh": picker.pick(
+                    (huffman_flags >> 8) & 0x03, (14, 15, None)),
+                "rdx": picker.pick(
+                    (huffman_flags >> 10) & 0x03, (14, 15, None)),
+                "rdy": picker.pick(
+                    (huffman_flags >> 12) & 0x03, (14, 15, None)),
+                "rsize": picker.pick(
+                    (huffman_flags >> 14) & 0x01, (1,),
+                    custom_selector=1),
+            }
         reader = _HuffmanReader(data[at + 4:])
         run_table = _canonical_huffman([
             (value, reader.bits(4), 0) for value in range(35)])
@@ -1445,8 +1525,10 @@ def _text_region(
         region = _text_instances(
             None, {}, symbols, width, height, instances,
             strip_height, corner, transposed, default_pixel,
-            combine, ds_offset, False, refine_template, None,
-            0, 0, huffman=(reader, named_tables, id_table))
+            combine, ds_offset, refine, refine_template,
+            refine_adaptive,
+            0, 0, huffman=(reader, named_tables, id_table,
+                           refine_tables))
         return region, x, y, operator
     code_length = max(0, (len(symbols) - 1).bit_length())
     # IAFS, IADS, IADT and IAIT integer sets, then the symbol
@@ -1669,6 +1751,10 @@ def _halftone_region(
         previous = plane
     region = [bytearray([default_pixel]) * width
               for _ in range(height)]
+    # Refinement contexts retained across a Huffman region's
+    # refined instances (each bitmap's arithmetic stream is its
+    # own stated-size block, but the contexts persist).
+    gr_state: list = [None, None]
     for mg in range(grid_height):
         for ng in range(grid_width):
             # A value past GRAYMAX (possible when it is not one

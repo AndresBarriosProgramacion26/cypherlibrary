@@ -25,8 +25,11 @@ symbol re-coded against an earlier one, or stamped together
 from several, refined instances included), and refinement
 typical prediction decodes too (a row may leave pixels whose
 3x3 reference neighbourhood is uniform uncoded), while
-Huffman-coded symbol/text is refused by name rather than
-shown wrong — that is the honest remainder of JBIG2.
+Huffman-coded symbol/text decodes too, refined instances
+in a Huffman text region included; Huffman refinement/
+aggregate dictionary symbols are refused by name rather
+than shown wrong — that is the honest remainder of JBIG2
+besides JPEG 2000.
 
 The MMR bitmap is the independent Group 4 vector from
 ``test_pdf_ccitt.py`` (same 16x8 pattern), wrapped here in JBIG2
@@ -497,21 +500,64 @@ def test_huffman_custom_tables_segment_decodes():
         decode_jbig2(jbig2_stream(
             page_info(), truncated, HUFFMAN_TEXT_REGION), 16, 8)
 
+
+# Huffman text region with refined instances (T.88 6.4.11):
+# the refine flag is one plain bit, RDW/RDH/RDX/RDY and the
+# refinement bitmap size come from tables B.14/B.1, then the
+# arithmetic-coded refinement bitmap sits in that many bytes
+# from the next byte boundary, the Huffman stream resuming
+# after it. Two refined instances (growing 3x4 -> 4x5, and
+# shrinking 4x4 -> 3x4 with offsets) and one unrefined stamp.
+# Coded with a test encoder written from the T.88 procedures;
+# the single-refined-instance form was verified pixel for
+# pixel against an independent PDF renderer's JBIG2 decoder
+# before freezing (that renderer does not advance past the
+# stated bitmap size, so it misaligns a second instance --
+# the advance here follows the procedure, not the renderer).
+HUFFMAN_REFINED_TEXT_REGION = bytes.fromhex(
+    "00000003062002010000003f000000100000000800000000"
+    "000000000400130000ffffffff0000000301000000000000"
+    "0000000000000000000000000ec100b2cc6fffebad46ddbfff8000")
+HUFFMAN_REFINED_ROWS = [
+    [int(bit) for bit in row] for row in (
+        "1011001100001010",
+        "0101001010000100",
+        "1110000110001010",
+        "0100001110000100",
+        "1010000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000")]
+
+
+def test_huffman_refined_text_instances_decode():
+    stream = jbig2_stream(page_info(), HUFFMAN_DICTIONARY,
+                          HUFFMAN_REFINED_TEXT_REGION)
+    rows = decode_jbig2(stream, 16, 8)
+    assert [list(row) for row in rows] == HUFFMAN_REFINED_ROWS
+    pdf = scanned(stream)
+    assert [list(row) for row in served_rows(pdf)] == [
+        [0 if pixel else 255 for pixel in row]
+        for row in HUFFMAN_REFINED_ROWS]
+    # A refinement bitmap size running past the segment is
+    # refused, never read into the next segment.
+    truncated = HUFFMAN_REFINED_TEXT_REGION[:-8]
+    truncated = truncated[:7] + bytes([len(truncated) - 12]) \
+        + truncated[8:]
+    with pytest.raises(Jbig2Error):
+        decode_jbig2(jbig2_stream(
+            page_info(), HUFFMAN_DICTIONARY, truncated), 16, 8)
+
+
 def test_symbol_machinery_beyond_the_slice_refused():
     # Huffman coding combined with refinement/aggregate
-    # symbols or refined instances: refused by name, never
-    # stamped at a guessed position.
+    # dictionary symbols: refused by name, never stamped at
+    # a guessed position.
     huffman_dict = bytearray(SYMBOL_DICTIONARY)
     huffman_dict[11 + 1] |= 0x03  # SDHUFF | SDREFAGG
     with pytest.raises(Jbig2Error, match="Huffman"):
         decode_jbig2(jbig2_stream(
             page_info(), bytes(huffman_dict), TEXT_REGION), 16, 8)
-    huffman_text = bytearray(TEXT_REGION)
-    huffman_text[12 + 17 + 1] |= 0x03  # SBHUFF | SBREFINE
-    with pytest.raises(Jbig2Error, match="Huffman"):
-        decode_jbig2(jbig2_stream(
-            page_info(), SYMBOL_DICTIONARY,
-            bytes(huffman_text)), 16, 8)
     # A text region referring to a dictionary that is not there.
     orphan = bytearray(TEXT_REGION)
     orphan[6] = 9  # referred-to segment number
