@@ -28,6 +28,8 @@ import sys
 import threading
 import time
 import unicodedata
+import urllib.error
+import urllib.parse
 import webbrowser
 from pathlib import Path
 
@@ -2557,10 +2559,36 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "get":
+        work_id = args.work_id
+        if work_id not in node.manifests:
+            # Nobody should have to copy a 68-character ID by hand:
+            # a unique prefix of a held work resolves, an ambiguous
+            # one lists its candidates, and a catalog-only match is
+            # told apart from a truly unknown ID.
+            held = sorted(w for w in node.manifests
+                          if w.startswith(work_id))
+            if len(held) == 1 and len(work_id) >= 10:
+                work_id = held[0]
+                print(f"Using {work_id}")
+            elif len(held) > 1 and len(work_id) >= 10:
+                print(f"{work_id} matches {len(held)} works held "
+                      "here; give more characters:", file=sys.stderr)
+                for candidate in held[:10]:
+                    print(f"  {candidate}", file=sys.stderr)
+                return 1
+            elif any(r.work_id.startswith(work_id)
+                     for r in node.records.values()):
+                print(f"{work_id} is in the catalog but its bytes "
+                      "are not on this shelf yet. Sync from a peer "
+                      "that pins it, then get it again.",
+                      file=sys.stderr)
+                return 1
         try:
-            data = node.get_work(args.work_id)
+            data = node.get_work(work_id)
         except KeyError:
-            print(f"This node does not hold {args.work_id}. Sync from a peer that pins it.", file=sys.stderr)
+            print(f"This node does not hold {args.work_id}. Check the "
+                  "ID (search shows it), or sync from a peer that "
+                  "pins it.", file=sys.stderr)
             return 1
         except IntegrityError as error:
             print(f"Integrity check failed, refusing to hand over the work: {error}", file=sys.stderr)
@@ -3516,7 +3544,24 @@ def main(argv: list[str] | None = None) -> int:
         tls_ca = _checked_tls_ca(args.tls_ca)
         if tls_ca is False:
             return 1
-        report = node.sync_from_urls(args.url, proxy=proxy, tls_ca=tls_ca)
+        for url in args.url:
+            parsed = urllib.parse.urlparse(url)
+            if parsed.scheme not in ("http", "https") or not parsed.netloc:
+                print(f"Not a shelf address: {url!r}. Give the full "
+                      "address of a serving shelf, e.g. "
+                      "sync http://peer.example:8788", file=sys.stderr)
+                return 1
+        try:
+            report = node.sync_from_urls(args.url, proxy=proxy,
+                                         tls_ca=tls_ca)
+        except (urllib.error.URLError, OSError, ValueError) as error:
+            reason = getattr(error, "reason", error)
+            print(f"Sync failed: could not reach "
+                  f"{', '.join(args.url)} ({reason}). Check the "
+                  "address and that the other shelf is serving "
+                  "(cypherlibrary serve), then try again. Nothing "
+                  "was fetched in this round.", file=sys.stderr)
+            return 1
         print(f"Sync from {', '.join(args.url)}: {report}")
         _print_deferred_hint(report)
         return 0
