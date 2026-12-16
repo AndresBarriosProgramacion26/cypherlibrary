@@ -12,7 +12,8 @@
       "size": 227279,
       "sha256": "f829e8a0f8bae2d3072929c8c337d7771a919ab3756521e717d82e510fe82b48",
       "edition": "Original Portuguese text, source eBook #55752",
-      "file": "books/dom-casmurro.epub"
+      "file": "books/dom-casmurro.epub",
+      "read": "read/dom-casmurro.html"
     },
     {
       "title": "Iracema",
@@ -23,7 +24,8 @@
       "size": 153682,
       "sha256": "85e31def78c9fabcae19ea56f1cfd6969a70c1145e5eea45927a41d027bbb8de",
       "edition": "Original Portuguese text (1890 edition with a biographical notice), source eBook #67740",
-      "file": "books/iracema.epub"
+      "file": "books/iracema.epub",
+      "read": "read/iracema.html"
     },
     {
       "title": "Os Sertões",
@@ -34,7 +36,8 @@
       "size": 16078088,
       "sha256": "1d9161bd687b5c57464a8f1f68bd9d74260ea4797f1fb93afd5260edb33099e3",
       "edition": "Original Portuguese text, third corrected edition scan (1905)",
-      "file": "books/os-sertoes.pdf"
+      "file": "books/os-sertoes.pdf",
+      "read": "books/os-sertoes.pdf"
     },
     {
       "title": "Triste Fim de Policarpo Quaresma",
@@ -45,7 +48,8 @@
       "size": 255261,
       "sha256": "15ab0aba93bbedcb45d1128becd3c9fc8419b8e9efaa0909bd23fa40cac785f0",
       "edition": "Original Portuguese text (1915 edition, old spelling 'Polycarpo' on its title page), source eBook #67535",
-      "file": "books/triste-fim-de-policarpo-quaresma.epub"
+      "file": "books/triste-fim-de-policarpo-quaresma.epub",
+      "read": "read/triste-fim-de-policarpo-quaresma.html"
     },
     {
       "title": "Os Maias",
@@ -56,7 +60,8 @@
       "size": 691272,
       "sha256": "2ce710fe2255186a9b8c1fcb944b234a972d66a0baf4cb89f6b52c92ac01f450",
       "edition": "Original Portuguese text ('episodios da vida romantica', both volumes in one file), source eBook #40409",
-      "file": "books/os-maias.epub"
+      "file": "books/os-maias.epub",
+      "read": "read/os-maias.html"
     },
     {
       "title": "Don Quijote de la Mancha",
@@ -67,7 +72,8 @@
       "size": 983401,
       "sha256": "0609e0b6ca462bfcf7d0c3798f67e542664198c10b403ed3764fb0ba8213c8b9",
       "edition": "Original Spanish text (both parts; source title 'Don Quijote'), source eBook #2000",
-      "file": "books/don-quijote-de-la-mancha.epub"
+      "file": "books/don-quijote-de-la-mancha.epub",
+      "read": "read/don-quijote-de-la-mancha.html"
     },
     {
       "title": "Hamlet",
@@ -78,7 +84,8 @@
       "size": 214077,
       "sha256": "d792610dc371e61f6b4514565a958bc96d417a0ca3dd896dd87b01e2fbe58d99",
       "edition": "Original English text, source eBook #1524",
-      "file": "books/hamlet.epub"
+      "file": "books/hamlet.epub",
+      "read": "read/hamlet.html"
     },
     {
       "title": "Pride and Prejudice",
@@ -89,7 +96,8 @@
       "size": 609131,
       "sha256": "cb0d439ee71c4a14f18249759ad5bf1f753b201a298ccb0b10b53536bf5818b6",
       "edition": "Original English text, source eBook #1342",
-      "file": "books/pride-and-prejudice.epub"
+      "file": "books/pride-and-prejudice.epub",
+      "read": "read/pride-and-prejudice.html"
     },
     {
       "title": "Frankenstein; or, The Modern Prometheus",
@@ -100,7 +108,8 @@
       "size": 294205,
       "sha256": "4af39abf2fce568360b493c01d3d1a1be8cdf01ab2d819cac58c32b9320af4d6",
       "edition": "Original English text, source eBook #84",
-      "file": "books/frankenstein-or-the-modern-prometheus.epub"
+      "file": "books/frankenstein-or-the-modern-prometheus.epub",
+      "read": "read/frankenstein-or-the-modern-prometheus.html"
     },
     {
       "title": "Les Misérables Tome I: Fantine",
@@ -111,7 +120,8 @@
       "size": 362791,
       "sha256": "72d637f17434491184c483d8f426d787a2eea82f4697946a6bacc964443e3666",
       "edition": "Original French text, Tome I of five, source eBook #17489",
-      "file": "books/les-miserables-tome-i-fantine.epub"
+      "file": "books/les-miserables-tome-i-fantine.epub",
+      "read": "read/les-miserables-tome-i-fantine.html"
     },
     {
       "title": "Les Misérables Tome II: Cosette",
@@ -122,7 +132,8 @@
       "size": 329549,
       "sha256": "937b99bc39be3b4da6af37046eca7877293e3486488b996e933c9dfeb664af86",
       "edition": "Original French text, Tome II of five, source eBook #17493",
-      "file": "books/les-miserables-tome-ii-cosette.epub"
+      "file": "books/les-miserables-tome-ii-cosette.epub",
+      "read": "read/les-miserables-tome-ii-cosette.html"
     },
     {
       "title": "Les Misérables Tome III: Marius",
@@ -133,7 +144,8 @@
       "size": 295816,
       "sha256": "fe1e74a7e559c2341de80b947d1e02076276ee31c058c26ce92a4ea4dafb8a92",
       "edition": "Original French text, Tome III of five, source eBook #17494",
-      "file": "books/les-miserables-tome-iii-marius.epub"
+      "file": "books/les-miserables-tome-iii-marius.epub",
+      "read": "read/les-miserables-tome-iii-marius.html"
     },
     {
       "title": "Les Misérables Tome IV: L'idylle rue Plumet et l'épopée rue Saint-Denis",
@@ -144,7 +156,8 @@
       "size": 397343,
       "sha256": "e60bda3a603a4a5973614374ff47721cc89b0a901a930ae1c062262ffb1d8945",
       "edition": "Original French text, Tome IV of five, source eBook #17518",
-      "file": "books/les-miserables-tome-iv-l-idylle-rue-plumet-et-l-epopee-rue-saint-denis.epub"
+      "file": "books/les-miserables-tome-iv-l-idylle-rue-plumet-et-l-epopee-rue-saint-denis.epub",
+      "read": "read/les-miserables-tome-iv-l-idylle-rue-plumet-et-l-epopee-rue-saint-denis.html"
     },
     {
       "title": "Les Misérables Tome V: Jean Valjean",
@@ -155,7 +168,8 @@
       "size": 349750,
       "sha256": "a1ad1d652d88a1da3d59354c592cb17095b86b00e9e25f94635baa8158af13a8",
       "edition": "Original French text, Tome V of five, source eBook #17519",
-      "file": "books/les-miserables-tome-v-jean-valjean.epub"
+      "file": "books/les-miserables-tome-v-jean-valjean.epub",
+      "read": "read/les-miserables-tome-v-jean-valjean.html"
     },
     {
       "title": "Crime and Punishment",
@@ -166,7 +180,8 @@
       "size": 627089,
       "sha256": "1cde50fdc6b23cb0733380078d2a0f9fd01d62126284dcdd90fdc21d2bf5c1b0",
       "edition": "English translation by Constance Garnett (1914), itself in the public domain; not the Russian original, source eBook #2554",
-      "file": "books/crime-and-punishment.epub"
+      "file": "books/crime-and-punishment.epub",
+      "read": "read/crime-and-punishment.html"
     },
     {
       "title": "War and Peace",
@@ -177,7 +192,8 @@
       "size": 1802784,
       "sha256": "5d361cf994b5846958aed0f0ee3edcaa732dfc26670a483545b8129aceadc19e",
       "edition": "English translation by Louise and Aylmer Maude (1922-1923), itself in the public domain; not the Russian original, source eBook #2600",
-      "file": "books/war-and-peace.epub"
+      "file": "books/war-and-peace.epub",
+      "read": "read/war-and-peace.html"
     },
     {
       "title": "Adventures of Huckleberry Finn",
@@ -188,7 +204,8 @@
       "size": 347233,
       "sha256": "86dfe26d0b6e3adff51ead29456157e7b4a552d0129314fd1195c03b499008ef",
       "edition": "Original English text, source eBook #76",
-      "file": "books/adventures-of-huckleberry-finn.epub"
+      "file": "books/adventures-of-huckleberry-finn.epub",
+      "read": "read/adventures-of-huckleberry-finn.html"
     }
   ]
 }

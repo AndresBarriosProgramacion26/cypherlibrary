@@ -138,3 +138,22 @@ def test_every_card_downloads_the_pinned_book():
         assert len(raw) == work["size"], work["file"]
         assert hashlib.sha256(raw).hexdigest() == work["sha256"]
         assert f'href="{work["file"]}"' in html, work["file"]
+
+
+def test_every_card_has_ler_and_baixar_buttons():
+    # The owner clicked the shelf and nothing opened for him: every
+    # work needs a Ler page that renders in any browser and a Baixar
+    # link to the pinned file.
+    site_data = json.loads(_site_text()["classics.json"])
+    html = _site_text()["index.html"]
+    for work in site_data["works"]:
+        assert f'href="{work["read"]}">Ler</a>' in html, work["title"]
+        assert f'href="{work["file"]}" download>Baixar' in html
+        if work["format"] == "epub":
+            page = SITE / work["read"]
+            assert page.is_file(), work["read"]
+            text = page.read_text(encoding="utf-8")
+            import html as _html
+            assert work["title"] in _html.unescape(text)
+            assert "<script" not in text.lower()
+            assert len(text) > 50_000, work["read"]
