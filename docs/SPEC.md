@@ -5297,7 +5297,16 @@ asserts the at-risk flag, not knowledge of the loss itself.
   bound, rights basis naming the death year and the translation
   warning, no download addresses in any field). The command
   prints the list and nothing else: no shelf is opened, read,
-  or created, nothing is dialed, bundled, or downloaded. The
+  or created, nothing is dialed, bundled, or downloaded.
+  `commons classics --check [--json]` instead opens this
+  shelf's catalog and reports each classic held, catalog-only,
+  or missing, matched by stated title and author with accents
+  and case aside (a subtitle head or a fuller author name
+  matches; title alone never does). The matched records are
+  shown with their stated titles and languages: a match is a
+  catalog claim, not proof the bytes are the classic, and a
+  translation cataloged under another title does not match.
+  The check dials, pins, and changes nothing. The
   operator supplies copies (`add`, `add-many`, `fetch-list`)
   and checks the edition in hand; until a curator does that
   and publishes the collection, the classics are a list, not a

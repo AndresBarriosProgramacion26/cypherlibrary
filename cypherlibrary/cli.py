@@ -48,7 +48,11 @@ from .bundle import (
     export_bundle,
     import_bundle,
 )
-from .classics import LANGUAGE_NAMES, classics_as_dicts
+from .classics import (
+    LANGUAGE_NAMES,
+    check_classics,
+    classics_as_dicts,
+)
 from .commons import (
     MAX_COMMONS_BYTES,
     CommonsError,
@@ -1135,6 +1139,15 @@ def main(argv: list[str] | None = None) -> int:
     commons_classics.add_argument(
         "--json", action="store_true",
         help="print the classics list as JSON")
+    commons_classics.add_argument(
+        "--check", action="store_true",
+        help="compare the curated list against this shelf's "
+        "catalog instead of printing it: each classic is "
+        "reported held (bytes here), catalog-only (a matching "
+        "record, bytes not here), or missing, matched by "
+        "stated title and author with accents and case aside. "
+        "Opens this shelf read-only in effect — nothing is "
+        "dialed, pinned, or changed")
 
     sync = sub.add_parser(
         "sync",
@@ -1938,7 +1951,8 @@ def main(argv: list[str] | None = None) -> int:
             print(format_drill_report(report))
         return report.exit_code
     if args.command == "commons" \
-            and args.commons_command == "classics":
+            and args.commons_command == "classics" \
+            and not args.check:
         # No shelf is opened, read, or created, like commons
         # verify: the curated list is printed from the software
         # itself, dials nothing, and must work before the
@@ -3132,6 +3146,39 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "commons":
+        if args.commons_command == "classics":
+            # --check: the plain list is dispatched before Node
+            # construction above; checking coverage needs this
+            # shelf's catalog. Read-only in effect: nothing is
+            # dialed, pinned, or changed.
+            records = list(node.records.values())
+            held = {record.work_id for record in records
+                    if node.has_work(record.work_id)}
+            report = check_classics(records, held)
+            if args.json:
+                print(json.dumps(report, ensure_ascii=False,
+                                 indent=1))
+            else:
+                print("Curated classics on this shelf: "
+                      f"{report['held']} held, "
+                      f"{report['catalog_only']} catalog-only, "
+                      f"{report['missing']} missing, of "
+                      f"{report['total']}")
+                for item in report["classics"]:
+                    print(f"  [{item['status']}] "
+                          f"{_printable(item['title'])} — "
+                          f"{_printable(item['author'])}")
+                    for match in item["matched"]:
+                        language = _printable(match["language"]) \
+                            or "language unstated"
+                        state = "held" if match["held"] \
+                            else "catalog-only"
+                        print(f"      "
+                              f"{_printable(match['title'])} "
+                              f"({language}, {state}) "
+                              f"{match['work_id']}")
+                print(report["note"])
+            return 0
         if args.commons_command == "seed":
             identity = _load_or_create_identity(data_dir)
             try:

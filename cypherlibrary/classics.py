@@ -30,6 +30,8 @@ the software.
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from dataclasses import dataclass
 
 # Life plus 70 years is the longest common copyright term for a
@@ -257,3 +259,119 @@ def validate_classics(entries=CLASSICS) -> list[str]:
     if not entries:
         problems.append("the classics list is empty")
     return problems
+
+
+def _fold(text: str) -> str:
+    """Lowercase, strip accents, and collapse every run of
+    non-alphanumeric characters to one space, so a catalog record
+    stating 'OS SERTÕES' or 'Os Sertoes' matches the list entry
+    'Os Sertões'. Catalog fields are untrusted claims; folding
+    only decides whether two stated names are the same name."""
+    decomposed = unicodedata.normalize("NFKD", text.lower())
+    folded = "".join(c for c in decomposed
+                     if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]+", " ", folded).strip()
+
+
+def _title_forms(title: str) -> set[str]:
+    """The folded forms a record may state for one classic: the
+    full title, and the part before a ';' subtitle separator, so
+    a record titled 'Frankenstein' matches the list entry
+    'Frankenstein; or, The Modern Prometheus'."""
+    forms = {_fold(title)}
+    head, separator, _tail = title.partition(";")
+    if separator:
+        forms.add(_fold(head))
+    return {form for form in forms if form}
+
+
+def _authors_match(stated: str, listed: str) -> bool:
+    """True when a record's stated author names the listed
+    author: equal after folding, or one is the other with extra
+    leading names ('Joaquim Maria Machado de Assis' for 'Machado
+    de Assis'). An empty stated author matches nobody — a record
+    that does not say who wrote the work cannot claim a place on
+    the curated shelf by title alone."""
+    stated_folded = _fold(stated)
+    listed_folded = _fold(listed)
+    if not stated_folded or not listed_folded:
+        return False
+    return (stated_folded == listed_folded
+            or stated_folded.endswith(" " + listed_folded)
+            or listed_folded.endswith(" " + stated_folded))
+
+
+def check_classics(records, held_work_ids,
+                   entries: tuple[ClassicEntry, ...] = CLASSICS
+                   ) -> dict:
+    """Compare the curated list against one shelf's catalog.
+
+    ``records`` is an iterable of catalog records (objects with
+    ``work_id``, ``title``, ``author``, and ``language``
+    attributes); ``held_work_ids`` is the set of work IDs whose
+    bytes this shelf actually holds. Each classic is reported
+    as ``held`` (a matching record whose bytes are here),
+    ``catalog-only`` (a matching record, bytes not here — sync
+    or supply a copy), or ``missing`` (no matching record).
+
+    Matching is by stated title and author, accent- and
+    case-insensitively. That is an honest, bounded claim: it
+    proves the shelf's catalog *says* it has the classic, not
+    that the bytes are the classic, and a translation cataloged
+    under a different title will not match — the matched
+    records' stated titles and languages are reported so the
+    operator can see exactly what matched and judge it.
+    """
+    held = set(held_work_ids)
+    by_title: dict[str, list] = {}
+    for record in records:
+        by_title.setdefault(_fold(record.title), []).append(record)
+    checked = []
+    counts = {"held": 0, "catalog-only": 0, "missing": 0}
+    for entry in entries:
+        matched = []
+        seen_work_ids = set()
+        for form in _title_forms(entry.title):
+            for record in by_title.get(form, []):
+                if record.work_id in seen_work_ids:
+                    continue
+                if not _authors_match(record.author, entry.author):
+                    continue
+                seen_work_ids.add(record.work_id)
+                matched.append({
+                    "work_id": record.work_id,
+                    "title": record.title,
+                    "author": record.author,
+                    "language": record.language,
+                    "held": record.work_id in held,
+                })
+        matched.sort(key=lambda item: item["work_id"])
+        if any(item["held"] for item in matched):
+            status = "held"
+        elif matched:
+            status = "catalog-only"
+        else:
+            status = "missing"
+        counts[status] += 1
+        checked.append({
+            "title": entry.title,
+            "author": entry.author,
+            "language": entry.language,
+            "status": status,
+            "matched": matched,
+        })
+    return {
+        "classics": checked,
+        "held": counts["held"],
+        "catalog_only": counts["catalog-only"],
+        "missing": counts["missing"],
+        "total": len(entries),
+        "note": "Matched by stated title and author, accents "
+                "and case aside. A match proves the catalog "
+                "says the classic is here, not that the bytes "
+                "are the classic; a translation cataloged "
+                "under another title does not match. Supply "
+                "missing copies with add, add-many, or a "
+                "reviewed fetch-list, checking the edition "
+                "in hand.",
+    }

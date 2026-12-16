@@ -4201,7 +4201,16 @@ whether the world uses it is the next goal, not this one.
   collection: no text bundled, no download addresses, no shelf
   opened or created; the operator supplies copies with
   `add`/`add-many`/`fetch-list` and checks the edition in hand.
-  Still missing: the classics actually curated onto a shelf as
+  Coverage check done (2026-12-16,
+  `tests/test_classics_check.py`): `commons classics --check
+  [--json]` compares the list against this shelf's catalog by
+  stated title and author (accents and case aside, subtitle
+  heads and full author names matched, title alone never
+  enough) and reports each classic held, catalog-only, or
+  missing with the matched records shown — a match is a
+  catalog claim, not proof the bytes are the classic, and a
+  translation under another title does not match. Still
+  missing: the classics actually curated onto a shelf as
   a signed collection ready to package and hand on, so this
   item stays open; the seed plus the list are a starting point,
   not that collection.
