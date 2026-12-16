@@ -68,6 +68,7 @@ import html.entities
 import io
 import posixpath
 import re
+import unicodedata
 import zipfile
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation, localcontext
@@ -7493,6 +7494,72 @@ _FONT_KERNING_TAGS = _BOX_SHADOW_TAGS
 # nothing.
 _BOX_DECORATION_BREAK_TAGS = _BOX_SHADOW_TAGS
 
+# The hyphenation character a block may
+# carry, beside its ``hyphens`` setting: a
+# stated CSS ``hyphenate-character`` (the
+# mark shown where a word breaks across
+# lines — a book in a language or house
+# style that breaks with ``—``, ``=``, or
+# ``·`` instead of the usual hyphen says
+# so, and the reader's automatic hyphen
+# would silently rewrite that choice),
+# reduced by
+# ``normalize_hyphenate_character`` to a
+# canonical quoted string of one to
+# three punctuation or symbol characters
+# — never the book's CSS text. ``auto``
+# is the initial value, the mark left to
+# the reader and language, so it rides
+# as the reset it is, as ``initial`` and
+# ``unset`` do (the property inherits,
+# so ``unset`` takes the inherited mark
+# in a browser; here it wins its cascade
+# stating no mark of its own, and the
+# enclosing container's mark reaches the
+# block by stamping, as ``inherit``
+# does). ``none`` and ``normal`` are not
+# values of this property in CSS, so a
+# stated one is an invalid declaration
+# that takes no part in the cascade, and
+# an unquoted mark, a quoted word, a
+# longer string, a quote, backslash, or
+# markup character inside the string,
+# ``url()``, ``var()``, ``calc()``, a
+# backslash escape, a vendor-prefixed
+# spelling, and any other value likewise
+# state nothing; nothing is fetched. In
+# a browser ``hyphenate-character``
+# inherits and applies to text, inline
+# elements included; this reader carries
+# it at block level, as it carries the
+# font kerning — a container's mark is
+# stamped on each text block inside it,
+# the nearest stated mark winning
+# whole, a block's own over its
+# container's, and a mark stated on an
+# inline element or an image alone is
+# not read. That keeps one mark per
+# block instead of splitting every run,
+# at the honest cost that a mark stated
+# for one phrase inside a paragraph, or
+# an ``auto`` reset meant to restore the
+# reader's mark on one block inside a
+# marked container, does not ride. The
+# mark only shows where a word actually
+# breaks, so it changes nothing visible
+# on a block that never hyphenates; the
+# words stay on the page, in search, and
+# in the plain text — the stated mark
+# is not a word and is never inserted
+# into the text — the reader's own
+# controls outside the block are
+# unaffected, and printing resets the
+# mark to ``auto``; and a mark on the
+# html/body page frame, an inline
+# element, an image, a scene break, a
+# table, or a cell states nothing.
+_HYPHENATE_CHARACTER_TAGS = _BOX_SHADOW_TAGS
+
 # The only page breaks a block may carry: a stated CSS
 # ``break-before``/``break-after`` (or the legacy
 # ``page-break-before``/``page-break-after`` aliases) of
@@ -13158,6 +13225,77 @@ def _box_decoration_break_value(value: str) -> str:
     if value == "clone":
         return value
     return ""
+
+
+def normalize_hyphenate_character(
+        value: object) -> str:
+    """One stated ``hyphenate-character``
+    value reduced to its canonical form
+    — a double-quoted string of one to
+    three punctuation or symbol
+    characters, however the book quoted
+    it — or "" when it states nothing
+    this reader honours (``auto``,
+    ``initial``, ``unset``, and
+    ``inherit`` included: the initial
+    mark is the reader's own, and an
+    inherited one is the enclosing
+    container's, stamped there; ``none``
+    and ``normal`` are not values of
+    this property and state nothing
+    either, and a quoted word, a longer
+    string, or a string carrying a
+    quote, backslash, or markup
+    character is not a mark this reader
+    emits). The reader shares this
+    re-check before emitting a value, so
+    a hand-built block can only ever
+    produce the canonical quoted mark,
+    however hostile the value it
+    carries."""
+    if not isinstance(value, str):
+        return ""
+    value = value.strip()
+    if len(value) < 3 or len(value) > 5:
+        return ""
+    if value[0] not in ("\"", "'") or value[-1] != value[0]:
+        return ""
+    inner = value[1:-1]
+    if not 1 <= len(inner) <= 3:
+        return ""
+    for char in inner:
+        if char in "\"'\\<>&;{}():":
+            return ""
+        if unicodedata.category(char)[0] not in "PS":
+            return ""
+    return '"' + inner + '"'
+
+
+def _hyphenate_character_value(value: str) -> str:
+    """One ``hyphenate-character``
+    declaration's value reduced for the
+    cascade: the canonical quoted mark,
+    or the reset marker ``auto`` for a
+    stated ``auto``, ``initial``, or
+    ``unset`` (each winning its cascade
+    while stating no mark), or the
+    marker ``inherit``, or "" when the
+    value states nothing this reader
+    honours — ``none`` and ``normal``
+    included, as they are not values of
+    this property, and ``url()``,
+    ``var()``, ``calc()``, and
+    ``revert`` likewise — and so takes
+    no part in the cascade at all."""
+    if len(value) > 2048:
+        return ""
+    value = value.strip()
+    lowered = value.lower()
+    if lowered in ("auto", "initial", "unset"):
+        return "auto"
+    if lowered == "inherit":
+        return "inherit"
+    return normalize_hyphenate_character(value)
 
 
 # The only overflow keywords a block may carry:
@@ -21152,6 +21290,86 @@ def _stamp_box_decoration_break(blocks: list,
                 block.ordered_blocks, stated)
 
 
+def _block_hyphenate_character(
+        style: str | None,
+        rules: list | None = None,
+        tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's own stated
+    hyphenation character as the
+    canonical quoted mark, or "" when
+    it states none this reader honours,
+    under the same cascade as the box
+    decoration break: a normal inline
+    style beats normal rules, a
+    stylesheet ``!important`` beats a
+    normal inline style, an inline
+    ``!important`` beats everything, and
+    within one declaration block the
+    last valid statement wins unless an
+    ``!important`` one stands. A stated
+    ``auto``/``initial``/``unset`` is no
+    mark here — it has already won its
+    cascade over a competing
+    declaration — and a stated
+    ``inherit`` is no mark the same
+    way: the enclosing container's mark
+    reaches the block by stamping,
+    where the block states none of its
+    own."""
+    inline, inline_important = _decoration_declaration(
+        style or "", "hyphenate-character",
+        _hyphenate_character_value,
+        preserve_case=True)
+    sheet, sheet_important = _sheet_value(
+        rules or [], "hyphenate-character", tag,
+        class_attr, element_id)
+    if inline and inline_important:
+        value = inline
+    elif sheet and sheet_important:
+        value = sheet
+    else:
+        value = inline or sheet
+    if value in ("", "auto", "inherit"):
+        return ""
+    return normalize_hyphenate_character(value)
+
+
+def _stamp_hyphenate_character(blocks: list,
+                               stated: str) -> None:
+    """Stamp a container's (or the
+    element's own) hyphenation
+    character on each text block it
+    holds that states none of its own
+    — the reader carries the mark at
+    block level, so a container's mark
+    rides the blocks inside it, as its
+    box decoration break does, and the
+    nearest stated mark wins whole
+    where containers nest. Scene breaks
+    and table rows carry none, and a
+    section's or figure's inner blocks
+    are stamped through the group,
+    whose own element the reader
+    rebuilds bare."""
+    if not stated:
+        return
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            if block.kind in ("hr", "tr"):
+                continue
+            if not block.hyphenate_character:
+                block.hyphenate_character = stated
+        elif isinstance(block, EpubDetails):
+            _stamp_hyphenate_character(
+                [*block.summary_blocks, *block.blocks],
+                stated)
+        elif isinstance(block, EpubFigure):
+            _stamp_hyphenate_character(
+                block.ordered_blocks, stated)
+
+
 def _outline(style: str | None,
              rules: list | None = None,
              tag: str = "",
@@ -21561,6 +21779,7 @@ class _CssAlignRule:
     ``font-language-override``,
     ``font-kerning``,
     ``box-decoration-break``,
+    ``hyphenate-character``,
     the ``outline-width``/
     ``outline-style``/``outline-color``/
     ``outline-offset`` longhands (the ``outline``
@@ -22278,6 +22497,18 @@ def _parse_css_rules(text: str, order: int) -> list:
         if value:
             stated.append(
                 ("box-decoration-break", value,
+                 important))
+        # Hyphenate character likewise:
+        # the rule keeps only the
+        # canonical quoted mark or reset
+        # marker.
+        value, important = _decoration_declaration(
+            declarations, "hyphenate-character",
+            _hyphenate_character_value,
+            preserve_case=True)
+        if value:
+            stated.append(
+                ("hyphenate-character", value,
                  important))
         # Outline likewise: the rule keeps only each
         # component's bounded canonical value or reset
@@ -26065,6 +26296,7 @@ class EpubParagraph(str):
     font_language_override: str
     font_kerning: str
     box_decoration_break: str
+    hyphenate_character: str
     outline: str
     outline_offset: str
     list_kind: str
@@ -26126,6 +26358,7 @@ class EpubParagraph(str):
                 font_language_override: str = "",
                 font_kerning: str = "",
                 box_decoration_break: str = "",
+                hyphenate_character: str = "",
                 outline: str = "",
                 outline_offset: str = ""):
         paragraph = super().__new__(cls, text)
@@ -26646,6 +26879,20 @@ class EpubParagraph(str):
         paragraph.box_decoration_break = (
             normalize_box_decoration_break(
                 box_decoration_break))
+        # Likewise the hyphenation
+        # character the book states for
+        # this block
+        # (``hyphenate-character``, its
+        # own or the nearest container's
+        # stamped on it), the canonical
+        # quoted mark only, so a word
+        # breaking across lines shows the
+        # mark the book chose; it carries
+        # no words, so search and the
+        # text cap never see it.
+        paragraph.hyphenate_character = (
+            normalize_hyphenate_character(
+                hyphenate_character))
         # Likewise the outline the book states for
         # this block (``outline`` and its longhands,
         # its own or the nearest container's stamped
@@ -30039,6 +30286,19 @@ def _blocks_from_xml(root: ElementTree.Element,
                     element.get("style"), rules, tag,
                     element.get("class"),
                     element.get("id")))
+        # A stated hyphenation character
+        # applies the same way (see
+        # _HYPHENATE_CHARACTER_TAGS),
+        # stamped on each text block the
+        # element produced that states
+        # none of its own.
+        if tag in _HYPHENATE_CHARACTER_TAGS \
+                and not _element_hidden(element, rules):
+            _stamp_hyphenate_character(
+                blocks, _block_hyphenate_character(
+                    element.get("style"), rules, tag,
+                    element.get("class"),
+                    element.get("id")))
         # A stated outline applies the same way
         # (see _OUTLINE_TAGS), stamped with its offset
         # on each text block the element produced that
@@ -31558,7 +31818,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -31575,7 +31835,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -31601,7 +31861,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -31804,7 +32064,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -31834,7 +32094,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -31861,7 +32121,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -33367,6 +33627,49 @@ class _TextHTMLParser(HTMLParser):
                 stated = entry[48]
         return stated
 
+    def _stated_hyphenate_character(
+            self, tag: str, values: dict) -> str:
+        # One element's own stated
+        # hyphenation character, or ""
+        # for an element whose stated
+        # value is not read (inline, an
+        # image, a table part, a scene
+        # break, the html/body page
+        # frame).
+        if tag not in _HYPHENATE_CHARACTER_TAGS:
+            return ""
+        return _block_hyphenate_character(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _effective_hyphenate_character(self) -> str:
+        # The block carries the nearest
+        # stated hyphenation character
+        # among the open lists' and open
+        # blocks', as in the XML path —
+        # the block's own entry stands
+        # deepest, so it wins where it
+        # states one. The aside/nav/
+        # header/footer/main containers
+        # this fallback reads as inline
+        # lend no mark here, as they lend
+        # no box decoration break. The
+        # html/body page frame is not
+        # read.
+        best_depth = -1
+        stated = ""
+        for ctx in self._list_stack:
+            if len(ctx) > 50 and ctx[50] \
+                    and ctx[15] + 1 >= best_depth:
+                best_depth = ctx[15] + 1
+                stated = ctx[50]
+        for depth, entry in enumerate(self._block_stack):
+            if len(entry) > 49 and entry[49] \
+                    and depth + 1 >= best_depth:
+                best_depth = depth + 1
+                stated = entry[49]
+        return stated
+
     def _stated_outline(self, tag: str,
                         values: dict) -> tuple:
         # One element's own stated outline and offset,
@@ -34839,6 +35142,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_font_kerning(
                 tag, values),
             self._stated_box_decoration_break(
+                tag, values),
+            self._stated_hyphenate_character(
                 tag, values)))
 
     def _flush(self, kind: str | None = None,
@@ -34856,7 +35161,7 @@ class _TextHTMLParser(HTMLParser):
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -35011,6 +35316,9 @@ class _TextHTMLParser(HTMLParser):
             _stamp_box_decoration_break(
                 [paragraph],
                 self._effective_box_decoration_break())
+            _stamp_hyphenate_character(
+                [paragraph],
+                self._effective_hyphenate_character())
             _stamp_outline(
                 [paragraph],
                 *self._effective_outline())
@@ -36289,6 +36597,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_font_kerning(
                 tag, values),
             self._stated_box_decoration_break(
+                tag, values),
+            self._stated_hyphenate_character(
                 tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
@@ -36423,6 +36733,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_font_kerning(
                                              tag, values),
                                          self._stated_box_decoration_break(
+                                             tag, values),
+                                         self._stated_hyphenate_character(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -36540,6 +36852,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_font_kerning(
                                              tag, values),
                                          self._stated_box_decoration_break(
+                                             tag, values),
+                                         self._stated_hyphenate_character(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -36626,6 +36940,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_font_kerning(
                 tag, values),
             self._stated_box_decoration_break(
+                tag, values),
+            self._stated_hyphenate_character(
                 tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",

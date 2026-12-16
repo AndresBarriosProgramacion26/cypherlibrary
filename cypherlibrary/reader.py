@@ -84,6 +84,7 @@ from .epub_text import (
     normalize_font_variant_position,
     normalize_font_kerning,
     normalize_box_decoration_break,
+    normalize_hyphenate_character,
     normalize_font_optical_sizing,
     normalize_font_variant_emoji,
     normalize_font_synthesis,
@@ -312,7 +313,8 @@ font-feature-settings:normal!important;
 font-variation-settings:normal!important;
 font-language-override:normal!important;
 font-kerning:auto!important;
-box-decoration-break:slice!important}
+box-decoration-break:slice!important;
+hyphenate-character:auto!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -4109,6 +4111,47 @@ def _box_decoration_break_declarations(
     return []
 
 
+def _hyphenate_character_declarations(
+        block: object) -> list:
+    """The block's stated hyphenation
+    character as one fixed style
+    declaration: the mark shown where a
+    word breaks across lines, as the
+    book stated it. Extraction already
+    reduces the mark to its canonical
+    quoted string (the nearest
+    container's mark already stamped on
+    the blocks inside it); this
+    re-checks it with the shared
+    normalizer so the declaration is
+    uninjectable by construction,
+    whatever a hand-built block
+    carries, and a stated auto/reset
+    rides as nothing, leaving the
+    reader's own mark. The mark only
+    shows where a word actually breaks;
+    the words stay on the page and the
+    reader's own controls outside the
+    block are unaffected. The print
+    stylesheet's
+    ``hyphenate-character:auto!important``
+    still wins over this declaration,
+    so paper carries the reader's own
+    mark."""
+    stated = normalize_hyphenate_character(
+        getattr(block, "hyphenate_character", ""))
+    if stated:
+        # Single quotes around the mark:
+        # the declaration rides inside a
+        # double-quoted style attribute,
+        # where the canonical form's
+        # double quotes would end the
+        # attribute and lose the mark.
+        return ["hyphenate-character:"
+                + stated.replace('"', "'")]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -4555,6 +4598,8 @@ def _align_attr(block: object) -> str:
         _isolation_declarations(block))
     declarations.extend(
         _box_decoration_break_declarations(block))
+    declarations.extend(
+        _hyphenate_character_declarations(block))
     declarations.extend(
         _overflow_declarations(block))
     declarations.extend(
@@ -6067,6 +6112,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _box_decoration_break_declarations(
+                                block))
+                        declarations.extend(
+                            _hyphenate_character_declarations(
                                 block))
                         declarations.extend(
                             _overflow_declarations(

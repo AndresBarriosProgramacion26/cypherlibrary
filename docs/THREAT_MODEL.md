@@ -2945,6 +2945,26 @@ says plainly which is which.
   text, a block escapes a container by stating a keyword
   of its own, the reader's own controls outside the block
   are unaffected, and printing resets it to ``slice``),
+  the hyphenation character a
+  block asks for is read beside the box decoration break as ``hyphenate-character`` declarations
+  reduced to their canonical form (a quoted
+  string of one to three punctuation or symbol
+  characters; no ``url()``,
+  ``var()``, ``calc()``, or vendor-prefixed spelling; the
+  reader re-validates the form with the shared normalizer
+  before emitting it, so a book cannot smuggle a
+  declaration through a mark — a quoted word, a
+  longer string, a quote or markup character
+  inside the string, and backslashes state nothing — or make
+  the reader fetch anything; ``none`` and ``normal`` are not
+  values of this property and any other value stamping no
+  block and fetching nothing; a container's mark
+  stamps each block inside it with the nearest stated
+  mark winning whole; the mark only shows where a
+  word actually breaks — the words stay on the page, in search, and in the plain
+  text, a block escapes a container by stating a mark
+  of its own, the reader's own controls outside the block
+  are unaffected, and printing resets it to ``auto``),
   the snapping
   only shows where the block is a scroll
   container, and printing resets it), and

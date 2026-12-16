@@ -3200,6 +3200,38 @@ that a work they care about has enough copies. Those are the product.
   page and in search, and the reader's own controls
   outside the block are unaffected — and printing
   resets it to ``slice``.
+  A stated ``hyphenate-character`` on a text
+  block rides beside the box decoration break:
+  its canonical form — the mark shown where a
+  word breaks across lines, a book in a
+  language or house style that breaks with
+  ``'—'``, ``'='``, or ``'·'`` instead of the
+  usual hyphen — read inline and from
+  stylesheets under the same cascade, a quoted
+  string of one to three punctuation or symbol
+  characters, a container's mark stamped on
+  each block inside it with the nearest stated
+  mark winning whole, a stated ``auto`` (the
+  initial value, the mark left to the reader)
+  or ``initial``/``unset`` resetting it away,
+  ``inherit`` taking the container's mark, and
+  a block's own mark escaping the container's
+  whole; ``none`` and ``normal`` (not values
+  of this property), an unquoted mark, a
+  quoted word, a longer string, a backslash
+  escape, ``url()``, ``revert``, ``var()``,
+  ``calc()``, a vendor-prefixed spelling, any
+  other value, and a mark on the page frame,
+  an inline element, an image, a table, or a
+  cell stamp no block either and fetch nothing
+  — the mark rides at block level as the font
+  kerning does, so a mark stated for one phrase
+  inside a paragraph does not ride; the mark
+  only shows where a word actually breaks —
+  the words stay on the page and in search, and
+  the reader's own controls outside the block
+  are unaffected — and printing resets it to
+  ``auto``.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute
