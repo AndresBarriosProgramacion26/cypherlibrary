@@ -22,7 +22,10 @@ usual scanned-text encoding, dictionary in the globals stream or
 the page stream — decode too, in every reference corner, with
 strips of 1, 2, 4 or 8 rows, transposed or not, refined
 instances included (a stamped bitmap re-coded against its
-dictionary symbol, growing, shrinking or offset). Pattern
+dictionary symbol, growing, shrinking or offset), and so do
+refinement/aggregate dictionary symbols: a new symbol re-coded
+against an earlier one, or built by stamping several earlier
+symbols (refined instances included) into one bitmap. Pattern
 dictionaries and halftone regions decode too — MMR or arithmetic
 collective patterns and Gray-coded gray-scale bitplanes on a
 grid at any offset or angle, with the skip mask for cells that
@@ -32,8 +35,8 @@ bitmap (generic, text, halftone or refinement) under refinement
 templates 0 (thirteen context pixels, two of them adaptive, one
 in each bitmap) and 1 (ten), typical prediction aside.
 Everything else JBIG2 defines — Huffman-coded
-dictionaries/text, refinement/aggregate dictionary symbols,
-refinement typical prediction — raises :class:`Jbig2Error`
+dictionaries/text, refinement typical prediction — raises
+:class:`Jbig2Error`
 rather than guessing, so the reader drops such an image instead
 of showing a wrong page.
 
@@ -570,11 +573,25 @@ def _symbol_dictionary(
     Input symbols are the exported symbols of the referred-to
     dictionaries, in referred order. New symbols arrive in height
     classes: a delta height, then delta widths until the
-    out-of-band value, each symbol's bitmap generic-coded on the
-    same arithmetic stream right after its width. Export flags
-    close the segment as alternating run lengths (not exported
-    first) over input plus new symbols. Huffman-coded dictionaries
-    and refinement/aggregate symbols are refused by name.
+    out-of-band value, each symbol's bitmap coded on the same
+    arithmetic stream right after its width — generic-coded, or,
+    when the segment states refinement/aggregate coding
+    (SDREFAGG), built from the symbols already known (inputs
+    plus new symbols decoded so far): a count of instances
+    follows the width, one instance meaning the symbol is
+    re-coded against that earlier symbol (its ID and the
+    reference offsets RDX/RDY, the reference pixel for (x, y)
+    sitting at (x - RDX, y - RDY), under the segment's
+    refinement template, whose two adaptive pixels follow the
+    generic ones when the template is 0), and more than one
+    meaning an aggregate: that many instances, refined ones
+    included, stamped by the text-region procedure with one-row
+    strips, the top-left corner, OR combination and a white
+    default. Symbol IDs are coded in as many bits as the total
+    symbol count (input plus new) needs. Export flags close the
+    segment as alternating run lengths (not exported first)
+    over input plus new symbols. Huffman-coded dictionaries are
+    refused by name.
     """
     data = segment.data
     if len(data) < 2:
@@ -583,19 +600,28 @@ def _symbol_dictionary(
     if flags & 0x0001:
         raise Jbig2Error(
             "JBIG2 Huffman-coded symbol dictionary is not decoded yet")
-    if flags & 0x0002:
-        raise Jbig2Error(
-            "JBIG2 refinement/aggregate symbols are not decoded yet")
+    refagg = bool(flags & 0x0002)
     template = (flags >> 10) & 0x03
+    refine_template = (flags >> 12) & 0x01
     pairs = 4 if template == 0 else 1
-    if len(data) < 2 + 2 * pairs + 8:
+    refine_pairs = 2 if refagg and refine_template == 0 else 0
+    if len(data) < 2 + 2 * (pairs + refine_pairs) + 8:
         raise Jbig2Error("truncated JBIG2 symbol dictionary")
     adaptive = [
         (int.from_bytes(data[2 + 2 * i:3 + 2 * i], "big", signed=True),
          int.from_bytes(data[3 + 2 * i:4 + 2 * i], "big", signed=True))
         for i in range(pairs)
     ]
-    at = 2 + 2 * pairs
+    refine_adaptive = [
+        (int.from_bytes(
+            data[2 + 2 * pairs + 2 * i:3 + 2 * pairs + 2 * i],
+            "big", signed=True),
+         int.from_bytes(
+            data[3 + 2 * pairs + 2 * i:4 + 2 * pairs + 2 * i],
+            "big", signed=True))
+        for i in range(refine_pairs)
+    ] or None
+    at = 2 + 2 * (pairs + refine_pairs)
     num_exported = int.from_bytes(data[at:at + 4], "big")
     num_new = int.from_bytes(data[at + 4:at + 8], "big")
     inputs: list[list[bytearray]] = []
@@ -609,10 +635,37 @@ def _symbol_dictionary(
             or num_exported > len(inputs) + num_new:
         raise Jbig2Error("JBIG2 symbol dictionary claims too many symbols")
     # Context layout on the one arithmetic stream: IADH, IADW and
-    # IAEX integer sets, then the generic contexts.
+    # IAEX integer sets, then the generic contexts. A
+    # refinement/aggregate dictionary adds the IAAI instance
+    # count, the symbol IDs, the aggregate text region's integer
+    # sets (IAFS, IADS, IADT, IAIT) and the refinement integer
+    # sets (IARI, IARDW, IARDH, IARDX, IARDY — the last two
+    # shared with single-symbol refinement), then the generic
+    # and refinement contexts; every set persists across the
+    # segment's symbols.
+    code_length = max(
+        0, (len(inputs) + num_new - 1).bit_length())
+    offsets: dict[str, int] = {}
     gb_offset = 3 * 512
+    gr_offset = gb_offset
+    if refagg:
+        cursor = 3 * 512
+        offsets["iaai"] = cursor
+        cursor += 512
+        offsets["iaid"] = cursor
+        cursor += 1 << (code_length + 1)
+        for name in ("iafs", "iads", "iadt", "iait", "iari",
+                     "iardw", "iardh", "iardx", "iardy"):
+            offsets[name] = cursor
+            cursor += 512
+        gb_offset = cursor
+        gr_offset = gb_offset + (1 << len(_TEMPLATES[template]))
     gb_contexts = 1 << len(_TEMPLATES[template])
-    decoder = _MqDecoder(data[at + 8:], gb_offset + gb_contexts)
+    contexts = gb_offset + gb_contexts
+    if refagg:
+        contexts = gr_offset + (
+            8192 if refine_template == 0 else 1024)
+    decoder = _MqDecoder(data[at + 8:], contexts)
     symbols = list(inputs)
     pixels = sum(len(row) * len(symbol)
                  for symbol in inputs for row in symbol[:1])
@@ -636,9 +689,44 @@ def _symbol_dictionary(
             pixels += width * height
             if pixels > _MAX_SYMBOL_PIXELS:
                 raise Jbig2Error("JBIG2 symbols claim too many pixels")
-            symbols.append(_arithmetic_generic_region(
-                b"", width, height, template, adaptive,
-                decoder=decoder, context_offset=gb_offset))
+            if not refagg:
+                symbols.append(_arithmetic_generic_region(
+                    b"", width, height, template, adaptive,
+                    decoder=decoder, context_offset=gb_offset))
+            else:
+                instances = _ia_decode(decoder, offsets["iaai"])
+                if instances is None or instances <= 0 \
+                        or instances > _MAX_INSTANCES:
+                    raise Jbig2Error(
+                        "bad JBIG2 aggregate instance count")
+                if instances == 1:
+                    symbol_id = _iaid_decode(
+                        decoder, offsets["iaid"], code_length)
+                    if symbol_id >= len(symbols):
+                        raise Jbig2Error(
+                            "JBIG2 refined symbol refers to a "
+                            "symbol not yet decoded")
+                    ref_dx = _ia_decode(decoder, offsets["iardx"])
+                    ref_dy = _ia_decode(decoder, offsets["iardy"])
+                    if ref_dx is None or ref_dy is None:
+                        raise Jbig2Error(
+                            "bad JBIG2 refined symbol offsets")
+                    symbols.append(_refinement_bitmap(
+                        b"", width, height, symbols[symbol_id],
+                        refine_template, refine_adaptive,
+                        decoder=decoder, context_offset=gr_offset,
+                        dx=-ref_dx, dy=-ref_dy))
+                else:
+                    if not symbols:
+                        raise Jbig2Error(
+                            "JBIG2 aggregate symbol has no "
+                            "symbols to stamp")
+                    symbols.append(_text_instances(
+                        decoder, offsets, list(symbols), width,
+                        height, instances, 1, 1, False, 0, 0, 0,
+                        True, refine_template, refine_adaptive,
+                        gr_offset, code_length,
+                        strip_end_required=True))
             decoded += 1
             if decoded > num_new:
                 raise Jbig2Error(
@@ -660,6 +748,143 @@ def _symbol_dictionary(
             "JBIG2 symbol dictionary exports a different number "
             "of symbols than it states")
     return exported
+
+
+def _text_instances(
+        decoder: _MqDecoder, offsets: dict[str, int],
+        symbols: list[list[bytearray]], width: int, height: int,
+        instances: int, strip_height: int, corner: int,
+        transposed: bool, default_pixel: int, combine: int,
+        ds_offset: int, refine: bool, refine_template: int,
+        refine_adaptive: list[tuple[int, int]] | None,
+        gr_offset: int, code_length: int,
+        strip_end_required: bool = False) -> list[bytearray]:
+    """Stamp ``instances`` symbol instances onto a fresh
+    ``width`` x ``height`` bitmap over ``default_pixel``: the
+    text-region procedure (T.88 6.4) shared by text region
+    segments and aggregate dictionary symbols, which state it
+    with one-row strips, the top-left corner, OR combination, a
+    white default and refinement allowed. ``offsets`` names the
+    arithmetic context set of each integer decoder (IAFS, IADS,
+    IADT, IAIT, IAID and, when refining, IARI, IARDW, IARDH,
+    IARDX, IARDY); the sets persist across aggregate symbols in
+    one dictionary, as do the refinement contexts at
+    ``gr_offset``. A strip ends with the out-of-band delta S
+    even when the instance count is already reached — the
+    procedure checks the count only between strips — so inside
+    a dictionary, where more symbols and the export runs follow
+    on the same stream, that ending must be consumed
+    (``strip_end_required``); a standalone text region segment
+    may instead simply stop at the count, and producers do."""
+    region = [bytearray([default_pixel]) * width
+              for _ in range(height)]
+    first = _ia_decode(decoder, offsets["iadt"])
+    if first is None:
+        raise Jbig2Error("bad JBIG2 text region first strip")
+    strip_t = -first * strip_height
+    first_s = 0
+    placed = 0
+    strip_count = 0
+    while placed < instances:
+        strip_count += 1
+        if strip_count > instances + 1:
+            raise Jbig2Error("JBIG2 text region has too many strips")
+        delta_t = _ia_decode(decoder, offsets["iadt"])
+        delta_first_s = _ia_decode(decoder, offsets["iafs"])
+        if delta_t is None or delta_first_s is None:
+            raise Jbig2Error("bad JBIG2 text strip position")
+        strip_t += delta_t * strip_height
+        first_s += delta_first_s
+        cursor_s = first_s
+        first_in_strip = True
+        while True:
+            if not first_in_strip:
+                delta_s = _ia_decode(decoder, offsets["iads"])
+                if delta_s is None:
+                    break
+                cursor_s += delta_s + ds_offset
+            first_in_strip = False
+            if strip_height > 1:
+                t_offset = _ia_decode(decoder, offsets["iait"])
+                if t_offset is None or not 0 <= t_offset < strip_height:
+                    raise Jbig2Error(
+                        "bad JBIG2 text instance T offset")
+            else:
+                t_offset = 0
+            symbol_id = _iaid_decode(
+                decoder, offsets["iaid"], code_length)
+            if symbol_id >= len(symbols):
+                raise Jbig2Error("JBIG2 text instance symbol out of range")
+            symbol = symbols[symbol_id]
+            if refine:
+                refine_flag = _ia_decode(decoder, offsets["iari"])
+                if refine_flag not in (0, 1):
+                    raise Jbig2Error(
+                        "bad JBIG2 text instance refine flag")
+                if refine_flag:
+                    deltas = [
+                        _ia_decode(decoder, offsets[name])
+                        for name in ("iardw", "iardh", "iardx", "iardy")
+                    ]
+                    if any(delta is None for delta in deltas):
+                        raise Jbig2Error(
+                            "bad JBIG2 text instance refinement "
+                            "deltas")
+                    delta_width, delta_height, ref_dx, ref_dy = \
+                        deltas
+                    refined_width = (len(symbol[0]) if symbol
+                                     else 0) + delta_width
+                    refined_height = len(symbol) + delta_height
+                    if refined_width <= 0 or refined_height <= 0 \
+                            or refined_width > _MAX_SYMBOL_SIDE \
+                            or refined_height > _MAX_SYMBOL_SIDE \
+                            or refined_width * refined_height \
+                            > _MAX_SYMBOL_PIXELS:
+                        raise Jbig2Error(
+                            "JBIG2 refined instance claims a bad "
+                            "size")
+                    # The reference symbol's pixel for the
+                    # refined bitmap's (x, y) sits at
+                    # (x - (floor(delta/2) + offset), ...):
+                    # established against an independent
+                    # renderer, growing, shrinking and offset
+                    # instances alike.
+                    symbol = _refinement_bitmap(
+                        b"", refined_width, refined_height, symbol,
+                        refine_template, refine_adaptive,
+                        decoder=decoder, context_offset=gr_offset,
+                        dx=-(delta_width // 2 + ref_dx),
+                        dy=-(delta_height // 2 + ref_dy))
+            symbol_height = len(symbol)
+            symbol_width = len(symbol[0]) if symbol_height else 0
+            # Right-side corners (and, transposed, the bottom
+            # corners) name the far edge, so the cursor first
+            # advances across the symbol; the other corners
+            # advance after stamping instead.
+            if (not transposed and corner > 1) or \
+                    (transposed and not corner & 1):
+                cursor_s += (symbol_height if transposed
+                             else symbol_width) - 1
+            s, t = cursor_s, strip_t + t_offset
+            if transposed:
+                stamp_x = t if corner < 2 else t - symbol_width + 1
+                stamp_y = s if corner & 1 else s - symbol_height + 1
+            else:
+                stamp_x = s if corner < 2 else s - symbol_width + 1
+                stamp_y = t if corner & 1 else t - symbol_height + 1
+            _combine(region, symbol, stamp_x, stamp_y, combine)
+            if (not transposed and corner < 2) or \
+                    (transposed and corner & 1):
+                cursor_s += (symbol_height if transposed
+                             else symbol_width) - 1
+            placed += 1
+            if placed > instances:
+                raise Jbig2Error(
+                    "JBIG2 text region stamps more instances "
+                    "than it states")
+            if placed == instances and not strip_end_required:
+                return region
+    return region
 
 
 def _text_region(
@@ -755,109 +980,17 @@ def _text_region(
     contexts = gr_offset + (8192 if refine_template == 0 else 1024) \
         if refine else refine_offset
     decoder = _MqDecoder(data[at + 4:], contexts)
-    region = [bytearray([default_pixel]) * width
-              for _ in range(height)]
-    first = _ia_decode(decoder, 1024)
-    if first is None:
-        raise Jbig2Error("bad JBIG2 text region first strip")
-    strip_t = -first * strip_height
-    first_s = 0
-    placed = 0
-    strip_count = 0
-    while placed < instances:
-        strip_count += 1
-        if strip_count > instances + 1:
-            raise Jbig2Error("JBIG2 text region has too many strips")
-        delta_t = _ia_decode(decoder, 1024)
-        delta_first_s = _ia_decode(decoder, 0)
-        if delta_t is None or delta_first_s is None:
-            raise Jbig2Error("bad JBIG2 text strip position")
-        strip_t += delta_t * strip_height
-        first_s += delta_first_s
-        cursor_s = first_s
-        first_in_strip = True
-        while True:
-            if not first_in_strip:
-                delta_s = _ia_decode(decoder, 512)
-                if delta_s is None:
-                    break
-                cursor_s += delta_s + ds_offset
-            first_in_strip = False
-            if strip_height > 1:
-                t_offset = _ia_decode(decoder, 1536)
-                if t_offset is None or not 0 <= t_offset < strip_height:
-                    raise Jbig2Error(
-                        "bad JBIG2 text instance T offset")
-            else:
-                t_offset = 0
-            symbol_id = _iaid_decode(decoder, 2048, code_length)
-            if symbol_id >= len(symbols):
-                raise Jbig2Error("JBIG2 text instance symbol out of range")
-            symbol = symbols[symbol_id]
-            if refine:
-                refine_flag = _ia_decode(decoder, refine_offset)
-                if refine_flag not in (0, 1):
-                    raise Jbig2Error(
-                        "bad JBIG2 text instance refine flag")
-                if refine_flag:
-                    deltas = [
-                        _ia_decode(decoder, refine_offset + 512 * i)
-                        for i in range(1, 5)
-                    ]
-                    if any(delta is None for delta in deltas):
-                        raise Jbig2Error(
-                            "bad JBIG2 text instance refinement "
-                            "deltas")
-                    delta_width, delta_height, ref_dx, ref_dy = \
-                        deltas
-                    refined_width = (len(symbol[0]) if symbol
-                                     else 0) + delta_width
-                    refined_height = len(symbol) + delta_height
-                    if refined_width <= 0 or refined_height <= 0 \
-                            or refined_width > _MAX_SYMBOL_SIDE \
-                            or refined_height > _MAX_SYMBOL_SIDE \
-                            or refined_width * refined_height \
-                            > _MAX_SYMBOL_PIXELS:
-                        raise Jbig2Error(
-                            "JBIG2 refined instance claims a bad "
-                            "size")
-                    # The reference symbol's pixel for the
-                    # refined bitmap's (x, y) sits at
-                    # (x - (floor(delta/2) + offset), ...):
-                    # established against an independent
-                    # renderer, growing, shrinking and offset
-                    # instances alike.
-                    symbol = _refinement_bitmap(
-                        b"", refined_width, refined_height, symbol,
-                        refine_template, refine_adaptive,
-                        decoder=decoder, context_offset=gr_offset,
-                        dx=-(delta_width // 2 + ref_dx),
-                        dy=-(delta_height // 2 + ref_dy))
-            symbol_height = len(symbol)
-            symbol_width = len(symbol[0]) if symbol_height else 0
-            # Right-side corners (and, transposed, the bottom
-            # corners) name the far edge, so the cursor first
-            # advances across the symbol; the other corners
-            # advance after stamping instead.
-            if (not transposed and corner > 1) or \
-                    (transposed and not corner & 1):
-                cursor_s += (symbol_height if transposed
-                             else symbol_width) - 1
-            s, t = cursor_s, strip_t + t_offset
-            if transposed:
-                stamp_x = t if corner < 2 else t - symbol_width + 1
-                stamp_y = s if corner & 1 else s - symbol_height + 1
-            else:
-                stamp_x = s if corner < 2 else s - symbol_width + 1
-                stamp_y = t if corner & 1 else t - symbol_height + 1
-            _combine(region, symbol, stamp_x, stamp_y, combine)
-            if (not transposed and corner < 2) or \
-                    (transposed and corner & 1):
-                cursor_s += (symbol_height if transposed
-                             else symbol_width) - 1
-            placed += 1
-            if placed >= instances:
-                break
+    offsets = {
+        "iafs": 0, "iads": 512, "iadt": 1024, "iait": 1536,
+        "iaid": iaid_offset, "iari": refine_offset,
+        "iardw": refine_offset + 512, "iardh": refine_offset + 1024,
+        "iardx": refine_offset + 1536, "iardy": refine_offset + 2048,
+    }
+    region = _text_instances(
+        decoder, offsets, symbols, width, height, instances,
+        strip_height, corner, transposed, default_pixel, combine,
+        ds_offset, refine, refine_template, refine_adaptive,
+        gr_offset, code_length)
     return region, x, y, operator
 
 # Bounds for halftone pages: the collective pattern bitmap and

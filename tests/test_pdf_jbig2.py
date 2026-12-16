@@ -18,11 +18,14 @@ halftone regions decode too (MMR or arithmetic collective
 patterns, Gray-coded gray-scale bitplanes, rotated grids and
 the skip mask included), generic refinement regions decode
 too (templates 0 and 1 against an intermediate region's
-bitmap), and refined text instances decode too (a stamped
-bitmap re-coded against its dictionary symbol), while Huffman-coded symbol/text, refinement/aggregate
-dictionary symbols and refinement typical prediction are
-refused by name rather
-than shown wrong — that is the honest remainder of JBIG2.
+bitmap), refined text instances decode too (a stamped
+bitmap re-coded against its dictionary symbol), and
+refinement/aggregate dictionary symbols decode too (a new
+symbol re-coded against an earlier one, or stamped together
+from several, refined instances included), while
+Huffman-coded symbol/text and refinement typical prediction
+are refused by name rather than shown wrong — that is the
+honest remainder of JBIG2.
 
 The MMR bitmap is the independent Group 4 vector from
 ``test_pdf_ccitt.py`` (same 16x8 pattern), wrapped here in JBIG2
@@ -748,3 +751,58 @@ def test_refined_text_instances_decode():
         decode_jbig2(jbig2_stream(
             page_info(), REFINED_DICTIONARY,
             segment(3, 6, data, referred=(2,))), 16, 8)
+
+
+# Refinement/aggregate dictionary symbols (SDREFAGG): a second
+# dictionary referred to the first builds two new symbols from
+# its glyphs — an aggregate stamped from three instances (one
+# of them refined, growing) and a single symbol re-coded
+# against an earlier glyph at an offset — exports only the new
+# pair, and a text region stamps both. Coded with the same
+# test encoder and verified pixel for pixel against an
+# independent PDF renderer's JBIG2 decoder before freezing, in
+# both refinement templates (template 0's adaptive pixels
+# stated after the generic ones). The aggregate's strip ends
+# with the out-of-band delta S even though the instance count
+# is already reached: the text procedure checks the count only
+# between strips, so a decoder that stops at the count loses
+# sync with the symbols and export runs that follow.
+REFAGG_DICTIONARIES = [
+    # Refinement template 1.
+    "00000003002002010000002b100203fffdff02fefefe0000"
+    "0002000000026517179ceb25d499f4a4e5e0a0a97263bf00"
+    "00000000000000",
+    # Refinement template 0, adaptive pixels (-2, 0) and (2, 0).
+    "00000003002002010000002f000203fffdff02fefefefe00"
+    "020000000002000000026517179ceb25d49a059fdb7282a5"
+    "ca9eff0000000000000000",
+]
+REFAGG_TEXT_REGION = bytes.fromhex(
+    "00000004062003010000001c000000100000000800000000"
+    "0000000004001000000002c424923f00")
+REFAGG_ROWS = (
+    "................",
+    ".#..###.###.....",
+    "..##.#.#.#......",
+    ".#..###.###.....",
+    "..###...........",
+    "..#..#..........",
+    ".###.#..........",
+    ".#.##...........")
+
+
+def test_refinement_aggregate_dictionary_symbols_decode():
+    for dictionary_hex in REFAGG_DICTIONARIES:
+        stream = jbig2_stream(
+            page_info(), SYMBOL_DICTIONARY,
+            bytes.fromhex(dictionary_hex), REFAGG_TEXT_REGION)
+        rows = decode_jbig2(stream, 16, 8)
+        assert [''.join('#' if v else '.' for v in row)
+                for row in rows] == list(REFAGG_ROWS)
+    # The aggregate dictionary referred to a dictionary that
+    # is not there is refused, never stamped at a guess.
+    orphan = bytearray(bytes.fromhex(REFAGG_DICTIONARIES[0]))
+    orphan[6] = 9  # referred-to segment number
+    with pytest.raises(Jbig2Error, match="not a decoded"):
+        decode_jbig2(jbig2_stream(
+            page_info(), bytes(orphan), REFAGG_TEXT_REGION), 16, 8)
