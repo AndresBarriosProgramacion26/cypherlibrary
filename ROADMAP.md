@@ -3678,6 +3678,49 @@ that a work they care about has enough copies. Those are the product.
   search, and the reader's own controls outside
   the block are unaffected — and printing resets
   it to ``no-limit``.
+  A stated ``hyphenate-limit-zone`` on a text
+  block rides beside the consecutive-line cap:
+  one bounded length or percentage — the space
+  at the end of a line within which hyphenation
+  is avoided, ``hyphenate-limit-zone: 8%``
+  keeping a word near the line's end whole
+  unless breaking it would leave more than that
+  much of the line empty, so a short last word
+  is not split for a ragged edge — read inline
+  and from stylesheets under the same cascade,
+  reduced to the bounded canonical form, lengths
+  converted approximately to em and clamped to
+  0–10em and a percentage kept as a percentage
+  of the line and clamped to 0–50%, at most two
+  decimal places, a container's zone stamped on
+  each block inside it with the nearest stated
+  zone winning whole, a stated ``0`` (the
+  initial value, no zone at all) or
+  ``initial``/``unset`` resetting it, ``inherit``
+  taking the container's zone, and a stated reset
+  not undoing a zoned container's stamp, and a
+  block's own zone escaping the container's
+  whole; ``none``, ``normal``, ``auto``,
+  ``no-limit``, and ``revert`` (not values of
+  this property), a negative or unitless nonzero
+  value, a second value, a viewport unit, a
+  quoted value, a backslash escape, ``url()``,
+  ``var()``, ``calc()``, a vendor-prefixed
+  spelling, any other value, and a zone on the
+  page frame, an inline element, an image, a
+  scene break, a table, or a cell stamp no block
+  either and fetch nothing — the zone rides at
+  block level as the hyphenate character does,
+  so a zone stated for one container governs
+  every block inside it; the zone only governs
+  whether a word near the line's end may break —
+  no word is moved, hidden, or taken from the
+  text, and where the browser does not support
+  the property the block breaks by the browser's
+  own zone — the words stay on the page and in
+  search, and the reader's own controls outside
+  the block are unaffected — and printing resets
+  it to ``0``.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

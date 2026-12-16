@@ -94,6 +94,7 @@ from .epub_text import (
     normalize_overflow_anchor,
     normalize_hyphenate_limit_chars,
     normalize_hyphenate_limit_lines,
+    normalize_hyphenate_limit_zone,
     normalize_font_optical_sizing,
     normalize_font_variant_emoji,
     normalize_font_synthesis,
@@ -334,7 +335,8 @@ initial-letter-align:auto!important;
 font-palette:normal!important;
 overflow-anchor:auto!important;
 hyphenate-limit-chars:auto!important;
-hyphenate-limit-lines:no-limit!important}
+hyphenate-limit-lines:no-limit!important;
+hyphenate-limit-zone:0!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -4644,6 +4646,48 @@ def _hyphenate_limit_lines_declarations(
     return []
 
 
+def _hyphenate_limit_zone_declarations(
+        block: object) -> list:
+    """The block's stated
+    hyphenation zone as one fixed
+    style declaration: the space at
+    the end of a line within which
+    hyphenation is avoided, as the
+    book stated it. Extraction
+    already reduces the zone to the
+    bounded canonical length or
+    percentage (the nearest
+    container's zone already
+    stamped on the blocks inside
+    it, a stated zero reset riding
+    as nothing, leaving no zone
+    standing); this re-checks it
+    with the shared normalizer so
+    the declaration is uninjectable
+    by construction, whatever a
+    hand-built block carries. The
+    zone only governs whether a
+    word near the line's end may
+    break — no word is moved or
+    hidden — and where the browser
+    does not support the property
+    the block breaks by the
+    browser's own zone; the words
+    stay on the page and the
+    reader's own controls outside
+    the block are unaffected. The
+    print stylesheet's
+    ``hyphenate-limit-zone:0!important``
+    still wins over this
+    declaration, so paper carries
+    no zone."""
+    stated = normalize_hyphenate_limit_zone(
+        getattr(block, "hyphenate_limit_zone", ""))
+    if stated:
+        return [f"hyphenate-limit-zone:{stated}"]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -5110,6 +5154,8 @@ def _align_attr(block: object) -> str:
         _hyphenate_limit_chars_declarations(block))
     declarations.extend(
         _hyphenate_limit_lines_declarations(block))
+    declarations.extend(
+        _hyphenate_limit_zone_declarations(block))
     declarations.extend(
         _overflow_declarations(block))
     declarations.extend(
@@ -6652,6 +6698,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _hyphenate_limit_lines_declarations(
+                                block))
+                        declarations.extend(
+                            _hyphenate_limit_zone_declarations(
                                 block))
                         declarations.extend(
                             _overflow_declarations(

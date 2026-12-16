@@ -3243,6 +3243,37 @@ says plainly which is which.
   its own, the reader's own controls outside the
   block are unaffected, and printing resets it
   to ``no-limit``),
+  the hyphenation zone a block asks for is read
+  beside the consecutive-line cap as a
+  ``hyphenate-limit-zone`` declaration reduced
+  to one bounded canonical length or percentage
+  (lengths converted approximately to em and
+  clamped to 0–10em, a percentage kept as a
+  percentage of the line and clamped to 0–50%,
+  at most two decimal places; no ``url()``,
+  ``var()``, ``calc()``, or vendor-prefixed
+  spelling; the reader re-validates the length
+  or percentage with the shared normalizer
+  before emitting it, so a book cannot smuggle
+  a declaration through a zone — a negative or
+  unitless nonzero value, a second value, a
+  viewport unit, quotes, and backslashes state
+  nothing — or make the reader fetch anything;
+  ``none``, ``normal``, ``auto``, ``no-limit``,
+  and ``revert`` are not values of this
+  property and any other value stamping no
+  block and fetching nothing; a container's
+  zone stamps each block inside it with the
+  nearest stated zone winning whole, and a
+  stated zero reset does not undo a zoned
+  container's stamp; the zone only governs
+  whether a word near the line's end may break —
+  no word is moved, hidden, or taken from the
+  text — the words stay on the page, in search,
+  and in the plain text, a block escapes a
+  container by stating a zone of its own, the
+  reader's own controls outside the block are
+  unaffected, and printing resets it to ``0``),
   the snapping
   only shows where the block is a scroll
   container, and printing resets it), and
