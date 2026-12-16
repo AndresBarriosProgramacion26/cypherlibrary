@@ -6,7 +6,7 @@ shelf and a reader needs to read, built and tested. A *living
 network* — many independent volunteers, an independent security
 review, a starter commons preserved by enough shelves — is the
 post-1.0 goal below; software alone cannot produce it, so it no
-longer sets the percentage. Current estimate: **~80%** (first human-use acceptance run passed 2026-12-16, docs/ACCEPTANCE.md; zero-cost unsigned .deb + checksum install proven 2026-12-16 (docs/ACCEPTANCE.md); signing and physical cheap-Android proof are post-v1.0 limits, not gates; remaining: PDF JPEG 2000 and the symbol-coded remainder of JBIG2 (MMR and arithmetic generic regions decode since 2026-12-16), the curated classics actually on a shelf as a signed collection, final acceptance) (seed,
+longer sets the percentage. Current estimate: **~81%** (first human-use acceptance run passed 2026-12-16, docs/ACCEPTANCE.md; zero-cost unsigned .deb + checksum install proven 2026-12-16 (docs/ACCEPTANCE.md); signing and physical cheap-Android proof are post-v1.0 limits, not gates; remaining: PDF JPEG 2000 and the symbol-coded remainder of JBIG2 (MMR and arithmetic generic regions decode since 2026-12-16), the curated classics actually on a shelf as a signed collection, final acceptance) (seed,
 adversarial ingest hardening, discovery with peer directory files,
 reader with local progress/bookmarks, resumable multi-peer fetching,
 catalog bundles, operator policy, EPUB/PDF metadata prefill, bulk
