@@ -1290,10 +1290,19 @@ a line's edge, so in a browser without support
 for it the words keep the usual margins), and a
 stated CSS ``font-synthesis`` (inline or
 stylesheet class under the same cascade; ``none``
-or ``weight``/``style``/``small-caps`` in
-canonical combination only, whether the browser
-may fake a missing bold, italic, or small-caps
-face, carried as ``font-synthesis:<tokens>`` on
+or ``weight``/``style``/``small-caps``/
+``position`` in canonical combination only, or
+its ``font-synthesis-weight``/``-style``/
+``-small-caps``/``-position`` longhands stating
+one component (``auto``/``none``) at a time, the
+shorthand resetting every component it omits so
+declaration order decides between a shorthand
+and a longhand beside it and each longhand
+cascading on its own across the inline style
+and the sheets — whether the browser may fake a
+missing bold, italic, small-caps, or
+sub/superscript face — carried as
+``font-synthesis:<tokens>`` on
 the run, links and table cells included, shown
 as the one fixed declaration it names, no CSS
 text from the book kept; carried from a
@@ -1301,9 +1310,11 @@ container around the prose until a nested
 element states its own and restored after it, a
 stated ``weight style`` — the initial setting,
 which a stated ``initial`` also states —
-returning the words to the usual faking, while
-``inherit``/``unset`` state nothing and keep the
-enclosing setting; a duplicated keyword,
+returning the words to the usual faking, a
+longhand's ``initial`` stating its own initial
+component, while ``inherit``/``unset`` state
+nothing and keep the enclosing component; a
+duplicated keyword,
 ``none`` beside another keyword, ``revert``,
 quoted and functional values, and
 vendor-prefixed spellings are not read — an

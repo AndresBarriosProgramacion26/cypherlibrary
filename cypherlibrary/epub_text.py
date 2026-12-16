@@ -575,11 +575,16 @@ class EpubEmphasis:
     stated ``none``, the initial setting, is the
     usual margins again and rides as no word), one
     ``font-synthesis:<tokens>`` entry for a stated
-    CSS ``font-synthesis`` (whether the browser may
-    fake a missing bold, italic, or small-caps face
+    CSS ``font-synthesis`` or its
+    ``font-synthesis-weight``/``-style``/
+    ``-small-caps``/``-position`` longhands
+    (whether the browser may fake a missing bold,
+    italic, small-caps, or sub/superscript face
     — ``none`` forbidding every fake, or the
-    allowlisted ``weight``/``style``/``small-caps``
-    keywords naming which fakes are allowed — kept
+    allowlisted ``weight``/``style``/``small-caps``/
+    ``position`` keywords naming which fakes are
+    allowed, each longhand stating its component
+    ``auto``/``none`` — kept
     only as those keywords in canonical order; a
     stated ``weight style``, the initial setting,
     is the usual faking again and rides as no
@@ -1311,14 +1316,20 @@ def _segment_text(segment) -> str:
 # the heading allowing only a faked weight) as one
 # ``font-synthesis:<tokens>`` entry carrying only
 # ``none`` or a combination of ``weight``,
-# ``style``, and ``small-caps`` in that canonical
-# order (see ``normalize_font_synthesis``) —
-# ``weight style`` is the initial setting, so a
-# stated ``weight style`` (or ``initial``) returns
-# the words to the usual faking and rides as no
-# word, while ``inherit``/``unset`` state nothing
-# and keep the enclosing setting, as
-# ``font-synthesis`` inherits; the ``font``
+# ``style``, ``small-caps``, and ``position`` in
+# that canonical order (see
+# ``normalize_font_synthesis``) — the shorthand
+# and the ``font-synthesis-weight``/``-style``/
+# ``-small-caps``/``-position`` longhands state
+# the four components together or one at a time,
+# in declaration order, the shorthand resetting
+# every component it omits; ``weight style`` is
+# the initial setting, so stating it (or
+# ``initial``) returns the words to the usual
+# faking and rides as no word, while
+# ``inherit``/``unset`` state nothing and keep
+# the enclosing component, as the longhands
+# inherit; the ``font``
 # shorthand is not read, so its resetting of
 # synthesis is not modelled, and a stated CSS
 # ``text-wrap`` (the heading whose lines are
@@ -4534,7 +4545,8 @@ def _emphasis_for(tag: str, current: frozenset,
                   text_justify: str = "",
                   line_break: str = "",
                   hanging_punctuation: str = "",
-                  font_synthesis: str = "",
+                  font_synthesis: tuple = ("", "",
+                                           "", ""),
                   text_wrap: tuple = ("", ""),
                   font_optical_sizing: str = "",
                   font_variant_emoji: str = "",
@@ -4646,13 +4658,13 @@ def _emphasis_for(tag: str, current: frozenset,
     the initial setting, ``initial`` stating the
     same — returns the words to the usual
     margins), and a stated CSS ``font-synthesis``
-    the same way (``none`` or a canonical
-    combination of ``weight``/``style``/
-    ``small-caps`` allow only those faked faces,
-    replacing any enclosing setting; ``weight
-    style`` — the initial setting, ``initial``
-    stating the same — returns the words to the
-    usual faking), and a stated CSS ``text-wrap``
+    the same way (its weight, style, small-caps,
+    and position components — ``auto``/``none``
+    each, by shorthand or longhand — allow only
+    those faked faces, each stated component
+    replacing the enclosing one; the initial
+    components, ``initial`` stating the same,
+    return the words to the usual faking), and a stated CSS ``text-wrap``
     the same way (its
     mode and style — ``wrap``/``nowrap`` and
     ``auto``/``balance``/``pretty``/``stable`` —
@@ -5093,9 +5105,9 @@ def _emphasis_for(tag: str, current: frozenset,
     "anywhere", ``hanging_punctuation`` is "",
     "none", "initial", or a canonical allowlisted
     hanging-punctuation combination,
-    ``font_synthesis`` is "", "initial", or a
-    canonical allowlisted font-synthesis
-    combination, ``text_wrap`` is a (mode, style)
+    ``font_synthesis`` is the (weight, style,
+    small-caps, position) components, each ""
+    (unstated), "auto", or "none", ``text_wrap`` is a (mode, style)
     pair, each
     "" (unstated) or an allowlisted longhand
     value (``wrap``/``nowrap``;
@@ -5301,9 +5313,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if hanging_punctuation:
         result = _with_hanging_punctuation(
             result, hanging_punctuation)
-    if font_synthesis:
+    if any(font_synthesis):
         result = _with_font_synthesis(
-            result, font_synthesis)
+            result, *font_synthesis)
     if any(text_wrap):
         result = _with_text_wrap(result, *text_wrap)
     if font_optical_sizing:
@@ -8134,32 +8146,57 @@ _HANGING_PUNCTUATION_TOKENS = ("first", "allow-end",
 _HANGING_PUNCTUATION_PREFIX = "hanging-punctuation:"
 # The only font-synthesis setting a run may carry:
 # ``none`` (no faked face at all) or a combination
-# of ``weight``/``style``/``small-caps`` naming
-# which missing faces the browser may fake — bold,
-# italic/oblique, small caps — inline or by class,
-# on a container, a paragraph, or an inline span, a
-# nested passage stating its own the same way, as
-# ``font-synthesis`` inherits. Only those
-# allowlisted keywords survive, kept in canonical
-# order however the book ordered them, so nothing
-# of the book's CSS text itself reaches the page.
+# of ``weight``/``style``/``small-caps``/
+# ``position`` naming which missing faces the
+# browser may fake — bold, italic/oblique, small
+# caps, sub/superscript position — inline or by
+# class, on a container, a paragraph, or an inline
+# span, a nested passage stating its own the same
+# way, as ``font-synthesis`` inherits. The
+# ``font-synthesis-weight``/``-style``/
+# ``-small-caps``/``-position`` longhands (each
+# ``auto``/``none``) state one component at a
+# time, and the shorthand states the four together,
+# resetting every component it omits, so
+# declaration order decides between a shorthand
+# and a longhand beside it, inline and in a
+# stylesheet block alike (see
+# ``_font_synthesis_declarations``), and each
+# longhand cascades on its own across the inline
+# style and the sheets. Only those allowlisted
+# keywords survive, kept in canonical order
+# however the book ordered them, so nothing of
+# the book's CSS text itself reaches the page.
 # ``weight style`` is the initial setting every run
-# starts in, so it rides as no word at all — it is
-# read only as the reset that takes an enclosing
-# setting away, and ``initial`` states that same
-# reset. ``inherit``/``unset`` state nothing (the
-# enclosing setting is kept, as the property
-# inherits), and ``none`` beside another keyword, a
-# keyword twice, ``revert``, quoted or functional
-# values (``var()``, ``calc()``, ``url()``), and
-# vendor-prefixed spellings are not read: an unread
-# value states nothing, so the words beside it
-# still show with the setting already carried. The
-# setting only governs faces the reader's font
-# lacks, so where the real face exists it changes
-# nothing shown (documented limit).
+# starts in (small-caps and position synthesis
+# start ``none``), so it rides as no word at all —
+# it is read only as the reset that takes an
+# enclosing setting away, and ``initial`` states
+# that same reset, for the shorthand all four
+# components at once and for a longhand its own
+# component alone. ``inherit``/``unset`` state
+# nothing (the enclosing component is kept, as
+# the longhands inherit), and ``none`` beside
+# another keyword, a keyword twice, ``revert``,
+# quoted or functional values (``var()``,
+# ``calc()``, ``url()``), and vendor-prefixed
+# spellings are not read: an unread value states
+# nothing, so the words beside it still show with
+# the setting already carried. The setting only
+# governs faces the reader's font lacks, so where
+# the real face exists it changes nothing shown
+# (documented limit).
 _FONT_SYNTHESIS_TOKENS = ("weight", "style",
-                          "small-caps")
+                          "small-caps", "position")
+_FONT_SYNTHESIS_LONGHANDS = (
+    "font-synthesis-weight", "font-synthesis-style",
+    "font-synthesis-small-caps",
+    "font-synthesis-position")
+# Each longhand's initial value, in token order:
+# weight and style synthesis start ``auto``,
+# small-caps and position synthesis start ``none``.
+_FONT_SYNTHESIS_INITIAL = ("auto", "auto", "none",
+                           "none")
 _FONT_SYNTHESIS_PREFIX = "font-synthesis:"
 # The only text-wrap setting a run may carry:
 # ``nowrap`` (the heading or label kept on one
@@ -9971,7 +10008,8 @@ def normalize_font_synthesis(value: object) -> str:
     reset, which a stated ``initial`` also states,
     ``weight style`` being the initial setting),
     ``none``, or a combination of ``weight``,
-    ``style``, and ``small-caps``, in that canonical
+    ``style``, ``small-caps``, and ``position``, in
+    that canonical
     order and lowercase however the book stated it
     — or "" when it states nothing this reader
     honours: ``none`` beside another keyword, a
@@ -15360,6 +15398,100 @@ def _text_wrap_declarations(declarations: str) -> list:
                    key=lambda item: item[1][2])]
 
 
+def _font_synthesis_shorthand_components(
+        value: str) -> tuple:
+    """One ``font-synthesis`` shorthand value reduced
+    to the (weight, style, small-caps, position)
+    components it states, each ``auto``/``none`` —
+    or ("", "", "", "") when it states nothing
+    this reader honours. The shorthand resets the
+    four longhands together, so a named face states
+    ``auto`` for its component and every omitted
+    face states ``none`` beside it, ``none`` alone
+    states ``none`` for all four, and ``initial``
+    states the initial components (``auto`` weight
+    and style, ``none`` small-caps and position).
+    ``none`` beside another keyword, a keyword
+    twice, and every other unread value state
+    nothing at all; ``inherit``/``unset`` as the
+    whole shorthand state nothing either, as with
+    the longhands."""
+    reduced = normalize_font_synthesis(value)
+    if not reduced:
+        return ("", "", "", "")
+    if reduced == "none":
+        return ("none", "none", "none", "none")
+    words = reduced.split()
+    return tuple(
+        "auto" if token in words else "none"
+        for token in _FONT_SYNTHESIS_TOKENS)
+
+
+def _font_synthesis_declarations(
+        declarations: str) -> list:
+    """The font-synthesis declarations one
+    declaration block states, as [(longhand, value,
+    important)] with at most one entry per
+    longhand — the ``font-synthesis`` shorthand
+    expanded to the weight, style, small-caps, and
+    position longhands it resets together, read in
+    declaration order, so a later shorthand
+    overrides an earlier longhand and a later
+    longhand overrides the shorthand's component
+    beside it, an ``!important`` declaration
+    winning wherever it sits and an unread value
+    stating nothing. A longhand states only
+    ``auto``/``none`` (``initial`` its own initial
+    component); ``inherit``/``unset`` state
+    nothing, as with the shorthand. The same
+    reading serves an inline style and a
+    stylesheet rule's block, so the cascade
+    between shorthand and longhands is the
+    browser's in both."""
+    winners: dict = {}
+    for position, declaration in enumerate(
+            declarations[:8192].split(";")):
+        name, sep, value = declaration.partition(":")
+        if not sep:
+            continue
+        name = name.strip().lower()
+        if name != "font-synthesis" and name not in \
+                _FONT_SYNTHESIS_LONGHANDS:
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        if name == "font-synthesis":
+            components = (
+                _font_synthesis_shorthand_components(
+                    value))
+            stated = tuple(
+                zip(_FONT_SYNTHESIS_LONGHANDS,
+                    components)) if components[0] else ()
+        else:
+            index = _FONT_SYNTHESIS_LONGHANDS.index(
+                name)
+            stated = ((name,
+                       _FONT_SYNTHESIS_INITIAL[index]
+                       if value == "initial"
+                       else value
+                       if value in ("auto", "none")
+                       else ""),)
+        for prop, reduced in stated:
+            if not reduced:
+                continue
+            held = winners.get(prop)
+            if held is None or (important, position) > \
+                    (held[1], held[2]):
+                winners[prop] = (reduced, important,
+                                 position)
+    return [(prop, value, important)
+            for prop, (value, important, _position) in
+            sorted(winners.items(),
+                   key=lambda item: item[1][2])]
+
+
 def _font_variant_shorthand_sextuple(value: str) -> tuple:
     """One ``font-variant`` shorthand value reduced to
     the (caps, numeric, ligatures, position,
@@ -15914,27 +16046,65 @@ def _stated_font_synthesis(
     return settings[0] if settings else ""
 
 
+def _font_synthesis_components(setting: str) -> tuple:
+    """The (weight, style, small-caps, position)
+    components one canonical setting names, each
+    ``auto``/``none``; no setting is the initial
+    components, ``auto`` weight and style with
+    ``none`` small-caps and position."""
+    if setting == "none":
+        return ("none", "none", "none", "none")
+    if not setting:
+        return _FONT_SYNTHESIS_INITIAL
+    words = setting.split()
+    return tuple(
+        "auto" if token in words else "none"
+        for token in _FONT_SYNTHESIS_TOKENS)
+
+
 def _with_font_synthesis(
-        emphasis: frozenset, synthesis: str) -> frozenset:
+        emphasis: frozenset, weight: str = "",
+        style: str = "", small_caps: str = "",
+        position: str = "") -> frozenset:
     """``emphasis`` with its font-synthesis
-    setting replaced by a stated one ("" keeps the
-    carried setting, until a nested element states
-    its own — ``weight style`` (or ``initial``) the
-    stated reset back to the usual faking, riding
-    as no word; ``none`` or a canonical combination
-    of ``weight``/``style``/``small-caps`` riding
-    as stated)."""
-    reduced = normalize_font_synthesis(synthesis)
-    if not reduced:
+    weight, style, small-caps, and/or position
+    components replaced by stated ones ("" for a
+    component keeps the carried one, until a
+    nested element states its own — the initial
+    components, ``auto`` weight and style with
+    ``none`` small-caps and position, the stated
+    reset back to the usual faking, riding as no
+    word; ``none`` or a canonical combination of
+    ``weight``/``style``/``small-caps``/
+    ``position`` riding as stated)."""
+    stated = tuple(
+        value if value in ("auto", "none") else ""
+        for value in (weight, style, small_caps,
+                      position))
+    if not any(stated):
         return emphasis
+    carried = _font_synthesis_components(
+        _stated_font_synthesis(emphasis))
+    components = tuple(
+        value or held
+        for value, held in zip(stated, carried))
+    if components == _FONT_SYNTHESIS_INITIAL:
+        setting = ""
+    elif "auto" not in components:
+        setting = "none"
+    else:
+        setting = " ".join(
+            token for token, value in zip(
+                _FONT_SYNTHESIS_TOKENS, components)
+            if value == "auto")
     result = frozenset(
         entry for entry in emphasis
         if not (isinstance(entry, str)
                 and entry.startswith(
                     _FONT_SYNTHESIS_PREFIX)))
-    if reduced != "weight style":
+    if setting:
         result = result | {
-            f"{_FONT_SYNTHESIS_PREFIX}{reduced}"}
+            f"{_FONT_SYNTHESIS_PREFIX}{setting}"}
     return result
 
 
@@ -21801,19 +21971,18 @@ def _parse_css_rules(text: str, order: int) -> list:
         if value:
             stated.append(("hanging-punctuation", value,
                            important))
-        # font-synthesis likewise: its value is a
-        # combination of keywords, not one
-        # allowlisted word, so it is read beside the
-        # loop above through its reducer; the rule
-        # keeps only the canonical combination, or
-        # ``weight style`` — the reset a stated
-        # ``initial`` also states.
-        value, important = _decoration_declaration(
-            declarations, "font-synthesis",
-            normalize_font_synthesis)
-        if value:
-            stated.append(("font-synthesis", value,
-                           important))
+        # The font-synthesis longhands and shorthand
+        # are read in declaration order the same way,
+        # the shorthand expanded to the weight, style,
+        # small-caps, and position longhands it
+        # resets together, so a later shorthand
+        # overrides an earlier longhand in the same
+        # block and a later longhand overrides the
+        # shorthand's component beside it; the rule
+        # keeps only the reduced ``auto``/``none``
+        # per longhand.
+        stated.extend(
+            _font_synthesis_declarations(declarations))
         # letter-spacing/word-spacing values are lengths, not
         # allowlisted words, so they are read beside the loop
         # above; the rule keeps only the reduced
@@ -23565,26 +23734,48 @@ def _font_synthesis(
         style: str | None,
         rules: list | None = None, tag: str = "",
         class_attr: str | None = None,
-        element_id: str | None = None) -> str:
-    """An element's stated CSS
-    ``font-synthesis``, a canonical combination of
-    ``weight``, ``style``, and ``small-caps`` — or
-    ``none``, or ``weight style`` — or "" when it
-    states none this reader honours, under the same
-    cascade as alignment, its combination reduced
-    through ``normalize_font_synthesis`` as the
-    decoration properties are. ``weight style``
-    (and ``initial``, the same reset) is stated,
-    not absent: it switches off a font-synthesis
-    setting an enclosing element stated, as
-    ``font-synthesis`` inherits; ``inherit``/
-    ``unset`` state nothing, so the enclosing
-    setting is kept."""
-    return _cascaded_decoration(
-        style, "font-synthesis",
-        normalize_font_synthesis, rules, tag,
-        class_attr, element_id)
-
+        element_id: str | None = None) -> tuple:
+    """An element's stated CSS font synthesis as
+    the (``font-synthesis-weight``,
+    ``font-synthesis-style``,
+    ``font-synthesis-small-caps``,
+    ``font-synthesis-position``) components it
+    states — each ``auto``/``none``, or "" when it
+    states none this reader honours — under the
+    same cascade as alignment. The
+    ``font-synthesis`` shorthand states the four
+    longhands together and resets every component
+    it omits, so declaration order decides between
+    a shorthand and a longhand beside it, inline
+    and in a stylesheet block alike (see
+    ``_font_synthesis_declarations``). Across the
+    inline style and the sheets, inline
+    ``!important`` beats sheet ``!important`` beats
+    inline beats sheet, per longhand, so a longhand
+    in a more specific rule beats the shorthand
+    component from a less specific one. A stated
+    component is stated, not absent: it switches
+    off its component of a setting an enclosing
+    element stated, as the longhands inherit;
+    ``inherit``/``unset`` state nothing, so the
+    enclosing component is kept."""
+    inline = {prop: (value, important)
+              for prop, value, important in
+              _font_synthesis_declarations(style or "")}
+    stated = []
+    for prop in _FONT_SYNTHESIS_LONGHANDS:
+        inline_value, inline_important = inline.get(
+            prop, ("", False))
+        sheet, sheet_important = _sheet_value(
+            rules or [], prop, tag, class_attr,
+            element_id)
+        if inline_value and inline_important:
+            stated.append(inline_value)
+        elif sheet and sheet_important:
+            stated.append(sheet)
+        else:
+            stated.append(inline_value or sheet)
+    return tuple(stated)
 
 def _text_wrap(style: str | None,
                rules: list | None = None, tag: str = "",
@@ -28607,7 +28798,7 @@ def _row_cells_xml(tr, images: list,
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_font_synthesis(
-        emphasis, _font_synthesis(
+        emphasis, *_font_synthesis(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_text_wrap(
@@ -28976,7 +29167,7 @@ def _table_parts_xml(table,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_font_synthesis(
-            current, _font_synthesis(
+            current, *_font_synthesis(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_text_wrap(
@@ -33364,8 +33555,8 @@ class _TextHTMLParser(HTMLParser):
         (hp-<tokens> in canonical combination,
         hp-none/hp-initial the reset), a stated
         font-synthesis setting likewise
-        (fsyn-<tokens> in canonical combination,
-        fsyn-weight style/fsyn-initial the reset), a
+        (fsynw-/fsyns-/fsync-/fsynp-<auto|none>,
+        each component stated or reset on its own), a
         stated text-wrap mode/style likewise
         (twm-wrap/twm-nowrap and
         tws-auto/tws-balance/tws-pretty/
@@ -33503,9 +33694,18 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("hp-"):
                 result = _with_hanging_punctuation(
                     result, kind[3:])
-            elif kind.startswith("fsyn-"):
+            elif kind.startswith("fsynw-"):
                 result = _with_font_synthesis(
-                    result, kind[5:])
+                    result, weight=kind[6:])
+            elif kind.startswith("fsyns-"):
+                result = _with_font_synthesis(
+                    result, style=kind[6:])
+            elif kind.startswith("fsync-"):
+                result = _with_font_synthesis(
+                    result, small_caps=kind[6:])
+            elif kind.startswith("fsynp-"):
+                result = _with_font_synthesis(
+                    result, position=kind[6:])
             elif kind.startswith("twm-"):
                 result = _with_text_wrap(
                     result, mode=kind[4:])
@@ -33798,12 +33998,23 @@ class _TextHTMLParser(HTMLParser):
         if hanging:
             self._emphasis_stack.append(
                 (tag, f"hp-{hanging}"))
-        synthesis = _font_synthesis(
+        (synthesis_weight, synthesis_style,
+         synthesis_small_caps,
+         synthesis_position) = _font_synthesis(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))
-        if synthesis:
+        if synthesis_weight:
             self._emphasis_stack.append(
-                (tag, f"fsyn-{synthesis}"))
+                (tag, f"fsynw-{synthesis_weight}"))
+        if synthesis_style:
+            self._emphasis_stack.append(
+                (tag, f"fsyns-{synthesis_style}"))
+        if synthesis_small_caps:
+            self._emphasis_stack.append(
+                (tag, f"fsync-{synthesis_small_caps}"))
+        if synthesis_position:
+            self._emphasis_stack.append(
+                (tag, f"fsynp-{synthesis_position}"))
         wrap_mode, wrap_style = _text_wrap(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))

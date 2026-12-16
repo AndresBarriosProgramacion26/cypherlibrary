@@ -148,7 +148,8 @@ def test_reset_replace_inherit_and_restore():
 
 def test_unread_values_state_nothing():
     hostile = [
-        "none weight", "weight weight", "position",
+        "none weight", "weight weight",
+        "position position",
         "revert", "var(--x)", "url(https://example.invalid)",
         "'none'", "-webkit-none", "weight, style",
         "bogus",
@@ -169,7 +170,7 @@ def test_unread_values_state_nothing():
             {"font-synthesis:none"})
     html = _segments_html(block.segments)
     for leak in ("var(", "url(", "example.invalid",
-                 "bogus", "-webkit", "position"):
+                 "bogus", "-webkit"):
         assert leak not in html
 
 

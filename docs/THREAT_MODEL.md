@@ -775,6 +775,10 @@ says plainly which is which.
   ``font-variant-alternates``/``font-kerning``/
   ``text-justify``/``line-break``/
   ``hanging-punctuation``/``font-synthesis``/
+  ``font-synthesis-weight``/
+  ``font-synthesis-style``/
+  ``font-synthesis-small-caps``/
+  ``font-synthesis-position``/
   ``text-wrap``/``text-wrap-mode``/
   ``text-wrap-style``/``font-optical-sizing``/
   ``font-variant-emoji``/``text-rendering``/
@@ -1156,12 +1160,20 @@ says plainly which is which.
   never reaches the page),
   and ``font-synthesis`` declarations reduced to
   the allowlisted ``none``, ``weight``, ``style``,
-  and ``small-caps`` keywords in canonical
-  combination (``weight style`` — the initial
+  ``small-caps``, and ``position`` keywords in
+  canonical combination, and its
+  ``font-synthesis-weight``/``-style``/
+  ``-small-caps``/``-position`` longhands to the
+  allowlisted ``auto``/``none`` per component, the
+  shorthand expanded to the four longhands it
+  resets together so declaration order decides
+  between them (``weight style`` — the initial
   setting, which ``initial`` also states —
   switching an inherited setting back to the
-  usual faking, ``inherit``/``unset`` stating
-  nothing and keeping the enclosing setting; a
+  usual faking, a longhand's ``initial`` stating
+  its own initial component, ``inherit``/``unset``
+  stating nothing and keeping the enclosing
+  component; a
   keyword twice, ``none`` beside another keyword,
   ``revert``, quoted and functional values, and
   vendor-prefixed spellings not read, an unread

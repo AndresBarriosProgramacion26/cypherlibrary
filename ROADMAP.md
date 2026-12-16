@@ -1071,14 +1071,23 @@ that a work they care about has enough copies. Those are the product.
   ``font-synthesis`` (the passage forbidding faked
   bold/italic faces, the heading allowing only a
   faked weight; ``none`` or ``weight``/``style``/
-  ``small-caps`` in canonical combination only;
-  inline or stylesheet class, same cascade;
-  ``weight style`` — the initial setting, which
-  ``initial`` also states — switches it off over
-  inheritance, while ``inherit``/``unset`` state
-  nothing and keep the enclosing setting; a
-  conflicting, duplicated, quoted, or functional
-  value not read) is shown the same way, as one
+  ``small-caps``/``position`` in canonical
+  combination only, or its
+  ``font-synthesis-weight``/``-style``/
+  ``-small-caps``/``-position`` longhands stating
+  one component (``auto``/``none``) at a time, the
+  shorthand resetting every component it omits so
+  declaration order decides between a shorthand
+  and a longhand beside it and each longhand
+  cascading on its own; inline or stylesheet
+  class, same cascade; ``weight style`` — the
+  initial setting, which ``initial`` also states —
+  switches it off over inheritance, a longhand's
+  ``initial`` stating its own initial component,
+  while ``inherit``/``unset`` state nothing and
+  keep the enclosing component; a conflicting,
+  duplicated, quoted, or functional value not
+  read) is shown the same way, as one
   ``font-synthesis:<tokens>`` entry — the setting
   only governs faces the reader's font lacks, so
   where the real face exists it changes nothing
