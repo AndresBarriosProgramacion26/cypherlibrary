@@ -37,8 +37,9 @@ followed, subset fonts without a ToUnicode map decode as
 best-effort single-byte text (their glyph codes may not be
 characters at all), multi-column layout comes out in content-stream
 order, image codecs beyond JPEG (DCTDecode), CCITT fax, and
-raw/Flate/LZW samples and JBIG2 generic regions coded with MMR are
-decoded; JPEG 2000 and the arithmetic-coded and symbol-coded parts
+raw/Flate/LZW samples and JBIG2 generic regions (MMR or
+arithmetic-coded) are
+decoded; JPEG 2000 and the symbol-coded parts
 of JBIG2 are not — such an image is simply not listed — and nothing
 here does OCR. Inline images
 (``BI`` … ``ID`` … ``EI`` in a content stream) are read like
@@ -1653,9 +1654,9 @@ def _page_flow(content: bytes, fonts: dict[str, dict[bytes, str]],
 # where it does not, and an explicit /Mask stencil on a picture
 # becomes its alpha; the fill colour a stencil was painted with
 # is not recovered, so the marks are black. Everything else —
-# JPEG 2000, JBIG2 beyond MMR generic regions, images inside form
+# JPEG 2000, JBIG2 beyond generic regions, images inside form
 # XObjects — is not listed rather than shown broken. JBIG2 generic
-# regions coded with MMR (the Group 4 fax coding) decode like the
+# regions, MMR or arithmetic-coded, decode like the
 # CCITT scans; T.88 stores 1 for black where PDF stores 0, and the
 # filter turns it round, so a black JBIG2 pixel is sample 0 before
 # the /Decode range applies. Listing

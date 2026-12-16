@@ -4,19 +4,21 @@ A scanned book's pages are often bilevel JBIG2 images
 (``JBIG2Decode`` in PDF). This module decodes the embedded
 organisation PDF carries — a sequence of segments, no file header,
 shared segments possibly in a separate globals stream — for the
-subset that needs no arithmetic coder: a page information segment
-plus immediate generic regions coded with MMR (the Group 4 fax
-coding, decoded by :mod:`cypherlibrary.ccitt`), combined onto the
-page with the five combination operators over the page's default
-pixel value. Rows come back as bytearrays of 0/1 with 1 = black,
-the T.88 convention; turning that into PDF sample polarity is the
-caller's job.
+a page information segment plus immediate generic regions, coded
+either with MMR (the Group 4 fax coding, decoded by
+:mod:`cypherlibrary.ccitt`) or with the MQ arithmetic coder under
+generic templates 0-3 and the adaptive-template pixels the segment
+states, combined onto the page with the five combination operators
+over the page's default pixel value. Rows come back as bytearrays
+of 0/1 with 1 = black, the T.88 convention; turning that into PDF
+sample polarity is the caller's job.
 
-Everything else JBIG2 defines — arithmetic-coded generic regions,
-symbol dictionaries and text regions (the usual scanned-text
-encoding), pattern dictionaries and halftone regions, refinement
-regions — raises :class:`Jbig2Error` rather than guessing, so the
-reader drops such an image instead of showing a wrong page. The
+Everything else JBIG2 defines — typical prediction and the
+extended template in generic regions, symbol dictionaries and text
+regions (the usual scanned-text encoding), pattern dictionaries
+and halftone regions, refinement regions — raises
+:class:`Jbig2Error` rather than guessing, so the reader drops such
+an image instead of showing a wrong page. The
 segment parser is the shared foundation those later slices build
 on: it validates every header field it walks over, including in a
 globals stream whose segments this slice does not use.
@@ -96,6 +98,207 @@ class _Segment:
         self.page = page
         self.referred = referred
         self.data = data
+
+
+# --- MQ arithmetic decoder (T.88 annex G) ---------------------------
+#
+# The probability-estimation table: for each of the 47 states, the
+# LPS interval size Qe, the next state after an MPS / an LPS, and
+# whether an LPS swaps which symbol is the MPS. A context starts in
+# state 0 with MPS 0.
+_QE = (
+    0x5601, 0x3401, 0x1801, 0x0AC1, 0x0521, 0x0221, 0x5601, 0x5401,
+    0x4801, 0x3801, 0x3001, 0x2401, 0x1C01, 0x1601, 0x5601, 0x5401,
+    0x5101, 0x4801, 0x3801, 0x3401, 0x3001, 0x2801, 0x2401, 0x2201,
+    0x1C01, 0x1801, 0x1601, 0x1401, 0x1201, 0x1101, 0x0AC1, 0x09C1,
+    0x08A1, 0x0521, 0x0441, 0x02A1, 0x0221, 0x0141, 0x0111, 0x0085,
+    0x0049, 0x0025, 0x0015, 0x0009, 0x0005, 0x0001, 0x5601,
+)
+_NMPS = (
+    1, 2, 3, 4, 5, 38, 7, 8, 9, 10, 11, 12, 13, 29, 15, 16,
+    17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
+    31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44,
+    45, 45, 46,
+)
+_NLPS = (
+    1, 6, 9, 12, 29, 33, 6, 14, 14, 14, 17, 18, 20, 21, 14, 14,
+    15, 16, 17, 18, 19, 19, 20, 21, 22, 23, 24, 25, 26, 27,
+    28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
+    42, 43, 46,
+)
+_SWITCH = (
+    1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+)
+
+
+class _MqDecoder:
+    """The MQ binary arithmetic decoder over one coded stream.
+
+    The code register holds the complement of the coded value
+    (the software convention of T.88 annex F): bytes enter it
+    complemented, so the MPS interval is the lower one and the
+    comparison against the interval size needs no subtraction
+    first. Bytes past the end read as the 0xFF 0xAC termination
+    marker, which feeds an endless run of padding bits; the
+    caller bounds how many symbols are ever asked for, so a
+    truncated stream decodes within the stated page size, never
+    to unbounded work. A 0xFF byte followed by a byte above
+    0x8F is that marker, not data: it is not consumed. After a
+    0xFF data byte the next byte carries only seven bits (byte
+    stuffing keeps coded data from looking like a marker).
+    """
+
+    __slots__ = ("data", "pos", "b", "c", "a", "ct", "index", "mps")
+
+    def __init__(self, data: bytes, contexts: int) -> None:
+        self.data = data
+        self.pos = 0
+        self.index = bytearray(contexts)
+        self.mps = bytearray(contexts)
+        self.b = self._next()
+        self.c = (0xFF - self.b) << 16
+        self.ct = 0
+        self._byte_in()
+        self.c = (self.c << 7) & 0xFFFFFFFF
+        self.ct -= 7
+        self.a = 0x8000
+
+    def _next(self) -> int:
+        if self.pos < len(self.data):
+            value = self.data[self.pos]
+            self.pos += 1
+            return value
+        return 0xFF
+
+    def _peek(self) -> int:
+        if self.pos < len(self.data):
+            return self.data[self.pos]
+        return 0xAC
+
+    def _byte_in(self) -> None:
+        if self.b == 0xFF:
+            following = self._peek()
+            if following > 0x8F:
+                self.ct = 8
+                return
+            self.b = self._next()
+            self.c = (self.c + 0xFE00 - (self.b << 9)) & 0xFFFFFFFF
+            self.ct = 7
+        else:
+            self.b = self._next()
+            self.c = (self.c + 0xFF00 - (self.b << 8)) & 0xFFFFFFFF
+            self.ct = 8
+
+    def _renormalize(self) -> None:
+        while True:
+            if self.ct == 0:
+                self._byte_in()
+            self.a <<= 1
+            self.c = (self.c << 1) & 0xFFFFFFFF
+            self.ct -= 1
+            if self.a >= 0x8000:
+                return
+
+    def decode(self, context: int) -> int:
+        index = self.index[context]
+        mps = self.mps[context]
+        qe = _QE[index]
+        # Interval sizes A-Qe (lower) and Qe (upper); the symbols
+        # swap intervals when A-Qe < Qe, so the smaller interval
+        # always belongs to the LPS (conditional exchange).
+        self.a -= qe
+        if (self.c >> 16) < self.a:
+            if self.a & 0x8000:
+                return mps
+            if self.a < qe:
+                decision = 1 - mps
+                if _SWITCH[index]:
+                    self.mps[context] = 1 - mps
+                self.index[context] = _NLPS[index]
+            else:
+                decision = mps
+                self.index[context] = _NMPS[index]
+            self._renormalize()
+            return decision
+        self.c = (self.c - (self.a << 16)) & 0xFFFFFFFF
+        if self.a < qe:
+            decision = mps
+            self.index[context] = _NMPS[index]
+        else:
+            decision = 1 - mps
+            if _SWITCH[index]:
+                self.mps[context] = 1 - mps
+            self.index[context] = _NLPS[index]
+        self.a = qe
+        self._renormalize()
+        return decision
+
+
+# Generic-region templates (T.88 6.2.5.3): fixed context pixels as
+# (dx, dy) in context-bit order, with ``None`` where an adaptive
+# pixel stated by the segment sits. Bit order is this module's own
+# choice only in the sense that the encoder and decoder must agree
+# on the set of pixels per context value — the set itself is the
+# standard's, and each distinct neighbourhood must map to the same
+# context the encoder used, so the ordering follows the figures:
+# current row right-to-left, then the row above, then two above,
+# adaptive pixels interleaved where the figures place them.
+_TEMPLATES = (
+    # Template 0, 16 bits, four adaptive pixels.
+    ((-1, 0), (-2, 0), (-3, 0), (-4, 0), None,
+     (2, -1), (1, -1), (0, -1), (-1, -1), (-2, -1), None, None,
+     (1, -2), (0, -2), (-1, -2), None),
+    # Template 1, 13 bits, one adaptive pixel.
+    ((-1, 0), (-2, 0), (-3, 0), None,
+     (2, -1), (1, -1), (0, -1), (-1, -1), (-2, -1),
+     (2, -2), (1, -2), (0, -2), (-1, -2)),
+    # Template 2, 10 bits, one adaptive pixel.
+    ((-1, 0), (-2, 0), None,
+     (1, -1), (0, -1), (-1, -1), (-2, -1),
+     (1, -2), (0, -2), (-1, -2)),
+    # Template 3, 10 bits, one adaptive pixel.
+    ((-1, 0), (-2, 0), (-3, 0), (-4, 0), None,
+     (1, -1), (0, -1), (-1, -1), (-2, -1), (-3, -1)),
+)
+
+
+def _arithmetic_generic_region(
+        data: bytes, width: int, height: int,
+        template: int, adaptive: list[tuple[int, int]],
+) -> list[bytearray]:
+    """Decode an arithmetic-coded generic region bitmap.
+
+    Pixels outside the region read as 0, as T.88 states. Each
+    adaptive pixel must fall in the field of already-decoded
+    pixels (above, or left on the same row); one outside it would
+    let a segment read pixels that do not exist yet, so the region
+    is refused.
+    """
+    for dx, dy in adaptive:
+        if dy > 0 or dy < -128 or dx < -128 or dx > 127 \
+                or (dy == 0 and dx >= 0):
+            raise Jbig2Error(
+                "JBIG2 adaptive template pixel out of field")
+    layout = []
+    taken = iter(adaptive)
+    for entry in _TEMPLATES[template]:
+        layout.append(next(taken) if entry is None else entry)
+    decoder = _MqDecoder(data, 1 << len(layout))
+    rows: list[bytearray] = []
+    for y in range(height):
+        row = bytearray(width)
+        rows.append(row)
+        for x in range(width):
+            context = 0
+            for bit, (dx, dy) in enumerate(layout):
+                px, py = x + dx, y + dy
+                if 0 <= px < width and 0 <= py < y + 1:
+                    if rows[py][px]:
+                        context |= 1 << bit
+            row[x] = decoder.decode(context)
+    return rows
 
 
 def _parse_segments(data: bytes) -> list[_Segment]:
@@ -192,8 +395,9 @@ def _generic_region(segment: _Segment, page_width: int,
                                                 int, int, int]:
     """One immediate generic region segment (T.88 7.4.6): region
     information (size, position, combination operator), generic
-    flags, then the coded bitmap. Only the MMR coding is decoded
-    here; arithmetic coding raises, naming the limit."""
+    flags, then the coded bitmap: MMR, or MQ arithmetic coding
+    under templates 0-3 (typical prediction and the extended
+    template raise, naming the limit)."""
     data = segment.data
     if len(data) < 18:
         raise Jbig2Error("truncated JBIG2 generic region")
@@ -209,13 +413,37 @@ def _generic_region(segment: _Segment, page_width: int,
             or x > page_width or y > page_height:
         raise Jbig2Error("JBIG2 generic region outside the page")
     flags = data[17]
-    if not flags & 0x01:
+    if flags & 0x01:
+        try:
+            rows = decode_ccitt(data[18:], width, height, k=-1)
+        except CcittError as error:
+            raise Jbig2Error(str(error)) from error
+        return rows, x, y, operator
+    # Arithmetic coding (T.88 7.4.6.2): bits 1-2 the template,
+    # bit 3 typical prediction, bit 4 the extended template. The
+    # adaptive-template pixels follow the flags as signed byte
+    # pairs — four for template 0, one for the others.
+    if flags & 0x08:
         raise Jbig2Error(
-            "arithmetic-coded JBIG2 generic region is not decoded yet")
-    try:
-        rows = decode_ccitt(data[18:], width, height, k=-1)
-    except CcittError as error:
-        raise Jbig2Error(str(error)) from error
+            "JBIG2 generic region with typical prediction is not "
+            "decoded yet")
+    if flags & 0x10:
+        raise Jbig2Error(
+            "JBIG2 generic region with the extended template is "
+            "not decoded yet")
+    template = (flags >> 1) & 0x03
+    pairs = 4 if template == 0 else 1
+    if len(data) < 18 + 2 * pairs:
+        raise Jbig2Error("truncated JBIG2 generic region")
+    adaptive = [
+        (int.from_bytes(data[18 + 2 * i:19 + 2 * i], "big",
+                        signed=True),
+         int.from_bytes(data[19 + 2 * i:20 + 2 * i], "big",
+                        signed=True))
+        for i in range(pairs)
+    ]
+    rows = _arithmetic_generic_region(
+        data[18 + 2 * pairs:], width, height, template, adaptive)
     return rows, x, y, operator
 
 

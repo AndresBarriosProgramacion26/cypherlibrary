@@ -1,4 +1,4 @@
-"""PDF JBIG2Decode, first slice: MMR generic regions.
+"""PDF JBIG2Decode: MMR and arithmetic generic regions.
 
 A scanned book's pages are often bilevel JBIG2 images, and they
 used to be dropped as an unsupported codec — the scan opened as
@@ -7,13 +7,20 @@ immediate generic regions coded with MMR (the Group 4 fax coding)
 decode to PNG under the same dimension/pixel/size caps as every
 other image, combined over the page's default pixel with the five
 combination operators, T.88 polarity (1 = black) turned round into
-PDF samples. Arithmetic-coded generic regions and the symbol/text,
-halftone and refinement machinery are refused by name rather than
-shown wrong — that is the honest remainder of JBIG2.
+PDF samples. Arithmetic-coded generic regions (MQ coder, templates 0-3,
+adaptive-template pixels where the segment puts them) decode
+too; typical prediction, the extended template, and the
+symbol/text, halftone and refinement machinery are refused by
+name rather than shown wrong — that is the honest remainder of
+JBIG2.
 
 The MMR bitmap is the independent Group 4 vector from
 ``test_pdf_ccitt.py`` (same 16x8 pattern), wrapped here in JBIG2
-segments built by hand from the T.88 header layout.
+segments built by hand from the T.88 header layout. The
+arithmetic bitmaps are a 16x8 checkerboard coded with a test
+encoder written from the same T.88 procedures and verified
+pixel for pixel against an independent PDF renderer's JBIG2
+decoder before the coded bytes were frozen here.
 """
 
 import struct
@@ -142,20 +149,70 @@ def test_globals_stream_validated_and_tolerated():
     assert served_rows(pdf) == EXPECTED_ROWS
 
 
+CHECKERBOARD = [[(x + y) % 2 for x in range(16)] for y in range(8)]
+
+# (template, adaptive pixels, coded bytes) for the checkerboard.
+ARITHMETIC_VECTORS = [
+    (0, [(3, -1), (-3, -1), (2, -2), (-2, -2)], "1d3eff24cea280"),
+    (1, [(3, -1)], "1fba8618964c00"),
+    (2, [(2, -1)], "1f4c5cd21800"),
+    (3, [(2, -1)], "1d3f1a2ed000"),
+    # Adaptive pixels moved off their nominal places, including
+    # one on the current row and one five rows up.
+    (2, [(-5, 0)], "1fff309b5c00"),
+    (0, [(0, -5), (10, -1), (-10, -2), (-1, 0)],
+     "1d3f3c73f6c3b380"),
+]
+
+
+def arithmetic_region(template, adaptive, coded_hex, flags_extra=0):
+    data = struct.pack(">IIII", 16, 8, 0, 0)
+    data += bytes([4, (template << 1) | flags_extra])
+    for dx, dy in adaptive:
+        data += struct.pack("bb", dx, dy)
+    return segment(2, 38, data + bytes.fromhex(coded_hex))
+
+
+def test_arithmetic_generic_regions_decode():
+    for template, adaptive, coded in ARITHMETIC_VECTORS:
+        stream = jbig2_stream(
+            page_info(), arithmetic_region(template, adaptive, coded))
+        rows = decode_jbig2(stream, 16, 8)
+        assert [list(row) for row in rows] == CHECKERBOARD
+    # And through the PDF image path, polarity turned round.
+    template, adaptive, coded = ARITHMETIC_VECTORS[0]
+    pdf = scanned(jbig2_stream(
+        page_info(), arithmetic_region(template, adaptive, coded)))
+    # PNG gray samples: black JBIG2 pixels serve as 0.
+    assert [list(row) for row in served_rows(pdf)] == [
+        [0 if pixel else 255 for pixel in row]
+        for row in CHECKERBOARD]
+
+
 def test_unsupported_machinery_refused_not_shown_wrong():
-    # Arithmetic-coded generic region (MMR flag clear).
-    arithmetic = segment(2, 38, struct.pack(">IIII", 16, 8, 0, 0)
-                         + bytes([4, 0x00]) + b"\x00" * 20)
+    # Typical prediction and the extended template, named.
+    typical = arithmetic_region(2, [(2, -1)], "00", flags_extra=0x08)
+    extended = arithmetic_region(0, [(3, -1)] * 4, "00",
+                                 flags_extra=0x10)
+    # An adaptive pixel below the current row reads pixels that
+    # do not exist yet.
+    out_of_field = arithmetic_region(2, [(0, 1)], "00")
     # A text region referring to a symbol dictionary.
     text_region = segment(2, 6, b"\x00" * 30, referred=(1,))
-    for stream in (jbig2_stream(page_info(), arithmetic),
+    for stream in (jbig2_stream(page_info(), typical),
+                   jbig2_stream(page_info(), extended),
+                   jbig2_stream(page_info(), out_of_field),
                    jbig2_stream(page_info(), text_region)):
         pdf = scanned(stream)
         # Listed by header like a CCITT claim, but serving refuses
         # rather than painting a wrong page.
         assert extract_pdf_image(pdf, 0) is None
-    with pytest.raises(Jbig2Error, match="arithmetic"):
-        decode_jbig2(jbig2_stream(page_info(), arithmetic), 16, 8)
+    with pytest.raises(Jbig2Error, match="typical prediction"):
+        decode_jbig2(jbig2_stream(page_info(), typical), 16, 8)
+    with pytest.raises(Jbig2Error, match="extended template"):
+        decode_jbig2(jbig2_stream(page_info(), extended), 16, 8)
+    with pytest.raises(Jbig2Error, match="out of field"):
+        decode_jbig2(jbig2_stream(page_info(), out_of_field), 16, 8)
     with pytest.raises(Jbig2Error, match="text region"):
         decode_jbig2(jbig2_stream(page_info(), text_region), 16, 8)
 

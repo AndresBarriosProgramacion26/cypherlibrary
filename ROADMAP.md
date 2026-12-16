@@ -6,7 +6,7 @@ shelf and a reader needs to read, built and tested. A *living
 network* — many independent volunteers, an independent security
 review, a starter commons preserved by enough shelves — is the
 post-1.0 goal below; software alone cannot produce it, so it no
-longer sets the percentage. Current estimate: **~80%** (first human-use acceptance run passed 2026-12-16, docs/ACCEPTANCE.md; zero-cost unsigned .deb + checksum install proven 2026-12-16 (docs/ACCEPTANCE.md); signing and physical cheap-Android proof are post-v1.0 limits, not gates; remaining: PDF JPEG 2000 and the arithmetic/symbol-coded remainder of JBIG2 (MMR generic regions decode since 2026-12-16), the curated classics actually on a shelf as a signed collection, final acceptance) (seed,
+longer sets the percentage. Current estimate: **~80%** (first human-use acceptance run passed 2026-12-16, docs/ACCEPTANCE.md; zero-cost unsigned .deb + checksum install proven 2026-12-16 (docs/ACCEPTANCE.md); signing and physical cheap-Android proof are post-v1.0 limits, not gates; remaining: PDF JPEG 2000 and the symbol-coded remainder of JBIG2 (MMR and arithmetic generic regions decode since 2026-12-16), the curated classics actually on a shelf as a signed collection, final acceptance) (seed,
 adversarial ingest hardening, discovery with peer directory files,
 reader with local progress/bookmarks, resumable multi-peer fetching,
 catalog bundles, operator policy, EPUB/PDF metadata prefill, bulk
@@ -3886,16 +3886,17 @@ that a work they care about has enough copies. Those are the product.
   bounded canonical subset above.
   Still
   missing: EPUB/PDF layout (CSS layout/positioning, visual
-  positioning), PDF JPEG 2000 images and JBIG2 beyond MMR generic regions
+  positioning), PDF JPEG 2000 images and JBIG2 beyond generic regions
   (not listed rather than shown broken; JBIG2 immediate generic
-  regions coded with MMR decode since 2026-12-16
+  regions, MMR or arithmetic-coded (MQ, templates 0-3),
+  decode since 2026-12-16
   (`cypherlibrary/jbig2.py`, `tests/test_pdf_jbig2.py`): the
   embedded segment stream is parsed and validated, regions are
   combined over the page default pixel with the five operators,
   T.88 polarity is turned round into PDF samples, and
-  `/JBIG2Globals` headers are validated; arithmetic-coded
-  generic regions and symbol/text, halftone and refinement
-  segments are refused by name, never shown wrong. CCITT fax
+  `/JBIG2Globals` headers are validated; typical prediction,
+  the extended template, and symbol/text, halftone and
+  refinement segments are refused by name, never shown wrong. CCITT fax
   scanned pages decode since 2026-12-13 — Group 3 1D/2D and
   Group 4 to PNG under the same caps, DecodeParms honoured,
   hostile runs bounded by the stated columns; LZW content
