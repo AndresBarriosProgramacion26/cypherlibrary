@@ -7851,8 +7851,10 @@ _TEXT_BOX_TRIM_TAGS = _BOX_SHADOW_TAGS
 # spelling, and any other value likewise
 # state nothing; nothing is fetched. The
 # ``text-box`` shorthand, which names the
-# trim and the edges together, is not
-# read. In a browser ``text-box-edge``
+# trim and the edges together, is read
+# beside the longhands, an omitted
+# longhand reset to its initial value.
+# In a browser ``text-box-edge``
 # does not inherit and applies to a block
 # container; this reader carries it at
 # block level, as it carries the trim — a
@@ -13951,6 +13953,131 @@ def _text_box_edge_value(value: str) -> str:
     if value == "inherit":
         return "inherit"
     return normalize_text_box_edge(value)
+
+
+def _text_box_shorthand(value: str):
+    """One ``text-box`` shorthand value reduced
+    to its (trim, edge) pair, or None when it
+    states nothing this reader honours. The
+    shorthand names the trim and the edges
+    together in either order — at most one
+    trim keyword (``none``, ``trim-start``,
+    ``trim-end``, ``trim-both``) and at most
+    two edge keywords, or ``auto`` alone as
+    the edge — and a longhand it omits is
+    reset to its initial value (trim
+    ``none``, edge ``auto``), as CSS states
+    a shorthand. A stated ``initial`` or
+    ``unset`` resets both, ``inherit`` takes
+    both from the container. Two trim
+    keywords, a third edge keyword,
+    ``auto`` beside an edge keyword, a
+    global keyword beside another, and any
+    other value state nothing, as one
+    invalid component invalidates the whole
+    declaration in CSS."""
+    if len(value) > 2048:
+        return None
+    value = value.strip().lower()
+    if value == "inherit":
+        return ("inherit", "inherit")
+    if value in ("initial", "unset"):
+        return ("none", "auto")
+    tokens = value.split()
+    if not 1 <= len(tokens) <= 3:
+        return None
+    trim = ""
+    edge = []
+    for token in tokens:
+        if token in ("none", "trim-start",
+                     "trim-end", "trim-both"):
+            if trim:
+                return None
+            trim = token
+        elif token == "auto":
+            if edge:
+                return None
+            edge = ["auto"]
+        elif token in ("text", "cap", "ex",
+                       "alphabetic",
+                       "ideographic",
+                       "ideographic-ink"):
+            if edge == ["auto"] or len(edge) >= 2:
+                return None
+            edge.append(token)
+        else:
+            return None
+    return (trim or "none",
+            normalize_text_box_edge(
+                " ".join(edge)) if edge
+            and edge != ["auto"] else "auto")
+
+
+def _text_box_declarations(declarations: str) -> list:
+    """The text box declarations one declaration
+    block states, as [(longhand, value,
+    important)] with at most one entry per
+    longhand, in the order their winning
+    declarations were stated — the
+    ``text-box`` shorthand expanded to the
+    ``text-box-trim``/``text-box-edge``
+    longhands it states together (an omitted
+    longhand reset to its initial value),
+    read in declaration order beside the
+    longhands, so a later shorthand overrides
+    an earlier longhand on both and a later
+    longhand overrides the shorthand's beside
+    it, an ``!important`` declaration winning
+    its longhand wherever it sits and an
+    unread value stating nothing. The same
+    reading serves an inline style and a
+    stylesheet rule's block, so the cascade
+    between shorthand and longhands is the
+    browser's in both."""
+    winners: dict = {}
+
+    def state(prop: str, value: str, important: bool,
+              position: int) -> None:
+        held = winners.get(prop)
+        if held is None or important or not held[1]:
+            winners[prop] = (value, important, position)
+
+    for position, declaration in enumerate(
+            declarations[:8192].split(";")):
+        name, sep, value = declaration.partition(":")
+        if not sep:
+            continue
+        name = name.strip().lower()
+        if name not in ("text-box", "text-box-trim",
+                        "text-box-edge"):
+            continue
+        value = value.strip().lower()
+        important = value.endswith("!important")
+        if important:
+            value = value[:-len("!important")].strip()
+        if name == "text-box":
+            pair = _text_box_shorthand(value)
+            if pair is None:
+                continue
+            for prop, reduced in zip(
+                    ("text-box-trim",
+                     "text-box-edge"), pair):
+                state(prop, reduced, important,
+                      position)
+        elif name == "text-box-trim":
+            reduced = _text_box_trim_value(value)
+            if not reduced:
+                continue
+            state(name, reduced, important, position)
+        else:
+            reduced = _text_box_edge_value(value)
+            if not reduced:
+                continue
+            state(name, reduced, important, position)
+    return [(prop, value, important)
+            for prop, (value, important, _position) in
+            sorted(winners.items(),
+                   key=lambda item: item[1][2])]
 
 
 # The only overflow keywords a block may carry:
@@ -22223,9 +22350,11 @@ def _block_text_box_trim(
     container's trim reaches the block
     by stamping, where the block states
     none of its own."""
-    inline, inline_important = _decoration_declaration(
-        style or "", "text-box-trim",
-        _text_box_trim_value)
+    inline, inline_important = {
+        prop: (value, important)
+        for prop, value, important
+        in _text_box_declarations(style or "")
+    }.get("text-box-trim", ("", False))
     sheet, sheet_important = _sheet_value(
         rules or [], "text-box-trim", tag,
         class_attr, element_id)
@@ -22299,9 +22428,11 @@ def _block_text_box_edge(
     container's edge reaches the block
     by stamping, where the block states
     none of its own."""
-    inline, inline_important = _decoration_declaration(
-        style or "", "text-box-edge",
-        _text_box_edge_value)
+    inline, inline_important = {
+        prop: (value, important)
+        for prop, value, important
+        in _text_box_declarations(style or "")
+    }.get("text-box-edge", ("", False))
     sheet, sheet_important = _sheet_value(
         rules or [], "text-box-edge", tag,
         class_attr, element_id)
@@ -23509,26 +23640,15 @@ def _parse_css_rules(text: str, order: int) -> list:
             stated.append(
                 ("initial-letter", value,
                  important))
-        # Text box trim likewise: the rule
-        # keeps only the canonical keyword
-        # or reset marker.
-        value, important = _decoration_declaration(
-            declarations, "text-box-trim",
-            _text_box_trim_value)
-        if value:
-            stated.append(
-                ("text-box-trim", value,
-                 important))
-        # Text box edge likewise: the rule
-        # keeps only the canonical edge or
-        # reset marker.
-        value, important = _decoration_declaration(
-            declarations, "text-box-edge",
-            _text_box_edge_value)
-        if value:
-            stated.append(
-                ("text-box-edge", value,
-                 important))
+        # Text box likewise: the rule keeps
+        # only each longhand's canonical
+        # value or reset marker, the
+        # ``text-box`` shorthand already
+        # expanded to the trim and edge
+        # longhands, all in declaration
+        # order.
+        stated.extend(
+            _text_box_declarations(declarations))
         # Outline likewise: the rule keeps only each
         # component's bounded canonical value or reset
         # marker, the shorthand already expanded to

@@ -30,7 +30,10 @@ in the cascade, and ``auto`` beside a
 keyword, a third keyword, a quoted
 value, ``url()``, ``var()``, ``calc()``,
 a vendor-prefixed spelling, and any
-other value likewise state nothing. In a
+other value likewise state nothing.
+The ``text-box`` shorthand naming trim
+and edges together is read beside the
+longhands. In a
 browser the property does not inherit
 and applies to a block container; this
 reader carries it at block level, as it
@@ -385,17 +388,17 @@ def test_hostile_and_unread_values_state_nothing():
     ]
 
 
-def test_text_box_shorthand_is_not_read():
+def test_text_box_shorthand_is_read():
     found = blocks(
         '<p style="text-box: trim-both cap '
         'alphabetic">atalho</p>'
         '<p style="text-box-edge: ex">'
         "forma longa</p>")
     assert edges(found) == [
-        # Only the longhand is read; the
-        # ``text-box`` shorthand, which also
-        # names the trim, states nothing here.
-        ("atalho", ""),
+        # The ``text-box`` shorthand names
+        # the edges beside the trim, and
+        # both ride.
+        ("atalho", "cap alphabetic"),
         ("forma longa", "ex"),
     ]
 

@@ -3068,7 +3068,15 @@ says plainly which is which.
   the page, in search, and in the plain text, a block escapes
   a container by stating an edge of its own, the reader's own
   controls outside the block are unaffected, and printing
-  resets it to ``auto``),
+  resets it to ``auto``; the ``text-box``
+  shorthand naming trim and edges together is
+  expanded to those same two longhands in
+  declaration order, an omitted longhand reset
+  to its initial value, and an invalid
+  component — two trim keywords, a third edge
+  keyword, ``auto`` beside an edge keyword, a
+  global keyword beside another — states
+  nothing and fetches nothing),
   the snapping
   only shows where the block is a scroll
   container, and printing resets it), and

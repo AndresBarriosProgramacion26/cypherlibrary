@@ -342,18 +342,17 @@ def test_hostile_and_unread_values_state_nothing():
     ]
 
 
-def test_text_box_shorthand_is_not_read():
+def test_text_box_shorthand_is_read():
     found = blocks(
         '<p style="text-box: trim-both cap '
         'alphabetic">atalho</p>'
         '<p style="text-box-trim: trim-end">'
         "forma longa</p>")
     assert trims(found) == [
-        # Only the longhand is read; the
-        # ``text-box`` shorthand, which also
-        # names the edges trimmed to, states
-        # nothing here.
-        ("atalho", ""),
+        # The ``text-box`` shorthand names
+        # the trim beside the edges trimmed
+        # to, and both ride.
+        ("atalho", "trim-both"),
         ("forma longa", "trim-end"),
     ]
 

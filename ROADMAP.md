@@ -3344,8 +3344,7 @@ that a work they care about has enough copies. Those are the product.
   second keyword, a quoted value, a
   backslash escape, ``url()``,
   ``revert``, ``var()``, ``calc()``, a
-  vendor-prefixed spelling, the
-  ``text-box`` shorthand, any other
+  vendor-prefixed spelling, any other
   value, and a trim on the page frame,
   an inline element, an image, a
   table, or a cell stamp no block
@@ -3386,8 +3385,7 @@ that a work they care about has enough copies. Those are the product.
   beside a keyword, a third keyword, a quoted
   value, a backslash escape, ``url()``,
   ``revert``, ``var()``, ``calc()``, a vendor-
-  prefixed spelling, the ``text-box``
-  shorthand, any other value, and an edge on
+  prefixed spelling, any other value, and an edge on
   the page frame, an inline element, an image,
   a table, or a cell stamp no block either and
   fetch nothing — the edge rides at block
@@ -3402,6 +3400,19 @@ that a work they care about has enough copies. Those are the product.
   the page and in search, and the reader's own
   controls outside the block are unaffected —
   and printing resets it to ``auto``.
+  The ``text-box`` shorthand naming the
+  trim and the edges together
+  (``text-box: trim-both cap alphabetic``)
+  is read beside the longhands, inline and
+  from stylesheets, expanded in declaration
+  order with a longhand it omits reset to
+  its initial value, so a later shorthand
+  overrides an earlier longhand on both and
+  a later longhand overrides the
+  shorthand's beside it; two trim keywords,
+  a third edge keyword, ``auto`` beside an
+  edge keyword, or a global keyword beside
+  another state nothing.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute
