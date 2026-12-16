@@ -2926,6 +2926,43 @@ that a work they care about has enough copies. Those are the product.
   changes its shape over the words, never
   hides or moves them, and printing
   resets it.
+  A stated ``user-select`` rides beside the
+  pointer: the canonical keyword — whether
+  the reader may select a block's words at
+  all, ``none`` over a control label,
+  ``all`` where one click takes a whole
+  code line, ``contain`` where a selection
+  stays inside the block, ``text`` where
+  the book insists its words stay
+  selectable — read inline and from
+  stylesheets under the same cascade, a
+  container's selection stamped on each
+  block inside it with the nearest stated
+  selection winning whole, although the
+  property does not inherit in a browser,
+  since its ``auto`` value still resolves
+  against a ``none`` or ``all`` parent, a
+  stated ``auto`` (the initial value),
+  ``initial``, or ``unset`` resetting it
+  away — ``unset`` stating the initial
+  value for a property that does not
+  inherit — ``inherit`` taking the
+  container's selection, and a block's own
+  ``text`` escaping a ``none`` container
+  whole; a ``url()``, two keywords, a
+  length, ``revert``, ``var()``,
+  ``calc()``, a vendor-prefixed spelling,
+  any other value, and a selection on the
+  page frame, an inline element, an image,
+  a table, or a cell state nothing either
+  and fetch nothing; a stated ``none``
+  only stops the words being selected in
+  the reader — they stay on the page and
+  in search, and the reader's own controls
+  outside the block are unaffected — and
+  printing resets it to ``auto`` so
+  printed words stay selectable and
+  copyable.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

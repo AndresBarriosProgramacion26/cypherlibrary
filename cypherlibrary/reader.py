@@ -115,6 +115,7 @@ from .epub_text import (
     normalize_scrollbar_color,
     normalize_scrollbar_gutter,
     normalize_cursor,
+    normalize_user_select,
     normalize_outline,
     normalize_outline_offset,
     normalize_list_style_position,
@@ -299,7 +300,8 @@ scroll-padding:auto!important;
 scrollbar-width:auto!important;
 scrollbar-color:auto!important;
 scrollbar-gutter:auto!important;
-cursor:auto!important}
+cursor:auto!important;
+user-select:auto!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -3842,6 +3844,37 @@ def _cursor_declarations(block: object) -> list:
         return [f"cursor:{stated}"]
     return []
 
+
+def _user_select_declarations(block: object) -> list:
+    """The block's stated text selection as
+    one fixed style declaration: the
+    unselectable label, one-click line, or
+    contained selection the book asked
+    for, as the book stated it. Extraction
+    already reduces the selection to its
+    canonical keyword (the nearest
+    container's selection already stamped
+    on the blocks inside it); this
+    re-checks it with the shared
+    normalizer so the declaration is
+    uninjectable by construction, whatever
+    a hand-built block carries, and a
+    stated auto/reset rides as nothing,
+    leaving the reader's own selection
+    over the words. A stated ``none`` only
+    stops the words being selected; they
+    stay on the page and the reader's own
+    controls outside the block are
+    unaffected. The print stylesheet's
+    ``user-select:auto!important`` still
+    wins over this declaration, so printed
+    words stay selectable and copyable."""
+    stated = normalize_user_select(
+        getattr(block, "user_select", ""))
+    if stated:
+        return [f"user-select:{stated}"]
+    return []
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -4310,6 +4343,8 @@ def _align_attr(block: object) -> str:
         _scrollbar_gutter_declarations(block))
     declarations.extend(
         _cursor_declarations(block))
+    declarations.extend(
+        _user_select_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -5819,6 +5854,8 @@ class Reader:
                                 block))
                         declarations.extend(
                             _cursor_declarations(block))
+                        declarations.extend(
+                            _user_select_declarations(block))
                         declarations.extend(
                             _outline_declarations(
                                 block))

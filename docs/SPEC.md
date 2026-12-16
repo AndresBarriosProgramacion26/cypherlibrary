@@ -3784,7 +3784,49 @@ words, never hides or moves them; the
 reader re-validates the canonical keyword
 before emitting it, and the print
 stylesheet's reset still wins over the
-emitted declaration), and
+emitted declaration), a stated text selection
+(``user-select``, read inline and from
+stylesheets under the same cascade as the
+pointer shape, reduced to the one
+canonical keyword, a stated ``auto`` alone
+riding as the reset it is); in a browser
+the property does not inherit, unlike the
+pointer beside it, but its ``auto`` value
+still resolves against the parent — under
+a ``none`` or ``all`` parent an ``auto``
+block is used as ``none`` or ``all`` — and
+this reader carries it at block level as
+it carries the pointer, so a container's
+selection is stamped on each text block
+inside it, the nearest stated selection
+winning whole over a container's, a stated
+``auto``, ``initial``, or ``unset``
+resetting it away while winning its
+cascade — ``unset`` stating the initial
+value for a property that does not
+inherit — and ``inherit`` taking the
+enclosing container's stamped selection,
+neither undoing a ``none`` container,
+which a block escapes only by stating
+``text`` of its own, and a selection
+stated on an inline element or an image
+alone not read; a ``url()``, two keywords,
+a length, ``revert``, ``var()``,
+``calc()``, a vendor-prefixed spelling,
+any other value, and a selection stated
+on the html/body page frame, an inline
+element, an image, a table, or a table
+cell state nothing either and fetch
+nothing; a stated ``none`` only stops the
+words being selected in the reader — they
+stay on the page, in search, and in the
+plain text, and the reader's own controls
+outside the block are unaffected; the
+reader re-validates the canonical keyword
+before emitting it, and the print
+stylesheet's reset to ``auto`` still wins
+over the emitted declaration so printed
+words stay selectable and copyable), and
 hidden content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides

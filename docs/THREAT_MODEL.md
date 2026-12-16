@@ -2746,7 +2746,33 @@ says plainly which is which.
   value state nothing and fetch nothing;
   the pointer only changes its shape over
   the words, never hides or moves them,
-  and printing resets it), the snapping
+  and printing resets it); the text selection a
+  block asks for is read beside the pointer
+  as ``user-select`` declarations reduced
+  to the one canonical keyword (no
+  ``url()``, length, ``var()``, ``calc()``,
+  or vendor-prefixed spelling; the reader
+  re-validates the keyword with the shared
+  normalizer before emitting it, so a book
+  cannot smuggle a declaration through a
+  selection token or make the reader fetch
+  anything; a container's selection stamps
+  each block inside it with the nearest
+  stated selection winning whole, although
+  the property does not inherit in a
+  browser, since its ``auto`` value still
+  resolves against a ``none`` or ``all``
+  parent, and two keywords and any other
+  value state nothing and fetch nothing; a
+  stated ``none`` only stops the words
+  being selected in the reader — they stay
+  on the page, in search, and in the plain
+  text, a block escapes it by stating
+  ``text`` of its own, the reader's own
+  controls outside the block are
+  unaffected, and printing resets it to
+  ``auto`` so printed words stay selectable
+  and copyable), the snapping
   only shows where the block is a scroll
   container, and printing resets it), and
   ``display`` declarations reduced to hidden or shown (only
