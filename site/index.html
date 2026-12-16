@@ -185,19 +185,28 @@ form.guardar button:hover{background:var(--gold);color:#081a12}
   guardar, catalogar, buscar, ler e replicar. Precisa de Python 3.10
   ou mais novo já instalado no computador (gratuito, em
   python.org). Sem conta, sem cadastro.</p>
-  <p><a class="cta" href="download/cypherlibrary.pyz" download>Baixar o LIV · 0,9 MB</a></p>
-  <p>Depois de baixar, abra um terminal na pasta do arquivo e rode:</p>
+  <p><a class="cta" href="download/CypherLibrary-0.1.0-windows.zip" download>Baixar o LIV para Windows · 0,9 MB</a>
+  <a class="cta" href="download/cypherlibrary.pyz" download>Baixar o LIV · arquivo único</a></p>
+  <p><strong>No Windows:</strong> baixe o pacote, descompacte a pasta
+  <code>CypherLibrary</code> onde quiser e dê clique duplo em
+  <code>CypherLibrary.cmd</code> — o leitor abre no seu navegador, só
+  na sua máquina, e funciona offline. Na primeira abertura o Windows
+  pode mostrar um aviso de segurança, porque o pacote ainda não tem
+  assinatura digital; é o aviso padrão para programa novo sem
+  assinatura, e esta página diz isso em vez de esconder.</p>
+  <p><strong>Em qualquer sistema</strong> (Windows, Linux, macOS), o
+  arquivo único faz o mesmo: abra um terminal na pasta dele e rode:</p>
   <pre><code>python3 cypherlibrary.pyz --data ./prateleira read --open</code></pre>
-  <p>O leitor abre no seu navegador, só na sua máquina, e funciona
-  offline. Dentro dele, o botão <strong>Add a book</strong> guarda
+  <p>Dentro do leitor, o botão <strong>Add a book</strong> guarda
   seus livros sem terminal. Para servir sua prateleira a outros nós e
   replicar coleções, o passo a passo completo está no
   repositório do projeto
   (<code>github.com/ScorpionCodeBr/cypherlibrary</code>), junto do
   código-fonte inteiro — aberto para qualquer
   pessoa conferir, copiar e melhorar.</p>
-  <p class="note">Impressão digital deste arquivo (SHA-256):
-  <code>53fbc740d964f7db63b2e3b0ae36845f526cfc09232f895e5029f2a8da344e05</code>.
+  <p class="note">Impressões digitais destes arquivos (SHA-256):
+  pacote Windows <code>d7804f8d1a1e5c387b2751e11f90f6cf47e1ddb9e74aa6813b600b1af0c31b36</code>;
+  arquivo único <code>2de114d4ef00ec00c144b3d51dbf28170d6a6508280ca10e111371fa2df19c41</code>.
   Ainda não há instalador assinado de um clique; ele está no caminho,
   e esta página dirá quando existir.</p>
 </section>

@@ -186,7 +186,10 @@ def test_download_button_and_how_it_works():
     assert 'href="#como-funciona">Como funciona</a>' in html
     assert "o seu computador é a biblioteca" in html
     assert "Não existe um servidor" in html
-    pyz = SITE / "download" / "cypherlibrary.pyz"
-    assert pyz.is_file()
-    digest = hashlib.sha256(pyz.read_bytes()).hexdigest()
-    assert digest in html, "page must print the download's sha256"
+    for name in ("cypherlibrary.pyz",
+                 "CypherLibrary-0.1.0-windows.zip"):
+        artifact = SITE / "download" / name
+        assert artifact.is_file(), name
+        digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+        assert digest in html, f"page must print {name}'s sha256"
+    assert "Baixar o LIV para Windows" in html
