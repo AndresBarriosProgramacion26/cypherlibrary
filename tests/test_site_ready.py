@@ -181,7 +181,8 @@ def test_download_button_and_how_it_works():
     # from this tree, pinned by the sha256 the page prints.
     import hashlib
     html = _site_text()["index.html"]
-    assert 'href="#baixar">Baixar a prateleira</a>' in html
+    assert 'href="#baixar">Baixar o LIV</a>' in html
+    assert "Baixar o LIV, sua biblioteca descentralizada e colaborativa" in html
     assert 'href="#como-funciona">Como funciona</a>' in html
     assert "o seu computador é a biblioteca" in html
     assert "Não existe um servidor" in html
