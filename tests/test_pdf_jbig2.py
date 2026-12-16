@@ -12,8 +12,8 @@ adaptive-template pixels where the segment puts them) decode
 too, typical prediction included (a row may repeat the row
 above) and the extended template's twelve adaptive pixels
 (T.88 amendment 2) included; arithmetic-coded symbol
-dictionaries and text regions (bottom-left corner, one-row
-strips) decode too, while Huffman-coded symbol/text, halftone
+dictionaries and text regions (every reference corner, strip
+heights 1/2/4/8, transposed or not) decode too, while Huffman-coded symbol/text, halftone
 and refinement machinery are refused by name rather than shown
 wrong — that is the honest remainder of JBIG2.
 
@@ -411,3 +411,51 @@ def test_symbol_machinery_beyond_the_slice_refused():
     with pytest.raises(Jbig2Error, match="not a decoded"):
         decode_jbig2(jbig2_stream(
             page_info(), SYMBOL_DICTIONARY, bytes(orphan)), 16, 8)
+
+
+# Text regions beyond the bottom-left, one-row-strip form: strip
+# heights 4, 2 and 8 with an in-strip T offset per instance, the
+# top-left, bottom-right and top-right reference corners, and
+# transposed regions. Delta T is in strip units. Coded with the
+# same test encoder and verified pixel for pixel against an
+# independent PDF renderer's JBIG2 decoder before freezing.
+TEXT_REGION_VARIANTS = [
+    # Strip height 4, top-left corner.
+    ("000000030620020100000020000000100000000800000000"
+     "0000000004001800000003a91bd7566c1f000000",
+     (".###............", ".#..............",
+      ".####..#........", ".....##.........",
+      "....#..#........", ".........#..#...",
+      "..........##....", ".........#..#...")),
+    # Strip height 2, bottom-right corner.
+    ("000000030620020100000020000000100000000800000000"
+     "0000000004002400000003c404805cd15f000000",
+     ("..........#..#..", "......###..##...",
+      "......#...#..#..", "......###.......",
+      "....#..#........", ".....##.........",
+      "....#..#........", "................")),
+    # Transposed, strip height 8, top-right corner.
+    ("000000030620020100000020000000100000000800000000"
+     "0000000004007c00000003a90bb2323077000000",
+     ("................", ".###............",
+      ".#..............", ".###.#..#.......",
+      "...#..##........", "....##..#.......",
+      "...#..#.........", "................")),
+    # Transposed, bottom-left corner, one-row strips.
+    ("00000003062002010000001f000000100000000800000000"
+     "0000000004004000000003ae859a813f000000",
+     ("................", "................",
+      "................", "................",
+      "................", "...###..........",
+      "...#.....#..#...", "...###....##....")),
+]
+
+
+def test_text_region_strips_corners_transposed_decode():
+    for segment_hex, expected in TEXT_REGION_VARIANTS:
+        stream = jbig2_stream(
+            page_info(), SYMBOL_DICTIONARY,
+            bytes.fromhex(segment_hex))
+        rows = decode_jbig2(stream, 16, 8)
+        assert [''.join('#' if v else '.' for v in row)
+                for row in rows] == list(expected)

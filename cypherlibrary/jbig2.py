@@ -19,11 +19,11 @@ sample polarity is the caller's job.
 
 Arithmetic-coded symbol dictionaries and text regions — the
 usual scanned-text encoding, dictionary in the globals stream or
-the page stream — decode too, in the bottom-left reference
-corner, one-row-strip form. Everything else JBIG2 defines —
-Huffman-coded dictionaries/text, refined instances, other strip
-heights/reference corners, pattern dictionaries and halftone
-regions, refinement regions — raises :class:`Jbig2Error` rather
+the page stream — decode too, in every reference corner, with
+strips of 1, 2, 4 or 8 rows, transposed or not. Everything else
+JBIG2 defines — Huffman-coded dictionaries/text, refined
+instances, pattern dictionaries and halftone regions, refinement
+regions — raises :class:`Jbig2Error` rather
 than guessing, so the reader drops such an image instead of
 showing a wrong page.
 
@@ -666,14 +666,19 @@ def _text_region(
     7.4.3): region information, then strips of symbol instances
     stamped onto a region bitmap over its default pixel.
 
-    The first integer sets the first strip's T coordinate (negated,
-    so a strip can start above the region); each strip then states
-    a delta T and a delta first-S, and each instance states a
-    symbol ID and then a delta S to the next instance
-    (out-of-band ends the strip). Only the bottom-left reference
-    corner with one-row strips is decoded; Huffman-coded regions,
-    refined instances and other strip/corner forms are refused by
-    name.
+    The first integer sets the first strip's T coordinate (negated
+    and in strip units, so a strip can start above the region);
+    each strip then states a delta T, also in strip units, and a
+    delta first-S. Within a strip, the first
+    instance states its T offset inside the strip (only when the
+    strip is taller than one row) and its symbol ID; each later
+    instance first states a delta S to reach it (out-of-band ends
+    the strip), then its T offset and ID. The reference corner
+    (0 bottom-left, 1 top-left, 2 bottom-right, 3 top-right) says
+    which corner of the symbol the S/T point names, and the cursor
+    advance before/after stamping follows from it; transposed
+    regions swap the S and T axes. Huffman-coded regions and
+    refined instances are refused by name.
     """
     data = segment.data
     if len(data) < 17 + 2 + 4:
@@ -696,14 +701,9 @@ def _text_region(
     if flags & 0x0002:
         raise Jbig2Error(
             "JBIG2 refined text instances are not decoded yet")
-    if flags & 0x007C:
-        # Refinement template, strip height and reference corner
-        # beyond the bottom-left, one-row-strip form verified
-        # against an independent decoder: refused by name rather
-        # than stamped at a guessed position.
-        raise Jbig2Error(
-            "JBIG2 text region strips/reference corner are not "
-            "decoded yet")
+    strip_height = 1 << ((flags >> 2) & 0x03)
+    corner = (flags >> 4) & 0x03
+    transposed = bool(flags & 0x0040)
     default_pixel = 1 if flags & 0x0200 else 0
     combine = (flags >> 7) & 0x03
     ds_offset = (flags >> 10) & 0x1F
@@ -722,16 +722,17 @@ def _text_region(
     if instances and not symbols:
         raise Jbig2Error("JBIG2 text region has no symbols to stamp")
     code_length = max(0, (len(symbols) - 1).bit_length())
-    # IAFS, IADS and IADT integer sets, then the symbol IDs. The
-    # first integer and each strip's delta T share the IADT set;
-    # delta first-S uses IAFS and delta S uses IADS.
-    decoder = _MqDecoder(data[23:], 3 * 512 + (1 << (code_length + 1)))
+    # IAFS, IADS, IADT and IAIT integer sets, then the symbol
+    # IDs. The first integer and each strip's delta T share the
+    # IADT set; delta first-S uses IAFS, delta S uses IADS and
+    # the in-strip T offset uses IAIT.
+    decoder = _MqDecoder(data[23:], 4 * 512 + (1 << (code_length + 1)))
     region = [bytearray([default_pixel]) * width
               for _ in range(height)]
     first = _ia_decode(decoder, 1024)
     if first is None:
         raise Jbig2Error("bad JBIG2 text region first strip")
-    strip_t = -first
+    strip_t = -first * strip_height
     first_s = 0
     placed = 0
     strip_count = 0
@@ -743,32 +744,54 @@ def _text_region(
         delta_first_s = _ia_decode(decoder, 0)
         if delta_t is None or delta_first_s is None:
             raise Jbig2Error("bad JBIG2 text strip position")
-        strip_t += delta_t
+        strip_t += delta_t * strip_height
         first_s += delta_first_s
         cursor_s = first_s
+        first_in_strip = True
         while True:
-            symbol_id = _iaid_decode(decoder, 1536, code_length)
+            if not first_in_strip:
+                delta_s = _ia_decode(decoder, 512)
+                if delta_s is None:
+                    break
+                cursor_s += delta_s + ds_offset
+            first_in_strip = False
+            if strip_height > 1:
+                t_offset = _ia_decode(decoder, 1536)
+                if t_offset is None or not 0 <= t_offset < strip_height:
+                    raise Jbig2Error(
+                        "bad JBIG2 text instance T offset")
+            else:
+                t_offset = 0
+            symbol_id = _iaid_decode(decoder, 2048, code_length)
             if symbol_id >= len(symbols):
                 raise Jbig2Error("JBIG2 text instance symbol out of range")
             symbol = symbols[symbol_id]
             symbol_height = len(symbol)
             symbol_width = len(symbol[0]) if symbol_height else 0
-            # Bottom-left reference corner: the symbol's bottom
-            # row sits on the strip's T coordinate.
-            _combine(region, symbol, cursor_s,
-                     strip_t - symbol_height + 1, combine)
-            cursor_s += symbol_width - 1
+            # Right-side corners (and, transposed, the bottom
+            # corners) name the far edge, so the cursor first
+            # advances across the symbol; the other corners
+            # advance after stamping instead.
+            if (not transposed and corner > 1) or \
+                    (transposed and not corner & 1):
+                cursor_s += (symbol_height if transposed
+                             else symbol_width) - 1
+            s, t = cursor_s, strip_t + t_offset
+            if transposed:
+                stamp_x = t if corner < 2 else t - symbol_width + 1
+                stamp_y = s if corner & 1 else s - symbol_height + 1
+            else:
+                stamp_x = s if corner < 2 else s - symbol_width + 1
+                stamp_y = t if corner & 1 else t - symbol_height + 1
+            _combine(region, symbol, stamp_x, stamp_y, combine)
+            if (not transposed and corner < 2) or \
+                    (transposed and corner & 1):
+                cursor_s += (symbol_height if transposed
+                             else symbol_width) - 1
             placed += 1
-            if placed > instances:
-                raise Jbig2Error(
-                    "JBIG2 text region stamps more instances "
-                    "than it states")
-            delta_s = _ia_decode(decoder, 512)
-            if delta_s is None:
+            if placed >= instances:
                 break
-            cursor_s += delta_s + ds_offset
     return region, x, y, operator
-
 
 def decode_jbig2(data: bytes, width: int, height: int,
                  globals_data: bytes = b"") -> list[bytearray]:

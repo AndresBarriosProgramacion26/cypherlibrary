@@ -4420,8 +4420,9 @@ symbol/text regions, and images inside form XObjects are not
 listed rather than shown broken; JBIG2 immediate generic
 regions, MMR or arithmetic-coded with typical prediction and
 the extended template, and arithmetic-coded symbol
-dictionaries/text regions (bottom-left corner, one-row strips,
-dictionary in `/JBIG2Globals` or the page stream), decode
+dictionaries/text regions (every reference corner, strip
+heights 1/2/4/8, transposed or not, dictionary in
+`/JBIG2Globals` or the page stream), decode
 (segment headers validated, five combination operators over
 the page default pixel, T.88 1-is-black turned round into PDF
 samples), and Huffman-coded symbol/text JBIG2 is refused at
