@@ -3269,6 +3269,55 @@ that a work they care about has enough copies. Those are the product.
   the reader's own controls outside the block
   are unaffected — and printing resets it to
   ``auto``.
+  A stated ``initial-letter`` on a text
+  block rides beside the hyphenation
+  character: its canonical form — the
+  drop cap a chapter opening sets, the
+  first letter sized to span three lines
+  and sunk two, ``initial-letter: 3 2``,
+  or raised clear of the text beside
+  it — read inline and from stylesheets
+  under the same cascade, a plain
+  decimal size above zero and at most
+  ten, optionally followed by an
+  integer sink of one to ten, a
+  container's size stamped on each
+  block inside it with the nearest
+  stated size winning whole, a stated
+  ``normal`` (the initial value, the
+  first letter at the text's own size)
+  or ``initial``/``unset`` resetting it
+  away, ``inherit`` taking the
+  container's size, and a block's own
+  size escaping the container's whole;
+  ``none`` and ``auto`` (not values of
+  this property), a zero, negative, or
+  over-ten size, a non-integer or
+  out-of-range sink, a third value, a
+  signed, exponent, or leading-dot
+  spelling, a quoted value, a backslash
+  escape, ``url()``, ``revert``,
+  ``var()``, ``calc()``, a
+  vendor-prefixed spelling, a
+  ``::first-letter`` rule alone, any
+  other value, and a size on the page
+  frame, an inline element, an image, a
+  table, or a cell stamp no block
+  either and fetch nothing — the size
+  rides at block level as the box
+  decoration break does, so a size
+  stated for one opening paragraph
+  through a container sizes every block
+  inside it; the size only ever sizes a
+  first letter the book itself marks —
+  no letter is invented, moved, or
+  taken from the text, and where the
+  browser does not support the
+  property the block reads plain — the
+  words stay on the page and in search,
+  and the reader's own controls outside
+  the block are unaffected — and
+  printing resets it to ``normal``.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

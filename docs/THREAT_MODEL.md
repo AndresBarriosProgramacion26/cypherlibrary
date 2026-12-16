@@ -3007,6 +3007,28 @@ says plainly which is which.
   text, a block escapes a container by stating a mark
   of its own, the reader's own controls outside the block
   are unaffected, and printing resets it to ``auto``),
+  the initial letter a
+  block asks for is read beside the hyphenation character as ``initial-letter`` declarations
+  reduced to their canonical form (a plain
+  decimal size above zero and at most ten,
+  optionally followed by an integer sink of
+  one to ten; no ``url()``,
+  ``var()``, ``calc()``, or vendor-prefixed spelling; the
+  reader re-validates the form with the shared normalizer
+  before emitting it, so a book cannot smuggle a
+  declaration through a size — a third value, a
+  signed, exponent, or leading-dot spelling, quotes,
+  and backslashes state nothing — or make
+  the reader fetch anything; ``none`` and ``auto`` are not
+  values of this property and any other value stamping no
+  block and fetching nothing; a container's size
+  stamps each block inside it with the nearest stated
+  size winning whole; the size only ever sizes a
+  first letter the book itself marks — no letter is
+  invented, moved, or taken from the text — the words stay on the page, in search, and in the plain
+  text, a block escapes a container by stating a size
+  of its own, the reader's own controls outside the block
+  are unaffected, and printing resets it to ``normal``),
   the snapping
   only shows where the block is a scroll
   container, and printing resets it), and

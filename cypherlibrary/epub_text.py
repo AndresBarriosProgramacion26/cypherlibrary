@@ -7692,6 +7692,71 @@ _BOX_DECORATION_BREAK_TAGS = _BOX_SHADOW_TAGS
 # table, or a cell states nothing.
 _HYPHENATE_CHARACTER_TAGS = _BOX_SHADOW_TAGS
 
+# The initial letter a block may carry: a
+# stated CSS ``initial-letter`` (the drop
+# cap a chapter opening sets — the first
+# letter sized to span three lines and
+# sunk two, ``initial-letter: 3 2``, or
+# raised clear of the text beside it),
+# reduced by ``normalize_initial_letter``
+# to its canonical form — a plain decimal
+# size above zero and at most ten,
+# optionally followed by an integer sink
+# of one to ten — never the book's CSS
+# text. ``normal`` is the initial value,
+# the first letter set at the text's own
+# size, so it rides as the reset it is,
+# as ``initial`` and ``unset`` do (the
+# property does not inherit, so ``unset``
+# is the initial value in a browser too).
+# ``none`` and ``auto`` are not values of
+# this property in CSS, so a stated one
+# is an invalid declaration that takes no
+# part in the cascade, and a size of zero
+# or below, a size over ten, a sink that
+# is not an integer of one to ten, a
+# third value, a signed, exponent, or
+# leading-dot spelling, a quoted value,
+# ``url()``, ``var()``, ``calc()``, a
+# backslash escape, a vendor-prefixed
+# spelling, and any other value likewise
+# state nothing; nothing is fetched. In
+# a browser ``initial-letter`` does not
+# inherit and applies to a block
+# container (or its ``::first-letter``);
+# this reader carries it at block level,
+# as it carries the box decoration
+# break — a container's size is stamped
+# on each text block inside it, the
+# nearest stated size winning whole, a
+# block's own over its container's, and
+# a size stated on an inline element, an
+# image, or a ``::first-letter`` rule
+# alone is not read. That keeps one size
+# per block instead of splitting every
+# run, at the honest cost that a drop
+# cap stated for one opening paragraph
+# through a container sizes every block
+# inside it, and a ``normal`` reset meant
+# to unsink one block inside a sized
+# container does not ride. The size only
+# ever sizes a first letter the book
+# itself marks by stating the property
+# on the block — no letter is invented,
+# moved, or taken from the text, and
+# where the reader's browser does not
+# support the property the block simply
+# reads at the text's own size; the
+# words stay on the page, in search, and
+# in the plain text, the reader's own
+# controls outside the block are
+# unaffected, and printing resets the
+# size to ``normal``; and a size on the
+# html/body page frame, an inline
+# element, an image, a scene break, a
+# table, or a cell states nothing.
+_INITIAL_LETTER_TAGS = _BOX_SHADOW_TAGS
+
 # The only page breaks a block may carry: a stated CSS
 # ``break-before``/``break-after`` (or the legacy
 # ``page-break-before``/``page-break-after`` aliases) of
@@ -13544,6 +13609,92 @@ def _hyphenate_character_value(value: str) -> str:
     if lowered == "inherit":
         return "inherit"
     return normalize_hyphenate_character(value)
+
+
+def normalize_initial_letter(
+        value: object) -> str:
+    """One stated ``initial-letter`` value
+    reduced to its canonical form — a
+    plain decimal size above zero and at
+    most ten (``3``, ``2.5``), optionally
+    followed by one space and an integer
+    sink of one to ten (``3 2``), with
+    trailing fraction zeros and leading
+    zeros dropped however the book
+    spelled it — or "" when it states
+    nothing this reader honours
+    (``normal``, ``initial``, ``unset``,
+    and ``inherit`` included: the initial
+    size is the text's own, and an
+    inherited one is the enclosing
+    container's, stamped there; ``none``
+    and ``auto`` are not values of this
+    property and state nothing either,
+    and a zero, negative, or over-ten
+    size, a non-integer or out-of-range
+    sink, a third value, and a signed,
+    exponent, leading-dot, or quoted
+    spelling are not sizes this reader
+    emits). The reader shares this
+    re-check before emitting a value, so
+    a hand-built block can only ever
+    produce the canonical size, however
+    hostile the value it carries."""
+    if not isinstance(value, str):
+        return ""
+    parts = value.strip().lower().split()
+    if len(parts) not in (1, 2):
+        return ""
+    match = re.fullmatch(
+        r"(\d{1,2})(?:\.(\d{1,4}))?", parts[0])
+    if match is None:
+        return ""
+    whole = int(match.group(1))
+    fraction = (match.group(2) or "").rstrip("0")
+    size = whole + (
+        int(fraction) / 10 ** len(fraction)
+        if fraction else 0)
+    if not 0 < size <= 10:
+        return ""
+    canonical = str(whole)
+    if fraction:
+        canonical += "." + fraction
+    if len(parts) == 2:
+        if re.fullmatch(r"\d{1,2}", parts[1]) is None:
+            return ""
+        sink = int(parts[1])
+        if not 1 <= sink <= 10:
+            return ""
+        canonical += " " + str(sink)
+    return canonical
+
+
+def _initial_letter_value(value: str) -> str:
+    """One ``initial-letter`` declaration's
+    value reduced for the cascade: the
+    canonical size, or the reset marker
+    ``normal`` for a stated ``normal``,
+    ``initial``, or ``unset`` (each
+    winning its cascade while stating no
+    size of its own; the property does
+    not inherit, so ``unset`` is the
+    initial value), or the marker
+    ``inherit``, or "" when the value
+    states nothing this reader honours —
+    ``none`` and ``auto`` included, as
+    they are not values of this
+    property, and ``url()``, ``var()``,
+    ``calc()``, and ``revert`` likewise —
+    and so takes no part in the cascade
+    at all."""
+    if len(value) > 2048:
+        return ""
+    lowered = value.strip().lower()
+    if lowered in ("normal", "initial", "unset"):
+        return "normal"
+    if lowered == "inherit":
+        return "inherit"
+    return normalize_initial_letter(value)
 
 
 # The only overflow keywords a block may carry:
@@ -21713,6 +21864,83 @@ def _stamp_hyphenate_character(blocks: list,
                 block.ordered_blocks, stated)
 
 
+def _block_initial_letter(
+        style: str | None,
+        rules: list | None = None,
+        tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's own stated initial
+    letter as the canonical size, or ""
+    when it states none this reader
+    honours, under the same cascade as
+    the box decoration break: a normal
+    inline style beats normal rules, a
+    stylesheet ``!important`` beats a
+    normal inline style, an inline
+    ``!important`` beats everything, and
+    within one declaration block the
+    last valid statement wins unless an
+    ``!important`` one stands. A stated
+    ``normal``/``initial``/``unset`` is
+    no size here — it has already won
+    its cascade over a competing
+    declaration — and a stated
+    ``inherit`` is no size the same way:
+    the enclosing container's size
+    reaches the block by stamping, where
+    the block states none of its own."""
+    inline, inline_important = _decoration_declaration(
+        style or "", "initial-letter",
+        _initial_letter_value)
+    sheet, sheet_important = _sheet_value(
+        rules or [], "initial-letter", tag,
+        class_attr, element_id)
+    if inline and inline_important:
+        value = inline
+    elif sheet and sheet_important:
+        value = sheet
+    else:
+        value = inline or sheet
+    if value in ("", "normal", "inherit"):
+        return ""
+    return normalize_initial_letter(value)
+
+
+def _stamp_initial_letter(blocks: list,
+                          stated: str) -> None:
+    """Stamp a container's (or the
+    element's own) initial letter on
+    each text block it holds that states
+    none of its own — the reader carries
+    the size at block level, so a
+    container's drop cap rides the
+    blocks inside it, as its box
+    decoration break does, and the
+    nearest stated size wins whole
+    where containers nest. Scene breaks
+    and table rows carry none, and a
+    section's or figure's inner blocks
+    are stamped through the group, whose
+    own element the reader rebuilds
+    bare."""
+    if not stated:
+        return
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            if block.kind in ("hr", "tr"):
+                continue
+            if not block.initial_letter:
+                block.initial_letter = stated
+        elif isinstance(block, EpubDetails):
+            _stamp_initial_letter(
+                [*block.summary_blocks, *block.blocks],
+                stated)
+        elif isinstance(block, EpubFigure):
+            _stamp_initial_letter(
+                block.ordered_blocks, stated)
+
+
 def _outline(style: str | None,
              rules: list | None = None,
              tag: str = "",
@@ -22125,6 +22353,7 @@ class _CssAlignRule:
     ``font-kerning``,
     ``box-decoration-break``,
     ``hyphenate-character``,
+    ``initial-letter``,
     the ``outline-width``/
     ``outline-style``/``outline-color``/
     ``outline-offset`` longhands (the ``outline``
@@ -22859,6 +23088,16 @@ def _parse_css_rules(text: str, order: int) -> list:
         if value:
             stated.append(
                 ("hyphenate-character", value,
+                 important))
+        # Initial letter likewise: the rule
+        # keeps only the canonical size or
+        # reset marker.
+        value, important = _decoration_declaration(
+            declarations, "initial-letter",
+            _initial_letter_value)
+        if value:
+            stated.append(
+                ("initial-letter", value,
                  important))
         # Outline likewise: the rule keeps only each
         # component's bounded canonical value or reset
@@ -26692,6 +26931,7 @@ class EpubParagraph(str):
     font_kerning: str
     box_decoration_break: str
     hyphenate_character: str
+    initial_letter: str
     outline: str
     outline_offset: str
     list_kind: str
@@ -26754,6 +26994,7 @@ class EpubParagraph(str):
                 font_kerning: str = "",
                 box_decoration_break: str = "",
                 hyphenate_character: str = "",
+                initial_letter: str = "",
                 outline: str = "",
                 outline_offset: str = ""):
         paragraph = super().__new__(cls, text)
@@ -27288,6 +27529,18 @@ class EpubParagraph(str):
         paragraph.hyphenate_character = (
             normalize_hyphenate_character(
                 hyphenate_character))
+        # Likewise the initial letter the
+        # book states for this block
+        # (``initial-letter``, its own or
+        # the nearest container's stamped
+        # on it), the canonical size only,
+        # so a chapter opening keeps the
+        # drop cap it was set with; it
+        # carries no words, so search and
+        # the text cap never see it.
+        paragraph.initial_letter = (
+            normalize_initial_letter(
+                initial_letter))
         # Likewise the outline the book states for
         # this block (``outline`` and its longhands,
         # its own or the nearest container's stamped
@@ -30726,6 +30979,19 @@ def _blocks_from_xml(root: ElementTree.Element,
                     element.get("style"), rules, tag,
                     element.get("class"),
                     element.get("id")))
+        # A stated initial letter applies
+        # the same way (see
+        # _INITIAL_LETTER_TAGS), stamped on
+        # each text block the element
+        # produced that states none of its
+        # own.
+        if tag in _INITIAL_LETTER_TAGS \
+                and not _element_hidden(element, rules):
+            _stamp_initial_letter(
+                blocks, _block_initial_letter(
+                    element.get("style"), rules, tag,
+                    element.get("class"),
+                    element.get("id")))
         # A stated outline applies the same way
         # (see _OUTLINE_TAGS), stamped with its offset
         # on each text block the element produced that
@@ -32251,7 +32517,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -32268,7 +32534,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -32294,7 +32560,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -32497,7 +32763,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -32527,7 +32793,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -32554,7 +32820,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -34103,6 +34369,46 @@ class _TextHTMLParser(HTMLParser):
                 stated = entry[49]
         return stated
 
+    def _stated_initial_letter(
+            self, tag: str, values: dict) -> str:
+        # One element's own stated initial
+        # letter, or "" for an element whose
+        # stated value is not read (inline,
+        # an image, a table part, a scene
+        # break, the html/body page frame).
+        if tag not in _INITIAL_LETTER_TAGS:
+            return ""
+        return _block_initial_letter(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _effective_initial_letter(self) -> str:
+        # The block carries the nearest
+        # stated initial letter among the
+        # open lists' and open blocks', as
+        # in the XML path — the block's own
+        # entry stands deepest, so it wins
+        # where it states one. The
+        # aside/nav/header/footer/main
+        # containers this fallback reads as
+        # inline lend no size here, as they
+        # lend no hyphenation character.
+        # The html/body page frame is not
+        # read.
+        best_depth = -1
+        stated = ""
+        for ctx in self._list_stack:
+            if len(ctx) > 51 and ctx[51] \
+                    and ctx[15] + 1 >= best_depth:
+                best_depth = ctx[15] + 1
+                stated = ctx[51]
+        for depth, entry in enumerate(self._block_stack):
+            if len(entry) > 50 and entry[50] \
+                    and depth + 1 >= best_depth:
+                best_depth = depth + 1
+                stated = entry[50]
+        return stated
+
     def _stated_outline(self, tag: str,
                         values: dict) -> tuple:
         # One element's own stated outline and offset,
@@ -35601,6 +35907,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_box_decoration_break(
                 tag, values),
             self._stated_hyphenate_character(
+                tag, values),
+            self._stated_initial_letter(
                 tag, values)))
 
     def _flush(self, kind: str | None = None,
@@ -35618,7 +35926,7 @@ class _TextHTMLParser(HTMLParser):
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -35776,6 +36084,9 @@ class _TextHTMLParser(HTMLParser):
             _stamp_hyphenate_character(
                 [paragraph],
                 self._effective_hyphenate_character())
+            _stamp_initial_letter(
+                [paragraph],
+                self._effective_initial_letter())
             _stamp_outline(
                 [paragraph],
                 *self._effective_outline())
@@ -37056,6 +37367,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_box_decoration_break(
                 tag, values),
             self._stated_hyphenate_character(
+                tag, values),
+            self._stated_initial_letter(
                 tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
@@ -37192,6 +37505,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_box_decoration_break(
                                              tag, values),
                                          self._stated_hyphenate_character(
+                                             tag, values),
+                                         self._stated_initial_letter(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -37311,6 +37626,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_box_decoration_break(
                                              tag, values),
                                          self._stated_hyphenate_character(
+                                             tag, values),
+                                         self._stated_initial_letter(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -37399,6 +37716,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_box_decoration_break(
                 tag, values),
             self._stated_hyphenate_character(
+                tag, values),
+            self._stated_initial_letter(
                 tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",

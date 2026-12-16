@@ -85,6 +85,7 @@ from .epub_text import (
     normalize_font_kerning,
     normalize_box_decoration_break,
     normalize_hyphenate_character,
+    normalize_initial_letter,
     normalize_font_optical_sizing,
     normalize_font_variant_emoji,
     normalize_font_synthesis,
@@ -316,7 +317,8 @@ font-variation-settings:normal!important;
 font-language-override:normal!important;
 font-kerning:auto!important;
 box-decoration-break:slice!important;
-hyphenate-character:auto!important}
+hyphenate-character:auto!important;
+initial-letter:normal!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -4263,6 +4265,43 @@ def _hyphenate_character_declarations(
     return []
 
 
+def _initial_letter_declarations(
+        block: object) -> list:
+    """The block's stated initial letter
+    as one fixed style declaration: how
+    many lines the first letter spans
+    and how far it sinks, as the book
+    stated it. Extraction already
+    reduces the size to its canonical
+    form (the nearest container's size
+    already stamped on the blocks inside
+    it); this re-checks it with the
+    shared normalizer so the declaration
+    is uninjectable by construction,
+    whatever a hand-built block carries,
+    and a stated normal/reset rides as
+    nothing, leaving the first letter at
+    the text's own size. The size only
+    ever sizes a first letter the book
+    itself marks — no letter is
+    invented or moved — and where the
+    browser does not support the
+    property the block reads plain; the
+    words stay on the page and the
+    reader's own controls outside the
+    block are unaffected. The print
+    stylesheet's
+    ``initial-letter:normal!important``
+    still wins over this declaration, so
+    paper carries the plain first
+    letter."""
+    stated = normalize_initial_letter(
+        getattr(block, "initial_letter", ""))
+    if stated:
+        return [f"initial-letter:{stated}"]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -4711,6 +4750,8 @@ def _align_attr(block: object) -> str:
         _box_decoration_break_declarations(block))
     declarations.extend(
         _hyphenate_character_declarations(block))
+    declarations.extend(
+        _initial_letter_declarations(block))
     declarations.extend(
         _overflow_declarations(block))
     declarations.extend(
@@ -6226,6 +6267,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _hyphenate_character_declarations(
+                                block))
+                        declarations.extend(
+                            _initial_letter_declarations(
                                 block))
                         declarations.extend(
                             _overflow_declarations(
