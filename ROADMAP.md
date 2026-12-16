@@ -6,7 +6,7 @@ shelf and a reader needs to read, built and tested. A *living
 network* — many independent volunteers, an independent security
 review, a starter commons preserved by enough shelves — is the
 post-1.0 goal below; software alone cannot produce it, so it no
-longer sets the percentage. Current estimate: **~85%** (first human-use acceptance run passed 2026-12-16, docs/ACCEPTANCE.md; zero-cost unsigned .deb + checksum install proven 2026-12-16 (docs/ACCEPTANCE.md); visible reader aesthetic pass and curated classics sources landed 2026-12-16; signing and physical cheap-Android proof are post-v1.0 limits, not gates; remaining: PDF JPEG 2000 and the symbol-coded remainder of JBIG2 (MMR and arithmetic generic regions, typical prediction and the extended template included, decode since 2026-12-16), the curated classics actually on a shelf as a signed collection, final acceptance) (seed,
+longer sets the percentage. Current estimate: **~85%** (first human-use acceptance run passed 2026-12-16, docs/ACCEPTANCE.md; zero-cost unsigned .deb + checksum install proven 2026-12-16 (docs/ACCEPTANCE.md); visible reader aesthetic pass and curated classics sources landed 2026-12-16; signing and physical cheap-Android proof are post-v1.0 limits, not gates; remaining: PDF JPEG 2000 and the Huffman/halftone/refinement remainder of JBIG2 (MMR and arithmetic generic regions, typical prediction, the extended template and arithmetic symbol/text included, decode since 2026-12-16), the curated classics actually on a shelf as a signed collection, final acceptance) (seed,
 adversarial ingest hardening, discovery with peer directory files,
 reader with local progress/bookmarks, resumable multi-peer fetching,
 catalog bundles, operator policy, EPUB/PDF metadata prefill, bulk
@@ -3886,7 +3886,7 @@ that a work they care about has enough copies. Those are the product.
   bounded canonical subset above.
   Still
   missing: EPUB/PDF layout (CSS layout/positioning, visual
-  positioning), PDF JPEG 2000 images and JBIG2 beyond generic regions
+  positioning), PDF JPEG 2000 images and JBIG2 beyond generic and arithmetic symbol/text regions
   (not listed rather than shown broken; JBIG2 immediate generic
   regions, MMR or arithmetic-coded (MQ, templates 0-3),
   decode since 2026-12-16
@@ -3894,11 +3894,13 @@ that a work they care about has enough copies. Those are the product.
   embedded segment stream is parsed and validated, regions are
   combined over the page default pixel with the five operators,
   T.88 polarity is turned round into PDF samples, and
-  `/JBIG2Globals` headers are validated; typical prediction
-  (repeated rows) and the extended template (twelve adaptive
-  pixels, T.88 amendment 2) decode too; symbol/text, halftone
-  and refinement segments are refused by name, never shown
-  wrong. CCITT fax
+  `/JBIG2Globals` symbol dictionaries are decoded; typical
+  prediction (repeated rows), the extended template (twelve
+  adaptive pixels, T.88 amendment 2) and arithmetic-coded
+  symbol dictionaries/text regions (bottom-left corner,
+  one-row strips) decode too; Huffman-coded symbol/text,
+  halftone and refinement segments are refused by name, never
+  shown wrong. CCITT fax
   scanned pages decode since 2026-12-13 — Group 3 1D/2D and
   Group 4 to PNG under the same caps, DecodeParms honoured,
   hostile runs bounded by the stated columns; LZW content

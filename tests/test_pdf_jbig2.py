@@ -1,4 +1,4 @@
-"""PDF JBIG2Decode: MMR and arithmetic generic regions.
+"""PDF JBIG2Decode: generic regions and arithmetic symbol/text.
 
 A scanned book's pages are often bilevel JBIG2 images, and they
 used to be dropped as an unsupported codec — the scan opened as
@@ -11,10 +11,11 @@ PDF samples. Arithmetic-coded generic regions (MQ coder, templates 0-3,
 adaptive-template pixels where the segment puts them) decode
 too, typical prediction included (a row may repeat the row
 above) and the extended template's twelve adaptive pixels
-(T.88 amendment 2) included; the symbol/text, halftone
-and refinement machinery are refused by
-name rather than shown wrong — that is the honest remainder of
-JBIG2.
+(T.88 amendment 2) included; arithmetic-coded symbol
+dictionaries and text regions (bottom-left corner, one-row
+strips) decode too, while Huffman-coded symbol/text, halftone
+and refinement machinery are refused by name rather than shown
+wrong — that is the honest remainder of JBIG2.
 
 The MMR bitmap is the independent Group 4 vector from
 ``test_pdf_ccitt.py`` (same 16x8 pattern), wrapped here in JBIG2
@@ -138,9 +139,9 @@ def test_region_placed_on_larger_page():
 
 
 def test_globals_stream_validated_and_tolerated():
-    # A globals stream carrying a symbol dictionary the page does
-    # not refer to: headers validated, page still paints.
-    globals_data = segment(1, 0, b"\x00" * 10, page=0)
+    # A globals stream carrying bookkeeping the page does not
+    # refer to: headers validated, page still paints.
+    globals_data = segment(1, 52, b"\x00" * 10, page=0)
     pdf = scanned(
         jbig2_stream(page_info(), generic_region()),
         extra=b"/DecodeParms << /JBIG2Globals 31 0 R >>",
@@ -340,3 +341,73 @@ def test_hostile_or_mismatched_streams_refused():
     pdf = scanned(good,
                   extra=b"/DecodeParms << /JBIG2Globals 99 0 R >>")
     assert extract_pdf_text(pdf).images == []
+
+
+# Symbol-coded JBIG2 (the usual scanned-text encoding): a symbol
+# dictionary with two glyphs in one height class, stamped by a
+# text region in two strips. Coded with a test encoder written
+# from the T.88 procedures and verified pixel for pixel against
+# an independent PDF renderer's JBIG2 decoder before the bytes
+# were frozen here, globals layout included.
+SYMBOL_DICTIONARY = bytes.fromhex(
+    "000000020000010000001b000003fffdff02fefefe"
+    "00000002000000026631a2500143000000")
+TEXT_REGION = bytes.fromhex(
+    "00000003062002010000001f000000100000000800000000"
+    "0000000004000000000003aea5e5a241000000")
+SYMBOL_ROWS = [
+    [int(bit) for bit in row] for row in (
+        "0000000000000000",
+        "0111000100100000",
+        "0100000011000000",
+        "0111000100100000",
+        "0000000000000000",
+        "0010010000000000",
+        "0001100000000000",
+        "0010010000000000")]
+
+
+def test_symbol_dictionary_and_text_region_decode():
+    stream = jbig2_stream(page_info(), SYMBOL_DICTIONARY,
+                          TEXT_REGION)
+    rows = decode_jbig2(stream, 16, 8)
+    assert [list(row) for row in rows] == SYMBOL_ROWS
+    # Through the PDF image path, polarity turned round.
+    pdf = scanned(stream)
+    assert [list(row) for row in served_rows(pdf)] == [
+        [0 if pixel else 255 for pixel in row]
+        for row in SYMBOL_ROWS]
+    # The same dictionary in the globals stream, as producers
+    # write it: the page stream carries only the text region.
+    globals_data = bytearray(SYMBOL_DICTIONARY)
+    globals_data[6] = 0  # page association: globals
+    pdf = scanned(
+        jbig2_stream(page_info(), TEXT_REGION),
+        extra=b"/DecodeParms << /JBIG2Globals 31 0 R >>",
+        objects={31: (b"<< /Length %d >>" % len(globals_data),
+                      bytes(globals_data))})
+    assert [list(row) for row in served_rows(pdf)] == [
+        [0 if pixel else 255 for pixel in row]
+        for row in SYMBOL_ROWS]
+
+
+def test_symbol_machinery_beyond_the_slice_refused():
+    # Huffman-coded dictionary (flag bit 0) and text region:
+    # refused by name, never stamped at a guessed position.
+    huffman_dict = bytearray(SYMBOL_DICTIONARY)
+    huffman_dict[11 + 1] |= 0x01  # segment data flags, low byte
+    with pytest.raises(Jbig2Error, match="Huffman"):
+        decode_jbig2(jbig2_stream(
+            page_info(), bytes(huffman_dict), TEXT_REGION), 16, 8)
+    huffman_text = bytearray(TEXT_REGION)
+    huffman_text[12 + 17 + 1] |= 0x01
+    with pytest.raises(Jbig2Error, match="Huffman"):
+        decode_jbig2(jbig2_stream(
+            page_info(), SYMBOL_DICTIONARY,
+            bytes(huffman_text)), 16, 8)
+    # A text region referring to a dictionary that is not there.
+    orphan = bytearray(TEXT_REGION)
+    orphan[6] = 9  # referred-to segment number
+    with pytest.raises(Jbig2Error, match="not a decoded"):
+        decode_jbig2(jbig2_stream(
+            page_info(), SYMBOL_DICTIONARY, bytes(orphan)), 16, 8)

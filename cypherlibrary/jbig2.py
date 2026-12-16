@@ -17,14 +17,15 @@ default pixel value. Rows come back as bytearrays
 of 0/1 with 1 = black, the T.88 convention; turning that into PDF
 sample polarity is the caller's job.
 
-Everything else JBIG2 defines — symbol dictionaries and text
-regions (the usual scanned-text encoding), pattern dictionaries
-and halftone regions, refinement regions — raises
-:class:`Jbig2Error` rather than guessing, so the reader drops such
-an image instead of showing a wrong page. The
-segment parser is the shared foundation those later slices build
-on: it validates every header field it walks over, including in a
-globals stream whose segments this slice does not use.
+Arithmetic-coded symbol dictionaries and text regions — the
+usual scanned-text encoding, dictionary in the globals stream or
+the page stream — decode too, in the bottom-left reference
+corner, one-row-strip form. Everything else JBIG2 defines —
+Huffman-coded dictionaries/text, refined instances, other strip
+heights/reference corners, pattern dictionaries and halftone
+regions, refinement regions — raises :class:`Jbig2Error` rather
+than guessing, so the reader drops such an image instead of
+showing a wrong page.
 
 The input is hostile: segment counts, referred-to counts, region
 sizes and the page size are all bounded by the caller's stated
@@ -71,10 +72,7 @@ _EXTENSION = 62
 # slice does not decode. Meeting one means the page would come out
 # wrong, so the whole image is refused, never partially shown.
 _UNSUPPORTED_PAINTING = {
-    _SYMBOL_DICTIONARY: "symbol dictionary",
-    _INTERMEDIATE_TEXT_REGION: "text region",
-    _IMMEDIATE_TEXT_REGION: "text region",
-    _IMMEDIATE_LOSSLESS_TEXT_REGION: "text region",
+    _INTERMEDIATE_TEXT_REGION: "intermediate text region",
     _PATTERN_DICTIONARY: "pattern dictionary",
     _INTERMEDIATE_HALFTONE_REGION: "halftone region",
     _IMMEDIATE_HALFTONE_REGION: "halftone region",
@@ -298,6 +296,7 @@ def _arithmetic_generic_region(
         data: bytes, width: int, height: int,
         template: int, adaptive: list[tuple[int, int]],
         typical: bool = False, extended: bool = False,
+        decoder: _MqDecoder | None = None, context_offset: int = 0,
 ) -> list[bytearray]:
     """Decode an arithmetic-coded generic region bitmap.
 
@@ -305,7 +304,10 @@ def _arithmetic_generic_region(
     adaptive pixel must fall in the field of already-decoded
     pixels (above, or left on the same row); one outside it would
     let a segment read pixels that do not exist yet, so the region
-    is refused.
+    is refused. ``decoder``/``context_offset`` let a symbol
+    dictionary decode its symbols on the same arithmetic stream
+    (and the same generic contexts) as the integers around them,
+    which is how T.88 lays that segment out.
     """
     for dx, dy in adaptive:
         if dy > 0 or dy < -128 or dx < -128 or dx > 127 \
@@ -322,12 +324,14 @@ def _arithmetic_generic_region(
     layout = []
     for entry in entries:
         layout.append(next(taken) if entry is None else entry)
-    decoder = _MqDecoder(data, 1 << len(layout))
+    if decoder is None:
+        decoder = _MqDecoder(data, 1 << len(layout))
     rows: list[bytearray] = []
     ltp = 0
     for y in range(height):
         if typical:
-            ltp ^= decoder.decode(_SLTP_CONTEXT[template])
+            ltp ^= decoder.decode(
+                context_offset + _SLTP_CONTEXT[template])
             if ltp:
                 rows.append(bytearray(rows[-1]) if rows
                             else bytearray(width))
@@ -341,8 +345,58 @@ def _arithmetic_generic_region(
                 if 0 <= px < width and 0 <= py < y + 1:
                     if rows[py][px]:
                         context |= 1 << bit
-            row[x] = decoder.decode(context)
+            row[x] = decoder.decode(context_offset + context)
     return rows
+
+
+# --- Integer arithmetic decoding (T.88 6.4) --------------------------
+#
+# Symbol dictionaries and text regions code their integers (deltas,
+# positions, export runs) with the MQ coder under a 512-context set
+# per named integer decoder: a sign bit, a unary prefix choosing
+# how many offset bits follow (2/4/6/8/12, bases 0/4/20/84/340),
+# then the offset. The context is the previous nine bits decoded
+# for this integer, starting from a lone 1. A negative zero is the
+# out-of-band value that ends a height class or a strip.
+def _ia_decode(decoder: _MqDecoder, offset: int) -> int | None:
+    prev = 1
+
+    def bit() -> int:
+        nonlocal prev
+        value = decoder.decode(offset + prev)
+        prev = (prev << 1) | value
+        if prev >= 0x200:
+            prev = (prev & 0x1FF) | 0x100
+        return value
+
+    sign = bit()
+    if bit() == 0:
+        width, base = 2, 0
+    elif bit() == 0:
+        width, base = 4, 4
+    elif bit() == 0:
+        width, base = 6, 20
+    elif bit() == 0:
+        width, base = 8, 84
+    else:
+        width, base = 12, 340
+    offset_value = 0
+    for _ in range(width):
+        offset_value = (offset_value << 1) | bit()
+    value = base + offset_value
+    if sign:
+        return None if value == 0 else -value
+    return value
+
+
+def _iaid_decode(decoder: _MqDecoder, offset: int,
+                 length: int) -> int:
+    """A symbol ID (T.88 6.4): ``length`` bits, most significant
+    first, each under the context of the bits before it."""
+    prev = 1
+    for _ in range(length):
+        prev = (prev << 1) | decoder.decode(offset + prev)
+    return prev - (1 << length)
 
 
 def _parse_segments(data: bytes) -> list[_Segment]:
@@ -492,6 +546,230 @@ def _generic_region(segment: _Segment, page_width: int,
     return rows, x, y, operator
 
 
+# Bounds for symbol-coded pages: a scanned page's dictionary holds
+# glyphs, not another page, and its text region stamps them a
+# bounded number of times. Anything past these is refused before
+# the allocation it asks for.
+_MAX_SYMBOLS = 65536
+_MAX_SYMBOL_PIXELS = 64 * 1024 * 1024
+_MAX_SYMBOL_SIDE = 32768
+_MAX_INSTANCES = 1000000
+
+
+def _symbol_dictionary(
+        segment: _Segment,
+        dictionaries: dict[int, list[list[bytearray]]],
+) -> list[list[bytearray]]:
+    """One arithmetic-coded symbol dictionary (T.88 6.5, 7.4.2):
+    the exported symbols, as bitmaps.
+
+    Input symbols are the exported symbols of the referred-to
+    dictionaries, in referred order. New symbols arrive in height
+    classes: a delta height, then delta widths until the
+    out-of-band value, each symbol's bitmap generic-coded on the
+    same arithmetic stream right after its width. Export flags
+    close the segment as alternating run lengths (not exported
+    first) over input plus new symbols. Huffman-coded dictionaries
+    and refinement/aggregate symbols are refused by name.
+    """
+    data = segment.data
+    if len(data) < 2:
+        raise Jbig2Error("truncated JBIG2 symbol dictionary")
+    flags = int.from_bytes(data[0:2], "big")
+    if flags & 0x0001:
+        raise Jbig2Error(
+            "JBIG2 Huffman-coded symbol dictionary is not decoded yet")
+    if flags & 0x0002:
+        raise Jbig2Error(
+            "JBIG2 refinement/aggregate symbols are not decoded yet")
+    template = (flags >> 10) & 0x03
+    pairs = 4 if template == 0 else 1
+    if len(data) < 2 + 2 * pairs + 8:
+        raise Jbig2Error("truncated JBIG2 symbol dictionary")
+    adaptive = [
+        (int.from_bytes(data[2 + 2 * i:3 + 2 * i], "big", signed=True),
+         int.from_bytes(data[3 + 2 * i:4 + 2 * i], "big", signed=True))
+        for i in range(pairs)
+    ]
+    at = 2 + 2 * pairs
+    num_exported = int.from_bytes(data[at:at + 4], "big")
+    num_new = int.from_bytes(data[at + 4:at + 8], "big")
+    inputs: list[list[bytearray]] = []
+    for referred in segment.referred:
+        if referred not in dictionaries:
+            raise Jbig2Error(
+                "JBIG2 symbol dictionary refers to a segment that "
+                "is not a decoded symbol dictionary")
+        inputs.extend(dictionaries[referred])
+    if num_new > _MAX_SYMBOLS or len(inputs) + num_new > _MAX_SYMBOLS \
+            or num_exported > len(inputs) + num_new:
+        raise Jbig2Error("JBIG2 symbol dictionary claims too many symbols")
+    # Context layout on the one arithmetic stream: IADH, IADW and
+    # IAEX integer sets, then the generic contexts.
+    gb_offset = 3 * 512
+    gb_contexts = 1 << len(_TEMPLATES[template])
+    decoder = _MqDecoder(data[at + 8:], gb_offset + gb_contexts)
+    symbols = list(inputs)
+    pixels = sum(len(row) * len(symbol)
+                 for symbol in inputs for row in symbol[:1])
+    decoded = 0
+    height = 0
+    while decoded < num_new:
+        delta_height = _ia_decode(decoder, 0)
+        if delta_height is None or delta_height <= 0:
+            raise Jbig2Error("bad JBIG2 symbol delta height")
+        height += delta_height
+        if height > _MAX_SYMBOL_SIDE:
+            raise Jbig2Error("JBIG2 symbol is too tall")
+        width = 0
+        while True:
+            delta_width = _ia_decode(decoder, 512)
+            if delta_width is None:
+                break
+            width += delta_width
+            if width <= 0 or width > _MAX_SYMBOL_SIDE:
+                raise Jbig2Error("bad JBIG2 symbol width")
+            pixels += width * height
+            if pixels > _MAX_SYMBOL_PIXELS:
+                raise Jbig2Error("JBIG2 symbols claim too many pixels")
+            symbols.append(_arithmetic_generic_region(
+                b"", width, height, template, adaptive,
+                decoder=decoder, context_offset=gb_offset))
+            decoded += 1
+            if decoded > num_new:
+                raise Jbig2Error(
+                    "JBIG2 symbol dictionary decodes more symbols "
+                    "than it states")
+    exported: list[list[bytearray]] = []
+    index = 0
+    flag = 0
+    while index < len(symbols):
+        run = _ia_decode(decoder, 1024)
+        if run is None or run < 0 or index + run > len(symbols):
+            raise Jbig2Error("bad JBIG2 symbol export run")
+        if flag:
+            exported.extend(symbols[index:index + run])
+        index += run
+        flag = 1 - flag
+    if len(exported) != num_exported:
+        raise Jbig2Error(
+            "JBIG2 symbol dictionary exports a different number "
+            "of symbols than it states")
+    return exported
+
+
+def _text_region(
+        segment: _Segment, page_width: int, page_height: int,
+        dictionaries: dict[int, list[list[bytearray]]],
+) -> tuple[list[bytearray], int, int, int]:
+    """One immediate arithmetic-coded text region (T.88 6.4,
+    7.4.3): region information, then strips of symbol instances
+    stamped onto a region bitmap over its default pixel.
+
+    The first integer sets the first strip's T coordinate (negated,
+    so a strip can start above the region); each strip then states
+    a delta T and a delta first-S, and each instance states a
+    symbol ID and then a delta S to the next instance
+    (out-of-band ends the strip). Only the bottom-left reference
+    corner with one-row strips is decoded; Huffman-coded regions,
+    refined instances and other strip/corner forms are refused by
+    name.
+    """
+    data = segment.data
+    if len(data) < 17 + 2 + 4:
+        raise Jbig2Error("truncated JBIG2 text region")
+    width = int.from_bytes(data[0:4], "big")
+    height = int.from_bytes(data[4:8], "big")
+    x = int.from_bytes(data[8:12], "big")
+    y = int.from_bytes(data[12:16], "big")
+    operator = data[16] & 0x07
+    if operator > 4:
+        raise Jbig2Error("bad JBIG2 combination operator")
+    if width == 0 or height == 0 \
+            or width > page_width or height > page_height \
+            or x > page_width or y > page_height:
+        raise Jbig2Error("JBIG2 text region outside the page")
+    flags = int.from_bytes(data[17:19], "big")
+    if flags & 0x0001:
+        raise Jbig2Error(
+            "JBIG2 Huffman-coded text region is not decoded yet")
+    if flags & 0x0002:
+        raise Jbig2Error(
+            "JBIG2 refined text instances are not decoded yet")
+    if flags & 0x007C:
+        # Refinement template, strip height and reference corner
+        # beyond the bottom-left, one-row-strip form verified
+        # against an independent decoder: refused by name rather
+        # than stamped at a guessed position.
+        raise Jbig2Error(
+            "JBIG2 text region strips/reference corner are not "
+            "decoded yet")
+    default_pixel = 1 if flags & 0x0200 else 0
+    combine = (flags >> 7) & 0x03
+    ds_offset = (flags >> 10) & 0x1F
+    if ds_offset >= 16:
+        ds_offset -= 32
+    instances = int.from_bytes(data[19:23], "big")
+    if instances > _MAX_INSTANCES:
+        raise Jbig2Error("JBIG2 text region claims too many instances")
+    symbols: list[list[bytearray]] = []
+    for referred in segment.referred:
+        if referred not in dictionaries:
+            raise Jbig2Error(
+                "JBIG2 text region refers to a segment that is "
+                "not a decoded symbol dictionary")
+        symbols.extend(dictionaries[referred])
+    if instances and not symbols:
+        raise Jbig2Error("JBIG2 text region has no symbols to stamp")
+    code_length = max(0, (len(symbols) - 1).bit_length())
+    # IAFS, IADS and IADT integer sets, then the symbol IDs. The
+    # first integer and each strip's delta T share the IADT set;
+    # delta first-S uses IAFS and delta S uses IADS.
+    decoder = _MqDecoder(data[23:], 3 * 512 + (1 << (code_length + 1)))
+    region = [bytearray([default_pixel]) * width
+              for _ in range(height)]
+    first = _ia_decode(decoder, 1024)
+    if first is None:
+        raise Jbig2Error("bad JBIG2 text region first strip")
+    strip_t = -first
+    first_s = 0
+    placed = 0
+    strip_count = 0
+    while placed < instances:
+        strip_count += 1
+        if strip_count > instances + 1:
+            raise Jbig2Error("JBIG2 text region has too many strips")
+        delta_t = _ia_decode(decoder, 1024)
+        delta_first_s = _ia_decode(decoder, 0)
+        if delta_t is None or delta_first_s is None:
+            raise Jbig2Error("bad JBIG2 text strip position")
+        strip_t += delta_t
+        first_s += delta_first_s
+        cursor_s = first_s
+        while True:
+            symbol_id = _iaid_decode(decoder, 1536, code_length)
+            if symbol_id >= len(symbols):
+                raise Jbig2Error("JBIG2 text instance symbol out of range")
+            symbol = symbols[symbol_id]
+            symbol_height = len(symbol)
+            symbol_width = len(symbol[0]) if symbol_height else 0
+            # Bottom-left reference corner: the symbol's bottom
+            # row sits on the strip's T coordinate.
+            _combine(region, symbol, cursor_s,
+                     strip_t - symbol_height + 1, combine)
+            cursor_s += symbol_width - 1
+            placed += 1
+            if placed > instances:
+                raise Jbig2Error(
+                    "JBIG2 text region stamps more instances "
+                    "than it states")
+            delta_s = _ia_decode(decoder, 512)
+            if delta_s is None:
+                break
+            cursor_s += delta_s + ds_offset
+    return region, x, y, operator
+
+
 def decode_jbig2(data: bytes, width: int, height: int,
                  globals_data: bytes = b"") -> list[bytearray]:
     """Decode a PDF ``JBIG2Decode`` stream to ``height`` rows of
@@ -502,15 +780,23 @@ def decode_jbig2(data: bytes, width: int, height: int,
     information segment must agree (its height may be the unknown
     striped value, in which case the stated height stands), and no
     region may exceed the page. ``globals_data`` is the decoded
-    ``/JBIG2Globals`` stream when present; its segment headers are
-    validated, but this slice paints only from the page's own
-    segments, so a page segment referring into the globals (a
-    symbol dictionary, typically) is refused by name.
+    ``/JBIG2Globals`` stream when present; symbol dictionaries
+    there (the usual scanned-text layout) are decoded and may be
+    referred to by the page's text regions, as may dictionaries
+    in the page stream itself.
     """
     if width <= 0 or height <= 0:
         raise Jbig2Error("JBIG2 image has no size")
+    dictionaries: dict[int, list[list[bytearray]]] = {}
     if globals_data:
-        _parse_segments(globals_data)  # validated, not painted from
+        for segment in _parse_segments(globals_data):
+            if segment.type == _SYMBOL_DICTIONARY:
+                dictionaries[segment.number] = _symbol_dictionary(
+                    segment, dictionaries)
+            elif segment.type in _UNSUPPORTED_PAINTING:
+                raise Jbig2Error(
+                    f"JBIG2 {_UNSUPPORTED_PAINTING[segment.type]} "
+                    "is not decoded yet")
     segments = _parse_segments(data)
     page: list[bytearray] | None = None
     painted = False
@@ -540,6 +826,18 @@ def decode_jbig2(data: bytes, width: int, height: int,
                     "is not decoded yet")
             rows, x, y, operator = _generic_region(
                 segment, width, height)
+            _combine(page, rows, x, y, operator)
+            painted = True
+        elif segment.type == _SYMBOL_DICTIONARY:
+            dictionaries[segment.number] = _symbol_dictionary(
+                segment, dictionaries)
+        elif segment.type in (_IMMEDIATE_TEXT_REGION,
+                              _IMMEDIATE_LOSSLESS_TEXT_REGION):
+            if page is None:
+                raise Jbig2Error(
+                    "JBIG2 region before its page information")
+            rows, x, y, operator = _text_region(
+                segment, width, height, dictionaries)
             _combine(page, rows, x, y, operator)
             painted = True
         elif segment.type in (_END_OF_PAGE, _END_OF_FILE,
