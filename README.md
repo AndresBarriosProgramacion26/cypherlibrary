@@ -60,7 +60,10 @@ will go by VOX: LIV keeps, VOX speaks.
    And the reader's **Write** page publishes your own text as a
    work like any book — signed, searchable, replicable, no feed and
    no subscription; editing publishes a new edition linked to the
-   old, never an in-place change.
+   old, never an in-place change. The reader's interface speaks
+   Brazilian Portuguese first, with English one toggle away on its
+   display page; book content and catalog metadata are always shown
+   as written, never translated.
 
 ```text
 curator (key only) ──add + sign──► volunteer node ──gossip──► volunteer nodes

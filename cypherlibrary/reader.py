@@ -64,6 +64,7 @@ from .display import (
     TYPEFACES,
     DisplaySettings,
 )
+from .i18n import format_date, format_number, translate
 from .httpserver import (
     HANDLER_TIMEOUT_SECONDS,
     BoundedThreadingHTTPServer,
@@ -5353,31 +5354,38 @@ def _block_html(block: object, inner: str) -> str:
     return f"<p{direction}{language}{align}>{inner}</p>"
 
 
-def _page(title: str, body: str, body_class: str = "") -> bytes:
+FOOTER_LINE = "LIV keeps, VOX speaks — copies live on volunteers' shelves."
+
+
+def _page(title: str, body: str, body_class: str = "",
+          language: str = "pt-BR") -> bytes:
+    t = lambda source: translate(language, source)  # noqa: E731
     # body_class comes only from DisplaySettings.body_class(),
     # built from allowlisted words; escaped anyway so no caller
     # can smuggle an attribute through it.
     class_attr = f' class="{_esc(body_class)}"' if body_class else ""
     return (
-        "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
+        f"<!DOCTYPE html>\n<html lang=\"{language}\"><head>"
+        "<meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
         "<meta name=\"color-scheme\" content=\"light dark\">"
         f"<title>{_esc(title)} — CypherLibrary</title><style>{_STYLE}</style></head>"
-        f"<body{class_attr}><a class=\"skip\" href=\"#main\">Skip to content</a>"
+        f"<body{class_attr}><a class=\"skip\" href=\"#main\">"
+        f"{t('Skip to content')}</a>"
         "<header class=\"masthead\">"
         "<p class=\"brand\"><a href=\"/\">CypherLibrary "
         "<span class=\"liv\">(LIV)</span></a></p>"
-        "<p class=\"tagline\">A library no one can burn.</p>"
-        "<nav aria-label=\"Library\"><a href=\"/\">Shelf</a>"
-        "<a href=\"/add\">Add a book</a>"
-        "<a href=\"/write\">Write</a>"
-        "<a href=\"/collections\">Collections</a>"
-        "<a href=\"/following\">Following</a>"
-        "<a href=\"/display\">Display</a>"
-        "<a href=\"/help\">Help</a></nav></header>"
+        f"<p class=\"tagline\">{t('A library no one can burn.')}</p>"
+        f"<nav aria-label=\"{t('Library')}\"><a href=\"/\">{t('Shelf')}</a>"
+        f"<a href=\"/add\">{t('Add a book')}</a>"
+        f"<a href=\"/write\">{t('Write')}</a>"
+        f"<a href=\"/collections\">{t('Collections')}</a>"
+        f"<a href=\"/following\">{t('Following')}</a>"
+        f"<a href=\"/display\">{t('Display')}</a>"
+        f"<a href=\"/help\">{t('Help')}</a></nav></header>"
         f"<main id=\"main\" tabindex=\"-1\">{body}</main>"
-        "<footer>LIV keeps, VOX speaks — copies live on "
-        "volunteers' shelves.</footer></body></html>"
+        f"<footer>{t(FOOTER_LINE)}"
+        "</footer></body></html>"
     ).encode("utf-8")
 
 
@@ -5417,7 +5425,9 @@ def _lang_attr(records: list) -> str:
 def _search_form(
     query: str = "", full_text: bool = False,
     filters: SearchFilters | None = None,
+    language: str = "pt-BR",
 ) -> str:
+    t = lambda source: translate(language, source)  # noqa: E731
     checked = " checked" if full_text else ""
     f = filters or SearchFilters()
     held = " checked" if f.held_only else ""
@@ -5430,25 +5440,28 @@ def _search_form(
     return (
         "<form action=\"/search\" method=\"get\">"
         f"<input type=\"search\" name=\"q\" maxlength=\"{MAX_QUERY_LENGTH}\" "
-        f"value=\"{_esc(query)}\" aria-label=\"Search title, author, tags\" "
-        "placeholder=\"Search title, author, tags…\">"
-        "<button type=\"submit\">Search</button>"
+        f"value=\"{_esc(query)}\" "
+        f"aria-label=\"{t('Search title, author, tags')}\" "
+        f"placeholder=\"{t('Search title, author, tags…')}\">"
+        f"<button type=\"submit\">{t('Search')}</button>"
         f"<label><input type=\"checkbox\" name=\"full\" value=\"1\"{checked}> "
-        "inside held works</label>"
-        "<div class=\"meta\">Narrow by "
-        + field("lang", "language", ", ".join(f.languages), 8)
-        + field("format", "format", ", ".join(f.formats), 8)
-        + field("tag", "tag", ", ".join(f.tags), 12)
-        + field("author", "author", f.author, 14)
-        + field("year_from", "year from",
+        f"{t('inside held works')}</label>"
+        f"<div class=\"meta\">{t('Narrow by ')}"
+        + field("lang", t("language"), ", ".join(f.languages), 8)
+        + field("format", t("format"), ", ".join(f.formats), 8)
+        + field("tag", t("tag"), ", ".join(f.tags), 12)
+        + field("author", t("author"), f.author, 14)
+        + field("year_from", t("year from"),
                 "" if f.year_from is None else f.year_from, 6)
-        + field("year_to", "to", "" if f.year_to is None else f.year_to, 6)
+        + field("year_to", t("to"),
+                "" if f.year_to is None else f.year_to, 6)
         + f"<label><input type=\"checkbox\" name=\"held\" value=\"1\"{held}> "
-        "only works held here</label></div></form>"
+        f"{t('only works held here')}</label></div></form>"
     )
 
 
-def _page_from_params(params: dict, name: str = "page") -> int:
+def _page_from_params(params: dict, name: str = "page",
+                      language: str = "pt-BR") -> int:
     """Listing page from the query string, 1-based. Absent
     means the first page; anything malformed (not a plain whole
     number, zero, negative) raises ValueError for the page to
@@ -5470,16 +5483,19 @@ def _page_from_params(params: dict, name: str = "page") -> int:
     if not raw:
         return 1
     if not (raw.isascii() and raw.isdigit()):
-        raise ValueError(f"{name} must be a whole number, 1 or more")
+        raise ValueError(translate(language,
+            "{0} must be a whole number, 1 or more").format(name))
     if len(raw) > 9:
         return 10 ** 9
     page = int(raw)
     if page < 1:
-        raise ValueError(f"{name} must be a whole number, 1 or more")
+        raise ValueError(translate(language,
+            "{0} must be a whole number, 1 or more").format(name))
     return page
 
 
-def _filters_from_params(params: dict) -> SearchFilters:
+def _filters_from_params(params: dict,
+                         language: str = "pt-BR") -> SearchFilters:
     """Facet filters from the search form's query string. Comma-
     separated values repeat a facet; anything malformed raises
     ValueError for the page to report, never a silent empty shelf."""
@@ -5494,7 +5510,8 @@ def _filters_from_params(params: dict) -> SearchFilters:
         try:
             return int(raw)
         except ValueError:
-            raise ValueError(f"{name.replace('_', ' ')} must be a year")
+            raise ValueError(translate(language, "{0} must be a year")
+                             .format(name.replace("_", " ")))
 
     return SearchFilters(
         languages=values("lang"), formats=values("format"),
@@ -5504,23 +5521,25 @@ def _filters_from_params(params: dict) -> SearchFilters:
         held_only=params.get("held", [""])[0] == "1")
 
 
-def _record_line(node: Node, record: CatalogRecord) -> str:
+def _record_line(node: Node, record: CatalogRecord,
+                 language: str = "pt-BR") -> str:
+    t = lambda source: translate(language, source)  # noqa: E731
     held = node.has_work(record.work_id)
     badges = []
     if record.work_id in node.pinned and held:
-        badges.append("on your shelf")
+        badges.append(t("on your shelf"))
     elif held:
-        badges.append("held here")
+        badges.append(t("held here"))
     else:
-        badges.append("catalog only — sync from a peer to read")
+        badges.append(t("catalog only — sync from a peer to read"))
     year = f" ({record.year})" if record.year else ""
     fmt = f" [{_esc(record.format)}]" if record.format else ""
     return (
         "<div class=\"work\">"
         f"<a href=\"/work/{quote(record.work_id)}\">{_esc(record.title)}</a>"
-        f" — {_esc(record.author or 'unknown author')}{year}{fmt} "
+        f" — {_esc(record.author or t('unknown author'))}{year}{fmt} "
         f"<span class=\"badge\">{_esc(badges[0])}</span>"
-        f"<div class=\"meta\">catalogued by "
+        f"<div class=\"meta\">{t('catalogued by ')}"
         f"<a href=\"/curator/{quote(record.curator)}\">{_esc(record.curator_pseudonym)}</a>"
         f"{' · ' + _esc(record.license) if record.license else ''}</div></div>"
     )
@@ -5673,8 +5692,79 @@ class Reader:
         self._identity: Identity | None = None
         self._add_lock = threading.Lock()
 
+    @property
+    def lang(self) -> str:
+        return self.display.language
+
+    def _t(self, source: str) -> str:
+        """One chrome string in the reader's language (see i18n)."""
+        return translate(self.lang, source)
+
+    def _tf(self, source: str, *args: object) -> str:
+        """A chrome template, translated first, then formatted."""
+        return self._t(source).format(*args)
+
+    def _num(self, value: int) -> str:
+        return format_number(self.lang, value)
+
+    def _date(self, timestamp: float) -> str:
+        return format_date(self.lang, timestamp)
+
+    def _note_text(self, note: str) -> str:
+        """An extraction note (chapter/page skipped) in the
+        reader's language. The extractors state these in English
+        with numbers inside; exact catalog entries cover the
+        static ones and known fragments cover the rest, so a note
+        is never shown half in each language without trying."""
+        exact = self._t(note)
+        if exact != note or self.lang != "pt-BR":
+            return exact
+        out = note
+        for source, target in (
+                ("chapter skipped: its markup nests more than ",
+                 "capítulo pulado: a marcação dele aninha mais de "),
+                (" elements deep, which is not read here",
+                 " elementos de profundidade, o que não é lido aqui"),
+                ("chapter skipped: unreadable or larger than ",
+                 "capítulo pulado: ilegível ou maior que "),
+                (" bytes", " bytes"),
+                ("part of this page could not be read: ",
+                 "parte desta página não pôde ser lida: "),
+                ("a content stream is missing",
+                 "falta um fluxo de conteúdo")):
+            out = out.replace(source, target)
+        return out
+
+    def _friendly(self, error: object) -> str:
+        """A refusal reason from deeper layers, in the reader's
+        language. Exact catalog entries cover the static reasons;
+        the two numeric ones are matched by shape so their counts
+        format for the language too."""
+        text = str(error)
+        exact = self._t(text)
+        if exact != text or self.lang != "pt-BR":
+            return exact
+        match = re.fullmatch(
+            r"that note is longer than ([0-9]+) characters; "
+            r"shorten it and post again", text)
+        if match:
+            return self._tf(
+                "that note is longer than {0} characters; "
+                "shorten it and post again",
+                self._num(int(match.group(1))))
+        match = re.fullmatch(
+            r"this shelf already follows ([0-9]+) curators; "
+            r"unfollow one first", text)
+        if match:
+            return self._tf(
+                "this shelf already follows {0} curators; "
+                "unfollow one first",
+                self._num(int(match.group(1))))
+        return text
+
     def _render(self, title: str, body: str) -> bytes:
-        return _page(title, body, self.display.body_class())
+        return _page(title, body, self.display.body_class(),
+                     self.lang)
 
     def _progress_form(self, work_id: str, return_to: str = "work") -> str:
         entry = self.reading.get(work_id)
@@ -5683,30 +5773,34 @@ class Reader:
         note = entry.note if entry else ""
         options = "".join(
             f"<option value=\"{s}\"{' selected' if s == status else ''}>"
-            f"{_STATUS_LABELS[s]}</option>"
+            f"{self._t(_STATUS_LABELS[s])}</option>"
             for s in STATUSES
         )
         current = (
-            f"<p class=\"meta\">Your progress: {_STATUS_LABELS[status]}, "
-            f"{percent}%"
-            f"{' — ' + _esc(note) if note else ''}. "
-            "Kept only on this machine; never synced.</p>"
+            "<p class=\"meta\">"
+            + self._tf("Your progress: {0}, {1}%",
+                       self._t(_STATUS_LABELS[status]), percent)
+            + f"{' — ' + _esc(note) if note else ''}. "
+            + self._t("Kept only on this machine; never synced.")
+            + "</p>"
             if entry else
-            "<p class=\"meta\">No progress saved yet. "
-            "Kept only on this machine; never synced.</p>"
+            "<p class=\"meta\">" + self._t("No progress saved yet. ")
+            + self._t("Kept only on this machine; never synced.")
+            + "</p>"
         )
         return (
             current
             + f"<form action=\"/progress/{quote(work_id)}\" method=\"post\">"
             f"<input type=\"hidden\" name=\"token\" value=\"{self.form_token}\">"
             f"<input type=\"hidden\" name=\"return_to\" value=\"{_esc(return_to)}\">"
-            f"<label>Status <select name=\"status\">{options}</select></label> "
-            f"<label>Percent <input type=\"number\" name=\"percent\" min=\"0\" "
+            f"<label>{self._t('Status')} <select name=\"status\">{options}</select></label> "
+            f"<label>{self._t('Percent')} <input type=\"number\" name=\"percent\" min=\"0\" "
             f"max=\"100\" value=\"{percent}\"></label> "
-            f"<label>Bookmark <input type=\"text\" name=\"note\" "
+            f"<label>{self._t('Bookmark')} <input type=\"text\" name=\"note\" "
             f"maxlength=\"{MAX_NOTE_LENGTH}\" value=\"{_esc(note)}\" "
-            "placeholder=\"chapter 12, page 340…\"></label> "
-            "<button type=\"submit\">Save progress</button></form>"
+            f"placeholder=\"{self._t('chapter 12, page 340…')}\"></label> "
+            f"<button type=\"submit\">{self._t('Save progress')}"
+            "</button></form>"
         )
 
     def _continue_reading(
@@ -5738,11 +5832,13 @@ class Reader:
             href = (f"/?page={catalog_page}"
                     if catalog_page > 1 else "/")
             return (
-                "<h2>Continue reading</h2>"
-                f"<p>That page number does not work: "
-                f"{_esc(error)}. Nothing was listed here; "
-                f"<a href=\"{href}\">go to the first page of "
-                "Continue reading</a>.</p>"), 1
+                f"<h2>{self._t('Continue reading')}</h2><p>"
+                + self._tf(
+                    "That page number does not work: {0}. "
+                    "Nothing was listed here; ", _esc(error))
+                + f"<a href=\"{href}\">"
+                + self._t("go to the first page of Continue reading")
+                + "</a>.</p>"), 1
         resolvable = []
         for entry in self.reading.by_status("reading"):
             records = self.node.records_for(entry.work_id)
@@ -5759,8 +5855,8 @@ class Reader:
             parts.append(
                 "<div class=\"work\">"
                 f"<a href=\"/work/{quote(entry.work_id)}\">"
-                f"{_esc(record.title)}</a> — {_esc(record.author or 'unknown author')} "
-                f"<span class=\"badge\">{entry.percent}% read</span>"
+                f"{_esc(record.title)}</a> — {_esc(record.author or self._t('unknown author'))} "
+                f"<span class=\"badge\">{self._tf('{0}% read', entry.percent)}</span>"
                 f"{'<div class=\"meta\">' + _esc(entry.note) + '</div>' if entry.note else ''}"
                 "</div>"
             )
@@ -5768,13 +5864,17 @@ class Reader:
         pager = ""
         if last_page > 1:
             note = (
-                f"<p class=\"meta\">Showing {start + 1}–"
-                f"{start + len(shown)} of {len(resolvable)} works "
-                "you are reading that are in this shelf's "
-                "catalog, most recently read first "
-                f"(page {reading_page} of {last_page}); "
-                "reading entries with no catalog record here are "
-                "skipped.</p>")
+                "<p class=\"meta\">"
+                + self._tf(
+                    "Showing {0}–{1} of {2} works you are reading "
+                    "that are in this shelf's catalog, most recently "
+                    "read first (page {3} of {4}); reading entries "
+                    "with no catalog record here are skipped.",
+                    self._num(start + 1),
+                    self._num(start + len(shown)),
+                    self._num(len(resolvable)),
+                    reading_page, last_page)
+                + "</p>")
             links = []
             for target, label in (
                     (reading_page - 1, "Previous page"),
@@ -5785,10 +5885,10 @@ class Reader:
                 if catalog_page > 1:
                     href = (f"/?page={catalog_page}"
                             f"&amp;reading_page={target}")
-                links.append(f"<a href=\"{href}\">{label}</a>")
+                links.append(f"<a href=\"{href}\">{self._t(label)}</a>")
             pager = ("<p class=\"meta\">" + " · ".join(links)
                      + "</p>")
-        return ("<h2>Continue reading</h2>" + note
+        return (f"<h2>{self._t('Continue reading')}</h2>" + note
                 + "".join(parts) + pager), reading_page
 
 
@@ -5818,12 +5918,12 @@ class Reader:
         catalogue to browse: no central server holds one.
         """
         data_note = (
-            "The examples already carry this shelf's "
+            self._t("The examples already carry this shelf's "
             "<code>--data</code> folder, so they stock the shelf you "
-            "are looking at. "
+            "are looking at. ")
             if self.data_dir else
-            "Run them with the same <code>--data</code> folder this "
-            "reader was started with. "
+            self._t("Run them with the same <code>--data</code> folder this "
+            "reader was started with. ")
         )
         # This guide also serves as the help page's "Bringing works
         # in" section, where the shelf may already hold works:
@@ -5831,73 +5931,73 @@ class Reader:
         shelf_empty = not self.node.records and not self.node.manifests
         if shelf_empty:
             intro = (
-                "<p>This shelf is empty, and that is expected on a "
+                self._t("<p>This shelf is empty, and that is expected on a "
                 "first run: CypherLibrary (LIV) has no central "
                 "catalogue and no account to sign into, so nothing "
-                "arrives until you bring works in one of these ways. "
+                "arrives until you bring works in one of these ways. ")
             )
-            seed_outcome = "so the shelf is no longer empty. "
+            seed_outcome = self._t("so the shelf is no longer empty. ")
         else:
             intro = (
-                "<p>Works arrive on this shelf only when you bring "
+                self._t("<p>Works arrive on this shelf only when you bring "
                 "them in: CypherLibrary (LIV) has no central "
                 "catalogue and no account to sign into, so nothing "
-                "is added until you use one of these ways. "
+                "is added until you use one of these ways. ")
             )
-            seed_outcome = "so they join the works already here. "
+            seed_outcome = self._t("so they join the works already here. ")
         return (
-            "<h2>Getting your first works</h2>"
+            self._t("<h2>Getting your first works</h2>")
             + intro
-            + "Run the commands in a "
-            "terminal. " + data_note +
-            "If you run the single-file app, replace "
+            + self._t("Run the commands in a "
+            "terminal. ") + data_note +
+            self._t("If you run the single-file app, replace "
             "<code>cypherlibrary</code> with "
             "<code>python3 cypherlibrary.pyz</code>. Then reload this "
             "page.</p>"
             "<ol>"
             "<li><strong>Start with the bundled starter works</strong> "
             "— the easiest first step, one command and nothing is "
-            "dialed:<br>"
+            "dialed:<br>")
             + self._command("commons seed")
-            + "<br>That pins a few short works written for "
+            + self._t("<br>That pins a few short works written for "
             "CypherLibrary and dedicated to the public domain (CC0, "
-            "stated in each work), " + seed_outcome
-            + "Seed works, not a great library yet.</li>"
+            "stated in each work), ") + seed_outcome
+            + self._t("Seed works, not a great library yet.</li>"
             "<li><strong>Add a book file you already have</strong> "
             "(EPUB, PDF, TXT, or MD) with the "
             "<a href=\"/add\">Add a book</a> button at the top of "
             "this page — pick the file, say what it is, done. The "
-            "same addition from a terminal:<br>"
+            "same addition from a terminal:<br>")
             + self._command("add --use-epub-metadata book.epub")
-            + "<br>For a PDF use <code>--use-pdf-metadata</code>; for a "
-            "whole folder, " + self._command("add-many folder")
-            + " shows a plan first and signs nothing until you add "
+            + self._t("<br>For a PDF use <code>--use-pdf-metadata</code>; for a "
+            "whole folder, ") + self._command("add-many folder")
+            + self._t(" shows a plan first and signs nothing until you add "
             "<code>--apply</code>.</li>"
             "<li><strong>Write your own text</strong> with the "
             "<a href=\"/write\">Write</a> button at the top of this "
             "page — it is published onto your shelf as a work like "
             "any book, signed and ready to replicate.</li>"
             "<li><strong>Sync from another shelf</strong> whose "
-            "address someone gave you:<br>"
+            "address someone gave you:<br>")
             + self._command("sync https://shelf.example")
-            + "<br>Syncing is always your explicit action — opening "
+            + self._t("<br>Syncing is always your explicit action — opening "
             "this reader never contacts anyone.</li>"
             "<li><strong>Import a file someone handed you</strong> — "
-            "a catalog bundle or a starter-commons package:<br>"
+            "a catalog bundle or a starter-commons package:<br>")
             + self._command("import-catalog bundle.json")
-            + " or " + self._command("commons adopt commons.json")
-            + "<br>Importing dials nobody; a later sync fetches the "
+            + self._t(" or ") + self._command("commons adopt commons.json")
+            + self._t("<br>Importing dials nobody; a later sync fetches the "
             "works themselves.</li>"
             "</ol>"
             "<p>Works marked <em>catalog only</em> are known to this "
             "shelf but their bytes are not here yet; works marked "
             "<em>on your shelf</em> read offline, with no network at "
-            "all. More detail on the <a href=\"/help\">help page</a>.</p>"
+            "all. More detail on the <a href=\"/help\">help page</a>.</p>")
         )
 
     def help_page(self) -> bytes:
         body = (
-            "<h1>Help</h1>"
+            self._t("<h1>Help</h1>"
             "<p>CypherLibrary (LIV) is a library kept on volunteers' "
             "own shelves. There is no central server, no account, and "
             "no delete switch: a work survives while at least one "
@@ -5916,9 +6016,9 @@ class Reader:
             "that holds it. Printing a page prints the work itself "
             "in black on white, without the navigation or forms; "
             "open a folded section first if you want it on paper.</p>"
-            "<h2>Bringing works in</h2>"
+            "<h2>Bringing works in</h2>")
             + self._first_run_guide().split("</h2>", 1)[1]
-            + "<h2>Your reading progress</h2>"
+            + self._t("<h2>Your reading progress</h2>"
             "<p>Status, percent, and bookmark notes are kept only on "
             "this machine and are never synced or shared.</p>"
             "<h2>Display</h2>"
@@ -5935,104 +6035,120 @@ class Reader:
             "itself remain the book's, and your browser's zoom "
             "still works on top.</p>"
             "<h2>If something looks wrong</h2>"
-            "<p>" + self._command("doctor") + " audits this shelf "
+            "<p>") + self._command("doctor") + self._t(" audits this shelf "
             "read-only and names any problem with a suggested next "
-            "step; " + self._command("backup backup.zip")
-            + " copies the shelf into one archive first. Neither "
-            "dials anyone.</p>"
+            "step; ") + self._command("backup backup.zip")
+            + self._t(" copies the shelf into one archive first. Neither "
+            "dials anyone.</p>")
         )
-        return self._render("Help", body)
+        return self._render(self._t("Help"), body)
 
     def display_page(self) -> bytes:
         def options(values, labels, current):
             return "".join(
                 f"<option value=\"{v}\"{' selected' if v == current else ''}>"
-                f"{labels[v]}</option>"
+                f"{self._t(labels[v])}</option>"
                 for v in values
             )
 
+        language_options = "".join(
+            f"<option value=\"{v}\""
+            f"{' selected' if v == self.lang else ''}>{label}</option>"
+            for v, label in (("pt-BR", "Português (Brasil)"),
+                             ("en", "English"))
+        )
         body = (
-            "<h1>Display</h1>"
-            "<p>Choose the text size, typeface, line spacing, theme, "
-            "reading width, text alignment, and paragraph spacing "
-            "for this shelf's reader. The choice is kept "
-            "only on this machine and is never synced or shared; "
-            "it belongs to the shelf, not to a person, because "
-            "there "
-            "are no accounts.</p>"
-            "<form action=\"/display\" method=\"post\">"
-            f"<input type=\"hidden\" name=\"token\" value=\"{self.form_token}\">"
-            "<label>Text size <select name=\"text_size\">"
+            self._t("<h1>Display</h1>")
+            + self._t(
+                "<p>Choose the interface language, text size, "
+                "typeface, line spacing, theme, reading width, text "
+                "alignment, and paragraph spacing for this shelf's "
+                "reader. The choice is kept only on this machine and "
+                "is never synced or shared; it belongs to the shelf, "
+                "not to a person, because there are no accounts.</p>")
+            + "<form action=\"/display\" method=\"post\">"
+            f"<input type=\"hidden\" name=\"token\" "
+            f"value=\"{self.form_token}\">"
+            + self._t("<label>Interface language "
+                      "<select name=\"language\">")
+            + language_options
+            + self._t("</select></label> <label>Text size "
+                      "<select name=\"text_size\">")
             + options(TEXT_SIZES, _TEXT_SIZE_LABELS,
                       self.display.text_size)
-            + "</select></label> "
-            "<label>Typeface <select name=\"typeface\">"
+            + self._t("</select></label> <label>Typeface "
+                      "<select name=\"typeface\">")
             + options(TYPEFACES, _TYPEFACE_LABELS,
                       self.display.typeface)
-            + "</select></label> "
-            "<label>Line spacing <select name=\"line_spacing\">"
+            + self._t("</select></label> <label>Line spacing "
+                      "<select name=\"line_spacing\">")
             + options(LINE_SPACINGS, _LINE_SPACING_LABELS,
                       self.display.line_spacing)
-            + "</select></label> "
-            "<label>Theme <select name=\"theme\">"
+            + self._t("</select></label> <label>Theme "
+                      "<select name=\"theme\">")
             + options(THEMES, _THEME_LABELS, self.display.theme)
-            + "</select></label> "
-            "<label>Reading width <select name=\"width\">"
+            + self._t("</select></label> <label>Reading width "
+                      "<select name=\"width\">")
             + options(READING_WIDTHS, _WIDTH_LABELS,
                       self.display.width)
-            + "</select></label> "
-            "<label>Text alignment <select name=\"alignment\">"
+            + self._t("</select></label> <label>Text alignment "
+                      "<select name=\"alignment\">")
             + options(ALIGNMENTS, _ALIGNMENT_LABELS,
                       self.display.alignment)
-            + "</select></label> "
-            "<label>Paragraph spacing "
-            "<select name=\"paragraph_spacing\">"
+            + self._t("</select></label> <label>Paragraph spacing "
+                      "<select name=\"paragraph_spacing\">")
             + options(PARAGRAPH_SPACINGS,
                       _PARAGRAPH_SPACING_LABELS,
                       self.display.paragraph_spacing)
-            + "</select></label> "
-            "<button type=\"submit\">Save display settings</button>"
-            "</form>"
-            "<h2>Start over</h2>"
-            "<p>Chosen a combination that is hard to read? "
-            "Resetting only puts these display choices on this "
-            "shelf back to their defaults; it does not change "
-            "your books or your reading progress.</p>"
-            "<form action=\"/display\" method=\"post\">"
-            f"<input type=\"hidden\" name=\"token\" value=\"{self.form_token}\">"
+            + self._t("</select></label> <button type=\"submit\">"
+                      "Save display settings</button></form>")
+            + self._t("<h2>Start over</h2>")
+            + self._t(
+                "<p>Chosen a combination that is hard to read? "
+                "Resetting only puts these display choices on this "
+                "shelf back to their defaults; it does not change "
+                "your books, your reading progress, or the "
+                "interface language.</p>")
+            + "<form action=\"/display\" method=\"post\">"
+            f"<input type=\"hidden\" name=\"token\" "
+            f"value=\"{self.form_token}\">"
             "<input type=\"hidden\" name=\"action\" value=\"reset\">"
-            "<button type=\"submit\">Reset to defaults</button>"
-            "</form>"
-            "<p class=\"sample\">The quick brown fox jumps over the "
-            "lazy dog and keeps running across the wide open field "
-            "while the morning light spreads slowly over the quiet "
-            "hills — a sample at the current size, typeface, line "
-            "spacing, theme, width, alignment, and paragraph "
-            "spacing, so saving and reloading shows "
-            "the change here first.</p>"
-            "<p class=\"sample\">This second sample paragraph sits "
-            "below the first, so the gap between paragraphs — "
-            "compact, default, or relaxed — shows here too.</p>"
-            "<p class=\"meta\">These settings style the reader's "
-            "pages and the text extracted from books. Sizes, "
-            "colors, line spacing, alignment, and paragraph "
-            "margins a book states for itself remain the book's "
-            "where they are stated on the block itself, and your "
-            "browser's zoom still works on top. Alignment and "
-            "paragraph spacing apply to the reading text, "
-            "not the pages around it, and plain-text works stay "
-            "left-aligned with their own spacing. Paragraph "
-            "spacing is three fixed steps; the default is the "
-            "paragraph gap this reader always had. A large or "
-            "extra-large size also "
-            "prints larger, and the line spacing, alignment, and "
-            "paragraph spacing you "
-            "choose apply when printing too; the theme and reading "
-            "width do not — printing stays black on white at "
-            "the paper's own width. On a phone every width is "
-            "the screen.</p>"
+            + self._t("<button type=\"submit\">Reset to defaults"
+                      "</button></form>")
+            + self._t(
+                "<p class=\"sample\">The quick brown fox jumps over "
+                "the lazy dog and keeps running across the wide open "
+                "field while the morning light spreads slowly over "
+                "the quiet hills — a sample at the current size, "
+                "typeface, line spacing, theme, width, alignment, "
+                "and paragraph spacing, so saving and reloading "
+                "shows the change here first.</p>")
+            + self._t(
+                "<p class=\"sample\">This second sample paragraph "
+                "sits below the first, so the gap between "
+                "paragraphs — compact, default, or relaxed — shows "
+                "here too.</p>")
+            + self._t(
+                "<p class=\"meta\">These settings style the "
+                "reader's pages and the text extracted from books. "
+                "Sizes, colors, line spacing, alignment, and "
+                "paragraph margins a book states for itself remain "
+                "the book's where they are stated on the block "
+                "itself, and your browser's zoom still works on "
+                "top. Alignment and paragraph spacing apply to the "
+                "reading text, not the pages around it, and "
+                "plain-text works stay left-aligned with their own "
+                "spacing. Paragraph spacing is three fixed steps; "
+                "the default is the paragraph gap this reader "
+                "always had. A large or extra-large size also "
+                "prints larger, and the line spacing, alignment, "
+                "and paragraph spacing you choose apply when "
+                "printing too; the theme and reading width do "
+                "not — printing stays black on white at the "
+                "paper's own width. On a phone every width is "
+                "the screen.</p>")
         )
-        return self._render("Display", body)
+        return self._render(self._t("Display"), body)
 
     def add_page(self, error: str = "",
                  values: dict | None = None) -> bytes:
@@ -6053,37 +6169,45 @@ class Reader:
                 "</label></p>")
 
         body = (
-            "<h1>Add a book</h1>"
-            + (f"<p><strong>That did not work:</strong> {_esc(error)}</p>"
-               if error else "")
-            + "<p>Pick a book file from this machine and it goes onto "
-            "your shelf: stored by its content hash, catalogued with a "
-            "record signed by your curator key, readable here and "
-            "ready for other shelves to replicate. Nothing is uploaded "
-            "to a server — there is none; the file moves from your "
-            "browser to this shelf on this machine.</p>"
-            "<form action=\"/add\" method=\"post\" "
+            self._t("<h1>Add a book</h1>")
+            + (f"<p><strong>{self._t('That did not work:')}</strong> "
+               f"{_esc(error)}</p>" if error else "")
+            + self._t(
+                "<p>Pick a book file from this machine and it goes "
+                "onto your shelf: stored by its content hash, "
+                "catalogued with a record signed by your curator "
+                "key, readable here and ready for other shelves to "
+                "replicate. Nothing is uploaded to a server — there "
+                "is none; the file moves from your browser to this "
+                "shelf on this machine.</p>")
+            + "<form action=\"/add\" method=\"post\" "
             "enctype=\"multipart/form-data\">"
-            f"<input type=\"hidden\" name=\"token\" value=\"{self.form_token}\">"
-            "<p><label>Book file (EPUB, PDF, TXT, MD — any file)<br>"
-            "<input type=\"file\" name=\"book\" required></label></p>"
-            + field("title", "Title (blank: read it from the EPUB/PDF)")
-            + field("author", "Author (blank: read it from the EPUB/PDF)")
-            + field("year", "Year", size=8, kind="number",
+            f"<input type=\"hidden\" name=\"token\" "
+            f"value=\"{self.form_token}\">"
+            + self._t("<p><label>Book file (EPUB, PDF, TXT, MD — "
+                      "any file)<br>")
+            + "<input type=\"file\" name=\"book\" required>"
+            "</label></p>"
+            + field("title", self._t("Title (blank: read it from the EPUB/PDF)"))
+            + field("author", self._t("Author (blank: read it from the EPUB/PDF)"))
+            + field("year", self._t("Year"), size=8, kind="number",
                     extra=' min="0" max="2100"')
-            + field("language", "Language (pt, en, es, fr…)", size=12)
-            + field("license", "License / rights")
-            + field("tags", "Tags, comma-separated")
-            + "<p><button type=\"submit\">Add to my shelf</button></p>"
-            "</form>"
-            f"<p class=\"meta\">Up to {MAX_UPLOAD_BYTES // (1024 * 1024)} MiB "
-            "per book here; a bigger work can still enter with the "
+            + field("language", self._t("Language (pt, en, es, fr…)"), size=12)
+            + field("license", self._t("License / rights"))
+            + field("tags", self._t("Tags, comma-separated"))
+            + self._t("<p><button type=\"submit\">Add to my shelf"
+                      "</button></p></form>")
+            + "<p class=\"meta\">"
+            + self._tf(
+                "Up to {0} MiB per book here; a bigger work can "
+                "still enter with the ",
+                MAX_UPLOAD_BYTES // (1024 * 1024))
             + self._command("add big-book.pdf --title \"…\"")
-            + " command on this machine. Only add works you have the "
+            + self._t(" command on this machine. Only add works you have the "
             "right to share — the license field is your signed claim, "
-            "and other shelves judge it for themselves.</p>"
+            "and other shelves judge it for themselves.</p>")
         )
-        return self._render("Add a book", body)
+        return self._render(self._t("Add a book"), body)
 
     def _curator_identity(self) -> Identity:
         if self._identity is None:
@@ -6106,12 +6230,12 @@ class Reader:
         format; it never touches the filesystem.
         """
         if not data:
-            raise ValueError("that file is empty")
+            raise ValueError(self._t("that file is empty"))
         if len(data) > MAX_UPLOAD_BYTES:
-            raise ValueError(
-                f"that file is larger than "
-                f"{MAX_UPLOAD_BYTES // (1024 * 1024)} MiB; add it with "
-                "the command line on this machine instead")
+            raise ValueError(self._tf(
+                "that file is larger than {0} MiB; add it with "
+                "the command line on this machine instead",
+                MAX_UPLOAD_BYTES // (1024 * 1024)))
         suffix = ""
         if "." in filename:
             tail = filename.rsplit(".", 1)[1].lower()
@@ -6129,9 +6253,9 @@ class Reader:
             try:
                 year = int(year_text)
             except ValueError:
-                raise ValueError("the year must be a whole number")
+                raise ValueError(self._t("the year must be a whole number"))
             if not 0 <= year <= 2100:
-                raise ValueError("the year must be between 0 and 2100")
+                raise ValueError(self._t("the year must be between 0 and 2100"))
         if suffix in (".epub", ".pdf") and not (title and author):
             extract = (extract_epub_metadata if suffix == ".epub"
                        else extract_pdf_metadata)
@@ -6147,9 +6271,9 @@ class Reader:
                 license_text = license_text or found.rights
                 tags = tags or found.tags
         if not title:
-            raise ValueError(
+            raise ValueError(self._t(
                 "give the work a title — this file does not state "
-                "one the reader can read")
+                "one the reader can read"))
         with self._add_lock:
             work_id = work_id_for(data)
             if self.node.has_work(work_id) \
@@ -6161,7 +6285,7 @@ class Reader:
                     author=author, year=year, language=language,
                     license=license_text, tags=tags, format=suffix)
             except (OSError, ValueError) as error:
-                raise ValueError(str(error)) from error
+                raise ValueError(self._friendly(error)) from error
             return record.work_id, False
 
     def write_page(self, error: str = "",
@@ -6175,8 +6299,8 @@ class Reader:
         never eats someone's writing.
         """
         v = dict(values or {})
-        if "author" not in v:
-            v["author"] = self._curator_identity().pseudonym
+        if self._t("author") not in v:
+            v[self._t("author")] = self._curator_identity().pseudonym
         license_choice = v.get("license_choice", WRITE_LICENSES[0])
         options = "".join(
             f"<option value=\"{_esc(name)}\""
@@ -6192,47 +6316,56 @@ class Reader:
                 "</label></p>")
 
         body = (
-            "<h1>Write</h1>"
-            + (f"<p><strong>That did not work:</strong> {_esc(error)} "
-               "Your text is still below, untouched.</p>"
-               if error else "")
-            + "<p>Write a text and publish it onto your shelf. It "
-            "becomes a work like any book here: stored by its "
-            "content hash, catalogued with a record signed by your "
-            "curator key, searchable, readable, and ready for other "
-            "shelves to replicate. This publishes a work into the "
-            "library — there is no feed, no subscription, and no "
-            "server it is posted to.</p>"
-            "<p>Published works cannot be edited in place: changing "
-            "the text makes a new work with a new hash, linked as a "
-            "new edition of the old one, so every copy anyone "
-            "already keeps stays exactly what it was.</p>"
-            "<form action=\"/write\" method=\"post\">"
-            f"<input type=\"hidden\" name=\"token\" value=\"{self.form_token}\">"
-            + field("title", "Title")
-            + field("author", "Author (your shelf pseudonym, "
-                    "unless you sign another name)")
-            + field("language", "Language (pt, en, es, fr…)", size=12)
-            + "<p><label>License / rights<br>"
-              f"<select name=\"license_choice\">{options}</select>"
-              "</label></p>"
+            self._t("<h1>Write</h1>")
+            + (f"<p><strong>{self._t('That did not work:')}</strong> "
+               f"{_esc(error)} "
+               + self._t("Your text is still below, untouched.")
+               + "</p>" if error else "")
+            + self._t(
+                "<p>Write a text and publish it onto your shelf. It "
+                "becomes a work like any book here: stored by its "
+                "content hash, catalogued with a record signed by "
+                "your curator key, searchable, readable, and ready "
+                "for other shelves to replicate. This publishes a "
+                "work into the library — there is no feed, no "
+                "subscription, and no server it is posted to.</p>")
+            + self._t(
+                "<p>Published works cannot be edited in place: "
+                "changing the text makes a new work with a new "
+                "hash, linked as a new edition of the old one, so "
+                "every copy anyone already keeps stays exactly "
+                "what it was.</p>")
+            + "<form action=\"/write\" method=\"post\">"
+            f"<input type=\"hidden\" name=\"token\" "
+            f"value=\"{self.form_token}\">"
+            + field("title", self._t("Title"))
+            + field("author", self._t("Author (your shelf pseudonym, "
+                    "unless you sign another name)"))
+            + field("language", self._t("Language (pt, en, es, fr…)"), size=12)
+            + self._t("<p><label>License / rights<br>")
+            + f"<select name=\"license_choice\">{options}</select>"
+            "</label></p>"
             + field("license_custom",
-                    "…or state your own license / rights")
-            + field("tags", "Tags, comma-separated")
+                    self._t("…or state your own license / rights")
+)            + field("tags", self._t("Tags, comma-separated"))
             + field("edition_of",
-                    "New edition of (work ID, optional)", size=60)
-            + "<p><label>Your text (plain text or Markdown, up to "
-            f"{MAX_WRITE_TEXT_CHARS:,} characters)<br>"
-            "<textarea name=\"text\" rows=\"24\" cols=\"72\">"
+                    self._t("New edition of (work ID, optional)"), size=60)
+            + "<p><label>"
+            + self._tf(
+                "Your text (plain text or Markdown, up to {0} "
+                "characters)", self._num(MAX_WRITE_TEXT_CHARS))
+            + "<br><textarea name=\"text\" rows=\"24\" cols=\"72\">"
             f"{_esc(v.get('text', ''))}</textarea></label></p>"
-            "<p><button type=\"submit\">Publish on my shelf</button></p>"
-            "</form>"
-            "<p class=\"meta\">Only publish writing you have the "
-            "right to share — the license is your signed claim, and "
-            "other shelves judge it for themselves. Rich formats "
-            "(EPUB, PDF) enter through Add a book instead.</p>"
+            + self._t("<p><button type=\"submit\">Publish on my "
+                      "shelf</button></p></form>")
+            + self._t(
+                "<p class=\"meta\">Only publish writing you have "
+                "the right to share — the license is your signed "
+                "claim, and other shelves judge it for themselves. "
+                "Rich formats (EPUB, PDF) enter through Add a book "
+                "instead.</p>")
         )
-        return self._render("Write", body)
+        return self._render(self._t("Write"), body)
 
     def publish_text(self, fields: dict) -> tuple[str, bool]:
         """Publish a written text; ``(work_id, already_held)``.
@@ -6245,42 +6378,44 @@ class Reader:
         """
         title = fields.get("title", "").strip()
         if not title:
-            raise ValueError("give your text a title")
+            raise ValueError(self._t("give your text a title"))
         # Browsers submit textarea lines as CRLF; the work is the
         # text with plain LF lines, so the same writing hashes
         # the same from any browser.
         text = fields.get("text", "").replace("\r\n", "\n") \
             .replace("\r", "\n")
         if not text.strip():
-            raise ValueError("write something first — the text is empty")
+            raise ValueError(self._t("write something first — the text is empty"))
         if len(text) > MAX_WRITE_TEXT_CHARS:
-            raise ValueError(
-                f"that text is {len(text):,} characters; the Write "
-                f"page takes up to {MAX_WRITE_TEXT_CHARS:,}. Publish "
-                "it as a file through Add a book instead")
+            raise ValueError(self._tf(
+                "that text is {0} characters; the Write page "
+                "takes up to {1}. Publish it as a file through "
+                "Add a book instead",
+                self._num(len(text)),
+                self._num(MAX_WRITE_TEXT_CHARS)))
         edition_of = fields.get("edition_of", "").strip()
         if edition_of:
             if not is_valid_work_id(edition_of) or (
                     not self.node.records_for(edition_of)
                     and edition_of not in self.node.manifests):
-                raise ValueError(
+                raise ValueError(self._t(
                     "that edition link names no work this shelf "
                     "knows; clear it, or paste the work ID from the "
-                    "earlier edition's page")
+                    "earlier edition's page"))
         license_text = fields.get("license_custom", "").strip() or \
             fields.get("license_choice", "").strip()
         if license_text and license_text not in WRITE_LICENSES \
                 and not fields.get("license_custom", "").strip():
-            raise ValueError("choose a license from the list, or "
-                             "state your own")
+            raise ValueError(self._t(
+                "choose a license from the list, or state your own"))
         data = text.encode("utf-8")
         with self._add_lock:
             work_id = work_id_for(data)
             if work_id == edition_of:
-                raise ValueError(
+                raise ValueError(self._t(
                     "that text is identical to the edition it would "
                     "replace — change something, or publish it "
-                    "without the edition link")
+                    "without the edition link"))
             if self.node.has_work(work_id) \
                     and self.node.records_for(work_id):
                 return work_id, True
@@ -6297,7 +6432,7 @@ class Reader:
                     format=".md", edition_of=edition_of,
                     provenance="Written in the LIV reader")
             except (OSError, ValueError) as error:
-                raise ValueError(str(error)) from error
+                raise ValueError(self._friendly(error)) from error
             return record.work_id, False
 
     def add_note(self, work_id: str, fields: dict) -> None:
@@ -6311,9 +6446,9 @@ class Reader:
             try:
                 rating = int(rating_text)
             except ValueError:
-                raise ValueError("the rating must be 1 to 5 stars")
+                raise ValueError(self._t("the rating must be 1 to 5 stars"))
             if not 1 <= rating <= 5:
-                raise ValueError("the rating must be 1 to 5 stars")
+                raise ValueError(self._t("the rating must be 1 to 5 stars"))
             kind = "review"
         with self._add_lock:
             self.node.publish_note(
@@ -6325,8 +6460,8 @@ class Reader:
         is a local reader choice only — never published."""
         following = self.node.is_following(curator)
         action = "unfollow" if following else "follow"
-        label = "Unfollow" if following else "Follow"
-        badge = (" <strong>curator you follow</strong>"
+        label = self._t("Unfollow") if following else self._t("Follow")
+        badge = (" <strong>" + self._t("curator you follow") + "</strong>"
                  if following else "")
         return (
             f"{badge} <form action=\"/follow/{quote(curator)}\" "
@@ -6346,21 +6481,21 @@ class Reader:
         import time as _time
 
         followed = sorted(self.node.followed_curators)
-        parts = ["<h1>Curators you follow</h1>",
-                 "<p class=\"meta\">Following is your choice on this "
+        parts = [self._t("<h1>Curators you follow</h1>"),
+                 self._t("<p class=\"meta\">Following is your choice on this "
                  "shelf only — it is never published, signed, or "
                  "shared. Notes and collections from curators you "
                  "follow are shown first on each work and replicate "
                  "preferentially within the same budgets as "
-                 "everyone else.</p>"]
+                 "everyone else.</p>")]
         if not followed:
             parts.append(
-                "<p>You do not follow any curator yet. Open a "
+                self._t("<p>You do not follow any curator yet. Open a "
                 "curator's page — from a work's catalog line or a "
-                "note's byline — and choose Follow.</p>")
-            return self._render("Curators you follow", "".join(parts))
+                "note's byline — and choose Follow.</p>"))
+            return self._render(self._t("Curators you follow"), "".join(parts))
         from .identity import pseudonym_for
-        parts.append("<h2>Following</h2>")
+        parts.append(self._t("<h2>Following</h2>"))
         for key in followed:
             parts.append(
                 "<div class=\"work\"><div class=\"meta\">"
@@ -6369,17 +6504,16 @@ class Reader:
                 + self._follow_form(key, "/following")
                 + "</div></div>")
         notes = self.node.followed_notes()
-        parts.append("<h2>Recent notes from curators you follow</h2>")
+        parts.append(self._t("<h2>Recent notes from curators you follow</h2>"))
         if not notes:
-            parts.append("<p class=\"meta\">No signed notes from "
-                         "them on this shelf yet.</p>")
+            parts.append(self._t("<p class=\"meta\">No signed notes from "
+                         "them on this shelf yet.</p>"))
         for note in notes:
-            when = _time.strftime(
-                "%Y-%m-%d", _time.gmtime(note.created_at)) \
-                if note.created_at else "undated"
+            when = self._date(note.created_at) \
+                if note.created_at else self._t("undated")
             records = self.node.records_for(note.work_id)
             title = records[0].title if records else note.work_id
-            label = "Review" if note.kind == "review" else "Comment"
+            label = self._t("Review") if note.kind == "review" else self._t("Comment")
             stars = ""
             if note.rating:
                 stars = " " + "★" * note.rating + "☆" * (5 - note.rating)
@@ -6391,24 +6525,24 @@ class Reader:
                 f"<div class=\"meta\">{label}{stars} · "
                 f"<a href=\"/curator/{quote(note.curator)}\">"
                 f"{_esc(note.curator_pseudonym)}</a> · {when} "
-                "(claimed date, signed note) · on "
+                "" + self._t("(claimed date, signed note) · on ") + ""
                 f"<a href=\"/work/{quote(note.work_id)}\">"
                 f"{_esc(title)}</a></div>"
                 f"{paragraphs}</div>")
         collections = self.node.followed_collections()
-        parts.append("<h2>Collections from curators you follow</h2>")
+        parts.append(self._t("<h2>Collections from curators you follow</h2>"))
         if not collections:
-            parts.append("<p class=\"meta\">No current collections "
-                         "from them on this shelf yet.</p>")
+            parts.append(self._t("<p class=\"meta\">No current collections "
+                         "from them on this shelf yet.</p>"))
         for collection_id, collection in collections:
             parts.append(
                 "<div class=\"work\">"
                 f"<div class=\"meta\"><a href=\"/collection/"
                 f"{quote(collection_id)}\">"
-                f"{_esc(collection.name)}</a> · by "
+                f"{_esc(collection.name)}</a> · " + self._t("by") + " "
                 f"<a href=\"/curator/{quote(collection.curator)}\">"
                 f"{_esc(collection.curator_pseudonym)}</a></div></div>")
-        return self._render("Curators you follow", "".join(parts))
+        return self._render(self._t("Curators you follow"), "".join(parts))
 
     def _notes_html(self, work_id: str, error: str = "",
                     values: dict | None = None) -> str:
@@ -6420,20 +6554,19 @@ class Reader:
 
         v = values or {}
         notes = self.node.notes_for(work_id)
-        parts = ["<h2>Notes from readers</h2>"]
+        parts = [self._t("<h2>Notes from readers</h2>")]
         if error:
             parts.append(
                 f"<p><strong>That note did not post:</strong> "
                 f"{_esc(error)}</p>")
         if not notes:
             parts.append(
-                "<p class=\"meta\">No signed notes about this work "
-                "on this shelf yet. Yours can be the first.</p>")
+                self._t("<p class=\"meta\">No signed notes about this work "
+                "on this shelf yet. Yours can be the first.</p>"))
         for note in notes:
-            when = _time.strftime(
-                "%Y-%m-%d", _time.gmtime(note.created_at)) \
-                if note.created_at else "undated"
-            label = "Review" if note.kind == "review" else "Comment"
+            when = self._date(note.created_at) \
+                if note.created_at else self._t("undated")
+            label = self._t("Review") if note.kind == "review" else self._t("Comment")
             stars = ""
             if note.rating:
                 stars = " " + "★" * note.rating + "☆" * (5 - note.rating)
@@ -6445,7 +6578,7 @@ class Reader:
                 f"<div class=\"meta\">{label}{stars} · "
                 f"<a href=\"/curator/{quote(note.curator)}\">"
                 f"{_esc(note.curator_pseudonym)}</a> · {when} "
-                "(claimed date, signed note)"
+                "" + self._t("(claimed date, signed note)") + ""
                 + self._follow_form(note.curator,
                                     f"/work/{work_id}")
                 + "</div>"
@@ -6454,44 +6587,53 @@ class Reader:
         rating = v.get("rating", "")
         kind_options = "".join(
             f"<option value=\"{k}\""
-            f"{' selected' if kind == k else ''}>{k.capitalize()}</option>"
+            f"{' selected' if kind == k else ''}>"
+            f"{self._t(k.capitalize())}</option>"
             for k in ("comment", "review"))
-        rating_options = "<option value=\"\">no rating</option>" + "".join(
+        rating_options = self._t("<option value=\"\">no rating</option>") + "".join(
             f"<option value=\"{r}\""
             f"{' selected' if rating == str(r) else ''}>"
             f"{'★' * r}</option>"
             for r in range(1, 6))
         parts.append(
-            "<h3>Write a note</h3>"
-            "<p class=\"meta\">Signed with this shelf's curator key "
-            "and replicated to other shelves like the catalog. "
-            "There is no central moderation: each reader follows "
-            "and blocks curators for themselves.</p>"
-            f"<form action=\"/note/{quote(work_id)}\" method=\"post\">"
+            self._t("<h3>Write a note</h3>")
+            + self._t(
+                "<p class=\"meta\">Signed with this shelf's "
+                "curator key and replicated to other shelves like "
+                "the catalog. There is no central moderation: each "
+                "reader follows and blocks curators for "
+                "themselves.</p>")
+            + f"<form action=\"/note/{quote(work_id)}\" "
+            "method=\"post\">"
             f"<input type=\"hidden\" name=\"token\" "
             f"value=\"{self.form_token}\">"
-            f"<p><label>Kind <select name=\"kind\">{kind_options}"
+            f"<p><label>{self._t('Kind')} "
+            f"<select name=\"kind\">{kind_options}"
             "</select></label> "
-            f"<label>Rating <select name=\"rating\">"
+            f"<label>{self._t('Rating')} "
+            f"<select name=\"rating\">"
             f"{rating_options}</select></label></p>"
-            "<p><label>Your note<br>"
-            f"<textarea name=\"text\" rows=\"6\" cols=\"60\" "
+            + self._t("<p><label>Your note<br>")
+            + f"<textarea name=\"text\" rows=\"6\" cols=\"60\" "
             f"maxlength=\"{MAX_NOTE_TEXT}\" required>"
             f"{_esc(v.get('text', ''))}</textarea></label></p>"
-            "<p><button type=\"submit\">Sign and post note</button></p>"
-            "</form>")
+            + self._t("<p><button type=\"submit\">Sign and post "
+                      "note</button></p></form>"))
         return "".join(parts)
 
     def home(self, page: int = 1, error: str = "",
              reading_page: int = 1,
              reading_error: str = "") -> bytes:
         if error:
-            body = (f"<h1>Your shelf</h1>{_search_form()}"
-                    f"<p>That page number does not work: "
-                    f"{_esc(error)}. Nothing was listed; "
-                    "<a href=\"/\">go to the first page of the "
-                    "catalog</a>.</p>")
-            return self._render("Your shelf", body)
+            body = (self._t("<h1>Your shelf</h1>")
+                    + _search_form(language=self.lang)
+                    + "<p>" + self._tf(
+                        "That page number does not work: {0}. "
+                        "Nothing was listed; ", _esc(error))
+                    + "<a href=\"/\">"
+                    + self._t("go to the first page of the catalog")
+                    + "</a>.</p>")
+            return self._render(self._t("Your shelf"), body)
         # One line per distinct work, a page of MAX_RESULTS at a
         # time in the same title order the capped listing always
         # showed, so pages are consecutive slices with no gaps or
@@ -6519,38 +6661,47 @@ class Reader:
         pager = ""
         if last_page > 1:
             note = (
-                f"<p class=\"meta\">Showing {start + 1}–"
-                f"{start + len(records)} of {len(catalog)} works "
-                "in this shelf's catalog, by title "
-                f"(page {page} of {last_page}).</p>")
+                "<p class=\"meta\">"
+                + self._tf(
+                    "Showing {0}–{1} of {2} works in this shelf's "
+                    "catalog, by title (page {3} of {4}).",
+                    self._num(start + 1),
+                    self._num(start + len(records)),
+                    self._num(len(catalog)), page, last_page)
+                + "</p>")
             suffix = (f"&amp;reading_page={reading_page}"
                       if reading_page > 1 else "")
             links = []
             if page > 1:
                 links.append(
                     f"<a href=\"/?page={page - 1}{suffix}\">"
-                    "Previous page</a>")
+                    + self._t("Previous page") + "</a>")
             if page < last_page:
                 links.append(
                     f"<a href=\"/?page={page + 1}{suffix}\">"
-                    "Next page</a>")
+                    + self._t("Next page") + "</a>")
             pager = ("<p class=\"meta\">" + " · ".join(links)
                      + "</p>")
         stats = self.node.stats()
         body = (
-            "<h1>Your shelf</h1>"
-            f"<p class=\"meta\">{stats['records']} catalog record(s), "
-            f"{stats['works_held']} work(s) held here, "
-            f"{stats['collections']} collection(s). "
-            "Search runs locally; nothing leaves this machine.</p>"
-            + _search_form()
+            self._t("<h1>Your shelf</h1>")
+            + "<p class=\"meta\">"
+            + self._tf(
+                "{0} catalog record(s), {1} work(s) held here, "
+                "{2} collection(s). Search runs locally; nothing "
+                "leaves this machine.",
+                self._num(stats["records"]),
+                self._num(stats["works_held"]),
+                self._num(stats["collections"]))
+            + "</p>"
+            + _search_form(language=self.display.language)
             + continue_reading
-            + "<h2>Catalog</h2>" + note
-            + ("".join(_record_line(self.node, r) for r in records)
+            + self._t("<h2>Catalog</h2>") + note
+            + ("".join(_record_line(self.node, r, self.display.language) for r in records)
                or self._first_run_guide())
             + pager
         )
-        return self._render("Your shelf", body)
+        return self._render(self._t("Your shelf"), body)
 
     def search(
         self, query: str, full_text: bool = False,
@@ -6561,11 +6712,13 @@ class Reader:
         if error:
             # The error may name a filter or the page number, so
             # the wording stays neutral about which it was.
-            body = (f"<h1>Search</h1>{_search_form(query)}"
-                    f"<p>That search does not work: "
-                    f"{_esc(error)}. Nothing was searched; fix it "
-                    "and try again.</p>")
-            return self._render("Search", body)
+            body = (self._t("<h1>Search</h1>")
+                    + _search_form(query, language=self.lang)
+                    + "<p>" + self._tf(
+                        "That search does not work: {0}. Nothing "
+                        "was searched; fix it and try again.",
+                        _esc(error)) + "</p>")
+            return self._render(self._t("Search"), body)
         if full_text:
             # The bounded scan already collects and ranks every
             # hit before its limit cuts the list, so asking for
@@ -6583,33 +6736,44 @@ class Reader:
             start = (page - 1) * MAX_RESULTS
             hits = report.hits[start:start + MAX_RESULTS]
             matched = (
-                f"Showing {start + 1}–{start + len(hits)} of "
-                f"{total} held work(s) that match "
-                "inside their text "
-                f"(page {page} of {last_page})"
+                self._tf(
+                    "Showing {0}–{1} of {2} held work(s) that "
+                    "match inside their text (page {3} of {4})",
+                    self._num(start + 1),
+                    self._num(start + len(hits)),
+                    self._num(total), page, last_page)
                 if last_page > 1 else
-                f"{len(hits)} held work(s) match "
-                "inside their text")
+                self._tf("{0} held work(s) match inside their text",
+                         self._num(len(hits))))
             parts = [
-                f"<h1>Search</h1>{_search_form(query, full_text=True)}",
-                f"<p class=\"meta\">{matched}; {report.scanned} held work(s) "
-                "searched"
-                + (f", {report.skipped} skipped (unparseable as claimed, "
-                   "oversized, or unverifiable)" if report.skipped else "")
-                + ("; the scan stopped at its cap, so not every held "
-                   "work was searched" if report.truncated else "")
-                + ". Catalog-only works are never fetched to search "
-                "them.</p>",
+                self._t("<h1>Search</h1>")
+                + _search_form(query, full_text=True,
+                               language=self.lang),
+                f"<p class=\"meta\">{matched}; "
+                + self._tf("{0} held work(s) searched",
+                           self._num(report.scanned))
+                + (self._tf(
+                    ", {0} skipped (unparseable as claimed, "
+                    "oversized, or unverifiable)",
+                    self._num(report.skipped))
+                   if report.skipped else "")
+                + (self._t("; the scan stopped at its cap, so not "
+                           "every held work was searched")
+                   if report.truncated else "")
+                + self._t(". Catalog-only works are never fetched "
+                          "to search them.</p>"),
             ]
             for hit in hits:
                 where = f" · {_esc(hit.location)}" if hit.location else ""
                 parts.append(
-                    _record_line(self.node, hit.record)
-                    + f"<div class=\"meta\">{hit.occurrences} matching "
-                    f"word(s){where}</div><div>{_esc(hit.snippet)}</div>"
+                    _record_line(self.node, hit.record, self.display.language)
+                    + "<div class=\"meta\">"
+                    + self._tf("{0} matching word(s)",
+                               self._num(hit.occurrences))
+                    + f"{where}</div><div>{_esc(hit.snippet)}</div>"
                 )
             if not hits:
-                parts.append("<p>No matches inside held works.</p>")
+                parts.append(self._t("<p>No matches inside held works.</p>"))
             if last_page > 1:
                 links = []
                 if page > 1:
@@ -6618,17 +6782,17 @@ class Reader:
                         + _esc(urlencode(
                             {"q": query, "full": "1",
                              "page": page - 1}))
-                        + "\">Previous page</a>")
+                        + "\">" + self._t("Previous page") + "</a>")
                 if page < last_page:
                     links.append(
                         "<a href=\"/search?"
                         + _esc(urlencode(
                             {"q": query, "full": "1",
                              "page": page + 1}))
-                        + "\">Next page</a>")
+                        + "\">" + self._t("Next page") + "</a>")
                 parts.append(
                     "<p class=\"meta\">" + " · ".join(links) + "</p>")
-            return self._render("Search", "".join(parts))
+            return self._render(self._t("Search"), "".join(parts))
         # The search already scores every record before its
         # limit cuts the list, so asking for all matches costs
         # no extra scan and lets the pages walk distinct
@@ -6646,13 +6810,16 @@ class Reader:
         start = (page - 1) * MAX_RESULTS
         results = works[start:start + MAX_RESULTS]
         if last_page > 1:
-            header = (
-                f"Showing {start + 1}–{start + len(results)} of "
-                f"{total} work(s) that match in the local catalog "
-                f"(page {page} of {last_page}).")
+            header = self._tf(
+                "Showing {0}–{1} of {2} work(s) that match in the "
+                "local catalog (page {3} of {4}).",
+                self._num(start + 1),
+                self._num(start + len(results)),
+                self._num(total), page, last_page)
         else:
-            header = (f"{total} work(s) match in the local "
-                      "catalog.")
+            header = self._tf(
+                "{0} work(s) match in the local catalog.",
+                self._num(total))
         pager = ""
         if last_page > 1:
             f = filters or SearchFilters()
@@ -6676,23 +6843,28 @@ class Reader:
                 links.append(
                     "<a href=\"/search?"
                     + _esc(urlencode({**params, "page": page - 1}))
-                    + "\">Previous page</a>")
+                    + "\">" + self._t("Previous page") + "</a>")
             if page < last_page:
                 links.append(
                     "<a href=\"/search?"
                     + _esc(urlencode({**params, "page": page + 1}))
-                    + "\">Next page</a>")
+                    + "\">" + self._t("Next page") + "</a>")
             pager = ("<p class=\"meta\">" + " · ".join(links)
                      + "</p>")
         body = (
-            f"<h1>Search</h1>{_search_form(query, filters=filters)}"
-            f"<p class=\"meta\">{header}</p>"
-            + ("".join(_record_line(self.node, r) for r in results)
-               or "<p>No matches. You only find what this shelf has seen — "
-                  "sync from more peers to widen the catalog.</p>")
+            self._t("<h1>Search</h1>")
+            + _search_form(query, filters=filters,
+                           language=self.lang)
+            + f"<p class=\"meta\">{header}</p>"
+            + ("".join(_record_line(self.node, r, self.lang)
+                       for r in results)
+               or self._t(
+                   "<p>No matches. You only find what this shelf "
+                   "has seen — sync from more peers to widen the "
+                   "catalog.</p>"))
             + pager
         )
-        return self._render("Search", body)
+        return self._render(self._t("Search"), body)
 
     def work_page(self, work_id: str, page: int = 1,
                   error: str = "", editions_page: int = 1,
@@ -6730,25 +6902,27 @@ class Reader:
             max(editions_page, 1), editions_last_page)
         parts = [f"<h1{_lang_attr(records)}>{_esc(title)}</h1>"]
         if notice:
-            parts.append(f"<p><strong>{_esc(notice)}</strong></p>")
+            parts.append(f"<p><strong>{_esc(self._t(notice))}</strong></p>")
         if held:
             readable = any(r.format in _READABLE_FORMATS for r in records)
             if readable:
-                parts.append(f"<p><a href=\"/read/{quote(work_id)}\">Read here</a> · ")
+                parts.append(f"<p><a href=\"/read/{quote(work_id)}\">{self._t('Read here')}</a> · ")
             else:
                 parts.append("<p>")
             parts.append(
-                f"<a href=\"/download/{quote(work_id)}\">Download verified copy</a> · "                f"<a href=\"/write?edition_of={quote(work_id)}\">Publish a new edition</a></p>"
-                "<p class=\"meta\">Bytes are hash-verified against the work ID "
-                "before they are handed over.</p>"
-            )
+                f"<a href=\"/download/{quote(work_id)}\">{self._t('Download verified copy')}</a> · "
+                f"<a href=\"/write?edition_of={quote(work_id)}\">{self._t('Publish a new edition')}</a></p>"
+                + self._t(
+                    "<p class=\"meta\">Bytes are hash-verified "
+                    "against the work ID before they are handed "
+                    "over.</p>"))
         else:
-            parts.append(
-                "<p><span class=\"badge\">catalog only</span> This shelf knows "
-                "the work but does not hold its chunks. Sync from a peer that "
-                "pins it (<code>sync</code> / <code>sync-known</code>); opening "
-                "this page never dials anyone.</p>"
-            )
+            parts.append(self._t(
+                "<p><span class=\"badge\">catalog only</span> This "
+                "shelf knows the work but does not hold its chunks. "
+                "Sync from a peer that pins it (<code>sync</code> / "
+                "<code>sync-known</code>); opening this page never "
+                "dials anyone.</p>"))
         # Paged like every other listing: anyone can sign a record
         # for the same work, and rendering each full metadata block
         # made this page megabytes on every reload, so pages are
@@ -6766,19 +6940,27 @@ class Reader:
             if editions_page > 1:
                 href += f"?editions_page={editions_page}"
             parts.append(
-                f"<p>That page number does not work: "
-                f"{_esc(error)}. Nothing was listed here; "
-                f"<a href=\"{href}\">go to the first page of "
-                "this work's catalog records</a>.</p>")
+                "<p>" + self._tf(
+                    "That page number does not work: {0}. "
+                    "Nothing was listed here; ", _esc(error))
+                + f"<a href=\"{href}\">"
+                + self._t("go to the first page of this work's "
+                          "catalog records")
+                + "</a>.</p>")
         else:
             start = (page - 1) * MAX_RESULTS
             shown = records[start:start + MAX_RESULTS]
             if records_last_page > 1:
                 parts.append(
-                    f"<p class=\"meta\">Showing {start + 1}–"
-                    f"{start + len(shown)} of {len(records)} "
-                    "catalog records for this work "
-                    f"(page {page} of {records_last_page}).</p>")
+                    "<p class=\"meta\">"
+                    + self._tf(
+                        "Showing {0}–{1} of {2} catalog records "
+                        "for this work (page {3} of {4}).",
+                        self._num(start + 1),
+                        self._num(start + len(shown)),
+                        self._num(len(records)), page,
+                        records_last_page)
+                    + "</p>")
             for record in shown:
                 rows = [
                     ("Author", record.author), ("Year", record.year),
@@ -6787,14 +6969,18 @@ class Reader:
                     ("DOI", record.doi), ("License / rights", record.license),
                     ("Provenance", record.provenance),
                     ("Tags", ", ".join(record.tags)),
-                    ("Size", f"{record.size} bytes" if record.size else ""),
+                    ("Size", self._tf("{0} bytes",
+                                      self._num(record.size))
+                     if record.size else ""),
                 ]
                 parts.append("<div class=\"work\">" + "".join(
-                    f"<div><strong>{_esc(k)}:</strong> {_esc(v)}</div>"
+                    f"<div><strong>{_esc(self._t(k))}:</strong> "
+                    f"{_esc(v)}</div>"
                     for k, v in rows if v not in ("", None)
                 ))
                 parts.append(
-                    f"<div class=\"meta\">catalogued by <a href=\"/curator/{quote(record.curator)}\">"
+                    f"<div class=\"meta\">{self._t('catalogued by ')}"
+                    f"<a href=\"/curator/{quote(record.curator)}\">"
                     f"{_esc(record.curator_pseudonym)}</a></div></div>"
                 )
             if records_last_page > 1:
@@ -6806,16 +6992,17 @@ class Reader:
                     links.append(
                         f"<a href=\"/work/{quote(work_id)}"
                         f"?page={page - 1}{suffix}\">"
-                        "Previous page</a>")
+                        + self._t("Previous page") + "</a>")
                 if page < records_last_page:
                     links.append(
                         f"<a href=\"/work/{quote(work_id)}"
                         f"?page={page + 1}{suffix}\">"
-                        "Next page</a>")
+                        + self._t("Next page") + "</a>")
                 parts.append(
                     "<p class=\"meta\">" + " · ".join(links)
                     + "</p>")
-        parts.append("<h2>Your reading</h2>" + self._progress_form(work_id))
+        parts.append(self._t("<h2>Your reading</h2>")
+                     + self._progress_form(work_id))
         parts.append(self._notes_html(work_id, note_error, note_values))
         # The editions page the same way, in the order the capped
         # listing always showed; a malformed ``editions_page`` is
@@ -6827,11 +7014,15 @@ class Reader:
             if page > 1:
                 href += f"?page={page}"
             parts.append(
-                "<h2>Other editions</h2>"
-                f"<p>That page number does not work: "
-                f"{_esc(editions_error)}. Nothing was listed here; "
-                f"<a href=\"{href}\">go to the first page of "
-                "this work's other editions</a>.</p>")
+                self._t("<h2>Other editions</h2>")
+                + "<p>" + self._tf(
+                    "That page number does not work: {0}. "
+                    "Nothing was listed here; ",
+                    _esc(editions_error))
+                + f"<a href=\"{href}\">"
+                + self._t("go to the first page of this work's "
+                          "other editions")
+                + "</a>.</p>")
         elif editions:
             start = (editions_page - 1) * MAX_RESULTS
             shown = editions[start:start + MAX_RESULTS]
@@ -6839,11 +7030,15 @@ class Reader:
             pager = ""
             if editions_last_page > 1:
                 note = (
-                    f"<p class=\"meta\">Showing {start + 1}–"
-                    f"{start + len(shown)} of {len(editions)} "
-                    "other editions "
-                    f"(page {editions_page} of "
-                    f"{editions_last_page}).</p>")
+                    "<p class=\"meta\">"
+                    + self._tf(
+                        "Showing {0}–{1} of {2} other editions "
+                        "(page {3} of {4}).",
+                        self._num(start + 1),
+                        self._num(start + len(shown)),
+                        self._num(len(editions)), editions_page,
+                        editions_last_page)
+                    + "</p>")
                 links = []
                 for target, label in (
                         (editions_page - 1, "Previous page"),
@@ -6857,13 +7052,17 @@ class Reader:
                                 f"?page={page}"
                                 f"&amp;editions_page={target}")
                     links.append(
-                        f"<a href=\"{href}\">{label}</a>")
+                        f"<a href=\"{href}\">{self._t(label)}</a>")
                 pager = ("<p class=\"meta\">"
                          + " · ".join(links) + "</p>")
-            parts.append("<h2>Other editions</h2>" + note + "".join(
-                _record_line(self.node, r) for r in shown
-            ) + pager)
-        parts.append(f"<p class=\"meta\">Work ID: <code>{_esc(work_id)}</code></p>")
+            parts.append(self._t("<h2>Other editions</h2>") + note
+                         + "".join(
+                             _record_line(self.node, r, self.lang)
+                             for r in shown)
+                         + pager)
+        parts.append(
+            f"<p class=\"meta\">{self._t('Work ID:')} "
+            f"<code>{_esc(work_id)}</code></p>")
         return self._render(title, "".join(parts))
 
     def read_page(self, work_id: str) -> bytes | None:
@@ -6884,10 +7083,10 @@ class Reader:
         lang = _lang_attr(records)
         header = (
             f"<h1{lang}>{_esc(title)}</h1>"
-            f"<p class=\"meta\"><a href=\"/work/{quote(work_id)}\">About this work</a> · "
-            f"<a href=\"/download/{quote(work_id)}\">Download verified copy</a></p>"
+            f"<p class=\"meta\"><a href=\"/work/{quote(work_id)}\">{self._t('About this work')}</a> · "
+            f"<a href=\"/download/{quote(work_id)}\">{self._t('Download verified copy')}</a></p>"
         )
-        footer = "<h2>Your reading</h2>" + self._progress_form(
+        footer = self._t("<h2>Your reading</h2>") + self._progress_form(
             work_id, return_to="read"
         )
         if any(r.format == "epub" for r in records):
@@ -6899,7 +7098,8 @@ class Reader:
         body = (
             header
             + f"<article{lang}><pre>{_esc(text[:MAX_READ_CHARS])}</pre></article>"
-            + ("<p class=\"meta\">Shown in part; download for the full verified text.</p>"
+            + (self._t("<p class=\"meta\">Shown in part; download "
+                       "for the full verified text.</p>")
                if truncated else "")
             + footer
         )
@@ -7542,19 +7742,19 @@ class Reader:
             book = extract_epub_text(data)
         except EpubTextError as error:
             return (
-                "<p>This work is catalogued as an EPUB, but its bytes "
-                "could not be opened as one here "
-                f"({_esc(error)}). Download the verified copy to open "
-                "it in a local reader app.</p>"
-            )
-        parts = [
-            "<p class=\"meta\">Read here as plain text extracted from "
-            "the EPUB: chapters in reading order, with the "
+                "<p>" + self._tf(
+                    "This work is catalogued as an EPUB, but its "
+                    "bytes could not be opened as one here ({0}). "
+                    "Download the verified copy to open it in a "
+                    "local reader app.", _esc(error)) + "</p>")
+        parts = [self._t(
+            "<p class=\"meta\">Read here as plain text extracted "
+            "from the EPUB: chapters in reading order, with the "
             "images each chapter embeds shown where the chapter "
             "places them. Links inside the book jump between "
-            "chapters; links pointing outside it are shown as text "
-            "only. Download the verified copy for the full book.</p>"
-        ]
+            "chapters; links pointing outside it are shown as "
+            "text only. Download the verified copy for the full "
+            "book.</p>")]
         if len(book.chapters) > 1:
             items = "".join(
                 f'<li><a href="#chapter-{position}">'
@@ -7562,7 +7762,7 @@ class Reader:
                 for position, chapter in enumerate(book.chapters)
             )
             parts.append(
-                f"<h2>Contents</h2><ol>{items}</ol>")
+                f"<h2>{self._t('Contents')}</h2><ol>{items}</ol>")
         state = {"budget": MAX_READ_CHARS,
                  "truncated": book.truncated, "cut": False}
         for position, chapter in enumerate(book.chapters):
@@ -7573,7 +7773,7 @@ class Reader:
                 f'<h2 id="chapter-{position}">'
                 f"{_esc(chapter.title)}</h2>")
             if chapter.note:
-                parts.append(f"<p class=\"meta\">{_esc(chapter.note)}</p>")
+                parts.append(f"<p class=\"meta\">{_esc(self._note_text(chapter.note))}</p>")
             # The flow in order: figures where the chapter places
             # them. The display budget cuts the flow the same way
             # the extraction cap does — text past the budget and
@@ -7585,8 +7785,8 @@ class Reader:
 
         if state["truncated"]:
             parts.append(
-                "<p class=\"meta\">Shown in part; download for the "
-                "full verified book.</p>"
+                self._t("<p class=\"meta\">Shown in part; "
+                        "download for the full verified book.</p>")
             )
         return "".join(parts)
 
@@ -7610,50 +7810,48 @@ class Reader:
             book = extract_pdf_text(data)
         except PdfTextError as error:
             return (
-                "<p>This work is catalogued as a PDF, but its bytes "
-                "could not be opened as one here "
-                f"({_esc(error)}). Download the verified copy to open "
-                "it in a local reader app.</p>"
-            )
+                "<p>" + self._tf(
+                    "This work is catalogued as a PDF, but its "
+                    "bytes could not be opened as one here ({0}). "
+                    "Download the verified copy to open it in a "
+                    "local reader app.", _esc(error)) + "</p>")
         if not book.has_text and not book.images and not book.outline \
                 and not any(page.links for page in book.pages):
-            return (
-                "<p>No text or page images could be extracted from "
-                "this PDF here — its pages may be scanned in an image "
-                "codec, or use fonts, this reader cannot decode. "
-                "Download the "
-                "verified copy to open it in a local reader app.</p>"
-            )
+            return self._t(
+                "<p>No text or page images could be extracted "
+                "from this PDF here — its pages may be scanned in "
+                "an image codec, or use fonts, this reader cannot "
+                "decode. Download the verified copy to open it in "
+                "a local reader app.</p>")
         if book.has_text:
-            intro = (
+            intro = self._t(
                 "Read here as plain text extracted from the PDF: "
                 "pages in reading order, with the raster images each "
                 "page paints shown where the page paints them, "
                 "without layout."
             )
         elif book.images:
-            intro = (
+            intro = self._t(
                 "No text could be extracted from this PDF — it reads "
                 "here as the page images it paints, without layout."
             )
         else:
-            intro = (
+            intro = self._t(
                 "No text or page images could be extracted from "
                 "this PDF — only its outline and internal links "
                 "could be read here."
             )
-        intro += (
+        intro += self._t(
             " The book's outline and the links that jump inside "
             "the book lead to the target page; a link annotation "
             "carries no text, so a page's links are listed by "
             "target page rather than shown where the book places "
             "them, and links pointing outside the book are never "
-            "clickable here."
-        )
+            "clickable here.")
         parts = [
-            f"<p class=\"meta\">{intro} Download the verified copy "
-            "for the full book.</p>"
-        ]
+            f"<p class=\"meta\">{intro} "
+            + self._t("Download the verified copy for the full "
+                      "book.</p>")]
         if book.outline:
             items = "".join(
                 f'<li style="margin-left:{entry.depth * 1.5:g}em">'
@@ -7661,7 +7859,7 @@ class Reader:
                 f"{_esc(entry.title)}</a></li>"
                 for entry in book.outline
             )
-            parts.append(f"<h2>Contents</h2><ol>{items}</ol>")
+            parts.append(f"<h2>{self._t('Contents')}</h2><ol>{items}</ol>")
         budget = MAX_READ_CHARS
         shown_truncated = book.truncated
         for page in book.pages:
@@ -7669,9 +7867,10 @@ class Reader:
                 shown_truncated = True
                 break
             parts.append(
-                f'<h2 id="page-{page.number}">Page {page.number}</h2>')
+                f'<h2 id="page-{page.number}">'
+                f"{self._tf('Page {0}', page.number)}</h2>")
             if page.note:
-                parts.append(f"<p class=\"meta\">{_esc(page.note)}</p>")
+                parts.append(f"<p class=\"meta\">{_esc(self._note_text(page.note))}</p>")
             # The flow in order: figures where the page paints
             # them. The display budget cuts the flow the same way
             # the EPUB reader's does — text past the budget and
@@ -7692,8 +7891,9 @@ class Reader:
                     budget -= len(block)
                 else:
                     image = block
-                    alt = (f"Image on page {page.number} "
-                           f"({image.width}×{image.height})")
+                    alt = self._tf(
+                        "Image on page {0} ({1}×{2})",
+                        page.number, image.width, image.height)
                     parts.append(
                         f'<figure><img src="/image/{quote(work_id)}/'
                         f'{image.index}" alt="{_esc(alt)}" '
@@ -7703,18 +7903,18 @@ class Reader:
             if page.links:
                 targets = ", ".join(
                     f'<a href="#page-{link.target_page}">'
-                    f"page {link.target_page}</a>"
+                    f"{self._tf('page {0}', link.target_page)}</a>"
                     for link in page.links
                 )
                 parts.append(
-                    f"<p class=\"meta\">Links on this page: "
+                    f"<p class=\"meta\">{self._t('Links on this page:')} "
                     f"{targets}.</p>")
             if cut:
                 break
         if shown_truncated:
             parts.append(
-                "<p class=\"meta\">Shown in part; download for the "
-                "full verified book.</p>"
+                self._t("<p class=\"meta\">Shown in part; "
+                        "download for the full verified book.</p>")
             )
         return "".join(parts)
 
@@ -7770,12 +7970,14 @@ class Reader:
     def collections_page(self, page: int = 1,
                          error: str = "") -> bytes:
         if error:
-            body = ("<h1>Collections</h1>"
-                    f"<p>That page number does not work: "
-                    f"{_esc(error)}. Nothing was listed; "
-                    "<a href=\"/collections\">go to the first page "
-                    "of collections</a>.</p>")
-            return self._render("Collections", body)
+            body = (self._t("<h1>Collections</h1>")
+                    + "<p>" + self._tf(
+                        "That page number does not work: {0}. "
+                        "Nothing was listed; ", _esc(error))
+                    + "<a href=\"/collections\">"
+                    + self._t("go to the first page of collections")
+                    + "</a>.</p>")
+            return self._render(self._t("Collections"), body)
         # Current version of each series only: older versions are
         # history on the collection's own page, not rival lists.
         # IDs come from the node's dict keys, never re-hashed from
@@ -7794,26 +7996,33 @@ class Reader:
         pager = ""
         if last_page > 1:
             items = (
-                f"<p class=\"meta\">Showing {start + 1}–"
-                f"{start + len(collections)} of {len(current)} "
-                "collections by name "
-                f"(page {page} of {last_page}).</p>")
+                "<p class=\"meta\">"
+                + self._tf(
+                    "Showing {0}–{1} of {2} collections by name "
+                    "(page {3} of {4}).",
+                    self._num(start + 1),
+                    self._num(start + len(collections)),
+                    self._num(len(current)), page, last_page)
+                + "</p>")
             links = []
             if page > 1:
                 links.append(
                     f"<a href=\"/collections?page={page - 1}\">"
-                    "Previous page</a>")
+                    "" + self._t("Previous page") + "</a>")
             if page < last_page:
                 links.append(
                     f"<a href=\"/collections?page={page + 1}\">"
-                    "Next page</a>")
+                    "" + self._t("Next page") + "</a>")
             pager = ("<p class=\"meta\">" + " · ".join(links)
                      + "</p>")
         items += "".join(
             "<div class=\"work\">"
             f"<a href=\"/collection/{quote(cid)}\">{_esc(c.name)}</a>"
-            f" <span class=\"meta\">{len(c.work_ids)} work(s)"
-            f"{f', version {c.version}' if c.series else ''}, by "
+            f" <span class=\"meta\">"
+            + self._tf("{0} work(s)", self._num(len(c.work_ids)))
+            + (self._tf(", version {0}", c.version)
+               if c.series else "")
+            + ", " + self._t("by") + " "
             f"<a href=\"/curator/{quote(c.curator)}\">{_esc(c.curator_pseudonym)}</a></span>"
             f"{'<div>' + _esc(c.description) + '</div>' if c.description else ''}</div>"
             for cid, c in collections
@@ -7830,37 +8039,48 @@ class Reader:
         for leaders in (forks[:MAX_RESULTS] if page == 1 else []):
             links = ", ".join(
                 f"<a href=\"/collection/{quote(cid)}\">"
-                f"v{c.version} ({len(c.work_ids)} work(s))</a>"
+                f"v{c.version} ("
+                + self._tf("{0} work(s)",
+                           self._num(len(c.work_ids)))
+                + ")</a>"
                 for cid, c in leaders[:MAX_RESULTS]
             )
             if len(leaders) > MAX_RESULTS:
-                links += (
-                    f", and {len(leaders) - MAX_RESULTS} more "
-                    "signed at this version")
+                links += self._tf(
+                    ", and {0} more signed at this version",
+                    self._num(len(leaders) - MAX_RESULTS))
             items += (
                 "<div class=\"work\">"
                 f"{_esc(leaders[0][1].name)} "
-                "<span class=\"badge\">forked</span>"
-                "<div class=\"meta\">Two different signed versions "
-                "claim to be the newest; neither is shown as current. "
-                f"{links}</div></div>"
+                + self._t("<span class=\"badge\">forked</span>")
+                + self._t(
+                    "<div class=\"meta\">Two different signed "
+                    "versions claim to be the newest; neither is "
+                    "shown as current. ")
+                + f"{links}</div></div>"
             )
         if page == 1 and len(forks) > MAX_RESULTS:
             items += (
-                f"<p class=\"meta\">Showing the first "
-                f"{MAX_RESULTS} of {len(forks)} forked series.</p>")
+                "<p class=\"meta\">"
+                + self._tf(
+                    "Showing the first {0} of {1} forked series.",
+                    self._num(MAX_RESULTS),
+                    self._num(len(forks)))
+                + "</p>")
         if page > 1 and forks:
             items += (
-                f"<p class=\"meta\">{len(forks)} forked series "
-                "are listed on the "
-                "<a href=\"/collections\">first page</a>.</p>")
+                "<p class=\"meta\">"
+                + self._tf("{0} forked series are listed on the ",
+                           self._num(len(forks)))
+                + "<a href=\"/collections\">"
+                + self._t("first page") + "</a>.</p>")
         items += pager
-        return self._render("Collections",
-                     "<h1>Collections</h1><p class=\"meta\">Signed reading lists. "
-                     "Following one is your choice; none is canonical.</p>"
-                     + (items or "<p>No collections on this shelf yet. Collections arrive "
+        return self._render(self._t("Collections"),
+                     self._t("<h1>Collections</h1><p class=\"meta\">Signed reading lists. "
+                     "Following one is your choice; none is canonical.</p>")
+                     + (items or self._t("<p>No collections on this shelf yet. Collections arrive "
                      "with the works — see <a href=\"/help\">help</a> for "
-                     "the ways works get here.</p>"))
+                     "the ways works get here.</p>")))
 
     def collection_page(self, collection_id: str, page: int = 1,
                         error: str = "") -> bytes | None:
@@ -7871,13 +8091,17 @@ class Reader:
         if collection.description:
             parts.append(f"<p>{_esc(collection.description)}</p>")
         version = (
-            f" · version {collection.version}" if collection.series
-            else " · unversioned (signed before collection updates)"
+            self._tf(" · version {0}", collection.version)
+            if collection.series
+            else self._t(" · unversioned (signed before collection updates)")
         )
         parts.append(
-            f"<p class=\"meta\">by <a href=\"/curator/{quote(collection.curator)}\">"
+            f"<p class=\"meta\">{self._t('by')} "
+            f"<a href=\"/curator/{quote(collection.curator)}\">"
             f"{_esc(collection.curator_pseudonym)}</a> · "
-            f"{len(collection.work_ids)} work(s){version}</p>"
+            + self._tf("{0} work(s)",
+                       self._num(len(collection.work_ids)))
+            + f"{version}</p>"
         )
         if collection.series:
             history = self.node.collection_history_items(
@@ -7889,14 +8113,16 @@ class Reader:
             current = leaders[0] if len(leaders) == 1 else None
             if current is None:
                 parts.append(
-                    "<p class=\"meta\">This list is <strong>forked</strong>: "
+                    self._t("<p class=\"meta\">This list is <strong>forked</strong>: "
                     "another signed version claims the same newest "
-                    "version, so neither counts as current.</p>")
+                    "version, so neither counts as current.</p>"))
             elif current[0] != collection_id:
                 parts.append(
-                    "<p class=\"meta\">This is an older version. "
-                    f"<a href=\"/collection/{quote(current[0])}\">"
-                    f"Version {current[1].version}</a> is current.</p>")
+                    self._t("<p class=\"meta\">This is an older "
+                            "version. ")
+                    + f"<a href=\"/collection/{quote(current[0])}\">"
+                    + self._tf("Version {0}", current[1].version)
+                    + "</a> " + self._t("is current.") + "</p>")
             if len(history) > 1:
                 # Latest versions only past the cap: a series can
                 # accumulate unbounded signed versions, and linking
@@ -7908,18 +8134,24 @@ class Reader:
                     for cid, c in shown
                 )
                 label = (
-                    f"History (latest {len(shown)} of "
-                    f"{len(history)} versions)"
-                    if len(history) > MAX_RESULTS else "History")
+                    self._tf(
+                        "History (latest {0} of {1} versions)",
+                        self._num(len(shown)),
+                        self._num(len(history)))
+                    if len(history) > MAX_RESULTS
+                    else self._t("History"))
                 parts.append(
                     f"<p class=\"meta\">{label}: {links}. "
-                    f"Series: <code>{_esc(collection.series)}</code></p>")
+                    f"{self._t('Series:')} "
+                    f"<code>{_esc(collection.series)}</code></p>")
         if error:
             parts.append(
-                f"<p>That page number does not work: "
-                f"{_esc(error)}. Nothing was listed; "
-                f"<a href=\"/collection/{quote(collection_id)}\">"
-                "go to the first page of this collection</a>.</p>")
+                "<p>" + self._tf(
+                    "That page number does not work: {0}. "
+                    "Nothing was listed; ", _esc(error))
+                + f"<a href=\"/collection/{quote(collection_id)}\">"
+                + self._t("go to the first page of this collection")
+                + "</a>.</p>")
             return self._render(collection.name, "".join(parts))
         # Pages are consecutive MAX_RESULTS slices of the order
         # the curator listed the works in, like the home catalog
@@ -7936,32 +8168,38 @@ class Reader:
         pager = ""
         if last_page > 1:
             parts.append(
-                f"<p class=\"meta\">Showing {start + 1}–"
-                f"{start + len(work_ids)} of "
-                f"{len(collection.work_ids)} works in this "
-                "collection, in the order the curator listed "
-                f"them (page {page} of {last_page}).</p>")
+                "<p class=\"meta\">"
+                + self._tf(
+                    "Showing {0}–{1} of {2} works in this "
+                    "collection, in the order the curator listed "
+                    "them (page {3} of {4}).",
+                    self._num(start + 1),
+                    self._num(start + len(work_ids)),
+                    self._num(len(collection.work_ids)), page,
+                    last_page)
+                + "</p>")
             links = []
             if page > 1:
                 links.append(
                     f"<a href=\"/collection/{quote(collection_id)}"
                     f"?page={page - 1}\">"
-                    "Previous page</a>")
+                    "" + self._t("Previous page") + "</a>")
             if page < last_page:
                 links.append(
                     f"<a href=\"/collection/{quote(collection_id)}"
                     f"?page={page + 1}\">"
-                    "Next page</a>")
+                    "" + self._t("Next page") + "</a>")
             pager = ("<p class=\"meta\">" + " · ".join(links)
                      + "</p>")
         for work_id in work_ids:
             records = self.node.records_for(work_id)
             if records:
-                parts.append(_record_line(self.node, records[0]))
+                parts.append(_record_line(self.node, records[0], self.lang))
             else:
                 parts.append(
                     f"<div class=\"work\"><code>{_esc(work_id)}</code> "
-                    "<span class=\"badge\">not in local catalog</span></div>"
+                    + self._t("<span class=\"badge\">not in local "
+                            "catalog</span></div>")
                 )
         if pager:
             parts.append(pager)
@@ -7997,11 +8235,14 @@ class Reader:
             if works_page > 1:
                 href += f"?page={works_page}"
             return (
-                "<h2>Collections</h2>"
-                f"<p>That page number does not work: "
-                f"{_esc(error)}. Nothing was listed here; "
-                f"<a href=\"{href}\">go to the first page of "
-                "this curator's collections</a>.</p>"), 1
+                self._t("<h2>Collections</h2>")
+                + "<p>" + self._tf(
+                    "That page number does not work: {0}. "
+                    "Nothing was listed here; ", _esc(error))
+                + f"<a href=\"{href}\">"
+                + self._t("go to the first page of this curator's "
+                          "collections")
+                + "</a>.</p>"), 1
         if not collections:
             return "", 1
         ordered = sorted(
@@ -8015,10 +8256,15 @@ class Reader:
         pager = ""
         if last_page > 1:
             note = (
-                f"<p class=\"meta\">Showing {start + 1}–"
-                f"{start + len(shown)} of {len(ordered)} "
-                "collections by name "
-                f"(page {collections_page} of {last_page}).</p>")
+                "<p class=\"meta\">"
+                + self._tf(
+                    "Showing {0}–{1} of {2} collections by name "
+                    "(page {3} of {4}).",
+                    self._num(start + 1),
+                    self._num(start + len(shown)),
+                    self._num(len(ordered)), collections_page,
+                    last_page)
+                + "</p>")
             links = []
             for target, label in (
                     (collections_page - 1, "Previous page"),
@@ -8031,10 +8277,10 @@ class Reader:
                     href = (f"/curator/{quote(curator)}"
                             f"?page={works_page}"
                             f"&amp;collections_page={target}")
-                links.append(f"<a href=\"{href}\">{label}</a>")
+                links.append(f"<a href=\"{href}\">{self._t(label)}</a>")
             pager = ("<p class=\"meta\">" + " · ".join(links)
                      + "</p>")
-        return ("<h2>Collections</h2>" + note + "".join(
+        return (self._t("<h2>Collections</h2>") + note + "".join(
             f"<div class=\"work\"><a href=\"/collection/{quote(cid)}\">"
             f"{_esc(c.name)}</a></div>" for cid, c in shown
         ) + pager), collections_page
@@ -8067,11 +8313,12 @@ class Reader:
         )
         parts = [
             f"<h1>{_esc(pseudonym)}</h1>",
-            "<p class=\"meta\">A pseudonymous curator key. Following a curator "
-            "means trusting their judgement, not an account or a name.</p>",
-            f"<p class=\"meta\">Curator key: <code>{_esc(curator)}</code></p>",
-            "<p class=\"meta\">Following is local to this shelf "
-            "and never published."
+            self._t("<p class=\"meta\">A pseudonymous curator key. Following a curator "
+            "means trusting their judgement, not an account or a name.</p>"),
+            f"<p class=\"meta\">{self._t('Curator key:')} "
+            f"<code>{_esc(curator)}</code></p>",
+            self._t("<p class=\"meta\">Following is local to this shelf "
+            "and never published.")
             + self._follow_form(curator, f"/curator/{curator}")
             + "</p>",
         ]
@@ -8080,26 +8327,27 @@ class Reader:
             # other catalog field, never rendered as markup.
             if statement.kind == "revoke":
                 banner = (
-                    "This curator key has been <strong>revoked</strong> "
+                    self._t("This curator key has been <strong>revoked</strong> "
                     "by a statement signed with the key itself. This "
                     "shelf refuses and no longer shows anything it "
                     "signed; treat new material under this key as "
-                    "untrusted."
+                    "untrusted.")
                 )
             else:
                 banner = (
-                    "This curator key has <strong>rotated</strong> to a "
+                    self._t("This curator key has <strong>rotated</strong> to a "
                     "successor. Material it signed before the rotation "
                     "is shown below; anything dated later is refused "
-                    "by this shelf."
+                    "by this shelf.")
                 )
             if statement.successor:
                 banner += (
-                    f" Follow instead: <a href=\"/curator/{quote(statement.successor)}\">"
-                    f"{_esc(statement.successor_pseudonym)}</a>."
-                )
+                    " " + self._t("Follow instead:")
+                    + f" <a href=\"/curator/{quote(statement.successor)}\">"
+                    f"{_esc(statement.successor_pseudonym)}</a>.")
             if statement.reason:
-                banner += f" Reason given: {_esc(statement.reason)}"
+                banner += (f" {self._t('Reason given:')} "
+                           f"{_esc(statement.reason)}")
             parts.append(f"<p class=\"meta\">{banner}</p>")
         # The works listing's clamped page is settled before
         # either section renders: the collections page
@@ -8128,10 +8376,12 @@ class Reader:
             if collections_page > 1:
                 href += f"?collections_page={collections_page}"
             parts.append(
-                f"<p>That page number does not work: "
-                f"{_esc(error)}. Nothing was listed here; "
-                f"<a href=\"{href}\">"
-                "go to the first page of this curator</a>.</p>")
+                "<p>" + self._tf(
+                    "That page number does not work: {0}. "
+                    "Nothing was listed here; ", _esc(error))
+                + f"<a href=\"{href}\">"
+                + self._t("go to the first page of this curator")
+                + "</a>.</p>")
             return self._render(pseudonym, "".join(parts))
         if records:
             # One line per distinct work, paged like a
@@ -8153,10 +8403,15 @@ class Reader:
             pager = ""
             if last_page > 1:
                 note = (
-                    f"<p class=\"meta\">Showing {start + 1}–"
-                    f"{start + len(shown)} of {len(works)} works "
-                    "catalogued by this curator, by title "
-                    f"(page {page} of {last_page}).</p>")
+                    "<p class=\"meta\">"
+                    + self._tf(
+                        "Showing {0}–{1} of {2} works catalogued "
+                        "by this curator, by title (page {3} of "
+                        "{4}).",
+                        self._num(start + 1),
+                        self._num(start + len(shown)),
+                        self._num(len(works)), page, last_page)
+                    + "</p>")
                 suffix = (
                     f"&amp;collections_page={collections_page}"
                     if collections_page > 1 else "")
@@ -8165,16 +8420,16 @@ class Reader:
                     links.append(
                         f"<a href=\"/curator/{quote(curator)}"
                         f"?page={page - 1}{suffix}\">"
-                        "Previous page</a>")
+                        + self._t("Previous page") + "</a>")
                 if page < last_page:
                     links.append(
                         f"<a href=\"/curator/{quote(curator)}"
                         f"?page={page + 1}{suffix}\">"
-                        "Next page</a>")
+                        + self._t("Next page") + "</a>")
                 pager = ("<p class=\"meta\">" + " · ".join(links)
                          + "</p>")
-            parts.append("<h2>Catalogued works</h2>" + note + "".join(
-                _record_line(self.node, r) for r in shown
+            parts.append(self._t("<h2>Catalogued works</h2>") + note + "".join(
+                _record_line(self.node, r, self.lang) for r in shown
             ) + pager)
         return self._render(pseudonym, "".join(parts))
 
@@ -8261,9 +8516,11 @@ def make_reader_server(
 
         def _html(self, body: bytes | None, status: int = 200):
             if body is None:
-                body = _page("Not found", "<h1>Not found</h1>"
-                             "<p>That is not on this shelf.</p>",
-                             reader.display.body_class())
+                body = _page(
+                    reader._t("Not found"),
+                    reader._t("<h1>Not found</h1>"
+                              "<p>That is not on this shelf.</p>"),
+                    reader.display.body_class(), reader.lang)
                 self._send(body, "text/html; charset=utf-8", status=404,
                            extra={"Content-Security-Policy": _PAGE_CSP})
             else:
@@ -8275,7 +8532,7 @@ def make_reader_server(
             if loopback_only and not _host_header_is_loopback(self.headers.get("Host")):
                 # DNS-rebinding guard: a public hostname resolving to
                 # loopback must not read the shelf through the browser.
-                self._send(b"forbidden host", "text/plain; charset=utf-8", status=403)
+                self._send(reader._t("forbidden host").encode("utf-8"), "text/plain; charset=utf-8", status=403)
                 return False
             return True
 
@@ -8294,23 +8551,24 @@ def make_reader_server(
                 except ValueError:
                     length = -1
                 if length < 0 or length > MAX_UPLOAD_FORM_BYTES:
-                    self._html(reader.add_page(error=(
+                    self._html(reader.add_page(error=reader._tf(
                         "that file is too large for this form "
-                        f"(over {MAX_UPLOAD_BYTES // (1024 * 1024)} MiB); "
-                        "add it with the command line on this machine "
-                        "instead")), status=413)
+                        "(over {0} MiB); add it with the command "
+                        "line on this machine instead",
+                        MAX_UPLOAD_BYTES // (1024 * 1024))),
+                        status=413)
                     return
                 body = self.rfile.read(length)
                 try:
                     fields, filename, data = _parse_multipart(
                         self.headers.get("Content-Type", ""), body)
                 except ValueError as error:
-                    self._html(reader.add_page(error=str(error)),
-                               status=400)
+                    self._html(reader.add_page(
+                        error=reader._friendly(error)), status=400)
                     return
                 if not secrets.compare_digest(
                         fields.get("token", ""), reader.form_token):
-                    self._send(b"bad form token",
+                    self._send(reader._t("bad form token").encode("utf-8"),
                                "text/plain; charset=utf-8", status=403)
                     return
                 try:
@@ -8335,11 +8593,12 @@ def make_reader_server(
                 except ValueError:
                     length = -1
                 if length < 0 or length > MAX_WRITE_FORM_BYTES:
-                    self._html(reader.write_page(error=(
+                    self._html(reader.write_page(error=reader._tf(
                         "that text is too large for this form "
-                        f"(over {MAX_WRITE_TEXT_CHARS:,} characters); "
-                        "publish it as a file through Add a book "
-                        "instead")), status=413)
+                        "(over {0} characters); publish it as a "
+                        "file through Add a book instead",
+                        reader._num(MAX_WRITE_TEXT_CHARS))),
+                        status=413)
                     return
                 try:
                     fields = {
@@ -8350,13 +8609,13 @@ def make_reader_server(
                             max_num_fields=32).items()
                     }
                 except ValueError:
-                    self._send(b"form too large",
+                    self._send(reader._t("form too large").encode("utf-8"),
                                "text/plain; charset=utf-8",
                                status=413)
                     return
                 if not secrets.compare_digest(
                         fields.get("token", ""), reader.form_token):
-                    self._send(b"bad form token",
+                    self._send(reader._t("bad form token").encode("utf-8"),
                                "text/plain; charset=utf-8",
                                status=403)
                     return
@@ -8386,7 +8645,7 @@ def make_reader_server(
                 except ValueError:
                     length = -1
                 if length < 0 or length > MAX_FORM_BYTES:
-                    self._send(b"form too large",
+                    self._send(reader._t("form too large").encode("utf-8"),
                                "text/plain; charset=utf-8",
                                status=413)
                     return
@@ -8397,7 +8656,7 @@ def make_reader_server(
                 }
                 if not secrets.compare_digest(
                         fields.get("token", ""), reader.form_token):
-                    self._send(b"bad form token",
+                    self._send(reader._t("bad form token").encode("utf-8"),
                                "text/plain; charset=utf-8",
                                status=403)
                     return
@@ -8407,9 +8666,9 @@ def make_reader_server(
                     elif fields.get("action") == "unfollow":
                         reader.node.unfollow_curator(curator)
                     else:
-                        raise ValueError("unknown follow action")
+                        raise ValueError(reader._t("unknown follow action"))
                 except ValueError as error:
-                    self._send(str(error).encode("utf-8"),
+                    self._send(reader._friendly(error).encode("utf-8"),
                                "text/plain; charset=utf-8",
                                status=400)
                     return
@@ -8444,7 +8703,7 @@ def make_reader_server(
                 except ValueError:
                     length = -1
                 if length < 0 or length > MAX_NOTE_FORM_BYTES:
-                    self._send(b"note form too large",
+                    self._send(reader._t("note form too large").encode("utf-8"),
                                "text/plain; charset=utf-8", status=413)
                     return
                 fields = {
@@ -8454,14 +8713,15 @@ def make_reader_server(
                 }
                 if not secrets.compare_digest(
                         fields.get("token", ""), reader.form_token):
-                    self._send(b"bad form token",
+                    self._send(reader._t("bad form token").encode("utf-8"),
                                "text/plain; charset=utf-8", status=403)
                     return
                 try:
                     reader.add_note(work_id, fields)
                 except ValueError as error:
                     body = reader.work_page(
-                        work_id, note_error=str(error),
+                        work_id,
+                        note_error=reader._friendly(error),
                         note_values=fields)
                     self._html(body, status=400)
                     return
@@ -8490,13 +8750,13 @@ def make_reader_server(
             except ValueError:
                 length = -1
             if length < 0 or length > MAX_FORM_BYTES:
-                self._send(b"form too large", "text/plain; charset=utf-8",
+                self._send(reader._t("form too large").encode("utf-8"), "text/plain; charset=utf-8",
                            status=413)
                 return
             fields = parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
             token = fields.get("token", [""])[0]
             if not secrets.compare_digest(token, reader.form_token):
-                self._send(b"bad form token", "text/plain; charset=utf-8",
+                self._send(reader._t("bad form token").encode("utf-8"), "text/plain; charset=utf-8",
                            status=403)
                 return
             if path == "/display":
@@ -8509,7 +8769,7 @@ def make_reader_server(
                     try:
                         reader.display.reset()
                     except OSError:
-                        self._send(b"could not reset display settings",
+                        self._send(reader._t("could not reset display settings").encode("utf-8"),
                                    "text/plain; charset=utf-8",
                                    status=500)
                         return
@@ -8518,7 +8778,7 @@ def make_reader_server(
                                extra={"Location": "/display"})
                     return
                 if "action" in fields:
-                    self._send(b"invalid display settings",
+                    self._send(reader._t("invalid display settings").encode("utf-8"),
                                "text/plain; charset=utf-8", status=400)
                     return
                 try:
@@ -8530,13 +8790,15 @@ def make_reader_server(
                         fields.get("width", [""])[0],
                         fields.get("alignment", [""])[0],
                         fields.get("paragraph_spacing", [""])[0],
+                        language=fields.get(
+                            "language", [reader.lang])[0],
                     )
                 except ValueError:
-                    self._send(b"invalid display settings",
+                    self._send(reader._t("invalid display settings").encode("utf-8"),
                                "text/plain; charset=utf-8", status=400)
                     return
                 except OSError:
-                    self._send(b"could not save display settings",
+                    self._send(reader._t("could not save display settings").encode("utf-8"),
                                "text/plain; charset=utf-8", status=500)
                     return
                 self._send(b"", "text/plain; charset=utf-8", status=303,
@@ -8551,7 +8813,7 @@ def make_reader_server(
                     fields.get("note", [""])[0],
                 )
             except ValueError:
-                self._send(b"invalid progress", "text/plain; charset=utf-8",
+                self._send(reader._t("invalid progress").encode("utf-8"), "text/plain; charset=utf-8",
                            status=400)
                 return
             target = "read" if fields.get("return_to", [""])[0] == "read" else "work"
@@ -8566,13 +8828,13 @@ def make_reader_server(
             if path == "/":
                 params = parse_qs(parsed.query)
                 try:
-                    page = _page_from_params(params)
+                    page = _page_from_params(params, language=reader.lang)
                 except ValueError as error:
                     self._html(reader.home(error=str(error)))
                 else:
                     try:
                         reading_page = _page_from_params(
-                            params, "reading_page")
+                            params, "reading_page", reader.lang)
                     except ValueError as error:
                         self._html(reader.home(
                             page, reading_error=str(error)))
@@ -8584,12 +8846,13 @@ def make_reader_server(
                 query = params.get("q", [""])[0]
                 full = params.get("full", [""])[0] == "1"
                 try:
-                    page = _page_from_params(params)
-                    filters = _filters_from_params(params)
+                    page = _page_from_params(params, language=reader.lang)
+                    filters = _filters_from_params(params, reader.lang)
                     if full and filters.active:
-                        raise ValueError(
-                            "facet filters narrow the catalog search; "
-                            "'inside held works' does not take them")
+                        raise ValueError(reader._t(
+                            "facet filters narrow the catalog "
+                            "search; 'inside held works' does not "
+                            "take them"))
                 except ValueError as error:
                     self._html(reader.search(query, error=str(error)))
                 else:
@@ -8622,7 +8885,7 @@ def make_reader_server(
                 self._html(reader.following_page())
             elif path == "/collections":
                 try:
-                    page = _page_from_params(parse_qs(parsed.query))
+                    page = _page_from_params(parse_qs(parsed.query), language=reader.lang)
                 except ValueError as error:
                     self._html(reader.collections_page(
                         error=str(error)))
@@ -8641,13 +8904,13 @@ def make_reader_server(
                     params = parse_qs(parsed.query)
                     page, error = 1, ""
                     try:
-                        page = _page_from_params(params)
+                        page = _page_from_params(params, language=reader.lang)
                     except ValueError as exc:
                         error = str(exc)
                     editions_page, editions_error = 1, ""
                     try:
                         editions_page = _page_from_params(
-                            params, "editions_page")
+                            params, "editions_page", reader.lang)
                     except ValueError as exc:
                         editions_error = str(exc)
                     notice = (
@@ -8710,7 +8973,7 @@ def make_reader_server(
             elif path.startswith("/collection/"):
                 collection_id = path.removeprefix("/collection/")
                 try:
-                    page = _page_from_params(parse_qs(parsed.query))
+                    page = _page_from_params(parse_qs(parsed.query), language=reader.lang)
                 except ValueError as error:
                     self._html(reader.collection_page(
                         collection_id, error=str(error)))
@@ -8730,13 +8993,13 @@ def make_reader_server(
                     params = parse_qs(parsed.query)
                     page, error = 1, ""
                     try:
-                        page = _page_from_params(params)
+                        page = _page_from_params(params, language=reader.lang)
                     except ValueError as exc:
                         error = str(exc)
                     collections_page, collections_error = 1, ""
                     try:
                         collections_page = _page_from_params(
-                            params, "collections_page")
+                            params, "collections_page", reader.lang)
                     except ValueError as exc:
                         collections_error = str(exc)
                     self._html(reader.curator_page(
@@ -8749,7 +9012,7 @@ def make_reader_server(
     return BoundedThreadingHTTPServer(
         (host, port), Handler,
         max_connections=max_concurrent_requests,
-        busy_error="reader busy",
+        busy_error=reader._t("reader busy"),
     )
 
 

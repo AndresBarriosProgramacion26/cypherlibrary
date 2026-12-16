@@ -1,5 +1,5 @@
-"""Reader display settings: size, typeface, spacing, theme, width,
-alignment, paragraph spacing.
+"""Reader display settings: interface language, size, typeface,
+spacing, theme, width, alignment, paragraph spacing.
 
 Reading comfort is personal and local only, like reading progress:
 the choice lives in ``display.json`` beside the node's other state
@@ -78,6 +78,10 @@ THEMES = ("system", "light", "dark")
 READING_WIDTHS = ("narrow", "default", "wide")
 ALIGNMENTS = ("left", "justified")
 PARAGRAPH_SPACINGS = ("compact", "default", "relaxed")
+# The reader speaks Portuguese first (its public is Brazilian and
+# non-technical); English stays one toggle away on the display page.
+LANGUAGES = ("pt-BR", "en")
+DEFAULT_LANGUAGE = "pt-BR"
 DEFAULT_TEXT_SIZE = "default"
 DEFAULT_TYPEFACE = "serif"
 DEFAULT_LINE_SPACING = "default"
@@ -96,6 +100,10 @@ DEFAULT_PARAGRAPH_SPACING = "default"
 MAX_FILE_BYTES = 64 * 1024
 FILENAME = "display.json"
 _FIELDS = frozenset(
+    {"language", "text_size", "typeface", "line_spacing", "theme",
+     "width", "alignment", "paragraph_spacing"})
+# The exact shape written before the interface language existed.
+_PRE_LANGUAGE_FIELDS = frozenset(
     {"text_size", "typeface", "line_spacing", "theme", "width",
      "alignment", "paragraph_spacing"})
 # The exact shapes written before paragraph spacing, before text
@@ -118,6 +126,13 @@ class DisplaySettings:
 
     def __init__(self, path: str | Path | None = None) -> None:
         self.path = Path(path) if path else None
+        # An operator may pin the first-run language by environment
+        # (CYPHERLIBRARY_READER_LANGUAGE=en); a saved choice in
+        # display.json always wins over it.
+        env_language = os.environ.get(
+            "CYPHERLIBRARY_READER_LANGUAGE", "")
+        self.language = (env_language if env_language in LANGUAGES
+                         else DEFAULT_LANGUAGE)
         self.text_size = DEFAULT_TEXT_SIZE
         self.typeface = DEFAULT_TYPEFACE
         self.line_spacing = DEFAULT_LINE_SPACING
@@ -143,10 +158,12 @@ class DisplaySettings:
             # past the depth cap: defaults, books unaffected.
             return
         if not isinstance(data, dict) or set(data) not in (
-                _FIELDS, _LEGACY_FIELDS, _OLDER_FIELDS,
+                _FIELDS, _PRE_LANGUAGE_FIELDS, _LEGACY_FIELDS,
+                _OLDER_FIELDS,
                 _OLDER_LEGACY_FIELDS, _OLDEST_FIELDS,
                 _OLDEST_LEGACY_FIELDS):
             return
+        language = data.get("language", self.language)
         text_size = data["text_size"]
         typeface = data["typeface"]
         # Absent only in the exact legacy shapes checked above.
@@ -159,13 +176,15 @@ class DisplaySettings:
         # Exact allowlist words only. Membership in a tuple of
         # strings also refuses non-strings, so no file value can
         # reach a class name or a stylesheet.
-        if (text_size not in TEXT_SIZES or typeface not in TYPEFACES
+        if (language not in LANGUAGES
+                or text_size not in TEXT_SIZES or typeface not in TYPEFACES
                 or line_spacing not in LINE_SPACINGS
                 or theme not in THEMES
                 or width not in READING_WIDTHS
                 or alignment not in ALIGNMENTS
                 or paragraph_spacing not in PARAGRAPH_SPACINGS):
             return
+        self.language = language
         self.text_size = text_size
         self.typeface = typeface
         self.line_spacing = line_spacing
@@ -179,7 +198,8 @@ class DisplaySettings:
             return
         self.path.mkdir(parents=True, exist_ok=True)
         payload = json.dumps(
-            {"text_size": self.text_size, "typeface": self.typeface,
+            {"language": self.language,
+             "text_size": self.text_size, "typeface": self.typeface,
              "line_spacing": self.line_spacing, "theme": self.theme,
              "width": self.width, "alignment": self.alignment,
              "paragraph_spacing": self.paragraph_spacing},
@@ -219,12 +239,20 @@ class DisplaySettings:
 
     def set(self, text_size: str, typeface: str,
             line_spacing: str, theme: str, width: str,
-            alignment: str, paragraph_spacing: str) -> None:
+            alignment: str, paragraph_spacing: str,
+            language: str | None = None) -> None:
         """Record new settings. Raises ValueError off the allowlists.
 
-        All seven are required, so no caller can silently reset a
-        choice it did not mean to touch.
+        All seven display choices are required, so no caller can
+        silently reset a choice it did not mean to touch. The
+        interface language rides along: omitted means keep the
+        current one (resetting the display must not strand a reader
+        in a language they cannot read their way out of).
         """
+        if language is None:
+            language = self.language
+        if language not in LANGUAGES:
+            raise ValueError(f"language must be one of {LANGUAGES}")
         if text_size not in TEXT_SIZES:
             raise ValueError(f"text_size must be one of {TEXT_SIZES}")
         if typeface not in TYPEFACES:
@@ -243,9 +271,10 @@ class DisplaySettings:
             raise ValueError(
                 "paragraph_spacing must be one of "
                 f"{PARAGRAPH_SPACINGS}")
-        previous = (self.text_size, self.typeface,
+        previous = (self.language, self.text_size, self.typeface,
                     self.line_spacing, self.theme, self.width,
                     self.alignment, self.paragraph_spacing)
+        self.language = language
         self.text_size = text_size
         self.typeface = typeface
         self.line_spacing = line_spacing
@@ -258,7 +287,7 @@ class DisplaySettings:
         except BaseException:
             # Disk still holds the old settings; memory must not
             # claim a choice a restart would silently lose.
-            (self.text_size, self.typeface,
+            (self.language, self.text_size, self.typeface,
              self.line_spacing, self.theme, self.width,
              self.alignment, self.paragraph_spacing) = previous
             raise
@@ -269,7 +298,8 @@ class DisplaySettings:
         Goes through :meth:`set`, so the write is the same atomic,
         owner-only save with the same rollback on failure; resetting
         settings that are already the defaults simply saves them
-        again. Nothing outside these seven choices is touched.
+        again. Nothing outside these choices is touched; the interface
+        language is kept, so reset never changes the words.
         """
         self.set(DEFAULT_TEXT_SIZE, DEFAULT_TYPEFACE,
                  DEFAULT_LINE_SPACING, DEFAULT_THEME,

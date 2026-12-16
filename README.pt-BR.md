@@ -50,12 +50,16 @@ pegam, e este foi feito para passar fácil de pessoa para pessoa — que
    formulário para escrever uma. Seguir um curador é local à sua
    prateleira e nunca publicado: as notas dele vêm primeiro em cada
    obra, as notas e coleções recentes dele se juntam na página
-   Following do leitor (cronológico, sem ranking), e o material dele
+   Seguindo do leitor (cronológico, sem ranking), e o material dele
    replica preferencialmente dentro dos mesmos orçamentos de todos.
-   E a página **Write** do leitor publica o seu próprio texto como
+   E a página **Escrever** do leitor publica o seu próprio texto como
    uma obra igual a qualquer livro — assinada, buscável, replicável,
    sem feed e sem assinatura de newsletter; editar publica uma nova
-   edição ligada à antiga, nunca uma alteração no lugar.
+   edição ligada à antiga, nunca uma alteração no lugar. A
+   interface do leitor fala português brasileiro primeiro, com o
+   inglês a um toque na página de aparência; o conteúdo dos livros
+   e os metadados do catálogo aparecem sempre como escritos, nunca
+   traduzidos.
 
 ## O limite honesto
 

@@ -82,9 +82,9 @@ def test_every_allowlisted_combination_round_trips(tmp_path):
                                     f"align-{alignment} " \
                                     f"para-{paragraph}"
     saved = json.loads((tmp_path / "display.json").read_text())
-    assert set(saved) == {"text_size", "typeface", "line_spacing",
-                          "theme", "width", "alignment",
-                          "paragraph_spacing"}
+    assert set(saved) == {"language", "text_size", "typeface",
+                          "line_spacing", "theme", "width",
+                          "alignment", "paragraph_spacing"}
     if os.name == "posix":
         # Personal state, owner-only like reading.json.
         assert (tmp_path / "display.json").stat().st_mode & 0o777 == 0o600
@@ -312,7 +312,7 @@ def test_legacy_file_without_line_spacing_loads_with_default(tmp_path):
     settings.set("extra-large", "sans", "compact", "light",
                  "narrow", "justified", "compact")
     saved = json.loads((tmp_path / "display.json").read_text())
-    assert saved == {"text_size": "extra-large", "typeface": "sans",
+    assert saved == {"language": "en", "text_size": "extra-large", "typeface": "sans",
                      "line_spacing": "compact", "theme": "light",
                      "width": "narrow", "alignment": "justified",
                      "paragraph_spacing": "compact"}
@@ -322,7 +322,7 @@ def test_legacy_file_without_theme_loads_with_system(tmp_path):
     # Written before the theme existed: exactly the three older
     # fields. The reader's earlier choices survive, the theme
     # follows the system as it did before, and the next save
-    # writes all seven fields.
+    # writes all eight fields.
     (tmp_path / "display.json").write_text(json.dumps(
         {"text_size": "large", "typeface": "sans",
          "line_spacing": "relaxed"}), encoding="utf-8")
@@ -333,7 +333,7 @@ def test_legacy_file_without_theme_loads_with_system(tmp_path):
     settings.set("large", "sans", "relaxed", "dark", "wide",
                  "justified", "relaxed")
     saved = json.loads((tmp_path / "display.json").read_text())
-    assert saved == {"text_size": "large", "typeface": "sans",
+    assert saved == {"language": "en", "text_size": "large", "typeface": "sans",
                      "line_spacing": "relaxed", "theme": "dark",
                      "width": "wide", "alignment": "justified",
                      "paragraph_spacing": "relaxed"}
@@ -342,7 +342,7 @@ def test_legacy_file_without_theme_loads_with_system(tmp_path):
 def test_legacy_file_without_width_loads_with_default(tmp_path):
     # Written before the reading width existed: exactly the four
     # older fields. Earlier choices survive, the width is the
-    # default column, and the next save writes all seven fields.
+    # default column, and the next save writes all eight fields.
     (tmp_path / "display.json").write_text(json.dumps(
         {"text_size": "large", "typeface": "sans",
          "line_spacing": "relaxed", "theme": "dark"}),
@@ -355,7 +355,7 @@ def test_legacy_file_without_width_loads_with_default(tmp_path):
     settings.set("large", "sans", "relaxed", "dark", "narrow",
                  "justified", "relaxed")
     saved = json.loads((tmp_path / "display.json").read_text())
-    assert saved == {"text_size": "large", "typeface": "sans",
+    assert saved == {"language": "en", "text_size": "large", "typeface": "sans",
                      "line_spacing": "relaxed", "theme": "dark",
                      "width": "narrow", "alignment": "justified",
                      "paragraph_spacing": "relaxed"}
@@ -366,7 +366,7 @@ def test_legacy_file_without_alignment_loads_with_left(tmp_path):
     # older fields. Earlier choices survive, alignment is the
     # left-aligned appearance the reader always had and the
     # paragraph gap is the default one, and the next save writes
-    # all seven fields.
+    # all eight fields.
     (tmp_path / "display.json").write_text(json.dumps(
         {"text_size": "large", "typeface": "sans",
          "line_spacing": "relaxed", "theme": "dark",
@@ -381,7 +381,7 @@ def test_legacy_file_without_alignment_loads_with_left(tmp_path):
     settings.set("large", "sans", "relaxed", "dark", "wide",
                  "justified", "relaxed")
     saved = json.loads((tmp_path / "display.json").read_text())
-    assert saved == {"text_size": "large", "typeface": "sans",
+    assert saved == {"language": "en", "text_size": "large", "typeface": "sans",
                      "line_spacing": "relaxed", "theme": "dark",
                      "width": "wide", "alignment": "justified",
                      "paragraph_spacing": "relaxed"}
@@ -392,7 +392,7 @@ def test_legacy_file_without_paragraph_spacing_loads_with_default(
     # Written before paragraph spacing existed: exactly the six
     # older fields. Earlier choices survive, the paragraph gap
     # is the default one the reader always had, and the next
-    # save writes all seven fields.
+    # save writes all eight fields.
     (tmp_path / "display.json").write_text(json.dumps(
         {"text_size": "large", "typeface": "sans",
          "line_spacing": "relaxed", "theme": "dark",
@@ -409,7 +409,7 @@ def test_legacy_file_without_paragraph_spacing_loads_with_default(
     settings.set("large", "sans", "relaxed", "dark", "wide",
                  "justified", "compact")
     saved = json.loads((tmp_path / "display.json").read_text())
-    assert saved == {"text_size": "large", "typeface": "sans",
+    assert saved == {"language": "en", "text_size": "large", "typeface": "sans",
                      "line_spacing": "relaxed", "theme": "dark",
                      "width": "wide", "alignment": "justified",
                      "paragraph_spacing": "compact"}
@@ -779,7 +779,7 @@ def test_backup_carries_display_json_as_private_state(tmp_path):
         assert (restored / "display.json").stat().st_mode & 0o777 == 0o600
 
 
-DEFAULTS = {"text_size": "default", "typeface": "serif",
+DEFAULTS = {"language": "en", "text_size": "default", "typeface": "serif",
             "line_spacing": "default", "theme": "system",
             "width": "default", "alignment": "left",
             "paragraph_spacing": "default"}
@@ -854,8 +854,8 @@ def test_display_reset_post_flow_and_guards(tmp_path):
             in page
         assert "only puts these display choices on this " \
             "shelf back to their defaults" in page
-        assert "does not change your books or your reading " \
-            "progress" in page
+        assert "does not change your books, your reading " \
+            "progress, or the interface language" in page
         token = re.search(r'name="token" value="([0-9a-f]+)"',
                           page).group(1)
 

@@ -826,6 +826,19 @@ character bound re-prepares its evicted tail on each search.
 
 ## 8. The local reader
 
+The reader's interface speaks Brazilian Portuguese first — its
+public is Brazilian and non-technical — with English one toggle
+away on the display page (`/display`); the choice is a local
+display setting (`display.json`, like text size and theme), never
+signed, synced, or shared, and resetting the display never changes
+it. All chrome goes through one translation layer
+(`cypherlibrary/i18n.py`, English source strings with a pt-BR
+catalog); dates and counts format for the chosen language. Book
+content, catalog metadata, pseudonyms, and note text are never
+translated — they are other people's words, shown as written. The
+CLI stays English: it is the operator surface, quoted in scripts
+and documentation.
+
 The reader (`cypherlibrary/reader.py`, CLI `read`) is a local web
 front end over one node's own catalog and chunks: browse, search,
 a `/help` page on every page's navigation, an **Add a book**
