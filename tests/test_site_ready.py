@@ -1,5 +1,5 @@
-"""The publish-ready site in ``site/``: built and checked before
-v1.0 closes, published only after final acceptance. These tests
+"""The site in ``site/``: built and checked before v1.0 closed,
+published at v1.0 after final acceptance. These tests
 keep it honest and in step with the curated classics it shows —
 the slogan exact, the shelf counts matching the real list, no
 external requests, no invented claims, no personal data, and no
@@ -111,10 +111,13 @@ def test_no_personal_data_or_company_names():
             assert company not in lowered, (name, company)
 
 
-def test_publish_steps_wait_for_final_acceptance():
+def test_publish_steps_name_the_gh_pages_route():
+    # Published at v1.0 after final acceptance; branch deploys only
+    # accept the root or /docs, so the orphan gh-pages branch carries
+    # this folder's contents at its root.
     for name in ("README.md", "README.pt-BR.md"):
         text = _site_text()[name]
         assert SLOGAN in text
-        assert "/site" in text
-    assert "not published yet" in _site_text()["README.md"]
-    assert "ainda não publicado" in _site_text()["README.pt-BR.md"]
+        assert "gh-pages" in text
+    assert "not published yet" not in _site_text()["README.md"]
+    assert "ainda não publicado" not in _site_text()["README.pt-BR.md"]

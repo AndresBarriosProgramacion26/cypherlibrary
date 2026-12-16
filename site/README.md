@@ -1,11 +1,13 @@
-# CypherLibrary (LIV) — site, ready to publish
+# CypherLibrary (LIV) — site
 
 **Livros livres, guardados por todos.**
 
-This folder is the static site for CypherLibrary (LIV), built and
-checked, but **not published yet**. It goes live only when v1.0 is
-complete and the final human-use acceptance has passed — publishing
-earlier would claim a finished library before it is one.
+This folder is the static site for CypherLibrary (LIV). It went
+live when v1.0 closed: the final human-use acceptance passed, the
+adversarial pass and the hidden-client personas were recorded, and
+the flaws they found were fixed and re-verified. The published copy
+is the root of the orphan `gh-pages` branch; this folder is its
+source.
 
 ## What is here
 
@@ -26,14 +28,17 @@ not a spell — if no node keeps a work, it disappears. The browser
 section describes the planned WebRTC light node as planned; this
 page itself connects to no peer and downloads no book.
 
-## Publish steps (only at 100%, after final acceptance)
+## Publish steps (done at v1.0; repeat to update)
 
 1. Confirm v1.0 is complete and the final acceptance run passed
    (install from zero, use as a non-technical reader, second node,
    origin switched off, work still readable and hash-verifiable).
 2. Merge this folder into the main branch and push it.
-3. In the repository settings, open the Pages section and choose
-   "deploy from a branch": the main branch, folder `/site`.
+3. Publish the contents of this folder at the root of the orphan
+   `gh-pages` branch and point Pages at it ("deploy from a branch":
+   branch `gh-pages`, folder `/`). Branch deploys only accept the
+   root or `/docs` as the source folder, so `site/` itself cannot
+   be the source; `gh-pages` carries exactly these files.
 4. Wait for the first deploy, then open the published address and
    check, on a narrow phone-sized viewport as well as a desktop:
    the slogan reads exactly "Livros livres, guardados por todos.",

@@ -1,12 +1,13 @@
-# CypherLibrary (LIV) — site, pronto para publicar
+# CypherLibrary (LIV) — site
 
 **Livros livres, guardados por todos.**
 
-Esta pasta é o site estático da CypherLibrary (LIV), construído e
-conferido, mas **ainda não publicado**. Ele só vai ao ar quando a
-v1.0 estiver completa e a aceitação final de uso humano tiver
-passado — publicar antes seria anunciar uma biblioteca pronta
-antes de ela estar pronta.
+Esta pasta é o site estático da CypherLibrary (LIV). Ele foi ao ar
+quando a v1.0 fechou: a aceitação final de uso humano passou, o
+passe adversarial e as personas de clientes ocultos foram
+registrados, e as falhas encontradas foram corrigidas e
+reverificadas. A cópia publicada é a raiz da branch órfã
+`gh-pages`; esta pasta é a fonte dela.
 
 ## O que tem aqui
 
@@ -30,15 +31,18 @@ seção do navegador descreve o nó leve em WebRTC como planejado;
 esta página, por si, não conecta com nenhum par e não baixa livro
 nenhum.
 
-## Passos para publicar (só nos 100%, após a aceitação final)
+## Passos para publicar (feito na v1.0; repita para atualizar)
 
 1. Confirme que a v1.0 está completa e que a aceitação final passou
    (instalar do zero, usar como leitor não técnico, segundo nó,
    origem desligada, obra ainda legível e conferível pelo hash).
 2. Junte esta pasta à branch principal e envie.
-3. Nas configurações do repositório, abra a seção Pages e escolha
-   "publicar a partir de uma branch": a branch principal, pasta
-   `/site`.
+3. Publique o conteúdo desta pasta na raiz da branch órfã
+   `gh-pages` e aponte o Pages para ela ("publicar a partir de uma
+   branch": branch `gh-pages`, pasta `/`). A publicação a partir de
+   branch só aceita a raiz ou `/docs` como pasta-fonte, então a
+   própria `site/` não pode ser a fonte; a `gh-pages` carrega
+   exatamente estes arquivos.
 4. Espere a primeira publicação e abra o endereço publicado,
    conferindo numa tela estreita de celular e também no computador:
    o slogan diz exatamente "Livros livres, guardados por todos.", a
