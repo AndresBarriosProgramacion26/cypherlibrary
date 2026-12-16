@@ -92,6 +92,7 @@ from .epub_text import (
     normalize_language_tag,
     normalize_line_break,
     normalize_ruby_align,
+    normalize_ruby_merge,
     normalize_ruby_overhang,
     normalize_ruby_position,
     normalize_caption_side,
@@ -343,7 +344,8 @@ def _emphasized_html(escaped: str, emphasis: object,
                      suppress_text_combine: str = "",
                      suppress_ruby_position: bool = False,
                      suppress_ruby_align: bool = False,
-                     suppress_ruby_overhang: bool = False) -> str:
+                     suppress_ruby_overhang: bool = False,
+                     suppress_ruby_merge: bool = False) -> str:
     """Escaped words wrapped in the emphasis/position the book
     stated. Extraction already reduces it to a subset of
     {"em", "strong", "sub", "sup", "code", "small", "s",
@@ -419,7 +421,9 @@ def _emphasized_html(escaped: str, emphasis: object,
     and at most one ``ruby-overhang:<value>``
     entry whose value re-validates as
     allowlisted, and at most one
-    ``tab-size:<size>`` entry
+    ``ruby-merge:<value>`` entry whose value
+    re-validates as allowlisted, and at most
+    one ``tab-size:<size>`` entry
     whose size re-validates as canonical and
     bounded, at most one
     ``caption-side:<side>`` entry whose side
@@ -1460,6 +1464,48 @@ def _emphasized_html(escaped: str, emphasis: object,
             escaped = (
                 '<span style="ruby-overhang: '
                 f'{ruby_overhang_settings[0]}">'
+                f'{escaped}</span>')
+    # A stated ruby merge is shown the same
+    # way, as the one fixed ``ruby-merge``
+    # declaration it names, composing with the
+    # ruby position, the ruby alignment, the
+    # ruby overhang, and every other stated
+    # setting as the book stated them.
+    # Extraction states at most one; a
+    # hand-built run carrying several gets the
+    # first usable one in sorted order,
+    # re-validated here to the allowlisted
+    # keyword however it was cased — a
+    # multiple or hostile kind is never
+    # emitted, while ``separate``/``collapse``
+    # are emitted as stated; ``auto`` is the
+    # initial value and needs no declaration,
+    # so a forged ``auto``/``initial`` marker
+    # emits nothing either, and no CSS text
+    # from the book reaches the page. Inside a
+    # rebuilt ruby group the declaration rides
+    # the ``<ruby>`` element itself instead
+    # (see ``_segments_html``), where it
+    # groups the annotation, so the parts
+    # suppress theirs.
+    if not suppress_ruby_merge:
+        ruby_merge_settings = sorted(
+            setting for entry in (emphasis
+                                  if isinstance(
+                                      emphasis,
+                                      (set, frozenset, list,
+                                       tuple))
+                                  else ())
+            if isinstance(entry, str)
+            and entry.startswith("ruby-merge:")
+            for setting in [
+                normalize_ruby_merge(
+                    entry[len("ruby-merge:"):])]
+            if setting and setting != "auto")
+        if ruby_merge_settings:
+            escaped = (
+                '<span style="ruby-merge: '
+                f'{ruby_merge_settings[0]}">'
                 f'{escaped}</span>')
     # A stated tab size is shown the same way,
     # as the one fixed ``tab-size`` declaration
@@ -2888,18 +2934,21 @@ def _segments_html(segments: list, _depth: int = 0,
                    suppress_text_combine: str = "",
                    suppress_ruby_position: bool = False,
                    suppress_ruby_align: bool = False,
-                   suppress_ruby_overhang: bool = False) -> str:
+                   suppress_ruby_overhang: bool = False,
+                   suppress_ruby_merge: bool = False) -> str:
     """Segments as HTML: every word escaped, emphasis rebuilt
     from its allowlist, a ruby group rebuilt as a
     ``<ruby>`` with its annotation parts in bare ``<rt>``
     elements (no attribute or style from the book beyond
     the fixed ``ruby-position``/``ruby-align``/
-    ``ruby-overhang`` declarations a stated
+    ``ruby-overhang``/``ruby-merge``
+    declarations a stated
     position/alignment/value names,
     re-validated from the base parts' carried settings
     — or the annotation's, for a group with no base —
-    so the browser sets, spreads, and bounds the
-    annotation where and how the book stated it
+    so the browser sets, spreads, bounds, and
+    groups the annotation where and how the
+    book stated it
     instead of at its
     own defaults, and the plain text's
     parentheses are not shown), and a link run clickable only
@@ -2939,7 +2988,8 @@ def _segments_html(segments: list, _depth: int = 0,
                     suppress_text_combine,
                     suppress_ruby_position=True,
                     suppress_ruby_align=True,
-                    suppress_ruby_overhang=True)
+                    suppress_ruby_overhang=True,
+                    suppress_ruby_merge=True)
                 if role == "annotation":
                     # Consecutive annotation parts (an emphasized
                     # syllable inside one reading) are one
@@ -2957,10 +3007,10 @@ def _segments_html(segments: list, _depth: int = 0,
             if annotating:
                 inner.append("</rt>")
             # The group's stated ruby position,
-            # alignment, and overhang ride the
-            # ``<ruby>`` element itself, the element
-            # the properties place, spread, and
-            # bound the annotation for:
+            # alignment, overhang, and merge ride
+            # the ``<ruby>`` element itself, the
+            # element the properties place, spread,
+            # bound, and group the annotation for:
             # the base parts carry the container's
             # inherited settings, so theirs are read
             # first, and a group with no base (a
@@ -2970,7 +3020,8 @@ def _segments_html(segments: list, _depth: int = 0,
             # order, so a forged marker value never
             # reaches the page, and the initial
             # ``over``/``space-around``/``auto``
-            # need no declaration.
+            # need no declaration (the merge's
+            # initial ``auto`` likewise).
             ruby_declarations = []
             for prop, normalizer, initial in (
                     ("ruby-position",
@@ -2980,6 +3031,9 @@ def _segments_html(segments: list, _depth: int = 0,
                      "space-around"),
                     ("ruby-overhang",
                      normalize_ruby_overhang,
+                     "auto"),
+                    ("ruby-merge",
+                     normalize_ruby_merge,
                      "auto")):
                 ruby_settings = []
                 for wanted in ("base", "annotation"):
@@ -3021,7 +3075,8 @@ def _segments_html(segments: list, _depth: int = 0,
                     suppress_text_combine,
                     suppress_ruby_position,
                     suppress_ruby_align,
-                    suppress_ruby_overhang)
+                    suppress_ruby_overhang,
+                    suppress_ruby_merge)
                 + "</a>")
         elif isinstance(segment, (EpubLink, EpubEmphasis)):
             parts.append(_emphasized_html(
@@ -3031,7 +3086,8 @@ def _segments_html(segments: list, _depth: int = 0,
                 suppress_text_combine,
                 suppress_ruby_position,
                 suppress_ruby_align,
-                suppress_ruby_overhang))
+                suppress_ruby_overhang,
+                suppress_ruby_merge))
         else:
             parts.append(_esc(segment))
     return "".join(parts)

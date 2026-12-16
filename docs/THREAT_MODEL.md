@@ -783,7 +783,8 @@ says plainly which is which.
   ``text-wrap-style``/``font-optical-sizing``/
   ``font-variant-emoji``/``text-rendering``/
   ``ruby-position``/``ruby-align``/
-  ``ruby-overhang``/``tab-size``/
+  ``ruby-overhang``/``ruby-merge``/
+  ``tab-size``/
   ``caption-side``/
   ``empty-cells``/``border-collapse``/
   ``table-layout``/``border-spacing``/
@@ -871,6 +872,7 @@ says plainly which is which.
   ``ruby-position:<position>``,
   ``ruby-align:<alignment>``,
   ``ruby-overhang:<value>``,
+  ``ruby-merge:<value>``,
   ``tab-size:<size>``,
   ``caption-side:<side>``,
   ``empty-cells:<value>``,
@@ -1308,6 +1310,26 @@ says plainly which is which.
   not a ruby overhang; a multiple keyword, a
   keyword twice, ``revert``, quoted and
   functional values, and vendor-prefixed
+  spellings not read, an unread value stating
+  nothing while the words beside it still
+  show; the reader re-validates the value and
+  emits only the one fixed declaration it
+  names, on the run and on the rebuilt ruby
+  group, so a forged marker value never
+  reaches the page),
+  and ``ruby-merge`` declarations reduced
+  to the one allowlisted ``separate`` or
+  ``collapse`` keyword, however the book
+  cased it (``auto`` — the initial value, a
+  stated ``initial`` stating the same —
+  riding unstated as the reset and
+  ``separate``/``collapse`` riding as stated
+  over inheritance, ``inherit``/``unset``
+  stating nothing and keeping the enclosing
+  value, and ``normal``/``none`` not ruby
+  merges; a multiple keyword, a keyword
+  twice, ``revert``, quoted and functional
+  values, escapes, and vendor-prefixed
   spellings not read, an unread value stating
   nothing while the words beside it still
   show; the reader re-validates the value and

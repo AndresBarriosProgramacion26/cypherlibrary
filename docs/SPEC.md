@@ -1553,6 +1553,36 @@ itself states, no annotation is invented, so
 elsewhere, and in a browser without ruby
 layout support for it, it changes nothing
 shown), and a stated CSS
+``ruby-merge`` (inline or stylesheet class
+under the same cascade; ``separate`` or
+``collapse``, however the book cased it,
+whether the book keeps each ruby annotation
+with its own base or lets annotations over
+neighbouring bases merge into one — carried as
+``ruby-merge:<value>`` on the run, links
+and table cells included, shown as the one
+fixed declaration it names on the run and on
+the rebuilt ruby group, no CSS text from the
+book kept; carried from a container around
+the prose until a nested element states its
+own and restored after it, a stated ``auto`` —
+the initial value, a stated ``initial`` stating
+the same — riding unstated as the reset back
+to leaving the grouping to the browser and
+``separate``/``collapse`` riding as stated over
+inheritance, while ``inherit``/``unset`` state
+nothing and keep the enclosing value, and
+``normal``/``none`` are not ruby merges; a
+multiple keyword, a keyword twice, ``revert``,
+quoted and functional values, escapes, and
+vendor-prefixed spellings are not read — an
+unread value states nothing while the words
+beside it still show with the value already
+carried; the value only groups a ruby
+annotation the book itself states, no
+annotation is invented, so elsewhere, and in
+a browser without ruby layout support for it,
+it changes nothing shown), and a stated CSS
 ``tab-size`` (inline or stylesheet class under
 the same cascade; how wide a tab character is
 set, as a ``pre``/code block states it — a

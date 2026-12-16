@@ -665,6 +665,18 @@ class EpubEmphasis:
     initial value and rides unstated, stating
     it only resetting an inherited value; there
     is no ``normal`` overhang), one
+    ``ruby-merge:<value>`` entry for a
+    stated CSS ``ruby-merge`` (whether the
+    book keeps each ruby annotation with its
+    own base or lets annotations over
+    neighbouring bases merge into one —
+    ``separate`` each kept with its own base,
+    ``collapse`` allowed to merge, ``auto``
+    left to the browser — kept only as that
+    one allowlisted keyword; ``auto`` is the
+    initial value and rides unstated, stating
+    it only resetting an inherited value; there
+    is no ``normal`` merge), one
     ``tab-size:<size>`` entry for a stated CSS
     ``tab-size`` (how wide the book sets a tab
     character — in a ``pre``/code block, say —
@@ -1095,6 +1107,7 @@ class EpubEmphasis:
     allowlisted ruby-position setting, the one
     allowlisted ruby-align setting, the one
     allowlisted ruby-overhang setting, the one
+    allowlisted ruby-merge setting, the one
     canonical bounded tab-size setting, the one
     allowlisted caption-side setting, the one
     allowlisted empty-cells setting, the one
@@ -1511,6 +1524,34 @@ def _segment_text(segment) -> str:
 # invented — so elsewhere, and in a browser
 # without ruby layout support for it, it
 # changes nothing shown;
+# and a stated CSS ``ruby-merge``
+# (whether each ruby annotation stays with
+# its own base or annotations over
+# neighbouring bases may merge into one, as
+# the book states it) as one
+# ``ruby-merge:<value>`` entry carrying
+# only ``separate`` or ``collapse`` however
+# the book cased it
+# (see ``normalize_ruby_merge``) —
+# ``auto`` is the initial value, so it rides
+# as no entry at all and is read only as the
+# reset that takes an enclosing value away, a
+# stated ``initial`` stating that same
+# ``auto`` again, as ``ruby-merge``
+# inherits; there is no ``normal`` merge,
+# and ``inherit``/``unset`` state nothing and
+# keep the enclosing value, and a keyword
+# beside another, a keyword twice, ``revert``,
+# quoted or functional values (``var()``,
+# ``calc()``, ``url()``), escapes, and
+# vendor-prefixed spellings are not read: an
+# unread value states nothing, so the words
+# beside it still show with the value
+# already carried. The value only groups a
+# ruby annotation the book itself states — no
+# annotation is invented — so elsewhere, and
+# in a browser without ruby layout support
+# for it, it changes nothing shown;
 # and a stated CSS ``tab-size`` (how wide a tab
 # character is set, as a code block states it)
 # as one ``tab-size:<size>`` entry carrying only
@@ -4173,6 +4214,19 @@ def _clean_emphasis(emphasis) -> frozenset:
     if ruby_overhang:
         cleaned = cleaned | {
             f"{_RUBY_OVERHANG_PREFIX}{ruby_overhang}"}
+    # At most one stated ruby-merge setting
+    # rides a run, as its canonical
+    # ``ruby-merge:<value>`` entry; a
+    # hand-built set carrying several or an
+    # unusable setting keeps only the first
+    # usable one, so nothing else can ride
+    # along. The initial ``auto`` rides as no
+    # entry at all.
+    ruby_merge = _stated_ruby_merge(
+        frozenset(emphasis))
+    if ruby_merge:
+        cleaned = cleaned | {
+            f"{_RUBY_MERGE_PREFIX}{ruby_merge}"}
     # At most one stated tab-size setting rides
     # a run, as its canonical ``tab-size:<size>``
     # entry; a hand-built set carrying several or
@@ -4605,6 +4659,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   ruby_position: str = "",
                   ruby_align: str = "",
                   ruby_overhang: str = "",
+                  ruby_merge: str = "",
                   tab_size: str = "",
                   caption_side: str = "",
                   empty_cells: str = "",
@@ -4767,6 +4822,14 @@ def _emphasis_for(tag: str, current: frozenset,
     ``auto`` — the initial value, ``initial``
     stating the same — lets it overhang
     again), and a stated CSS
+    ``ruby-merge`` the same way (``separate``
+    keeps each ruby annotation with its own
+    base and ``collapse`` lets annotations
+    over neighbouring bases merge into one
+    as stated, replacing any enclosing value;
+    ``auto`` — the initial value, ``initial``
+    stating the same — leaves the grouping
+    to the browser again), and a stated CSS
     ``tab-size`` the same way (a canonical
     bounded number/length sets how wide a tab
     character shows, replacing any enclosing
@@ -5189,7 +5252,10 @@ def _emphasis_for(tag: str, current: frozenset,
     stated reset, riding as no entry),
     ``ruby_overhang`` is "", "auto", or
     "none" (``auto`` the stated reset, riding
-    as no entry), ``tab_size`` is "" or a canonical bounded
+    as no entry), ``ruby_merge`` is "",
+    "auto", "separate", or "collapse"
+    (``auto`` the stated reset, riding as no
+    entry), ``tab_size`` is "" or a canonical bounded
     number/length (``8`` the stated reset,
     riding as no entry), ``caption_side`` is
     "", "top", or "bottom" (``top`` the stated
@@ -5397,6 +5463,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if ruby_overhang:
         result = _with_ruby_overhang(
             result, ruby_overhang)
+    if ruby_merge:
+        result = _with_ruby_merge(
+            result, ruby_merge)
     if tab_size:
         result = _with_tab_size(
             result, tab_size)
@@ -8613,6 +8682,41 @@ _RUBY_ALIGN_PREFIX = "ruby-align:"
 # (documented limit).
 _RUBY_OVERHANG_VALUES = {"auto", "none"}
 _RUBY_OVERHANG_PREFIX = "ruby-overhang:"
+# The only ruby merge a run may carry:
+# ``separate`` (each ruby annotation kept
+# with its own base) or ``collapse``
+# (annotations over neighbouring bases
+# allowed to merge into one), however the
+# book cased it — inline or by class, on a
+# container, a paragraph, the ruby element
+# itself, or an inline span, a nested
+# passage stating its own the same way, as
+# ``ruby-merge`` inherits. Only the
+# allowlisted keyword survives, so nothing
+# of the book's CSS text itself reaches the
+# page. ``auto`` is the initial value, so
+# it rides as no entry at all — it is read
+# only as the reset that takes an enclosing
+# value away, a stated ``initial`` stating
+# that same ``auto`` again. There is no
+# ``normal`` merge. ``inherit``/``unset``
+# state nothing (the enclosing value is
+# kept, as the property inherits), and a
+# keyword beside another, a keyword twice,
+# ``revert``, quoted or functional values
+# (``var()``, ``calc()``, ``url()``),
+# escapes, and vendor-prefixed spellings
+# are not read: an unread value states
+# nothing, so the words beside it still
+# show with the value already carried. The
+# value only groups a ruby annotation the
+# book itself states — no annotation is
+# invented — so elsewhere, and in a browser
+# without ruby layout support for it, it
+# changes nothing shown (documented limit).
+_RUBY_MERGE_VALUES = {
+    "separate", "collapse", "auto"}
+_RUBY_MERGE_PREFIX = "ruby-merge:"
 # The only tab size a run may carry: how wide
 # the book sets a tab character — in a
 # ``pre``/code block, say — inline or by class,
@@ -10369,6 +10473,31 @@ def normalize_ruby_overhang(value: object) -> str:
     if len(words) == 1:
         return (words[0]
                 if words[0] in _RUBY_OVERHANG_VALUES
+                else "")
+    return ""
+
+
+def normalize_ruby_merge(value: object) -> str:
+    """One stated ruby merge reduced to its
+    canonical form — ``separate`` or
+    ``collapse``, or ``auto`` (the initial
+    value, which a stated ``initial`` also
+    states), lowercase however the book
+    cased it — or "" when it states nothing
+    this reader honours (``normal``, which
+    is not a ruby merge, and
+    ``inherit``/``unset`` included). The
+    reader shares this re-check before
+    emitting a value, so a hand-built run can
+    only ever produce an allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["initial"]:
+        return "auto"
+    if len(words) == 1:
+        return (words[0]
+                if words[0] in _RUBY_MERGE_VALUES
                 else "")
     return ""
 
@@ -16712,6 +16841,54 @@ def _with_ruby_overhang(
     return result
 
 
+def _stated_ruby_merge(
+        emphasis: frozenset) -> str:
+    """The ruby merge an emphasis set
+    carries, or "". Extraction states at most
+    one; a hand-built set carrying several or
+    an unusable value keeps only the first
+    usable one in sorted order, re-checked
+    here so only an allowlisted value can
+    ride. The initial ``auto`` is no value at
+    all here: it rides unstated."""
+    values = sorted(
+        value for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(_RUBY_MERGE_PREFIX)
+        for value in [normalize_ruby_merge(
+            entry[len(_RUBY_MERGE_PREFIX):])]
+        if value and value != "auto")
+    return values[0] if values else ""
+
+
+def _with_ruby_merge(
+        emphasis: frozenset, value: str) -> frozenset:
+    """``emphasis`` with its ruby merge
+    replaced by a stated one ("" keeps the
+    carried value, until a nested element
+    states its own — ``auto``, the initial
+    value a stated ``initial`` also states,
+    the stated reset back to leaving the
+    grouping to the browser, riding as no
+    entry, and ``separate``/``collapse``
+    riding as stated, so an annotation
+    stated back to ``auto`` inside one
+    stated ``separate`` or ``collapse``
+    keeps its own showing)."""
+    reduced = normalize_ruby_merge(value)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _RUBY_MERGE_PREFIX)))
+    if reduced != "auto":
+        result = result | {
+            f"{_RUBY_MERGE_PREFIX}{reduced}"}
+    return result
+
+
 def _stated_tab_size(
         emphasis: frozenset) -> str:
     """The tab size an emphasis set carries, or
@@ -21885,7 +22062,8 @@ class _CssAlignRule:
     ``font-optical-sizing``,
     ``font-variant-emoji``, ``text-rendering``,
     ``ruby-position``, ``ruby-align``,
-    ``ruby-overhang``, ``tab-size``,
+    ``ruby-overhang``, ``ruby-merge``,
+    ``tab-size``,
     ``caption-side``,
     ``empty-cells``, ``border-collapse``,
     ``table-layout``, ``border-spacing``,
@@ -22190,7 +22368,7 @@ def _parse_css_rules(text: str, order: int) -> list:
         # The text-decoration shorthand and the thickness,
         # colour, underline-offset, underline-position,
         # ruby-position, ruby-align,
-        # ruby-overhang, tab-size,
+        # ruby-overhang, ruby-merge, tab-size,
         # caption-side, empty-cells,
         # border-collapse, table-layout,
         # border-spacing, text-overflow,
@@ -22247,6 +22425,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                  normalize_ruby_align),
                 ("ruby-overhang",
                  normalize_ruby_overhang),
+                ("ruby-merge",
+                 normalize_ruby_merge),
                 ("tab-size",
                  normalize_tab_size),
                 ("caption-side",
@@ -24355,6 +24535,29 @@ def _ruby_overhang(
     return _cascaded_decoration(
         style, "ruby-overhang",
         normalize_ruby_overhang, rules, tag,
+        class_attr, element_id)
+
+
+def _ruby_merge(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``ruby-merge``, reduced to "separate",
+    "collapse", "auto", or "" when it states
+    none this reader honours, under the same
+    cascade as alignment. ``auto`` (and
+    ``initial``, the same value) is stated,
+    not absent: it is the reset, replacing a
+    ``separate``/``collapse`` an enclosing
+    element stated, as ``ruby-merge``
+    inherits; ``inherit``/``unset`` state
+    nothing, so the enclosing value is
+    kept."""
+    return _cascaded_decoration(
+        style, "ruby-merge",
+        normalize_ruby_merge, rules, tag,
         class_attr, element_id)
 
 
@@ -28674,6 +28877,9 @@ def _inline_flow(
         ruby_overhang=_ruby_overhang(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        ruby_merge=_ruby_merge(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         tab_size=_tab_size(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -28986,6 +29192,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             ruby_overhang=_ruby_overhang(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            ruby_merge=_ruby_merge(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             tab_size=_tab_size(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -29208,7 +29417,8 @@ def _row_cells_xml(tr, images: list,
     # text-rendering setting, a stated
     # ruby-position setting, a stated
     # ruby-align setting, a stated
-    # ruby-overhang setting, a stated tab-size
+    # ruby-overhang setting, a stated
+    # ruby-merge setting, a stated tab-size
     # setting, a stated caption-side setting, a
     # stated empty-cells setting, a stated
     # border-collapse setting, a stated
@@ -29273,6 +29483,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_ruby_overhang(
         emphasis, _ruby_overhang(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_ruby_merge(
+        emphasis, _ruby_merge(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_tab_size(
@@ -29570,7 +29784,8 @@ def _table_parts_xml(table,
         # font-variant-emoji setting,
         # text-rendering setting, ruby-position
         # setting, ruby-align setting,
-        # ruby-overhang setting, tab-size
+        # ruby-overhang setting, ruby-merge
+        # setting, tab-size
         # setting, caption-side setting,
         # empty-cells setting, border-collapse
         # setting, border-spacing setting,
@@ -29647,6 +29862,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_ruby_overhang(
             current, _ruby_overhang(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_ruby_merge(
+            current, _ruby_merge(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_tab_size(
@@ -30680,6 +30899,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             ruby_overhang=_ruby_overhang(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            ruby_merge=_ruby_merge(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             tab_size=_tab_size(
@@ -34097,6 +34319,9 @@ class _TextHTMLParser(HTMLParser):
         ruby-overhang likewise
         (rubyoverhang-<value>,
         rubyoverhang-auto the reset), a stated
+        ruby-merge likewise
+        (rubymerge-<value>,
+        rubymerge-auto the reset), a stated
         tab-size likewise (tabsize-<size>,
         tabsize-8 the reset), a stated
         caption-side likewise (captside-<side>,
@@ -34247,6 +34472,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("rubyoverhang-"):
                 result = _with_ruby_overhang(
                     result, kind[13:])
+            elif kind.startswith("rubymerge-"):
+                result = _with_ruby_merge(
+                    result, kind[10:])
             elif kind.startswith("tabsize-"):
                 result = _with_tab_size(
                     result, kind[8:])
@@ -34580,6 +34808,12 @@ class _TextHTMLParser(HTMLParser):
         if ruby_overhang:
             self._emphasis_stack.append(
                 (tag, f"rubyoverhang-{ruby_overhang}"))
+        ruby_merge = _ruby_merge(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if ruby_merge:
+            self._emphasis_stack.append(
+                (tag, f"rubymerge-{ruby_merge}"))
         tab_size = _tab_size(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))
