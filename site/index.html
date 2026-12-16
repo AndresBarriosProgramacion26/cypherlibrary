@@ -41,6 +41,14 @@ pre{background:#06130c;border:1px solid var(--line);border-radius:.35rem;padding
 pre code{border:0;padding:0;background:none}
 footer{padding:2.2rem 0 3rem;text-align:center;color:var(--muted);font-size:.95rem}
 a{color:var(--gold-soft)}
+.cta{display:inline-block;margin-top:1.4rem;border:1px solid var(--gold);border-radius:.35rem;padding:.6rem 1.4rem;color:var(--gold-soft);text-decoration:none;font-size:1.05rem}
+.cta:hover{background:var(--gold);color:#081a12}
+form.guardar{display:grid;gap:.8rem;max-width:34rem;margin-top:1.2rem}
+form.guardar label{display:grid;gap:.3rem;color:var(--muted);font-size:.95rem}
+form.guardar input,form.guardar select{background:#06130c;border:1px solid var(--line);border-radius:.3rem;color:var(--ink);padding:.55rem .7rem;font-family:inherit;font-size:1rem}
+form.guardar button{border:1px solid var(--gold);background:none;border-radius:.3rem;color:var(--gold-soft);padding:.55rem 1rem;font-family:inherit;font-size:1rem;cursor:pointer}
+form.guardar button:hover{background:var(--gold);color:#081a12}
+#resultado{display:none}
 @media (max-width:34rem){header{padding-top:2.8rem}section{padding:1.9rem 0}}
 </style>
 </head>
@@ -57,6 +65,8 @@ a{color:var(--gold-soft)}
   prateleiras de quem escolhe preservá-la. Derrube uma prateleira e a
   obra continua nas outras — não há um interruptor central para desligar,
   porque não há centro.</p>
+  <p><a class="cta" href="#guardar">Guardar um livro</a>
+  <a class="cta" href="#classicos">Ver a prateleira</a></p>
   <div class="rule"></div>
 </header>
 
@@ -134,6 +144,45 @@ a{color:var(--gold-soft)}
   por isso cada fonte declara a sua edição.</p>
 </section>
 
+<section id="guardar">
+  <h2>Guardar um livro</h2>
+  <p>Não há um servidor central para onde enviar o arquivo — é
+  justamente isso que torna a biblioteca difícil de apagar. Um livro
+  entra na rede pela <strong>sua prateleira</strong>: o nó que você
+  roda na sua máquina guarda a obra, assina a ficha dela no catálogo
+  e outros voluntários replicam. Esta página ajuda no primeiro passo:
+  escolha o arquivo e ela calcula, aqui no seu navegador, a impressão
+  digital da obra e monta o comando pronto para a sua prateleira.
+  Nada sai do seu aparelho nesta etapa.</p>
+  <form class="guardar" id="form-guardar">
+    <label>Arquivo do livro (EPUB, PDF, TXT, MD — qualquer arquivo)
+      <input type="file" id="arquivo" required></label>
+    <label>Título <input type="text" id="titulo" required></label>
+    <label>Autor <input type="text" id="autor" required></label>
+    <label>Ano <input type="number" id="ano" min="0" max="2100"></label>
+    <label>Idioma
+      <select id="idioma">
+        <option value="pt">português</option>
+        <option value="en">inglês</option>
+        <option value="es">espanhol</option>
+        <option value="fr">francês</option>
+      </select></label>
+    <label>Licença / direitos
+      <input type="text" id="licenca" value="Domínio público"></label>
+    <button type="submit">Preparar a obra</button>
+  </form>
+  <div id="resultado">
+    <p><strong>Impressão digital da obra:</strong> <code id="obra-id"></code></p>
+    <p>Rode isto na pasta da sua prateleira, com o arquivo ao lado:</p>
+    <pre><code id="comando"></code></pre>
+    <p class="note">Ainda não tem uma prateleira? O passo a passo para
+    montar a sua está no repositório do projeto, na seção de início
+    rápido. Depois do comando, a obra está na sua prateleira, assinada
+    e pronta para outros nós replicarem — guardada por você, e em
+    seguida por todos.</p>
+  </div>
+</section>
+
 <section id="navegador">
   <h2>E no navegador?</h2>
   <p><strong>O que existe hoje:</strong> o leitor da LIV roda localmente,
@@ -194,5 +243,30 @@ a{color:var(--gold-soft)}
 </footer>
 
 </div>
+<script>
+document.getElementById("form-guardar").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const file = document.getElementById("arquivo").files[0];
+  if (!file) return;
+  const buf = await file.arrayBuffer();
+  const digest = await crypto.subtle.digest("SHA-256", buf);
+  const hex = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
+  const q = (v) => '"' + v.replace(/["$`\\]/g, "") + '"';
+  const titulo = document.getElementById("titulo").value.trim();
+  const autor = document.getElementById("autor").value.trim();
+  const ano = document.getElementById("ano").value.trim();
+  const idioma = document.getElementById("idioma").value;
+  const licenca = document.getElementById("licenca").value.trim();
+  document.getElementById("obra-id").textContent = "cl1-" + hex;
+  document.getElementById("comando").textContent =
+    "cypherlibrary --data ./prateleira add " + q(file.name) +
+    " --title " + q(titulo) + " --author " + q(autor) +
+    (ano ? " --year " + ano : "") +
+    " --language " + idioma + " --license " + q(licenca);
+  const r = document.getElementById("resultado");
+  r.style.display = "block";
+  r.scrollIntoView({behavior: "smooth"});
+});
+</script>
 </body>
 </html>

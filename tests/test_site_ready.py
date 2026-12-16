@@ -50,7 +50,9 @@ def test_no_external_urls_or_requests():
         assert "https://" not in text, name
         assert "@import" not in text, name
         assert "url(" not in text, name
-        assert "<script" not in text.lower(), name
+        # One inline script is allowed (the Guardar um livro
+        # helper); it must never load anything external.
+        assert "<script src" not in text.lower(), name
         assert not re.search(r'(?:src|href)\s*=\s*["\']//', text), name
 
 
@@ -157,3 +159,16 @@ def test_every_card_has_ler_and_baixar_buttons():
             assert work["title"] in _html.unescape(text)
             assert "<script" not in text.lower()
             assert len(text) > 50_000, work["read"]
+
+
+def test_guardar_um_livro_button_and_helper():
+    # The owner looked for the upload button and found none: the
+    # header carries it, and the section explains the honest model
+    # (no central server; the book enters through your own shelf)
+    # while preparing the work locally in the browser.
+    html = _site_text()["index.html"]
+    assert 'href="#guardar">Guardar um livro</a>' in html
+    assert 'id="guardar"' in html
+    assert 'id="arquivo"' in html
+    assert "crypto.subtle.digest" in html
+    assert "Não há um servidor central" in html
