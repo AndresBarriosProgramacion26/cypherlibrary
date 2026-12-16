@@ -181,15 +181,27 @@ from .epub_text import (
     normalize_underline_position,
 )
 from .pdf_text import PdfTextError, extract_pdf_image, extract_pdf_text
+from .identity import Identity, load_or_create_identity_file
+from .metadata import (
+    MetadataError,
+    extract_epub_metadata,
+    extract_pdf_metadata,
+)
 from .node import Node
 from .peers import literal_ip_for_host
 from .reading import MAX_NOTE_LENGTH, STATUSES, ReadingState
 from .search import SearchFilters
-from .work import IntegrityError, is_hex, is_valid_work_id
+from .work import IntegrityError, is_hex, is_valid_work_id, work_id_for
 
 MAX_QUERY_LENGTH = 500
 MAX_RESULTS = 100
 MAX_FORM_BYTES = 8192
+# One uploaded book, whole, in memory: generous for a book
+# (the largest starter classic is 16 MiB), bounded so a hostile
+# or accidental giant file cannot pin the reader. Bigger works
+# still enter through the CLI ``add`` on this machine.
+MAX_UPLOAD_BYTES = 128 * 1024 * 1024
+MAX_UPLOAD_FORM_BYTES = MAX_UPLOAD_BYTES + 1024 * 1024
 # In-place reading is for comfort, not bulk transfer: a huge text work
 # shows its beginning and offers the verified download for the rest.
 MAX_READ_CHARS = 1_000_000
@@ -5339,6 +5351,7 @@ def _page(title: str, body: str, body_class: str = "") -> bytes:
         "<span class=\"liv\">(LIV)</span></a></p>"
         "<p class=\"tagline\">A library no one can burn.</p>"
         "<nav aria-label=\"Library\"><a href=\"/\">Shelf</a>"
+        "<a href=\"/add\">Add a book</a>"
         "<a href=\"/collections\">Collections</a>"
         "<a href=\"/display\">Display</a>"
         "<a href=\"/help\">Help</a></nav></header>"
@@ -5555,6 +5568,55 @@ _PARAGRAPH_SPACING_LABELS = {
 }
 
 
+
+def _parse_multipart(content_type: str, body: bytes):
+    """``(fields, filename, data)`` from one multipart/form-data body.
+
+    Hand-parsed with hard bounds instead of a general MIME stack:
+    at most a handful of parts, text fields capped like every other
+    reader form, and exactly one file part. The filename is returned
+    only so its suffix can name the format -- it is never a path.
+    Anything malformed raises ValueError for a friendly page.
+    """
+    match = re.search(r'boundary=(?:"([^"]{1,200})"|([^;\s]{1,200}))',
+                      content_type or "")
+    if not match:
+        raise ValueError("that upload did not arrive as a form")
+    boundary = (match.group(1) or match.group(2)).encode("utf-8", "replace")
+    parts = body.split(b"--" + boundary)
+    if len(parts) < 3 or len(parts) > 24:
+        raise ValueError("that upload did not arrive as a form")
+    fields: dict[str, str] = {}
+    filename = ""
+    data: bytes | None = None
+    for part in parts[1:-1]:
+        if part.startswith(b"\r\n"):
+            part = part[2:]
+        if part.endswith(b"\r\n"):
+            part = part[:-2]
+        head, sep, payload = part.partition(b"\r\n\r\n")
+        if not sep or len(head) > 4096:
+            raise ValueError("that upload did not arrive as a form")
+        disposition = head.decode("utf-8", "replace")
+        name_match = re.search(r'name="([^"]{1,64})"', disposition)
+        if not name_match:
+            continue
+        name = name_match.group(1)
+        file_match = re.search(r'filename="([^"]*)"', disposition)
+        if file_match is not None:
+            if data is not None:
+                raise ValueError("add one book at a time")
+            filename = file_match.group(1)[:512]
+            data = payload
+        else:
+            if len(payload) > MAX_FORM_BYTES:
+                raise ValueError("one of the fields is too long")
+            fields[name] = payload.decode("utf-8", "replace")
+    if data is None:
+        raise ValueError("choose the book file first")
+    return fields, filename, data
+
+
 class Reader:
     """Renders pages from one node. Split from the HTTP handler so the
     rendering rules (escaping, held vs catalog-only) are testable
@@ -5588,6 +5650,8 @@ class Reader:
         self.display = display if display is not None \
             else DisplaySettings(node.path)
         self.form_token = secrets.token_hex(16)
+        self._identity: Identity | None = None
+        self._add_lock = threading.Lock()
 
     def _render(self, title: str, body: str) -> bytes:
         return _page(title, body, self.display.body_class())
@@ -5727,8 +5791,8 @@ class Reader:
     def _first_run_guide(self) -> str:
         """What an empty shelf shows instead of a dead end.
 
-        The reader deliberately never adds, syncs, or dials anything
-        itself, so a first-time reader who only opens the browser
+        The reader never syncs or dials anything itself, so a
+        first-time reader who only opens the browser
         needs the honest ways works arrive here, easiest first, with
         the exact commands, and the reason there is no built-in
         catalogue to browse: no central server holds one.
@@ -5780,7 +5844,10 @@ class Reader:
             "stated in each work), " + seed_outcome
             + "Seed works, not a great library yet.</li>"
             "<li><strong>Add a book file you already have</strong> "
-            "(EPUB, PDF, TXT, or MD):<br>"
+            "(EPUB, PDF, TXT, or MD) with the "
+            "<a href=\"/add\">Add a book</a> button at the top of "
+            "this page — pick the file, say what it is, done. The "
+            "same addition from a terminal:<br>"
             + self._command("add --use-epub-metadata book.epub")
             + "<br>For a PDF use <code>--use-pdf-metadata</code>; for a "
             "whole folder, " + self._command("add-many folder")
@@ -5942,6 +6009,136 @@ class Reader:
             "the screen.</p>"
         )
         return self._render("Display", body)
+
+    def add_page(self, error: str = "",
+                 values: dict | None = None) -> bytes:
+        """The Add a book form: pick a file, say what it is, done.
+
+        The same signed catalog record the CLI ``add`` writes, made
+        here so a non-technical owner never needs a terminal. Title
+        and author may be left blank for an EPUB/PDF that states
+        them; what the person types always wins.
+        """
+        v = values or {}
+
+        def field(name, label, size=40, kind="text", extra=""):
+            return (
+                f"<p><label>{label}<br>"
+                f"<input type=\"{kind}\" name=\"{name}\" size=\"{size}\" "
+                f"maxlength=\"500\" value=\"{_esc(v.get(name, ''))}\"{extra}>"
+                "</label></p>")
+
+        body = (
+            "<h1>Add a book</h1>"
+            + (f"<p><strong>That did not work:</strong> {_esc(error)}</p>"
+               if error else "")
+            + "<p>Pick a book file from this machine and it goes onto "
+            "your shelf: stored by its content hash, catalogued with a "
+            "record signed by your curator key, readable here and "
+            "ready for other shelves to replicate. Nothing is uploaded "
+            "to a server — there is none; the file moves from your "
+            "browser to this shelf on this machine.</p>"
+            "<form action=\"/add\" method=\"post\" "
+            "enctype=\"multipart/form-data\">"
+            f"<input type=\"hidden\" name=\"token\" value=\"{self.form_token}\">"
+            "<p><label>Book file (EPUB, PDF, TXT, MD — any file)<br>"
+            "<input type=\"file\" name=\"book\" required></label></p>"
+            + field("title", "Title (blank: read it from the EPUB/PDF)")
+            + field("author", "Author (blank: read it from the EPUB/PDF)")
+            + field("year", "Year", size=8, kind="number",
+                    extra=' min="0" max="2100"')
+            + field("language", "Language (pt, en, es, fr…)", size=12)
+            + field("license", "License / rights")
+            + field("tags", "Tags, comma-separated")
+            + "<p><button type=\"submit\">Add to my shelf</button></p>"
+            "</form>"
+            f"<p class=\"meta\">Up to {MAX_UPLOAD_BYTES // (1024 * 1024)} MiB "
+            "per book here; a bigger work can still enter with the "
+            + self._command("add big-book.pdf --title \"…\"")
+            + " command on this machine. Only add works you have the "
+            "right to share — the license field is your signed claim, "
+            "and other shelves judge it for themselves.</p>"
+        )
+        return self._render("Add a book", body)
+
+    def _curator_identity(self) -> Identity:
+        if self._identity is None:
+            if self.node.path is not None:
+                identity, _created = load_or_create_identity_file(
+                    self.node.path / "curator.key")
+                self._identity = identity
+            else:
+                self._identity = Identity.generate()
+        return self._identity
+
+    def add_upload(self, fields: dict, filename: str,
+                   data: bytes) -> tuple[str, bool]:
+        """Add one uploaded work; ``(work_id, already_held)``.
+
+        The identical path the CLI ``add`` takes -- ``node.add_work``
+        with this shelf's curator key -- so the work is the same
+        content-addressed, signed, replicable object either way.
+        The uploaded filename contributes only its suffix, as the
+        format; it never touches the filesystem.
+        """
+        if not data:
+            raise ValueError("that file is empty")
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise ValueError(
+                f"that file is larger than "
+                f"{MAX_UPLOAD_BYTES // (1024 * 1024)} MiB; add it with "
+                "the command line on this machine instead")
+        suffix = ""
+        if "." in filename:
+            tail = filename.rsplit(".", 1)[1].lower()
+            if tail.isalnum() and len(tail) <= 10:
+                suffix = "." + tail
+        title = fields.get("title", "").strip()
+        author = fields.get("author", "").strip()
+        language = fields.get("language", "").strip()
+        license_text = fields.get("license", "").strip()
+        tags = [t.strip() for t in fields.get("tags", "").split(",")
+                if t.strip()]
+        year_text = fields.get("year", "").strip()
+        year = None
+        if year_text:
+            try:
+                year = int(year_text)
+            except ValueError:
+                raise ValueError("the year must be a whole number")
+            if not 0 <= year <= 2100:
+                raise ValueError("the year must be between 0 and 2100")
+        if suffix in (".epub", ".pdf") and not (title and author):
+            extract = (extract_epub_metadata if suffix == ".epub"
+                       else extract_pdf_metadata)
+            try:
+                found = extract(data)
+            except MetadataError:
+                found = None
+            if found is not None:
+                title = title or found.title
+                author = author or found.author
+                year = year if year is not None else found.year
+                language = language or found.language
+                license_text = license_text or found.rights
+                tags = tags or found.tags
+        if not title:
+            raise ValueError(
+                "give the work a title — this file does not state "
+                "one the reader can read")
+        with self._add_lock:
+            work_id = work_id_for(data)
+            if self.node.has_work(work_id) \
+                    and self.node.records_for(work_id):
+                return work_id, True
+            try:
+                record = self.node.add_work(
+                    data, self._curator_identity(), title=title,
+                    author=author, year=year, language=language,
+                    license=license_text, tags=tags, format=suffix)
+            except (OSError, ValueError) as error:
+                raise ValueError(str(error)) from error
+            return record.work_id, False
 
     def home(self, page: int = 1, error: str = "",
              reading_page: int = 1,
@@ -6157,7 +6354,8 @@ class Reader:
 
     def work_page(self, work_id: str, page: int = 1,
                   error: str = "", editions_page: int = 1,
-                  editions_error: str = "") -> bytes | None:
+                  editions_error: str = "",
+                  notice: str = "") -> bytes | None:
         records = self.node.records_for(work_id)
         if not records and work_id not in self.node.manifests:
             return None
@@ -6188,6 +6386,8 @@ class Reader:
         editions_page = 1 if editions_error else min(
             max(editions_page, 1), editions_last_page)
         parts = [f"<h1{_lang_attr(records)}>{_esc(title)}</h1>"]
+        if notice:
+            parts.append(f"<p><strong>{_esc(notice)}</strong></p>")
         if held:
             readable = any(r.format in _READABLE_FORMATS for r in records)
             if readable:
@@ -7705,7 +7905,7 @@ def make_reader_server(
             self.end_headers()
             self.wfile.write(body)
 
-        def _html(self, body: bytes | None):
+        def _html(self, body: bytes | None, status: int = 200):
             if body is None:
                 body = _page("Not found", "<h1>Not found</h1>"
                              "<p>That is not on this shelf.</p>",
@@ -7714,6 +7914,7 @@ def make_reader_server(
                            extra={"Content-Security-Policy": _PAGE_CSP})
             else:
                 self._send(body, "text/html; charset=utf-8",
+                           status=status,
                            extra={"Content-Security-Policy": _PAGE_CSP})
 
         def _host_ok(self) -> bool:
@@ -7728,6 +7929,48 @@ def make_reader_server(
             if not self._host_ok():
                 return
             path = urlparse(self.path).path
+            if path == "/add":
+                # Adding a book changes the shelf, so it carries the
+                # same per-process form token as progress/display:
+                # another website can post a form at 127.0.0.1 but
+                # cannot read the token off our pages, so it cannot
+                # stock someone else's shelf.
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    length = -1
+                if length < 0 or length > MAX_UPLOAD_FORM_BYTES:
+                    self._html(reader.add_page(error=(
+                        "that file is too large for this form "
+                        f"(over {MAX_UPLOAD_BYTES // (1024 * 1024)} MiB); "
+                        "add it with the command line on this machine "
+                        "instead")), status=413)
+                    return
+                body = self.rfile.read(length)
+                try:
+                    fields, filename, data = _parse_multipart(
+                        self.headers.get("Content-Type", ""), body)
+                except ValueError as error:
+                    self._html(reader.add_page(error=str(error)),
+                               status=400)
+                    return
+                if not secrets.compare_digest(
+                        fields.get("token", ""), reader.form_token):
+                    self._send(b"bad form token",
+                               "text/plain; charset=utf-8", status=403)
+                    return
+                try:
+                    work_id, already = reader.add_upload(
+                        fields, filename, data)
+                except ValueError as error:
+                    self._html(reader.add_page(
+                        error=str(error), values=fields), status=400)
+                    return
+                flag = "already=1" if already else "added=1"
+                self._send(b"", "text/plain; charset=utf-8", status=303,
+                           extra={"Location":
+                                  f"/work/{quote(work_id)}?{flag}"})
+                return
             if path != "/display" and not path.startswith("/progress/"):
                 self._html(None)
                 return
@@ -7855,6 +8098,8 @@ def make_reader_server(
                     self._html(reader.search(
                         query, full_text=full, filters=filters,
                         page=page))
+            elif path == "/add":
+                self._html(reader.add_page())
             elif path == "/help":
                 self._html(reader.help_page())
             elif path == "/display":
@@ -7889,10 +8134,19 @@ def make_reader_server(
                             params, "editions_page")
                     except ValueError as exc:
                         editions_error = str(exc)
+                    notice = (
+                        "Added to your shelf. It is stored by its "
+                        "content hash, signed into the catalog, and "
+                        "ready for other shelves to replicate."
+                        if params.get("added") == ["1"] else
+                        "That exact file is already on your shelf — "
+                        "same content, same work, nothing duplicated."
+                        if params.get("already") == ["1"] else "")
                     self._html(reader.work_page(
                         work_id, page, error=error,
                         editions_page=editions_page,
-                        editions_error=editions_error))
+                        editions_error=editions_error,
+                        notice=notice))
             elif path.startswith("/read/"):
                 work_id = path.removeprefix("/read/")
                 self._html(reader.read_page(work_id)

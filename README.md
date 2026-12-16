@@ -131,7 +131,9 @@ unzip dist/CypherLibrary-<version>-macos.zip
 .venv/bin/python -m pytest tests/ -v
 .venv/bin/python scripts/demo.py
 
-# 2. Start your own shelf and add a work
+# 2. Start your own shelf and add a work — in the reader, the
+#    "Add a book" button does this with no terminal; the same
+#    addition as a command:
 .venv/bin/python -m cypherlibrary.cli --data ./shelf add book.pdf \
     --title "Some Title" --author "Some Author" --year 1911 \
     --language en --license "Public domain" --tags "classics,history"

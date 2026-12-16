@@ -125,7 +125,9 @@ unzip dist/CypherLibrary-<versao>-macos.zip
 .venv/bin/python -m pytest tests/ -v
 .venv/bin/python scripts/demo.py
 
-# 2. Monte sua prateleira e adicione uma obra
+# 2. Monte sua prateleira e adicione uma obra — no leitor, o
+#    botão "Add a book" faz isso sem terminal; a mesma
+#    adição como comando:
 .venv/bin/python -m cypherlibrary.cli --data ./prateleira add livro.pdf \
     --title "Um Título" --author "Um Autor" --year 1911 \
     --language pt --license "Domínio público" --tags "classicos,historia"

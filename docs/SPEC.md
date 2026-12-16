@@ -763,11 +763,19 @@ character bound re-prepares its evicted tail on each search.
 
 The reader (`cypherlibrary/reader.py`, CLI `read`) is a local web
 front end over one node's own catalog and chunks: browse, search,
-a `/help` page on every page's navigation, and — on an empty
-shelf — a first-run guide naming the three ways works arrive
-(add a file/folder, sync from another shelf, import a bundle or
-starter-commons package) with exact commands, since the reader
-itself never adds, syncs, or dials anything,
+a `/help` page on every page's navigation, an **Add a book**
+page (`/add`, linked from every page's navigation) where the
+owner picks a file and catalog fields and the work lands through
+the identical `node.add_work` path the CLI `add` takes — same
+content-addressed work, same signed record, EPUB/PDF metadata
+filling blank fields, a 128 MiB cap, the uploaded filename never
+used as a path, and the same per-process form token as the
+progress/display forms so a cross-site form cannot stock
+someone else's shelf — and, on an empty shelf, a first-run guide
+naming the ways works arrive (the Add a book button, a
+file/folder by command, sync from another shelf, import a bundle
+or starter-commons package) with exact commands, since the
+reader itself never syncs or dials anything,
 every page declaring a phone viewport and a light/dark color
 scheme, the stylesheet following the system's dark mode for the
 reader's own chrome (a book's stated colors are still the book's),
