@@ -60,7 +60,7 @@ def test_read_open_schedules_browser(tmp_path, monkeypatch):
 
     monkeypatch.setattr(cli.threading, "Timer", FakeTimer)
     monkeypatch.setattr(cli.webbrowser, "open", opened.append)
-    monkeypatch.setattr(cli, "serve_reader", lambda node, host, port: None)
+    monkeypatch.setattr(cli, "serve_reader", lambda node, host, port, **kwargs: None)
     assert cli.main(["--data", str(tmp_path / "shelf"), "read", "--open"]) == 0
     assert opened == ["http://127.0.0.1:8789"]
 
@@ -70,5 +70,5 @@ def test_read_without_open_never_opens_browser(tmp_path, monkeypatch):
         cli.webbrowser, "open",
         lambda url: (_ for _ in ()).throw(AssertionError("browser opened")),
     )
-    monkeypatch.setattr(cli, "serve_reader", lambda node, host, port: None)
+    monkeypatch.setattr(cli, "serve_reader", lambda node, host, port, **kwargs: None)
     assert cli.main(["--data", str(tmp_path / "shelf"), "read"]) == 0

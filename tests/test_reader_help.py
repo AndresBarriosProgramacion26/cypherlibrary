@@ -15,6 +15,8 @@ def test_empty_shelf_shows_first_run_guide():
     page = Reader(Node(name="empty")).home().decode()
     assert "Getting your first works" in page
     assert "no central catalogue" in page
+    assert "cypherlibrary commons seed" in page
+    assert page.index("commons seed") < page.index("add --use-epub-metadata")
     assert "cypherlibrary add --use-epub-metadata book.epub" in page
     assert "cypherlibrary add-many folder" in page
     assert "cypherlibrary sync https://shelf.example" in page

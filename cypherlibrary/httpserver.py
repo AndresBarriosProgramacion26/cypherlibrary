@@ -58,6 +58,21 @@ HANDLER_TIMEOUT_SECONDS = 60
 _REFUSAL_TIMEOUT_SECONDS = 2
 
 
+def display_url(host: str, port: int, scheme: str = "http") -> str:
+    """The address to show a person for a server bound to ``host``.
+
+    A wildcard bind (``0.0.0.0``/``::``/empty) is reached locally
+    through loopback, so that is what the shown address says; an
+    IPv6 literal needs brackets in a URL.  Every startup line and
+    port-in-use hint goes through here so the address a person is
+    told to open is always one that works from this machine.
+    """
+    shown = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
+    if ":" in shown and not shown.startswith("["):
+        shown = f"[{shown}]"
+    return f"{scheme}://{shown}:{port}"
+
+
 class BoundedThreadingHTTPServer(ThreadingHTTPServer):
     """Threading HTTP server with a real connection cap.
 
