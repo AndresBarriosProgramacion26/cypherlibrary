@@ -151,14 +151,23 @@ The package is constructed in pure standard-library Python
 (`cypherlibrary/winpackage.py`): a deterministic `.zip` (sorted
 entries, zip-epoch timestamps, fixed modes and compression, a
 checksum file beside it) holding a `CypherLibrary` folder — the
-same single-file app, a `CypherLibrary.cmd` launcher (CRLF, as
-batch labels require) that finds Python 3.10+ via the `py` launcher
-or `python` (running the version check, which rejects the
-Microsoft Store stub) and opens the reader on a per-user shelf
+same single-file app, the official Python embeddable distribution
+for Windows amd64 under `python\` (pinned by version and SHA-256
+in `winpackage.py`; the builder fetches it from python.org, caches
+it outside the repo, and refuses any other bytes — so double-click
+works with no Python installed, which the first real Windows user
+proved was necessary), a `CypherLibrary.cmd` launcher (CRLF, as
+batch labels require) that prefers the bundled interpreter and
+falls back to a system Python 3.10+ via the `py` launcher or
+`python` (running the version check, which rejects the Microsoft
+Store stub), with Portuguese-first error messages, and opens the
+reader on a per-user shelf
 under `%LOCALAPPDATA%\CypherLibrary` (`CYPHERLIBRARY_DATA`
 overrides the shelf, `CYPHERLIBRARY_PYTHON` the interpreter), a
-`manifest.json` recording the version and the app's SHA-256, the
-license, and a `README-FIRST.txt`. The optional source-directory
+`manifest.json` recording the version, the app's SHA-256 and the
+bundled Python's version and embed-zip SHA-256, the license (and
+the PSF license inside `python\LICENSE.txt`), and a
+`README-FIRST.txt`. The optional source-directory
 argument to `verify` additionally checks the bundled app and
 license byte for byte against that tree. Verification treats the
 package as hostile input — exactly the package entry set, no
@@ -168,8 +177,8 @@ whose fields match, and the bundled app checked against its
 recorded hash — and extracts and installs nothing. The package is
 **unsigned**: SmartScreen may warn on first launch, so it should
 only be opened from a source whose checksum was checked. Signing
-is optional post-v1.0 polish. Python 3.10+ is required, not
-bundled, and there is no auto-update. Verification proves
+is optional post-v1.0 polish. The bundled interpreter is
+amd64-only; there is no auto-update. Verification proves
 structure and integrity, not who built it.
 
 ## Signing (operator step, not automated)

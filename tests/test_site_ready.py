@@ -193,6 +193,11 @@ def test_download_button_and_how_it_works():
         digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
         assert digest in html, f"page must print {name}'s sha256"
     assert "Baixar o LIV para Windows" in html
+    # The Windows package bundles its interpreter: the page must
+    # not tell Windows users to install Python first (the first
+    # real Windows user hit exactly that wall).
+    assert "Não precisa ter Python" in html
+    assert "12 MB" in html
 
 
 def test_site_mentions_writing_and_commenting():

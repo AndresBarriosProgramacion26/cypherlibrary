@@ -7,11 +7,14 @@ Usage:
         [package.zip.sha256] [source-dir]
 
 Building is deterministic and standard-library only: the same tree
-always produces identical bytes, so a downloader can rebuild from a
-checkout and compare hashes. The package is unsigned — SmartScreen
-may warn on first launch, and signing is optional post-v1.0 polish
-(docs/RELEASE.md). Python 3.10+ must already be installed on the
-machine that opens the launcher; it is not bundled.
+plus the pinned Python embeddable zip always produces identical
+bytes, so a downloader can rebuild from a checkout and compare
+hashes. The package bundles that interpreter (fetched from
+python.org and verified against its pinned SHA-256, cached outside
+the repo; CYPHERLIBRARY_PYTHON_EMBED_ZIP names a local copy), so
+double-click works with no Python installed. The package is
+unsigned — SmartScreen may warn on first launch, and signing is
+optional post-v1.0 polish (docs/RELEASE.md).
 """
 
 from __future__ import annotations
@@ -42,6 +45,9 @@ def main(argv: list[str]) -> int:
             return 1
         print(f"built {report.package}")
         print(f"  version {report.version}, {report.files} package files")
+        from cypherlibrary.winpackage import EMBED_PYTHON_VERSION
+        print(f"  bundled Python {EMBED_PYTHON_VERSION} (amd64), "
+              "no Python install needed")
         print(f"  sha256 {report.package_sha256}")
         print(f"  checksum file {report.checksum_file}")
         print("  unsigned: SmartScreen may warn on first launch; "

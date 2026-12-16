@@ -130,8 +130,8 @@ unzip dist/CypherLibrary-<versao>-macos.zip
 # ou, no Windows, gere o pacote (um .zip com uma pasta CypherLibrary)
 # e descompacte — o clique duplo em CypherLibrary.cmd abre o leitor
 # numa prateleira por usuário. Sem assinatura por enquanto: o
-# SmartScreen pode avisar na primeira abertura. O Python 3.10+
-# precisa já estar instalado.
+# SmartScreen pode avisar na primeira abertura. Não precisa
+# instalar Python: ele vem embutido no pacote.
 .venv/bin/python scripts/build_windows_package.py build . dist
 
 # 1. Testes e demonstração completa
@@ -203,9 +203,11 @@ No Windows há uma pasta de pacote em vez disso:
 `scripts/build_windows_package.py` gera
 `CypherLibrary-<versao>-windows.zip` com uma pasta `CypherLibrary` —
 o mesmo aplicativo de arquivo único determinístico, um lançador
-`CypherLibrary.cmd` para clique duplo (ele encontra o Python 3.10+
-pelo lançador `py` ou pelo `python`, rejeitando o atalho da
-Microsoft Store ao executar de fato a checagem de versão, e abre o
+`CypherLibrary.cmd` para clique duplo (ele prefere o Python
+embutido na pasta `python\`, sem precisar instalar nada, e só
+depois procura um Python 3.10+ do sistema pelo lançador `py` ou
+pelo `python`, rejeitando o atalho da Microsoft Store ao executar
+de fato a checagem de versão, e abre o
 leitor numa prateleira por usuário em
 `%LOCALAPPDATA%\CypherLibrary`), um `manifest.json` com o SHA-256
 do aplicativo e um `README-FIRST.txt` —, com um `.sha256` ao lado e
