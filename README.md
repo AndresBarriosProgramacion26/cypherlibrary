@@ -237,6 +237,55 @@ network needs *many* small shelves more than a few big ones. See the
 [operator guide](docs/OPERATOR.md) for the pinning policy, disk
 budgets, unpinning, and backups.
 
+## Help wanted — this is a message in a bottle
+
+Honest state, December 2026: LIV is about **77% of the way to v1.0**.
+The core loop works and is tested — add a work, catalogue it with a
+signed record, replicate it to another node, switch the origin off,
+and the work is still there, hash-verifiable. What has **not** happened
+yet is the full human-use acceptance run: installing from zero by
+following only these instructions, using it as a non-technical person
+would, and confirming it stays readable with the origin gone. Until
+that passes, treat this as a working prototype, not a finished
+library. There is no living network of volunteers yet — building one
+is the post-1.0 goal, and it needs people more than it needs code.
+
+Concrete help that would move this forward:
+
+- **Test the install where it matters.** A cheap Android phone, a
+  spare laptop, a machine with no network. Follow the instructions
+  above literally and report every place you got stuck — that friction
+  report is worth more than a feature.
+- **Replicate between devices.** Run two nodes, sync them, kill the
+  first, and check the second still serves the work verified. Try it
+  offline, device to device, the way someone with no server would.
+- **Reader and EPUB improvements.** The built-in reader is where a
+  non-technical person meets the library; typography, navigation and
+  accessibility fixes land directly on real readers.
+- **Catalogue and curation.** Starter collections of public-domain
+  works with honest rights and provenance records; a cataloguing guide
+  for curators. Librarians and preservationists: this needs your
+  judgement about books as much as it needs code.
+- **Translation.** Portuguese is first-class here; other languages are
+  welcome. Keep the honest-limit section intact.
+- **Accessibility.** Screen readers, low-vision reading, small screens,
+  slow connections, resumable small files. Reach beats features: if it
+  does not work on a cheap phone offline, it does not work.
+
+How to start: clone the repository, run the tests
+(`.venv/bin/python -m pytest tests/ -v`), run the demo
+(`.venv/bin/python scripts/demo.py`), then pick something from
+[GOOD_FIRST_ISSUES.md](GOOD_FIRST_ISSUES.md) — each item is small,
+self-contained, and genuinely moves the library forward. Read
+[CONTRIBUTING.md](CONTRIBUTING.md) before your first change.
+
+This project is thrown into the sea on purpose: an open design, open
+code, MIT license, no company and no owner. If you preserve books,
+build readers, run community networks, or simply believe a library
+should not have an off switch — take it, attack it, improve it, fork
+it. A work survives exactly as long as someone keeps a copy. Be
+someone.
+
 ## Contributing
 
 Start with [CONTRIBUTING.md](CONTRIBUTING.md) and

@@ -208,6 +208,59 @@ Veja o [roteiro](ROADMAP.md) (em inglês), o
 invariantes, onde cada uma é testada e como reproduzir as checagens.
 Não é uma revisão independente; essa ainda está por vir.
 
+## Ajuda bem-vinda — isto é uma mensagem numa garrafa
+
+Estado honesto, dezembro de 2026: a LIV está em cerca de **77% do
+caminho para a v1.0**. O ciclo central funciona e é testado —
+adicionar uma obra, catalogá-la com registro assinado, replicá-la para
+outro nó, desligar a origem, e a obra continua lá, verificável por
+hash. O que **ainda não** aconteceu é o teste completo de aceitação de
+uso humano: instalar do zero seguindo só estas instruções, usar como
+uma pessoa não técnica usaria, e confirmar que continua legível com a
+origem desligada. Até isso passar, trate isto como um protótipo que
+funciona, não como uma biblioteca pronta. Ainda não existe uma rede
+viva de voluntários — construí-la é a meta pós-1.0, e ela precisa
+mais de gente do que de código.
+
+Ajuda concreta que faria isto andar:
+
+- **Teste a instalação onde importa.** Um celular Android barato, um
+  notebook encostado, uma máquina sem rede. Siga as instruções acima
+  ao pé da letra e relate cada lugar onde você travou — esse relato de
+  atrito vale mais do que uma funcionalidade nova.
+- **Replique entre aparelhos.** Rode dois nós, sincronize, desligue o
+  primeiro e confira se o segundo continua servindo a obra verificada.
+  Tente offline, de aparelho para aparelho, como faria quem não tem
+  servidor.
+- **Melhorias no leitor e no EPUB.** O leitor embutido é onde a pessoa
+  não técnica encontra a biblioteca; tipografia, navegação e
+  acessibilidade chegam direto em leitores reais.
+- **Catálogo e curadoria.** Coleções iniciais de obras em domínio
+  público com direitos e procedência registrados com honestidade; um
+  guia de catalogação para curadores. Bibliotecários e
+  preservacionistas: isto precisa do julgamento de vocês sobre livros
+  tanto quanto precisa de código.
+- **Tradução.** O português é cidadão de primeira classe aqui; outras
+  línguas são bem-vindas. Mantenha a seção do limite honesto intacta.
+- **Acessibilidade.** Leitores de tela, leitura com baixa visão, telas
+  pequenas, conexões lentas, arquivos pequenos e retomáveis. Alcance
+  vence funcionalidade: se não funciona num celular barato e offline,
+  não funciona.
+
+Como começar: clone o repositório, rode os testes
+(`.venv/bin/python -m pytest tests/ -v`), rode a demonstração
+(`.venv/bin/python scripts/demo.py`) e escolha algo de
+[GOOD_FIRST_ISSUES.md](GOOD_FIRST_ISSUES.md) — cada item é pequeno,
+autocontido e realmente faz a biblioteca andar. Leia
+[CONTRIBUTING.md](CONTRIBUTING.md) antes da primeira mudança.
+
+Este projeto é jogado no mar de propósito: desenho aberto, código
+aberto, licença MIT, sem empresa e sem dono. Se você preserva livros,
+constrói leitores, mantém redes comunitárias ou simplesmente acredita
+que uma biblioteca não deveria ter um botão de desligar — pegue,
+ataque, melhore, faça um fork. Uma obra sobrevive exatamente enquanto
+alguém guarda uma cópia. Seja esse alguém.
+
 ## Licença
 
 MIT. Veja [LICENSE](LICENSE).
