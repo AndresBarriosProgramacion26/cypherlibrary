@@ -57,7 +57,8 @@ this package: `__init__.py`, `__main__.py`, `_ed25519.py`,
 `epub_text.py`,
 `fetchlist.py`, `fulltext.py`, `fuzzing.py`, `health.py`,
 `holders.py`, `holepunch.py`, `httpserver.py`, `identity.py`, `jbig2.py`, `jpeg2000.py`,
-`jpeg2000_tier1.py`, `jpeg2000_wavelet.py`, `keystatements.py`,
+`jpeg2000_decode.py`, `jpeg2000_tier1.py`,
+`jpeg2000_wavelet.py`, `keystatements.py`,
 `macospackage.py`, `metadata.py`, `node.py`, `pdf_text.py`, `peers.py`, `pledges.py`,
 `policy.py`, `portmap.py`, `punchinvite.py`, `punchtransport.py`,
 `ratelimit.py`,
@@ -110,7 +111,8 @@ Fuzz targets, enumerated so the coverage claim cannot drift:
 byte parsers `verify_commons`, `parse_directory`,
 `parse_fetch_list`, `extract_epub_metadata`, `extract_epub_text`,
 `extract_pdf_metadata`, `extract_pdf_text`,
-`parse_jpeg2000_header`, `parse_jpeg2000_packets`; signed-object
+`parse_jpeg2000_header`, `parse_jpeg2000_packets`,
+`decode_jpeg2000`; signed-object
 verification for `CatalogRecord`, `Collection`, `KeyStatement`,
 `PeerAnnouncement`, `PeerDirectory`, `HolderStatement`,
 `Manifest`; plus bundle import (`import_bundle`, at a tenth of
@@ -172,8 +174,11 @@ metadata/reader extraction — both fixed, with regression tests in
   (atomically written,
   owner-only `relay.json`).
 - The reader extracts EPUB/PDF text and raster images under caps;
-  it is not a layout engine, and PDF JPEG 2000 images are not
-  decoded and JBIG2 as generic regions, MMR or arithmetic-coded with typical prediction and the extended template, plus arithmetic- and Huffman-coded symbol dictionaries/text regions with refined instances, refinement/aggregate dictionary symbols in either coding, pattern dictionaries/halftone regions and generic refinement regions with typical prediction (CCITT fax
+  it is not a layout engine, and PDF JPEG 2000 images decode
+  only in the subset jpeg2000_decode names (LRCP/RLCP
+  progression, no POC, packed headers, tile-header overrides,
+  segment-splitting code-block styles or JP2 palette/component
+  mapping; the rest is not listed) and JBIG2 as generic regions, MMR or arithmetic-coded with typical prediction and the extended template, plus arithmetic- and Huffman-coded symbol dictionaries/text regions with refined instances, refinement/aggregate dictionary symbols in either coding, pattern dictionaries/halftone regions and generic refinement regions with typical prediction (CCITT fax
   scanned pages and one-bit image-mask stencils are, under the
   same caps; JBIG2 segment parsing is bounded by the stated
   page size and unsupported segment machinery is refused by

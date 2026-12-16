@@ -44,6 +44,7 @@ from .epub_text import extract_epub_text
 from .fetchlist import parse_fetch_list
 from .holders import HolderStatement
 from .jpeg2000 import parse_codestream, parse_packets, unwrap_jp2
+from .jpeg2000_decode import decode_jpeg2000
 from .keystatements import KeyStatement
 from .metadata import extract_epub_metadata, extract_pdf_metadata
 from .node import Node
@@ -134,6 +135,12 @@ _BYTE_TARGETS = (
      lambda data: parse_packets(
          unwrap_jp2(data).codestream,
          parse_codestream(unwrap_jp2(data).codestream)),
+     _JPEG2000_SEED),
+    # Whole-image decoding under tight caps, so a mutated header
+    # claiming a large image is refused before it is decoded.
+    ("decode_jpeg2000",
+     lambda data: decode_jpeg2000(
+         data, max_pixels=10_000, max_dimension=200),
      _JPEG2000_SEED),
 )
 

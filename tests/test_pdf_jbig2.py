@@ -27,8 +27,8 @@ typical prediction decodes too (a row may leave pixels whose
 3x3 reference neighbourhood is uniform uncoded), while
 Huffman-coded symbol/text decodes too, refined instances
 in a Huffman text region included, and Huffman refinement/
-aggregate dictionary symbols decode too — JPEG 2000 is the
-honest remainder beside JBIG2.
+aggregate dictionary symbols decode too — JPEG 2000 beside
+JBIG2 decodes in its own named subset (test_pdf_jpx.py).
 
 The MMR bitmap is the independent Group 4 vector from
 ``test_pdf_ccitt.py`` (same 16x8 pattern), wrapped here in JBIG2

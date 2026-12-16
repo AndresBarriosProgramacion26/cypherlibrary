@@ -10,9 +10,11 @@ that is already known to be structurally sound and bounded.
 
 Packet headers (the tier-2 stage, ``parse_packets`` below) decode
 too, locating every code-block contribution's bytes. Pixel
-decoding (EBCOT tier-1, the wavelet transform) is not here yet; a
-stream this module accepts is well-formed and located, not yet
-readable as an image, and callers must not list it as one.
+decoding lives in the sibling modules: ``jpeg2000_tier1`` (EBCOT
+tier-1), ``jpeg2000_wavelet`` (dequantization, inverse wavelet,
+component transform) and ``jpeg2000_decode``, which wires them
+into whole-image planes. A stream this module alone accepts is
+well-formed and located, not yet readable as an image.
 
 The input is hostile: every marker segment length is checked
 against the stream before it is read, component/tile/tile-part
@@ -161,6 +163,18 @@ class Jp2File:
     brand: bytes = b""
     colour_method: int | None = None  # colr METH: 1 enumerated, 2 ICC
     enumerated_colour_space: int | None = None  # colr EnumCS when METH 1
+    # cdef channel definitions, (channel, type, association) per
+    # entry: type 0 colour, 1 opacity, 2 premultiplied opacity,
+    # 0xFFFF unspecified; association numbers the colour channels
+    # from 1. Empty when the file states none.
+    channel_definitions: tuple[tuple[int, int, int], ...] = ()
+    # A palette (pclr) or component mapping (cmap) means the
+    # codestream components are palette indices or remapped
+    # channels, not the colour samples themselves; they are
+    # recorded here so the decode stage can refuse them by name
+    # instead of serving indices as pixels.
+    has_palette: bool = False
+    has_component_mapping: bool = False
 
 
 _JP2_SIGNATURE = b"\x00\x00\x00\x0cjP  \r\n\x87\n"
@@ -220,10 +234,10 @@ def unwrap_jp2(data: bytes) -> Jp2File:
 
 
 def _read_jp2_header_box(body: bytes, result: Jp2File) -> None:
-    """Walk the superbox jp2h for the colr box; other sub-boxes
-    (ihdr, bpcc, pclr, cmap, cdef, res) are length-checked and
-    skipped — SIZ in the codestream is the authority this module
-    validates against."""
+    """Walk the superbox jp2h for the colr and cdef boxes and note
+    a palette or component mapping; other sub-boxes (ihdr, bpcc,
+    res) are length-checked and skipped — SIZ in the codestream
+    is the authority this module validates against."""
     pos = 0
     while pos < len(body):
         if pos + 8 > len(body):
@@ -253,6 +267,25 @@ def _read_jp2_header_box(body: bytes, result: Jp2File) -> None:
                         "JP2 enumerated colour box is truncated")
                 result.enumerated_colour_space = int.from_bytes(
                     sub[3:7], "big")
+        elif box_type == b"cdef":
+            sub = body[pos + header:pos + length]
+            if len(sub) < 2:
+                raise Jpeg2000Error(
+                    "JP2 channel-definition box is truncated")
+            count = int.from_bytes(sub[:2], "big")
+            if len(sub) != 2 + 6 * count:
+                raise Jpeg2000Error(
+                    "JP2 channel-definition box length does not "
+                    "match its channel count")
+            result.channel_definitions = tuple(
+                (int.from_bytes(sub[2 + 6 * i:4 + 6 * i], "big"),
+                 int.from_bytes(sub[4 + 6 * i:6 + 6 * i], "big"),
+                 int.from_bytes(sub[6 + 6 * i:8 + 6 * i], "big"))
+                for i in range(count))
+        elif box_type == b"pclr":
+            result.has_palette = True
+        elif box_type == b"cmap":
+            result.has_component_mapping = True
         pos += length
 
 
@@ -651,9 +684,9 @@ def parse_codestream(data: bytes) -> CodestreamHeader:
 # coding passes each contribution carries, and how many bytes it
 # occupies, followed by the contribution bytes themselves. Decoding
 # the headers locates every code-block segment exactly; turning
-# those segments into coefficients is the tier-1 (EBCOT) stage,
-# which is not here yet, so a stream whose packets parse is
-# structurally located, not yet readable as an image.
+# those segments into coefficients is the tier-1 (EBCOT) stage
+# in ``jpeg2000_tier1``, and ``jpeg2000_decode`` wires the whole
+# chain into pixels.
 #
 # Scope of this slice, refused by name rather than misread:
 # progression orders LRCP and RLCP (the position-based RPCL/PCRL/

@@ -461,6 +461,21 @@ class AssemblyTest(unittest.TestCase):
                 for got, want in zip(got_row, want_row):
                     self.assertLessEqual(abs(got - want), 3)
 
+    def test_subsampled_component_can_own_no_tile_sample(self):
+        # Tiles of one pixel, second component sampled every two:
+        # the tile at x=1 owns no sample of it and reconstructs
+        # to an empty grid rather than refusing the tile.
+        header = make_header(width=2, height=2, components=2,
+                             levels=1, mct=False, tile_width=1,
+                             tile_height=2, steps=[(1, 1), (2, 1)])
+        coefficients = [
+            TileComponentCoefficients(
+                tile_component_geometry(header, 1, component))
+            for component in range(2)]
+        self.assertEqual(coefficients[1].geometry.width, 0)
+        planes = reconstruct_tile(header, 1, coefficients)
+        self.assertEqual(planes[1], [[], []])
+
     def test_missing_blocks_are_zero_and_clamped(self):
         header = make_header(width=4, height=4, components=1,
                              levels=1, mct=False)

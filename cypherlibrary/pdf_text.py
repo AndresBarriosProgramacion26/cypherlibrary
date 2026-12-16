@@ -36,12 +36,14 @@ Honest limits: text and images inside form XObjects are not
 followed, subset fonts without a ToUnicode map decode as
 best-effort single-byte text (their glyph codes may not be
 characters at all), multi-column layout comes out in content-stream
-order, image codecs beyond JPEG (DCTDecode), CCITT fax, and
-raw/Flate/LZW samples and JBIG2 generic regions (MMR or
-arithmetic-coded) are
-decoded; JPEG 2000 and the symbol-coded parts
-of JBIG2 are not — such an image is simply not listed — and nothing
-here does OCR. Inline images
+order, image codecs beyond JPEG (DCTDecode), CCITT fax,
+raw/Flate/LZW samples, JBIG2 generic regions (MMR or
+arithmetic-coded) and the JPEG 2000 subset ``jpeg2000_decode``
+names (LRCP/RLCP progression, no POC, packed headers,
+tile-header overrides or segment-splitting code-block styles,
+no JP2 palette/component mapping) are decoded; the symbol-coded
+parts of JBIG2 are not — such an image is simply not listed —
+and nothing here does OCR. Inline images
 (``BI`` … ``ID`` … ``EI`` in a content stream) are read like
 image XObjects, under the same caps; because inline data has no
 declared length, its end is accepted only where the bytes decode
@@ -68,6 +70,8 @@ from dataclasses import dataclass, field
 
 from .ccitt import CcittError, decode_ccitt
 from .jbig2 import Jbig2Error, decode_jbig2
+from .jpeg2000 import Jpeg2000Error
+from .jpeg2000_decode import decode_jpeg2000, inspect_jpeg2000
 
 MAX_OBJECTS = 20_000
 MAX_PAGES = 2_000
@@ -1503,6 +1507,14 @@ def _parse_inline_image(
                     first_end = candidate + 2
                 image = _PdfObject(body, data[start:candidate - 1])
                 if _image_spec({}, image) is None:
+                    if b"JPXDecode" in body:
+                        # A JPX spec parses the codestream header,
+                        # so a candidate end inside the data fails
+                        # the spec (its tile-part lengths run past
+                        # the candidate) while the real end passes
+                        # it: keep hunting, bounded by the candidate
+                        # cap, rather than dropping the picture.
+                        continue
                     # Not decodable here at all: skip the bytes
                     # and list nothing, rather than hunting for
                     # a later EI through data we cannot check.
@@ -1645,7 +1657,8 @@ def _page_flow(content: bytes, fonts: dict[str, dict[bytes, str]],
 # (``BI`` … ``ID`` … ``EI``) in the stream itself. Only painted
 # images are listed, in painting order, and only when this module
 # can serve them: JPEG streams (DCTDecode) as they are, CCITT fax
-# (Group 3 1D/2D and Group 4, the usual scanned-page encoding), and
+# (Group 3 1D/2D and Group 4, the usual scanned-page encoding),
+# JPEG 2000 (JPXDecode, the subset jpeg2000_decode names), and
 # raw or Flate or LZW samples (gray / RGB / CMYK / indexed, 1–16
 # bits per component, PNG/TIFF predictors undone, an SMask kept as
 # alpha) re-encoded as PNG here. A painted image mask (the
@@ -1654,16 +1667,18 @@ def _page_flow(content: bytes, fonts: dict[str, dict[bytes, str]],
 # where it does not, and an explicit /Mask stencil on a picture
 # becomes its alpha; the fill colour a stencil was painted with
 # is not recovered, so the marks are black. Everything else —
-# JPEG 2000, JBIG2 beyond generic regions, images inside form
+# JBIG2 beyond generic regions, images inside form
 # XObjects — is not listed rather than shown broken. JBIG2 generic
 # regions, MMR or arithmetic-coded, decode like the
 # CCITT scans; T.88 stores 1 for black where PDF stores 0, and the
 # filter turns it round, so a black JBIG2 pixel is sample 0 before
 # the /Decode range applies. Listing
 # reads only the
-# image dictionary; the stream is decoded on request, under caps
-# derived from the declared dimensions, so a hostile header cannot
-# demand more work than the pixel cap allows.
+# image dictionary — plus, for JPXDecode, the codestream header,
+# whose dimensions and colour declaration the dictionary may
+# omit or contradict — and the stream is decoded on request,
+# under caps derived from the declared dimensions, so a hostile
+# header cannot demand more work than the pixel cap allows.
 
 _SIMPLE_FILTERS = {"ASCIIHexDecode", "AHx", "ASCII85Decode", "A85"}
 _FLATE_FILTERS = {"FlateDecode", "Fl"}
@@ -1671,6 +1686,7 @@ _LZW_FILTERS = {"LZWDecode", "LZW"}
 _JPEG_FILTERS = {"DCTDecode", "DCT"}
 _CCITT_FILTERS = {"CCITTFaxDecode", "CCF"}
 _JBIG2_FILTERS = {"JBIG2Decode"}
+_JPX_FILTERS = {"JPXDecode"}
 _COLOR_COMPONENTS = {
     "DeviceGray": 1, "G": 1,
     "DeviceRGB": 3, "RGB": 3,
@@ -1697,6 +1713,14 @@ class _ImageSpec:
     ccitt_byte_align: bool = False
     mask: bool = False  # an ImageMask stencil, not a picture
     jbig2_globals: bytes = b""  # decoded /JBIG2Globals stream
+    # JPXDecode: codestream component indices in colour order,
+    # the opacity component when /SMaskInData asks for it (and
+    # whether the colour samples are premultiplied by it), and
+    # whether the colour planes are sYCC awaiting conversion.
+    jpx_colour: tuple[int, ...] = ()
+    jpx_alpha: int | None = None
+    jpx_premultiplied: bool = False
+    jpx_sycc: bool = False
     # A colour-key /Mask: per-component (min, max) in raw sample
     # values; a pixel inside every range is not painted.
     color_key: tuple[tuple[int, int], ...] = ()
@@ -1970,6 +1994,159 @@ def _jbig2_spec(objects: dict[int, _PdfObject], body: bytes,
                       jbig2_globals=globals_data)
 
 
+def _jpx_spec(objects: dict[int, _PdfObject], body: bytes,
+              width: int, height: int, filters: list[str],
+              stream: bytes, mask: bool = False) -> _ImageSpec | None:
+    """A JPXDecode image's spec, or None when the dictionary and
+    the codestream together claim something this module does not
+    decode. ISO 32000 7.4.9 inverts the usual authority: a stated
+    /ColorSpace wins over the JP2 colour box, an omitted one
+    leaves the colour to the codestream, /BitsPerComponent is
+    ignored (the codestream states the depth), /Decode is ignored
+    except on an image mask, and /SMaskInData (1, or 2 for
+    premultiplied) asks for the codestream's opacity channel —
+    without it that channel is dropped. The codestream header is
+    parsed here, under the same caps serving uses, so a picture
+    whose stated size contradicts its codestream, whose colour
+    declaration is one this module does not convert (an
+    enumerated space beyond sRGB/gray/sYCC/CMYK/bilevel, a vendor
+    colour method, an Indexed palette), or whose coding subset
+    jpeg2000_decode refuses by name is not listed rather than
+    shown broken; only corrupt packet data is left to fail when
+    served, as with a CCITT stream."""
+    if len(stream) > MAX_IMAGE_BYTES:
+        return None
+    data = stream
+    try:
+        for name in filters[:-1]:
+            data = _apply_simple_filter(name, data, MAX_IMAGE_BYTES)
+    except _StreamProblem:
+        return None
+    if len(data) > MAX_IMAGE_BYTES:
+        return None
+    try:
+        info = inspect_jpeg2000(
+            data, max_bytes=MAX_IMAGE_BYTES,
+            max_dimension=MAX_IMAGE_DIMENSION,
+            max_pixels=MAX_IMAGE_PIXELS)
+    except Jpeg2000Error:
+        return None
+    if info.width != width or info.height != height:
+        return None  # dictionary and codestream sizes must match
+    smask_in_data = 0
+    parms = _decode_parms(objects, body)
+    codec_parms = parms[-1] if len(parms) == len(filters) else None
+    if codec_parms and re.search(
+            rb"/SMaskInData(?![A-Za-z0-9])", codec_parms):
+        stated = re.search(rb"/SMaskInData\s+(-?\d+)", codec_parms)
+        if stated is None:
+            return None  # stated, but not an integer: refuse
+        smask_in_data = int(stated.group(1))
+        if smask_in_data not in (0, 1, 2):
+            return None
+    space_stated = bool(re.search(
+        rb"/(?:ColorSpace|CS)(?![A-Za-z0-9])\s", body)) and not \
+        re.search(rb"/(?:ColorSpace|CS)\s+null(?![A-Za-z0-9])", body)
+    space = _color_space(objects, body) if space_stated else None
+    kind: str | None = None
+    components = 0
+    sycc = False
+    invert = False
+    if space_stated:
+        if space is None or space[0] == "indexed":
+            return None  # Lab, Separation, Indexed…: not decoded
+        kind, components = space[0], space[1]
+    elif info.colour_method == 1:
+        enumerated = {
+            16: ("rgb", 3), 17: ("gray", 1), 18: ("rgb", 3),
+            12: ("cmyk", 4), 0: ("gray", 1), 15: ("gray", 1),
+        }.get(info.enumerated_colour_space)
+        if enumerated is None:
+            return None  # enumerated space not converted here
+        kind, components = enumerated
+        # sYCC planes are YCbCr until converted, unless the
+        # codestream's own component transform already did it;
+        # bilevel (0) stores 1 for black, turned round below.
+        sycc = info.enumerated_colour_space == 18 \
+            and not info.multiple_component_transform
+        invert = info.enumerated_colour_space == 0
+    elif info.colour_method not in (None, 2, 3):
+        return None  # vendor colour method: not decoded
+    # Reconcile the colour component count with the codestream:
+    # the cdef opacity channel when one is named, else one extra
+    # component past the colour count is the opacity channel
+    # (used only when /SMaskInData asks, dropped otherwise), and
+    # with no colour stated at all the count itself decides
+    # (raw codestream or ICC profile, as ICCBased is read).
+    colour = list(info.colour_components)
+    alpha: int | None = None
+    premultiplied = False
+    if kind is None:
+        if info.alpha_component is not None:
+            components = len(colour)
+        elif smask_in_data:
+            components = len(colour) - 1
+        else:
+            components = len(colour)
+        kind = {1: "gray", 3: "rgb", 4: "cmyk"}.get(components)
+        if kind is None:
+            return None
+    if info.alpha_component is not None:
+        if len(colour) != components:
+            return None
+        if smask_in_data:
+            if info.alpha_premultiplied != (smask_in_data == 2):
+                return None  # cdef and dictionary disagree
+            alpha = info.alpha_component
+            premultiplied = smask_in_data == 2
+    elif len(colour) == components:
+        if smask_in_data:
+            return None  # asks for opacity the data does not carry
+    elif len(colour) == components + 1:
+        if smask_in_data:
+            alpha = colour.pop()
+            premultiplied = smask_in_data == 2
+        else:
+            colour.pop()  # opacity present but not asked for
+    else:
+        return None
+    if info.multiple_component_transform:
+        # The inverse RCT/ICT already turned components 0-2 into
+        # RGB in codestream order; a dictionary claiming gray or
+        # CMYK over that, or a channel definition reordering the
+        # transformed three, would serve wrong colours.
+        if kind != "rgb" or colour[:3] != [0, 1, 2]:
+            return None
+    if any(info.plane_sizes[index][0] == 0
+           or info.plane_sizes[index][1] == 0
+           for index in colour + ([alpha] if alpha is not None
+                                   else [])):
+        return None  # a needed plane owns no sample at all
+    if mask:
+        if kind != "gray" or components != 1 or alpha is not None \
+                or smask_in_data:
+            return None
+        if info.components[colour[0]].bit_depth != 1:
+            return None  # a JPX stencil is one bit, as any other
+        # /Decode is honoured on a mask alone: [0 1] paints on
+        # zero bits, [1 0] reverses it, anything else is refused
+        # rather than approximated.
+        decode = _value_after(body, b"Decode")
+        if decode.startswith(b"["):
+            numbers = [float(n) for n in _NUMBER_RE.findall(
+                decode[:decode.find(b"]") + 1]
+                if b"]" in decode else decode)]
+            if numbers == [1.0, 0.0]:
+                invert = not invert
+            elif numbers != [0.0, 1.0]:
+                return None
+    return _ImageSpec(width, height, 8, components, kind,
+                      invert=invert, filters=filters, mask=mask,
+                      jpx_colour=tuple(colour), jpx_alpha=alpha,
+                      jpx_premultiplied=premultiplied,
+                      jpx_sycc=sycc)
+
+
 def _color_key(body: bytes, components: int,
                bits: int) -> tuple[tuple[int, int], ...]:
     """A colour-key /Mask array, or () when there is none worth
@@ -2029,11 +2206,11 @@ def _image_spec(objects: dict[int, _PdfObject],
             continue
         if name in _FLATE_FILTERS or name in _LZW_FILTERS \
                 or name in _JPEG_FILTERS or name in _CCITT_FILTERS \
-                or name in _JBIG2_FILTERS:
+                or name in _JBIG2_FILTERS or name in _JPX_FILTERS:
             if index != len(filters) - 1:
                 return None  # a codec filter is the last step
             continue
-        return None  # JPX/…: not decoded here
+        return None  # an unknown codec: not decoded here
     if filters and filters[-1] in _JPEG_FILTERS:
         if mask:
             return None  # a stencil is one bit, never a JPEG
@@ -2051,6 +2228,9 @@ def _image_spec(objects: dict[int, _PdfObject],
     if filters and filters[-1] in _JBIG2_FILTERS:
         return _jbig2_spec(objects, body, width, height, filters,
                            len(obj.stream), mask=mask)
+    if filters and filters[-1] in _JPX_FILTERS:
+        return _jpx_spec(objects, body, width, height, filters,
+                         obj.stream, mask=mask)
     space = _color_space(objects, body)
     if mask:
         # A stencil states no colour space (gray, when a
@@ -2257,13 +2437,101 @@ def _png(width: int, height: int, color_type: int, rows: bytes) -> bytes:
             + chunk(b"IEND", b""))
 
 
+def _jpx_plane(image, index: int, width: int, height: int) -> bytes:
+    """One decoded JPX component plane at the image's size: a
+    subsampled plane is replicated nearest-neighbour (the sample
+    whose sampling cell holds the pixel), the only upsampling a
+    reader can state honestly without inventing detail."""
+    info = image.info
+    plane_width, plane_height = info.plane_sizes[index]
+    plane = image.planes[index]
+    component = info.components[index]
+    if (plane_width, plane_height) == (width, height) \
+            and component.x_step == 1 and component.y_step == 1:
+        return plane
+    origin_x = -(-info.x_offset // component.x_step)
+    origin_y = -(-info.y_offset // component.y_step)
+    x_map = [min(plane_width - 1,
+                 max(0, (info.x_offset + x) // component.x_step
+                     - origin_x))
+             for x in range(width)]
+    rows = []
+    for y in range(height):
+        at_y = min(plane_height - 1,
+                   max(0, (info.y_offset + y) // component.y_step
+                       - origin_y))
+        row = plane[at_y * plane_width:(at_y + 1) * plane_width]
+        rows.append(row if x_map == list(range(width))
+                    else bytes(row[at_x] for at_x in x_map))
+    return b"".join(rows)
+
+
+def _sycc_to_rgb(planes: list[bytes]) -> list[bytes]:
+    """sYCC (YCbCr, chroma centred on 128) planes to RGB, with
+    the Annex G ICT constants."""
+    y_plane, cb_plane, cr_plane = planes
+    red = bytearray(len(y_plane))
+    green = bytearray(len(y_plane))
+    blue = bytearray(len(y_plane))
+    for at in range(len(y_plane)):
+        y_value = y_plane[at]
+        cb = cb_plane[at] - 128
+        cr = cr_plane[at] - 128
+        red[at] = min(255, max(0, int(y_value + 1.402 * cr + 0.5)))
+        green[at] = min(255, max(
+            0, int(y_value - 0.34413 * cb - 0.71414 * cr + 0.5)))
+        blue[at] = min(255, max(0, int(y_value + 1.772 * cb + 0.5)))
+    return [bytes(red), bytes(green), bytes(blue)]
+
+
 def _image_rows(objects: dict[int, _PdfObject], obj: _PdfObject,
-                spec: _ImageSpec) -> bytes:
-    """8-bit samples for a raw/Flate/LZW/CCITT image, decoded under
-    a cap derived from its declared dimensions."""
-    row_bytes = (spec.width * spec.components * spec.bits + 7) // 8
-    cap = (row_bytes + 1) * spec.height
+                spec: _ImageSpec) -> tuple[bytes, bytes]:
+    """8-bit samples for a raw/Flate/LZW/CCITT/JBIG2/JPX image,
+    decoded under a cap derived from its declared dimensions,
+    plus the embedded opacity plane when the image carries one
+    and asked for it (JPXDecode /SMaskInData), else empty."""
     data = obj.stream or b""
+    if spec.filters and spec.filters[-1] in _JPX_FILTERS:
+        for name in spec.filters[:-1]:
+            data = _apply_simple_filter(name, data, MAX_IMAGE_BYTES)
+        if len(data) > MAX_IMAGE_BYTES:
+            raise _StreamProblem("JPX stream larger than the cap")
+        try:
+            image = decode_jpeg2000(
+                data, max_bytes=MAX_IMAGE_BYTES,
+                max_dimension=MAX_IMAGE_DIMENSION,
+                max_pixels=MAX_IMAGE_PIXELS)
+        except Jpeg2000Error as error:
+            raise _StreamProblem(str(error)) from error
+        if image.info.width != spec.width \
+                or image.info.height != spec.height:
+            raise _StreamProblem(
+                "JPX codestream size does not match its dictionary")
+        planes = [_jpx_plane(image, index, spec.width, spec.height)
+                  for index in spec.jpx_colour]
+        if spec.jpx_sycc:
+            planes = _sycc_to_rgb(planes)
+        samples = bytearray(spec.width * spec.height * spec.components)
+        for channel, plane in enumerate(planes):
+            samples[channel::spec.components] = plane
+        if spec.invert:
+            samples = bytearray(255 - value for value in samples)
+        alpha = b""
+        if spec.jpx_alpha is not None:
+            alpha = _jpx_plane(image, spec.jpx_alpha,
+                               spec.width, spec.height)
+            if spec.jpx_premultiplied:
+                # PNG alpha is straight, so undo the
+                # premultiplication the dictionary declared.
+                for pixel in range(spec.width * spec.height):
+                    opacity = alpha[pixel]
+                    base = pixel * spec.components
+                    for channel in range(spec.components):
+                        at = base + channel
+                        samples[at] = 0 if opacity == 0 else min(
+                            255, (samples[at] * 255 + opacity // 2)
+                            // opacity)
+        return bytes(samples), alpha
     if spec.filters and spec.filters[-1] in _JBIG2_FILTERS:
         for name in spec.filters[:-1]:
             data = _apply_simple_filter(name, data, MAX_IMAGE_BYTES)
@@ -2282,7 +2550,7 @@ def _image_rows(objects: dict[int, _PdfObject], obj: _PdfObject,
                 # then the /Decode range applies as usual.
                 value = 0 if black else 255
                 samples.append(255 - value if spec.invert else value)
-        return bytes(samples)
+        return bytes(samples), b""
     if spec.filters and spec.filters[-1] in _CCITT_FILTERS:
         for name in spec.filters[:-1]:
             data = _apply_simple_filter(name, data, MAX_IMAGE_BYTES)
@@ -2303,8 +2571,8 @@ def _image_rows(objects: dict[int, _PdfObject], obj: _PdfObject,
                 # DeviceGray: BlackIs1 says which bit black is.
                 value = 255 if black == spec.ccitt_black_is_1 else 0
                 samples.append(255 - value if spec.invert else value)
-        return bytes(samples)
-    return _samples(_packed_rows(obj, spec), spec)
+        return bytes(samples), b""
+    return _samples(_packed_rows(obj, spec), spec), b""
 
 
 def _packed_rows(obj: _PdfObject, spec: _ImageSpec) -> bytes:
@@ -2364,7 +2632,7 @@ def _serve_image(objects: dict[int, _PdfObject],
                     or b"\xff\xd9" not in data[-1024:]:
                 return None  # claimed JPEG, bytes disagree
             return data, "image/jpeg"
-        samples = _image_rows(objects, obj, spec)
+        samples, embedded_alpha = _image_rows(objects, obj, spec)
     except _StreamProblem:
         return None
     if spec.mask:
@@ -2381,11 +2649,13 @@ def _serve_image(objects: dict[int, _PdfObject],
         if len(png) > MAX_IMAGE_BYTES:
             return None
         return png, "image/png"
-    # An SMask of matching size becomes the alpha channel; a broken
-    # one is ignored rather than taking the picture down with it.
-    alpha = b""
+    # An embedded JPX opacity channel the dictionary asked for
+    # (/SMaskInData) is the alpha; failing that, an SMask of
+    # matching size becomes the alpha channel, a broken one
+    # ignored rather than taking the picture down with it.
+    alpha = embedded_alpha
     smask_ref = _ref_after(obj.body, b"SMask")
-    if smask_ref is not None and smask_ref in objects:
+    if not alpha and smask_ref is not None and smask_ref in objects:
         mask_obj = objects[smask_ref]
         mask_spec = _image_spec(objects, mask_obj)
         if mask_spec is not None and not mask_spec.mask \
@@ -2393,7 +2663,7 @@ def _serve_image(objects: dict[int, _PdfObject],
                 and mask_spec.width == spec.width \
                 and mask_spec.height == spec.height:
             try:
-                alpha = _image_rows(objects, mask_obj, mask_spec)
+                alpha = _image_rows(objects, mask_obj, mask_spec)[0]
             except _StreamProblem:
                 alpha = b""
     if not alpha:
@@ -2409,7 +2679,8 @@ def _serve_image(objects: dict[int, _PdfObject],
             mask_spec = _image_spec(objects, mask_obj)
             if mask_spec is not None and mask_spec.mask:
                 try:
-                    stencil = _image_rows(objects, mask_obj, mask_spec)
+                    stencil = _image_rows(
+                        objects, mask_obj, mask_spec)[0]
                 except _StreamProblem:
                     stencil = b""
                 if len(stencil) == mask_spec.width * mask_spec.height:
@@ -2425,9 +2696,9 @@ def _serve_image(objects: dict[int, _PdfObject],
         # falls inside its stated range is not painted (the
         # classic white-background cutout). Ranges are over raw
         # sample values, so an inverted /Decode or 16-bit depth
-        # cannot shift the key. JPEG/CCITT pictures never reach
-        # here with a key: their samples are not decoded to raw
-        # values, so they stay opaque.
+        # cannot shift the key. JPEG/CCITT/JPX pictures never
+        # reach here with a key: their samples are not decoded to
+        # raw values, so they stay opaque.
         try:
             raw = _raw_samples(_packed_rows(obj, spec), spec)
         except _StreamProblem:
@@ -2737,8 +3008,9 @@ def extract_pdf_text(data: bytes) -> PdfText:
 def extract_pdf_image(data: bytes, index: int) -> tuple[bytes, str] | None:
     """One listed image's bytes and media type, by the index
     :func:`extract_pdf_text` assigned it. JPEG streams are served
-    as they are (after their magic bytes agree); raw/Flate samples
-    are re-encoded as PNG. None when the index names no listed
+    as they are (after their magic bytes agree); raw/Flate/CCITT/
+    JBIG2/JPEG 2000 samples are re-encoded as PNG. None when the
+    index names no listed
     image or the stream does not decode as its header claims —
     the listing is re-derived from the same bytes, so an index can
     never be talked into naming an arbitrary object."""

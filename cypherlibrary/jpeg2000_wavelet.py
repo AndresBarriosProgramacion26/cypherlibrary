@@ -31,15 +31,12 @@ and produces pixels:
    decision, taken from the image dictionary and the JP2 colour
    box, not from the codestream.
 
-Integration point for the PDF reader: ``pdf_text._image_spec``
-currently refuses ``JPXDecode`` outright and ``_serve_image``
-serves 8-bit sample rows re-encoded as PNG. Wiring pixels in
-means a ``_jpx_spec`` beside ``_jbig2_spec`` that accepts the
-filter, runs unwrap/parse/packets/tier-1, calls
-``reconstruct_tile`` per tile and ``assemble_image``, then maps
-the planes (gray/RGB/CMYK/alpha, bit depth reduced to 8 bits
-like ``_samples`` does) into the rows ``_png`` already serves.
-Nothing in this module knows about PDF dictionaries.
+``jpeg2000_decode`` wires this stage to tier-1 and to the PDF
+reader's ``JPXDecode`` branch: it places each decoded code-block
+(halving tier-1's doubled midpoint, exactly for 5/3 and as a
+float midpoint for 9/7), calls ``reconstruct_tile`` per tile and
+normalizes the planes to 8 bits. Nothing in this module knows
+about PDF dictionaries.
 
 The input is hostile even at this stage: coefficient magnitudes,
 grid sizes, decomposition levels and tile/component indices are
@@ -336,11 +333,12 @@ def dequantize_coefficients(grid, step: float, *,
     Reversible (5/3, style 0): the indices are the coefficients,
     returned as exact integers. Irreversible: each index q maps
     to sign(q) * (|q| + r) * Delta (E-6). ``r`` defaults to 0,
-    the value reference decoders use when every bit-plane was
-    decoded; a caller reconstructing from truncated layers may
-    pass up to (but not including) 1 to centre the dead zone.
-    The ROI maxshift is undone first when ``roi_shift`` and the
-    subband's ``bitplanes`` (M_b) are given.
+    which is right for midpoint values a tier-1 stage already
+    centred (``jpeg2000_decode`` places those); a caller holding
+    bare quantized indices may pass up to (but not including) 1
+    to centre the dead zone itself. The ROI maxshift is undone
+    first when ``roi_shift`` and the subband's ``bitplanes``
+    (M_b) are given.
     """
     _check_grid(grid, what="quantized subband")
     if not math.isfinite(step) or step <= 0:
@@ -1160,6 +1158,12 @@ def reconstruct_tile(header: CodestreamHeader, tile_index: int,
                 f"{geometry.wavelet}) do not match this header's "
                 f"tile {tile_index} component {index}")
         comp = header.components[index]
+        if geometry.width == 0 or geometry.height == 0:
+            # A subsampled component can own no sample of a tile
+            # (its sampling grid steps over it); the tile then
+            # contributes an empty grid for that component.
+            planes.append([[] for _ in range(geometry.height)])
+            continue
         rct_chroma = bool(style.multiple_component_transform
                           and geometry.wavelet == "5/3"
                           and index in (1, 2))
