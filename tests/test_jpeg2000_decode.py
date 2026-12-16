@@ -485,6 +485,19 @@ class RefusalTests(unittest.TestCase):
                 width=512, height=512, layers=1000, levels=3,
                 precincts=bytes([0x44, 0x44, 0x44, 0x44])))
 
+    def test_huge_single_tile_refused_tiled_image_legal(self):
+        # Adversarial gate 2026-12-16: a ~100-byte single-tile
+        # 4000x4000 (16 Mpix, at the image cap) codestream decoded
+        # to ~1 GB RSS. Tile samples are capped before allocation;
+        # the same image in 512x512 tiles inspects fine.
+        with self.assertRaisesRegex(Jpeg2000Error, "tile states"):
+            inspect_jpeg2000(minimal_codestream(
+                width=4000, height=4000))
+        info = inspect_jpeg2000(minimal_codestream(
+            width=4000, height=4000,
+            tile_width=512, tile_height=512))
+        self.assertEqual((info.width, info.height), (4000, 4000))
+
     def test_mct_with_too_few_components_is_named(self):
         with self.assertRaisesRegex(
                 Jpeg2000Error, "multiple-component transform"):

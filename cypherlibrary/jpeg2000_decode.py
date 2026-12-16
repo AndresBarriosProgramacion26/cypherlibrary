@@ -79,6 +79,14 @@ MAX_DIMENSION = 20_000
 MAX_PIXELS = 16_000_000
 MAX_COMPONENTS = 5
 MAX_TILES = 8_192
+# One tile's coefficient grids are held at once (freed between
+# tiles), at tens of bytes per sample in Python objects: a
+# single-tile 16-megapixel codestream of ~100 bytes measured
+# ~1 GB RSS decoded, so tile samples (tile area clipped to the
+# image, times components) are capped well below the image cap.
+# A tiled 16-megapixel image stays legal; a huge single tile is
+# refused by name before any grid is allocated.
+MAX_TILE_SAMPLES = 2_000_000
 MAX_PACKETS = 1_000_000
 MAX_PRECINCT_STATES = 65_536
 # Tier-1 magnitude bit-planes plus an ROI shift: past 48 the
@@ -377,6 +385,15 @@ def _prepare(data, *, max_bytes: int, max_dimension: int,
         raise Jpeg2000Error(
             f"JPEG 2000 image states {header.tile_count} tiles, "
             f"more than the {MAX_TILES} this reader decodes")
+    tile_samples = (min(header.tile_width, header.width)
+                    * min(header.tile_height, header.height)
+                    * component_count)
+    if tile_samples > MAX_TILE_SAMPLES:
+        raise Jpeg2000Error(
+            f"JPEG 2000 tile states {tile_samples} samples "
+            f"(tile area x components), more than the "
+            f"{MAX_TILE_SAMPLES} this reader decodes at once; "
+            "the same image in smaller tiles decodes")
     for component in range(component_count):
         comp_style = header.style_for(component)
         if comp_style.code_block_style != 0:
