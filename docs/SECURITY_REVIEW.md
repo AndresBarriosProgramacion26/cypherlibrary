@@ -29,22 +29,25 @@ In scope for review:
   lists, signed blocklists, key statements, holder statements,
   backups, the relay registration/poll protocol, the
   punch-transport UDP request/fragment protocol, signed punch
-  invites, and the
-  reproducible release archive verified by `release.py`.
+  invites, rendezvous presences and sealed introductions, and
+  the reproducible release archive verified by `release.py`.
 - Every path that parses bytes from someone else: peer sync (HTTP,
   optionally TLS or a SOCKS5 proxy, including proxy and gateway
   replies), bundle/commons/directory/blocklist/fetch-list import,
   bulk folder import, punch-invite files, EPUB/PDF metadata and in-place text and
   image extraction, backup restore, release-archive verification,
   relay registration/poll bodies, punch-transport datagrams,
-  and the local reader serving
-  untrusted catalog metadata and accepting its progress form.
+  rendezvous presence/introduction/proof bodies, and the local
+  reader serving untrusted catalog metadata and accepting its progress form.
 - Operator actions that change network exposure: `serve`
   (including `--via-relay`), `relay-serve`, `read` bound beyond
   loopback, `announce`, `map-port`/`unmap-port` (UPnP, NAT-PMP,
-  PCP), `punch-probe`, `punch-serve`/`punch-sync`,
-  `punch-invite` (and its read-only inspection,
-  `punch-invite-check`).
+  PCP), `reflexive-address`, `punch-probe`,
+  `punch-serve`/`punch-sync`, `punch-invite` (and its read-only
+  inspection, `punch-invite-check`), and the rendezvous commands
+  (`rendezvous-serve`, `rendezvous-announce`,
+  `rendezvous-introduce`, `rendezvous-fetch`,
+  `rendezvous-lookup`).
 
 Module inventory, so a new module cannot silently fall outside
 this package: `__init__.py`, `__main__.py`, `_ed25519.py`,
@@ -80,7 +83,7 @@ are present and signed, never that they are true.
 | Catalog records, collections, key statements, peer announcements and directories, holder statements, and blocklists are accepted only with a valid signature and structurally sane fields (types/bounds checked before the signature); a blocked or revoked curator's material is refused and purged | `test_catalog.py`, `test_collections.py`, `test_keystatements.py`, `test_trust.py`, `test_shared_blocklist.py`, `test_holders.py`, `test_peers.py`, `test_directory.py` |
 | Hostile files (bundles, commons packages, directories, fetch lists, backups, release archives, native .deb packages, native macOS app bundles) are size/count-capped before or during parsing, verified entry by entry, and import dials, pins, and fetches nothing beyond what the command states (a fetch-list `--apply` and a commons adopt do exactly the fetching/pledging they state, nothing earlier) | `test_bundle.py`, `test_commons.py`, `test_commons_hardening.py`, `test_directory.py`, `test_fetchlist.py`, `test_backup.py`, `test_backup_hardening.py`, `test_release.py`, `test_release_hardening.py`, `test_bulk.py`, `test_debpackage.py`, `test_macospackage.py` |
 | Hostile EPUB/PDF bytes are parsed under byte/text/count caps, DTDs and archive escapes are refused, nothing is extracted to disk, and extracted text is escaped, raster images are magic-checked or re-encoded, and SVG is served only as a sanitized rebuild before the reader serves them | `test_metadata.py`, `test_pdf_metadata.py`, `test_epub_text.py`, `test_pdf_text.py`, `test_epub_images.py`, `test_pdf_images.py`, `test_reader.py` |
-| The fuzzed parsers refuse mutated garbage in their documented way (no crash found at the seeds run; sampling is not proof): coverage-guided mutation fuzzing of the byte parsers and signed-object verification enumerated under Reproduce below — backup restore, relay, gateway/proxy replies, release verification, and HTTP handling are **not** fuzz targets and rely on their unit/hardening tests | `test_fuzz_parsers.py`, `scripts/fuzz_parsers.py` |
+| The fuzzed parsers refuse mutated garbage in their documented way (no crash found at the seeds run; sampling is not proof): coverage-guided mutation fuzzing of the byte parsers and signed-object verification enumerated under Reproduce below — backup restore, relay, gateway/proxy replies, release verification, HTTP handling, punch-transport datagrams, and rendezvous bodies are **not** fuzz targets and rely on their unit/hardening tests | `test_fuzz_parsers.py`, `scripts/fuzz_parsers.py` |
 | JSON nested past 100 levels is refused at every ingest site (peer answers, bundles, commons, directories, fetch lists, blocklists, backup manifests, relay bodies/answers, probe, PCP state, `relay.json`, state files) as that surface's named refusal, never a parser or canonicalisation `RecursionError`; `relay.json` is size-capped before parsing | `test_json_nesting_hardening.py`, `test_statefile_hardening.py`, `test_commons_hardening.py`, `test_reading_hardening.py`, `test_directory.py` |
 | Learning an address never dials it; syncing known peers refuses loopback/private/reserved literal addresses by default, including through a proxy; a dead proxy never falls back to a direct connection | `test_peers.py`, `test_socks.py`, `test_proxy_fetch_check.py`, `test_reachability.py` |
 | Peer serving and the relay are rate-limited per client and globally **by default** (loopback clients exempt on a shelf; `--no-rate-limit` turns it off for trusted networks), handler concurrency is capped on shelf, relay, and reader alike, the reader itself is not rate-limited, and plain HTTP beyond loopback warns; TLS material that is unusable refuses to serve instead of falling back, self-signed reuse judges SAN coverage by exact entry and re-tightens loosened key permissions, and the fingerprint read is bounded to a regular file | `test_ratelimit.py`, `test_tls.py`, `test_tls_auto.py`, `test_tls_hardening.py`, `test_http_server_hardening.py`, `test_relay.py`, `test_relay_hardening.py` |
@@ -89,7 +92,7 @@ are present and signed, never that they are true.
 | Key files are hostile until proven otherwise: symlinks/non-regular/oversized key files are refused, creation is atomic at mode 0600 and never replaces an existing key, and the reader refuses a rebound Host header on loopback and guards its progress and display forms with a per-process token | `test_keyfile_hardening.py`, `test_reader.py`, `test_reader_host_guard.py`, `test_reading.py` |
 | A rendezvous server cannot forge a presence (signed by the curator key; rollback/conflicting reposts refused, exact-key lookup, no listing) or read an introduction (the reader's invite sealed to the encryption key the signed presence vouches for; tampered envelopes do not unseal), and hands introductions only to the targeted key proving itself with a fresh signed single-use proof, consuming the queue; tables/queues/bodies capped, requests rate-limited, everything in memory | `test_rendezvous.py` |
 | A relay cannot forge what it carries (answers still verify by signature/hash at the peer), peer paths are allowlisted, and a shelf id derives from its secret so another secret cannot claim it after a prune or restart | `test_relay.py`, `test_relay_hardening.py`, `test_relay_shelf_id.py` |
-| The curated classics list (`commons classics`) is data, not a download: every listed author died in or before 1955 (life-plus-70 expired), each entry states its rights basis with the modern-translation/edition warning, no entry carries a download address, and printing the list opens or creates no shelf and dials nothing | `test_classics.py` |
+| The curated classics list (`commons classics`) is data, not a download: every listed author died in or before 1955 (life-plus-70 expired), each entry states its rights basis with the modern-translation/edition warning, no entry carries a download address, and printing the list opens or creates no shelf and dials nothing. `commons classics --check` only compares the list against this shelf's catalog (held / catalog-only / missing, matched by stated title and author, accents and case aside; title alone never matches) and dials, pins, and changes nothing — a match is a catalog claim, not proof the bytes are the classic. `commons classics --publish` signs only the held matches (one edition per classic, in list order; catalog-only and missing classics counted and left out) as a followable collection under the operator's key, pins the included works, is idempotent for the same held set, and refuses before signing or pinning anything when no classic is held, the operator's key is blocked, revoked, or rotated away on this shelf, or their own classics collection is forked, duplicated across series, or renamed; the signature proves the curator's claim, not that the bytes are the classic | `test_classics.py`, `test_classics_check.py`, `test_classics_publish.py` |
 | Bad days are rehearsed, not assumed: shelf audit/repair, backup/restore with hash verification (future-dated manifests refused before extraction, private files owner-only, mid-backup symlink swaps abort, entry cap read from the zip tail before parsing), and mass-node-loss / key-compromise drills with structured step results | `test_doctor.py`, `test_repair.py`, `test_backup.py`, `test_backup_hardening.py`, `test_drill.py` |
 
 ## Reproduce the checks
@@ -141,8 +144,21 @@ metadata/reader extraction — both fixed, with regression tests in
 - Encryption is available (TLS serving, pinned self-signed
   certificates, SOCKS5 routing) but is not the default for every
   shelf; TLS hides content, not that two addresses talked.
-- One NAT can be traversed (UPnP/NAT-PMP/PCP); there is no hole
-  punching. A shelf carrier-grade NAT defeats can serve through
+- One NAT can be traversed by port mapping (UPnP/NAT-PMP/PCP),
+  and UDP hole punching exists as a first slice, not standing
+  reachability: an explicit probe (`punch-probe`), integrated
+  punch transport carrying shelf traffic (`punch-serve`/
+  `punch-sync`, no fragments before the challenge cookie proves
+  return-routability), signed punch invites, and rendezvous
+  introductions for shelves that opt in. Both operators must
+  still run at roughly the same time inside the window, nothing
+  keeps a mapping alive past it, endpoint-dependent (symmetric)
+  and carrier-grade NAT may still defeat it, it serves one peer
+  and one answer at a time with sequential fetching, and the
+  UDP path is neither anonymity nor encryption (the token only
+  filters who may ask; catalog and chunks are readable on the
+  path, signatures/hashes protect integrity). A shelf
+  carrier-grade NAT defeats can serve through
   a token-gated relay (`relay.py`, `tests/test_relay.py`): the
   relay sees and can withhold what it carries, but forged answers
   fail signature/hash verification at the peer, peer paths are

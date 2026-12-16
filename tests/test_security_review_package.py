@@ -104,3 +104,59 @@ def test_known_overclaims_stay_out():
         encoding="utf-8"
     )
     assert "every hostile-input parser" not in fuzzing_doc
+
+
+def test_hole_punching_is_not_claimed_absent_while_it_exists():
+    # The known-limits bullet once said "there is no hole
+    # punching" after the probe, integrated transport, signed
+    # invites, and rendezvous had all shipped and were described
+    # elsewhere in this same document. While those modules
+    # exist, the package must describe the slice and its honest
+    # limits instead of denying it.
+    for module in ("holepunch.py", "punchtransport.py",
+                   "punchinvite.py", "rendezvous.py"):
+        assert (ROOT / "cypherlibrary" / module).is_file()
+    flat = " ".join(DOC.split()).lower()
+    assert "there is no hole punching" not in flat
+    assert "no hole punching" not in flat
+    known_limits = flat.split("## known limits", 1)[1]
+    for phrase in ("punch-probe", "punch-serve", "punch-sync",
+                   "signed punch invites",
+                   "rendezvous introductions",
+                   "endpoint-dependent (symmetric)",
+                   "carrier-grade nat may still defeat it",
+                   "neither anonymity nor encryption"):
+        assert phrase in known_limits, (
+            f"hole-punching limit not stated: {phrase}"
+        )
+
+
+def test_classics_check_and_publish_are_in_the_package():
+    # `commons classics --check` and `--publish` shipped after
+    # the classics invariant row was written; the row must keep
+    # covering all three modes and citing their tests.
+    rows = [line for line in DOC.splitlines()
+            if line.startswith("| The curated classics list")]
+    assert len(rows) == 1
+    row = rows[0]
+    for phrase in ("commons classics --check",
+                   "commons classics --publish",
+                   "only the held matches",
+                   "idempotent",
+                   "test_classics.py",
+                   "test_classics_check.py",
+                   "test_classics_publish.py"):
+        assert phrase in row, f"classics row missing: {phrase}"
+
+
+def test_network_exposure_scope_names_rendezvous_and_reflexive():
+    # Operator actions that change network exposure must stay
+    # in scope as they ship; these were missing while their
+    # invariant row already existed.
+    scope = DOC.split("Module inventory", 1)[0]
+    for command in ("reflexive-address", "rendezvous-serve",
+                    "rendezvous-announce", "rendezvous-introduce",
+                    "rendezvous-fetch", "rendezvous-lookup"):
+        assert f"`{command}`" in scope, (
+            f"operator action not in scope: {command}"
+        )
