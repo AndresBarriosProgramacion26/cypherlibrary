@@ -87,6 +87,7 @@ from .epub_text import (
     normalize_hyphenate_character,
     normalize_initial_letter,
     normalize_text_box_trim,
+    normalize_text_box_edge,
     normalize_font_optical_sizing,
     normalize_font_variant_emoji,
     normalize_font_synthesis,
@@ -320,7 +321,8 @@ font-kerning:auto!important;
 box-decoration-break:slice!important;
 hyphenate-character:auto!important;
 initial-letter:normal!important;
-text-box-trim:none!important}
+text-box-trim:none!important;
+text-box-edge:auto!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -4341,6 +4343,43 @@ def _text_box_trim_declarations(
     return []
 
 
+def _text_box_edge_declarations(
+        block: object) -> list:
+    """The block's stated text box edge
+    as one fixed style declaration:
+    which edge of the text a trim aligns
+    the block's box to — the over edge
+    then the under, or the one keyword
+    naming both — as the book stated it.
+    Extraction already reduces the edge
+    to its canonical form (the nearest
+    container's edge already stamped on
+    the blocks inside it); this
+    re-checks it with the shared
+    normalizer so the declaration is
+    uninjectable by construction,
+    whatever a hand-built block carries,
+    and a stated auto/reset rides as
+    nothing, leaving the browser to
+    choose the edge. The edge only ever
+    chooses where a trim aligns — no
+    word is moved or hidden — and where
+    the browser does not support the
+    property (or no trim is stated) the
+    block reads as before; the words
+    stay on the page and the reader's
+    own controls outside the block are
+    unaffected. The print stylesheet's
+    ``text-box-edge:auto!important``
+    still wins over this declaration, so
+    paper carries the browser's edge."""
+    stated = normalize_text_box_edge(
+        getattr(block, "text_box_edge", ""))
+    if stated:
+        return [f"text-box-edge:{stated}"]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -4793,6 +4832,8 @@ def _align_attr(block: object) -> str:
         _initial_letter_declarations(block))
     declarations.extend(
         _text_box_trim_declarations(block))
+    declarations.extend(
+        _text_box_edge_declarations(block))
     declarations.extend(
         _overflow_declarations(block))
     declarations.extend(
@@ -6314,6 +6355,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _text_box_trim_declarations(
+                                block))
+                        declarations.extend(
+                            _text_box_edge_declarations(
                                 block))
                         declarations.extend(
                             _overflow_declarations(

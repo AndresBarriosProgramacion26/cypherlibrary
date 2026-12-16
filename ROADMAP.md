@@ -3364,6 +3364,44 @@ that a work they care about has enough copies. Those are the product.
   the reader's own controls outside
   the block are unaffected — and
   printing resets it to ``none``.
+  A stated ``text-box-edge`` on a text block
+  rides beside the text box trim: the
+  canonical form — the edge a trimmed heading
+  or caption aligns to, the cap height above
+  and the alphabetic baseline below, ``text-
+  box-edge: cap alphabetic``, one keyword
+  naming both edges or two naming the over
+  edge then the under, two equal keywords
+  riding as the one they name — read inline
+  and from stylesheets under the same cascade,
+  a container's edge stamped on each block
+  inside it with the nearest stated edge
+  winning whole, a stated ``auto`` (the
+  initial value, the browser choosing the
+  edge) or ``initial``/``unset`` resetting it
+  away, ``inherit`` taking the container's
+  edge, and a block's own edge escaping the
+  container's whole; ``none`` and ``normal``
+  (not values of this property), ``auto``
+  beside a keyword, a third keyword, a quoted
+  value, a backslash escape, ``url()``,
+  ``revert``, ``var()``, ``calc()``, a vendor-
+  prefixed spelling, the ``text-box``
+  shorthand, any other value, and an edge on
+  the page frame, an inline element, an image,
+  a table, or a cell stamp no block either and
+  fetch nothing — the edge rides at block
+  level as the trim does, so an edge stated
+  for one container edges every block inside
+  it rather than only its first and last; the
+  edge only ever chooses where a trim aligns —
+  no word is moved, hidden, or taken from the
+  text, and where the browser does not support
+  the property (or no trim is stated) the
+  block reads as before — the words stay on
+  the page and in search, and the reader's own
+  controls outside the block are unaffected —
+  and printing resets it to ``auto``.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

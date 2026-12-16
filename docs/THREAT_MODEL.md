@@ -3048,6 +3048,27 @@ says plainly which is which.
   text, a block escapes a container by stating a trim
   of its own, the reader's own controls outside the block
   are unaffected, and printing resets it to ``none``),
+  the text box edge a block asks for is read beside the text
+  box trim as ``text-box-edge`` declarations reduced to the
+  canonical form (one keyword of ``text``, ``cap``, ``ex``,
+  ``alphabetic``, ``ideographic``, or ``ideographic-ink``, or
+  two naming the over edge then the under, two equal keywords
+  riding as the one they name, lowercased; no ``url()``,
+  ``var()``, ``calc()``, or vendor-prefixed spelling; the
+  reader re-validates the form with the shared normalizer
+  before emitting it, so a book cannot smuggle a declaration
+  through an edge — a third keyword, ``auto`` beside a
+  keyword, quotes, and backslashes state nothing — or make the
+  reader fetch anything; ``none`` and ``normal`` are not
+  values of this property and any other value stamping no
+  block and fetching nothing; a container's edge stamps each
+  block inside it with the nearest stated edge winning whole;
+  the edge only ever chooses where a trim aligns — no word is
+  moved, hidden, or taken from the text — the words stay on
+  the page, in search, and in the plain text, a block escapes
+  a container by stating an edge of its own, the reader's own
+  controls outside the block are unaffected, and printing
+  resets it to ``auto``),
   the snapping
   only shows where the block is a scroll
   container, and printing resets it), and
