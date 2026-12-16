@@ -5741,12 +5741,30 @@ class Reader:
             "Run them with the same <code>--data</code> folder this "
             "reader was started with. "
         )
+        # This guide also serves as the help page's "Bringing works
+        # in" section, where the shelf may already hold works:
+        # only call it empty when it really is.
+        shelf_empty = not self.node.records and not self.node.manifests
+        if shelf_empty:
+            intro = (
+                "<p>This shelf is empty, and that is expected on a "
+                "first run: CypherLibrary (LIV) has no central "
+                "catalogue and no account to sign into, so nothing "
+                "arrives until you bring works in one of these ways. "
+            )
+            seed_outcome = "so the shelf is no longer empty. "
+        else:
+            intro = (
+                "<p>Works arrive on this shelf only when you bring "
+                "them in: CypherLibrary (LIV) has no central "
+                "catalogue and no account to sign into, so nothing "
+                "is added until you use one of these ways. "
+            )
+            seed_outcome = "so they join the works already here. "
         return (
             "<h2>Getting your first works</h2>"
-            "<p>This shelf is empty, and that is expected on a first "
-            "run: CypherLibrary (LIV) has no central catalogue and no "
-            "account to sign into, so nothing arrives until you bring "
-            "works in one of these ways. Run the commands in a "
+            + intro
+            + "Run the commands in a "
             "terminal. " + data_note +
             "If you run the single-file app, replace "
             "<code>cypherlibrary</code> with "
@@ -5759,8 +5777,8 @@ class Reader:
             + self._command("commons seed")
             + "<br>That pins a few short works written for "
             "CypherLibrary and dedicated to the public domain (CC0, "
-            "stated in each work), so the shelf is no longer empty. "
-            "Seed works, not a great library yet.</li>"
+            "stated in each work), " + seed_outcome
+            + "Seed works, not a great library yet.</li>"
             "<li><strong>Add a book file you already have</strong> "
             "(EPUB, PDF, TXT, or MD):<br>"
             + self._command("add --use-epub-metadata book.epub")

@@ -1,13 +1,13 @@
 """Command-line interface: add, search, get, list, sync, serve.
 
 Examples:
-    python -m cypherlibrary.cli --data ./shelf add book.pdf \
+    python3 -m cypherlibrary.cli --data ./shelf add book.pdf \
         --title "Some Title" --author "Some Author" --year 1911 \
         --language en --license "Public domain"
-    python -m cypherlibrary.cli --data ./shelf search "some title"
-    python -m cypherlibrary.cli --data ./shelf get cl1-<hash> --out book.pdf
-    python -m cypherlibrary.cli --data ./shelf sync http://peer.example:8788
-    python -m cypherlibrary.cli --data ./shelf serve --port 8788
+    python3 -m cypherlibrary.cli --data ./shelf search "some title"
+    python3 -m cypherlibrary.cli --data ./shelf get cl1-<hash> --out book.pdf
+    python3 -m cypherlibrary.cli --data ./shelf sync http://peer.example:8788
+    python3 -m cypherlibrary.cli --data ./shelf serve --port 8788
 
 The curator key is created on first use and stored in the data
 directory (``curator.key``, hex). It identifies your catalog records
@@ -22,6 +22,7 @@ import datetime
 import errno
 import json
 import os
+import shlex
 import stat
 import tempfile
 import sys
@@ -3206,6 +3207,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "commons":
+        # Suggestions below must carry this shelf's --data, or a
+        # reader who copies one literally opens (or builds from)
+        # the default shelf instead of the one just stocked.
+        data_flag = f"--data {shlex.quote(args.data)}"
         if args.commons_command == "classics" and args.publish:
             # --publish: opens the shelf and the curator
             # identity, like commons seed. Only held classics
@@ -3246,7 +3251,7 @@ def main(argv: list[str] | None = None) -> int:
                           f"{_printable(item['title'])} "
                           f"({language}) {item['work_id']}")
                 print(f"  {report['follow_id']}")
-                print("Hand it on with 'commons build "
+                print(f"Hand it on with '{data_flag} commons build "
                       f"{report['follow_id']} classics.json', "
                       "or serve this shelf so others can sync "
                       "the works. " + report["note"])
@@ -3298,8 +3303,9 @@ def main(argv: list[str] | None = None) -> int:
                   f"({report['added']} added, "
                   f"{report['already']} already here), all pinned.")
             print(f"  {report['follow_id']}")
-            print("Read them with 'read --open', hand the collection "
-                  "on with 'commons build "
+            print(f"Read them with '{data_flag} read --open', hand "
+                  "the collection on with "
+                  f"'{data_flag} commons build "
                   f"{report['follow_id']} starter.json', or serve "
                   "this shelf so others can sync the works. These "
                   "are seed works written for CypherLibrary and "

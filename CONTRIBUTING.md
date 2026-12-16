@@ -22,7 +22,7 @@ to a librarian why a shelf matters, you are as needed as any coder.
 ## Working on the code
 
 ```bash
-python -m venv .venv && .venv/bin/pip install -r requirements.txt
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m pytest tests/ -v
 .venv/bin/python scripts/demo.py
 ```

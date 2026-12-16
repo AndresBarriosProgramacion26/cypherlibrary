@@ -49,13 +49,14 @@ download remains the way to get the real file for a full reader app.
 
 The file is untrusted input, so extraction is bounded at every step:
 member-count, per-chapter and total decompressed-byte caps (read
-streaming, never trusting the archive's own size claims), chapter
-and extracted-text caps, spine hrefs that may not escape the
-archive or point outside it, and DTD entity declarations refused
-per chapter (a plain ``<!DOCTYPE html>``, which legitimate chapters
-carry, is stripped; an internal subset is not). One bad chapter —
-oversized, unparseable, escaping, missing — is skipped with a note
-and the rest of the book still reads; only a file that is not an
+streaming, never trusting the archive's own size claims), chapter,
+extracted-text, and element-nesting-depth caps, spine hrefs that
+may not escape the archive or point outside it, and DTD entity
+declarations refused per chapter (a plain ``<!DOCTYPE html>``,
+which legitimate chapters carry, is stripped; an internal subset
+is not). One bad chapter — oversized, unparseable, escaping,
+missing, nested past the depth cap — is skipped with a note and
+the rest of the book still reads; only a file that is not an
 EPUB at all, or has no reading order, fails outright. Chapters that
 are HTML rather than well-formed XHTML fall back to a text-only
 HTML parse. Nothing is extracted to disk and nothing is fetched.
@@ -113,6 +114,22 @@ MAX_DETAILS_DEPTH = 8
 # so a hostile chapter of nested <figure> cannot flood the
 # page with figure boxes or the extraction with depth.
 MAX_FIGURE_DEPTH = 8
+# A chapter's elements nest at most this deep (counted from the
+# chapter's root element); a chapter nested deeper is skipped
+# with a note, like an oversized one, and the rest of the book
+# still reads. A real chapter — html/body, a few containers, a
+# nested list, table, or quotation, inline emphasis inside
+# that — stays within a few dozen levels, so 128 is generous
+# headroom for a legitimately deep book. It is also far below
+# the interpreter's recursion limit: the walks below recurse
+# per nesting level (more than one frame a level), and a
+# hostile chapter of a thousand nested <div>/<span> elements
+# in a kilobyte of markup must meet this named cap, never a
+# RecursionError escaping to the reader or to full-text
+# search. The cap is checked iteratively, before any
+# recursive walk, in both the XHTML and the HTML-fallback
+# paths.
+MAX_ELEMENT_DEPTH = 128
 # Stylesheets are read only to recover stated text alignment and
 # raised/lowered position (see _parse_css_rules): bounded in
 # count, per-sheet and total bytes, and rules kept, like every
@@ -274,6 +291,13 @@ def _attrs_language(values: dict) -> str:
 
 class EpubTextError(ValueError):
     """The file's text could not be read as an EPUB at all."""
+
+
+class _ChapterTooDeep(Exception):
+    """One chapter's markup nests past ``MAX_ELEMENT_DEPTH``.
+    Raised by the depth checks (and only there) and turned
+    into a skipped chapter with a note by
+    ``_chapter_from_bytes``; never escapes this module."""
 
 
 @dataclass
@@ -30692,11 +30716,11 @@ def _raw_inline_svg(element: ElementTree.Element) -> EpubImage | None:
     tags = {_svg_local(descendant.tag) for descendant in element.iter()}
     if "image" in tags or not tags & _SVG_DRAWING:
         return None
-    detached = copy.deepcopy(element)
-    detached.tail = None  # the words after the drawing are the chapter's
     try:
+        detached = copy.deepcopy(element)
+        detached.tail = None  # words after the drawing are the chapter's
         raw = ElementTree.tostring(detached, encoding="utf-8")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return None
     if len(raw) > MAX_SVG_BYTES:
         return None
@@ -35015,6 +35039,58 @@ class _TextHTMLParser(HTMLParser):
         # closes, as the XML path stamps a container's
         # edge blocks (see _VERTICAL_SPACING_TAGS).
         self._vertical_frames: list = []
+        # Open non-void elements, outermost first, tracked
+        # only to enforce MAX_ELEMENT_DEPTH: this parser is
+        # event-driven, but its stacks (visibility, blocks,
+        # emphasis) grow with nesting and are scanned per
+        # element, so an unbounded nest is quadratic work
+        # and, once blocks are built, recursion depth too.
+        # Past the cap the chapter is refused whole
+        # (_ChapterTooDeep), as in the XHTML path.
+        self._open_tags: list = []
+
+    def _track_open_tag(self, tag) -> None:
+        """Count one start tag against the nesting cap.
+
+        Sloppy HTML closes some elements by implication (a
+        new item ends the unclosed one, a block ends an open
+        paragraph), so those do not count as nesting deeper,
+        mirroring the visibility stack in ``handle_starttag``;
+        everything else nests as written, hidden and skipped
+        subtrees included — they are walked too."""
+        implied = {"li": {"li", "p"}, "p": {"p"},
+                   "dt": {"dt", "dd", "p"}, "dd": {"dt", "dd", "p"},
+                   "td": {"td", "th", "p"}, "th": {"td", "th", "p"},
+                   "tr": {"tr", "td", "th", "p"},
+                   "thead": {"thead", "tbody", "tfoot", "tr",
+                             "td", "th", "p"},
+                   "tbody": {"thead", "tbody", "tfoot", "tr",
+                             "td", "th", "p"},
+                   "tfoot": {"thead", "tbody", "tfoot", "tr",
+                             "td", "th", "p"}}
+        closes_p = _BLOCK_TAGS | {"div", "section", "article",
+                                  "ul", "ol", "dl", "table",
+                                  "figure", "blockquote", "pre",
+                                  "details", "summary"}
+        while self._open_tags and (
+                self._open_tags[-1] in implied.get(tag, set())
+                or (tag in closes_p
+                    and self._open_tags[-1] == "p")):
+            self._open_tags.pop()
+        if tag in self._VOID_TAGS:
+            return
+        self._open_tags.append(tag)
+        if len(self._open_tags) > MAX_ELEMENT_DEPTH:
+            raise _ChapterTooDeep
+
+    def _track_close_tag(self, tag) -> None:
+        """An end tag closes its element and anything left
+        open inside it; a stray one closes nothing. The
+        stack is capped, so this scan is bounded too."""
+        for position in range(len(self._open_tags) - 1, -1, -1):
+            if self._open_tags[position] == tag:
+                del self._open_tags[position:]
+                return
 
     def _is_visible_now(self, stated: str = "") -> bool:
         """Whether words here show: the html/body stated
@@ -39704,6 +39780,7 @@ class _TextHTMLParser(HTMLParser):
                       "script", "noscript", "template", "base"}
 
     def handle_starttag(self, tag, attrs):
+        self._track_open_tag(tag)
         if self._hidden_stack:
             # Sloppy HTML closes some elements by implication:
             # a new item/cell/row ends a hidden unclosed one,
@@ -40744,6 +40821,7 @@ class _TextHTMLParser(HTMLParser):
             self._push_emphasis(tag, dict(attrs))
 
     def handle_endtag(self, tag):
+        self._track_close_tag(tag)
         if self._hidden_stack:
             for position in range(len(self._hidden_stack) - 1,
                                   -1, -1):
@@ -41120,8 +41198,43 @@ def _xml_stylesheet_rules(root, stylesheet_loader) -> list:
     return rules
 
 
+def _exceeds_element_depth(root: ElementTree.Element) -> bool:
+    """True when ``root``'s tree nests past MAX_ELEMENT_DEPTH.
+    Iterative, with an explicit stack: the check itself must
+    survive the hostile depth it exists to refuse, and it
+    runs before every recursive walk of the chapter."""
+    stack = [(root, 1)]
+    while stack:
+        element, depth = stack.pop()
+        if depth > MAX_ELEMENT_DEPTH:
+            return True
+        stack.extend((child, depth + 1) for child in element)
+    return False
+
+
 def _chapter_from_bytes(data: bytes, fallback_title: str,
                         stylesheet_loader=None) -> EpubChapter:
+    """One chapter, or a skipped chapter with a note. Depth
+    is the hostile case: the named cap refuses a chapter
+    nested past it, and any RecursionError that still
+    escapes a recursive walk (a caller already deep in its
+    own stack, a parser recursing on extreme nesting) is
+    the same bad chapter, never an exception reaching the
+    reader or full-text search."""
+    try:
+        return _chapter_from_bytes_inner(
+            data, fallback_title, stylesheet_loader)
+    except (_ChapterTooDeep, RecursionError):
+        return EpubChapter(
+            title=fallback_title,
+            note="chapter skipped: its markup nests more than "
+                 f"{MAX_ELEMENT_DEPTH} elements deep, which "
+                 "is not read here",
+        )
+
+
+def _chapter_from_bytes_inner(data: bytes, fallback_title: str,
+                              stylesheet_loader=None) -> EpubChapter:
     prepared = _prepare_xml(data)
     if prepared is None:
         return EpubChapter(
@@ -41149,6 +41262,8 @@ def _chapter_from_bytes(data: bytes, fallback_title: str,
             images=_block_images(blocks),
             blocks=blocks,
         )
+    if _exceeds_element_depth(root):
+        raise _ChapterTooDeep
     rules = _xml_stylesheet_rules(root, stylesheet_loader)
     title = ""
     for element in root.iter():
@@ -41183,6 +41298,20 @@ def _chapter_from_bytes(data: bytes, fallback_title: str,
 
 
 def extract_epub_text(data: bytes) -> EpubText:
+    """``_extract_epub_text`` with the module's promise kept
+    at the boundary: a RecursionError from hostile nesting
+    anywhere the per-chapter cap does not reach (the package
+    document itself, say) becomes the EpubTextError every
+    caller already handles, never a RecursionError reaching
+    the reader or full-text search."""
+    try:
+        return _extract_epub_text(data)
+    except RecursionError as error:
+        raise EpubTextError(
+            "EPUB markup nests too deeply to read here") from error
+
+
+def _extract_epub_text(data: bytes) -> EpubText:
     """Extract an EPUB's reading order as plain-text chapters.
 
     Raises EpubTextError only when the file is not a readable EPUB
@@ -41566,7 +41695,7 @@ def _sanitize_svg(data: bytes) -> bytes | None:
         return None
     try:
         root = ElementTree.fromstring(prepared)
-    except ElementTree.ParseError:
+    except (ElementTree.ParseError, RecursionError):
         return None
     if _svg_local(root.tag) != "svg":
         return None
