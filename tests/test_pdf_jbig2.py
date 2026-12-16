@@ -10,7 +10,8 @@ combination operators, T.88 polarity (1 = black) turned round into
 PDF samples. Arithmetic-coded generic regions (MQ coder, templates 0-3,
 adaptive-template pixels where the segment puts them) decode
 too, typical prediction included (a row may repeat the row
-above); the extended template and the symbol/text, halftone
+above) and the extended template's twelve adaptive pixels
+(T.88 amendment 2) included; the symbol/text, halftone
 and refinement machinery are refused by
 name rather than shown wrong — that is the honest remainder of
 JBIG2.
@@ -21,7 +22,13 @@ segments built by hand from the T.88 header layout. The
 arithmetic bitmaps are a 16x8 checkerboard coded with a test
 encoder written from the same T.88 procedures and verified
 pixel for pixel against an independent PDF renderer's JBIG2
-decoder before the coded bytes were frozen here.
+decoder before the coded bytes were frozen here. That renderer
+does not read the extended template at all, so its vectors rest
+on amendment 2's figure 3(b) and table 5 instead: at their
+nominal places the twelve adaptive pixels plus the four fixed
+ones are exactly template 0's neighbourhood, and the nominal
+extended vector codes to the same neighbourhoods (and, under
+typical prediction, the same bytes) as template 0's.
 """
 
 import struct
@@ -228,9 +235,49 @@ def test_typical_prediction_repeated_rows_decode():
         blank, blank, TYPICAL_ROWS[0], blank]
 
 
+# The extended template (T.88 amendment 2): twelve adaptive
+# pixels, A1..A12 in segment order. Nominal places from table 5,
+# and a moved set reaching five rows up and eight columns left.
+EXTENDED_NOMINAL = [(-2, 0), (0, -2), (-2, -1), (-1, -2),
+                    (1, -2), (2, -1), (-3, 0), (-4, 0),
+                    (2, -2), (3, -1), (-2, -2), (-3, -1)]
+EXTENDED_MOVED = [(-5, 0), (0, -5), (-6, -1), (-1, -3),
+                  (4, -2), (6, -1), (-7, 0), (-8, 0),
+                  (5, -3), (7, -1), (-4, -2), (-5, -1)]
+
+
+def test_extended_template_generic_regions_decode():
+    vectors = [
+        (EXTENDED_NOMINAL, CHECKERBOARD, "1d3eff24cea27fec", 0x10),
+        (EXTENDED_MOVED, CHECKERBOARD, "1dbbda665c9b0f2380d8",
+         0x10),
+        (EXTENDED_NOMINAL, TYPICAL_ROWS, "33bfe96fda1b59b33c5f",
+         0x18),
+        (EXTENDED_MOVED, TYPICAL_ROWS, "3d30d8cda1b59b33c5",
+         0x18),
+    ]
+    for adaptive, expected, coded, flags in vectors:
+        stream = jbig2_stream(
+            page_info(),
+            arithmetic_region(0, adaptive, coded,
+                              flags_extra=flags))
+        rows = decode_jbig2(stream, 16, 8)
+        assert [list(row) for row in rows] == expected
+    # And through the PDF image path, polarity turned round.
+    pdf = scanned(jbig2_stream(
+        page_info(),
+        arithmetic_region(0, EXTENDED_MOVED,
+                          "1dbbda665c9b0f2380d8",
+                          flags_extra=0x10)))
+    assert [list(row) for row in served_rows(pdf)] == [
+        [0 if pixel else 255 for pixel in row]
+        for row in CHECKERBOARD]
+
+
 def test_unsupported_machinery_refused_not_shown_wrong():
-    # The extended template, named.
-    extended = arithmetic_region(0, [(3, -1)] * 4, "00",
+    # The extended template beside a template other than 0:
+    # amendment 2 defines it for template 0 only.
+    extended = arithmetic_region(1, [(3, -1)], "00",
                                  flags_extra=0x10)
     # An adaptive pixel below the current row reads pixels that
     # do not exist yet.
@@ -246,6 +293,20 @@ def test_unsupported_machinery_refused_not_shown_wrong():
         assert extract_pdf_image(pdf, 0) is None
     with pytest.raises(Jbig2Error, match="extended template"):
         decode_jbig2(jbig2_stream(page_info(), extended), 16, 8)
+    # An extended region whose twelve adaptive pixels run past
+    # the segment, and one whose twelfth pixel sits below the
+    # current row: both refused, never read as coded data.
+    truncated = segment(
+        2, 38, struct.pack(">IIII", 16, 8, 0, 0)
+        + bytes([4, 0x10]) + b"\x00" * 10)
+    below = arithmetic_region(
+        0, EXTENDED_NOMINAL[:-1] + [(0, 1)], "00",
+        flags_extra=0x10)
+    for stream in (jbig2_stream(page_info(), truncated),
+                   jbig2_stream(page_info(), below)):
+        with pytest.raises(Jbig2Error):
+            decode_jbig2(stream, 16, 8)
+        assert extract_pdf_image(scanned(stream), 0) is None
     with pytest.raises(Jbig2Error, match="out of field"):
         decode_jbig2(jbig2_stream(page_info(), out_of_field), 16, 8)
     with pytest.raises(Jbig2Error, match="text region"):

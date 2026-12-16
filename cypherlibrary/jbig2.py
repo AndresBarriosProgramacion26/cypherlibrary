@@ -8,15 +8,16 @@ a page information segment plus immediate generic regions, coded
 either with MMR (the Group 4 fax coding, decoded by
 :mod:`cypherlibrary.ccitt`) or with the MQ arithmetic coder under
 generic templates 0-3 and the adaptive-template pixels the segment
-states, with typical prediction (a row may repeat the row above
-instead of coding every pixel), combined onto the page with the
-five combination operators
-over the page's default pixel value. Rows come back as bytearrays
+states — twelve of them under the extended template (T.88
+amendment 2, template 0 only, where twelve of the sixteen context
+pixels may move instead of four) — with typical prediction (a row
+may repeat the row above instead of coding every pixel), combined
+onto the page with the five combination operators over the page's
+default pixel value. Rows come back as bytearrays
 of 0/1 with 1 = black, the T.88 convention; turning that into PDF
 sample polarity is the caller's job.
 
-Everything else JBIG2 defines — the extended template in generic
-regions, symbol dictionaries and text
+Everything else JBIG2 defines — symbol dictionaries and text
 regions (the usual scanned-text encoding), pattern dictionaries
 and halftone regions, refinement regions — raises
 :class:`Jbig2Error` rather than guessing, so the reader drops such
@@ -266,6 +267,24 @@ _TEMPLATES = (
 )
 
 
+# The extended template (T.88 amendment 2, figure 3(b)): the same
+# sixteen context pixels as template 0 at their nominal places,
+# but twelve are adaptive instead of four — only the four pixels
+# nearest the current one stay fixed. ``None`` slots take the
+# segment's twelve adaptive pixels in the order the slots appear
+# here (A1, A7, A8, A10, A6, A3, A12, A9, A5, A2, A4, A11 in the
+# amendment's numbering), which is the same right-to-left,
+# bottom-to-top context order the other templates use.
+_EXTENDED_TEMPLATE = (
+    (-1, 0), None, None, None,
+    None, None, (1, -1), (0, -1), (-1, -1), None, None,
+    None, None, None, None, None,
+)
+# Which of the segment's adaptive pixels (A1..A12, zero-based)
+# fills each ``None`` slot above, in slot order.
+_EXTENDED_ADAPTIVE_ORDER = (0, 6, 7, 9, 5, 2, 11, 8, 4, 1, 3, 10)
+
+
 # Typical prediction (T.88 6.2.5.7): at the start of every row,
 # the first included, one SLTP bit is decoded under a fixed
 # context per template; it toggles LTP, and while LTP is 1 the
@@ -278,7 +297,7 @@ _SLTP_CONTEXT = (0x9B25, 0x0795, 0x00E5, 0x0195)
 def _arithmetic_generic_region(
         data: bytes, width: int, height: int,
         template: int, adaptive: list[tuple[int, int]],
-        typical: bool = False,
+        typical: bool = False, extended: bool = False,
 ) -> list[bytearray]:
     """Decode an arithmetic-coded generic region bitmap.
 
@@ -293,9 +312,15 @@ def _arithmetic_generic_region(
                 or (dy == 0 and dx >= 0):
             raise Jbig2Error(
                 "JBIG2 adaptive template pixel out of field")
+    if extended:
+        taken = iter(adaptive[i]
+                     for i in _EXTENDED_ADAPTIVE_ORDER)
+        entries = _EXTENDED_TEMPLATE
+    else:
+        taken = iter(adaptive)
+        entries = _TEMPLATES[template]
     layout = []
-    taken = iter(adaptive)
-    for entry in _TEMPLATES[template]:
+    for entry in entries:
         layout.append(next(taken) if entry is None else entry)
     decoder = _MqDecoder(data, 1 << len(layout))
     rows: list[bytearray] = []
@@ -415,8 +440,8 @@ def _generic_region(segment: _Segment, page_width: int,
     """One immediate generic region segment (T.88 7.4.6): region
     information (size, position, combination operator), generic
     flags, then the coded bitmap: MMR, or MQ arithmetic coding
-    under templates 0-3 with typical prediction when stated (the
-    extended template raises, naming the limit)."""
+    under templates 0-3 — the extended template's twelve adaptive
+    pixels when stated — with typical prediction when stated."""
     data = segment.data
     if len(data) < 18:
         raise Jbig2Error("truncated JBIG2 generic region")
@@ -441,13 +466,17 @@ def _generic_region(segment: _Segment, page_width: int,
     # Arithmetic coding (T.88 7.4.6.2): bits 1-2 the template,
     # bit 3 typical prediction, bit 4 the extended template. The
     # adaptive-template pixels follow the flags as signed byte
-    # pairs — four for template 0, one for the others.
-    if flags & 0x10:
-        raise Jbig2Error(
-            "JBIG2 generic region with the extended template is "
-            "not decoded yet")
+    # pairs — four for template 0, one for the others, twelve
+    # under the extended template, which amendment 2 defines for
+    # template 0 only; stating it beside another template is
+    # refused rather than guessed at.
     template = (flags >> 1) & 0x03
-    pairs = 4 if template == 0 else 1
+    extended = bool(flags & 0x10)
+    if extended and template != 0:
+        raise Jbig2Error(
+            "JBIG2 extended template beside a template other "
+            "than 0 is not decoded")
+    pairs = 12 if extended else 4 if template == 0 else 1
     if len(data) < 18 + 2 * pairs:
         raise Jbig2Error("truncated JBIG2 generic region")
     adaptive = [
@@ -459,7 +488,7 @@ def _generic_region(segment: _Segment, page_width: int,
     ]
     rows = _arithmetic_generic_region(
         data[18 + 2 * pairs:], width, height, template, adaptive,
-        typical=bool(flags & 0x08))
+        typical=bool(flags & 0x08), extended=extended)
     return rows, x, y, operator
 
 
