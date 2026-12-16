@@ -151,6 +151,28 @@ the follow and purges as above, and a blocked key cannot be
 followed until unblocked. Discovery of curators still comes from
 works, notes, and collections you encounter; there is no directory.
 
+
+**Writing your own text** (reader `/write`, linked from every
+page's navigation) publishes a work into the library: title,
+author (prefilled with the shelf pseudonym, editable), language,
+license/rights (a short list or the writer's own words), tags,
+and plain text/Markdown up to 1,000,000 characters, stored as
+`.md` through the identical `node.add_work` path an uploaded
+book takes — same content-addressed work, signed record,
+searchable, readable, replicable. This is publishing a work,
+not a newsletter or feed: no subscriptions, no timeline (that
+is the sibling publishing project's ground). There are no
+in-place edits: changing the text publishes a new work linked
+to the old by `edition_of`, and the work page's *Publish a new
+edition* link prefills the form from the earlier record. A
+refused draft (empty title/text, oversized, an edition link
+naming no known work) redisplays with the writing intact; the
+same per-process form token as add/note guards the POST, and
+textarea CRLF lines are normalized to LF so the same writing
+hashes the same from any browser. Rich formats enter through
+Add a book; identity is the shelf key. Writing from a terminal
+needs no new command: `add` on a `.md` file is the same act.
+
 ## 5. Nodes, pinning, and sync
 
 - A **node** is a volunteer's shelf. It stores catalog records,
@@ -807,7 +829,8 @@ character bound re-prepares its evicted tail on each search.
 The reader (`cypherlibrary/reader.py`, CLI `read`) is a local web
 front end over one node's own catalog and chunks: browse, search,
 a `/help` page on every page's navigation, an **Add a book**
-page (`/add`, linked from every page's navigation) where the
+page (`/add`) and a **Write** page (`/write`, §4A), both linked
+from every page's navigation where the
 owner picks a file and catalog fields and the work lands through
 the identical `node.add_work` path the CLI `add` takes — same
 content-addressed work, same signed record, EPUB/PDF metadata

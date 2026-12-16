@@ -48,6 +48,7 @@ import html
 import re
 import secrets
 import shlex
+import time
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlencode, urlparse
@@ -206,6 +207,19 @@ MAX_NOTE_FORM_BYTES = 64 * 1024
 # still enter through the CLI ``add`` on this machine.
 MAX_UPLOAD_BYTES = 128 * 1024 * 1024
 MAX_UPLOAD_FORM_BYTES = MAX_UPLOAD_BYTES + 1024 * 1024
+# A text written in the reader: a whole novel fits, a runaway
+# paste does not pin the shelf. URL-encoding can triple
+# non-ASCII bytes, so the form cap is larger than the text cap;
+# a text merely over the character cap still parses, so the
+# writer gets their draft back with the friendly refusal.
+MAX_WRITE_TEXT_CHARS = 1_000_000
+MAX_WRITE_FORM_BYTES = 4 * 1024 * 1024
+WRITE_LICENSES = (
+    "CC BY 4.0",
+    "CC BY-SA 4.0",
+    "CC0 1.0 (public domain dedication)",
+    "All rights reserved",
+)
 # In-place reading is for comfort, not bulk transfer: a huge text work
 # shows its beginning and offers the verified download for the rest.
 MAX_READ_CHARS = 1_000_000
@@ -5356,6 +5370,7 @@ def _page(title: str, body: str, body_class: str = "") -> bytes:
         "<p class=\"tagline\">A library no one can burn.</p>"
         "<nav aria-label=\"Library\"><a href=\"/\">Shelf</a>"
         "<a href=\"/add\">Add a book</a>"
+        "<a href=\"/write\">Write</a>"
         "<a href=\"/collections\">Collections</a>"
         "<a href=\"/following\">Following</a>"
         "<a href=\"/display\">Display</a>"
@@ -5858,6 +5873,10 @@ class Reader:
             "whole folder, " + self._command("add-many folder")
             + " shows a plan first and signs nothing until you add "
             "<code>--apply</code>.</li>"
+            "<li><strong>Write your own text</strong> with the "
+            "<a href=\"/write\">Write</a> button at the top of this "
+            "page — it is published onto your shelf as a work like "
+            "any book, signed and ready to replicate.</li>"
             "<li><strong>Sync from another shelf</strong> whose "
             "address someone gave you:<br>"
             + self._command("sync https://shelf.example")
@@ -6141,6 +6160,142 @@ class Reader:
                     data, self._curator_identity(), title=title,
                     author=author, year=year, language=language,
                     license=license_text, tags=tags, format=suffix)
+            except (OSError, ValueError) as error:
+                raise ValueError(str(error)) from error
+            return record.work_id, False
+
+    def write_page(self, error: str = "",
+                   values: dict | None = None) -> bytes:
+        """The Write form: publish your own text as a work.
+
+        Stage 3 of the writing space the owner asked for: the text
+        becomes a real work through the identical ``add_work``
+        path an uploaded book takes. A validation failure
+        redisplays the form with the draft intact -- the reader
+        never eats someone's writing.
+        """
+        v = dict(values or {})
+        if "author" not in v:
+            v["author"] = self._curator_identity().pseudonym
+        license_choice = v.get("license_choice", WRITE_LICENSES[0])
+        options = "".join(
+            f"<option value=\"{_esc(name)}\""
+            f"{' selected' if name == license_choice else ''}>"
+            f"{_esc(name)}</option>"
+            for name in WRITE_LICENSES)
+
+        def field(name, label, size=40):
+            return (
+                f"<p><label>{label}<br>"
+                f"<input type=\"text\" name=\"{name}\" size=\"{size}\" "
+                f"maxlength=\"500\" value=\"{_esc(v.get(name, ''))}\">"
+                "</label></p>")
+
+        body = (
+            "<h1>Write</h1>"
+            + (f"<p><strong>That did not work:</strong> {_esc(error)} "
+               "Your text is still below, untouched.</p>"
+               if error else "")
+            + "<p>Write a text and publish it onto your shelf. It "
+            "becomes a work like any book here: stored by its "
+            "content hash, catalogued with a record signed by your "
+            "curator key, searchable, readable, and ready for other "
+            "shelves to replicate. This publishes a work into the "
+            "library — there is no feed, no subscription, and no "
+            "server it is posted to.</p>"
+            "<p>Published works cannot be edited in place: changing "
+            "the text makes a new work with a new hash, linked as a "
+            "new edition of the old one, so every copy anyone "
+            "already keeps stays exactly what it was.</p>"
+            "<form action=\"/write\" method=\"post\">"
+            f"<input type=\"hidden\" name=\"token\" value=\"{self.form_token}\">"
+            + field("title", "Title")
+            + field("author", "Author (your shelf pseudonym, "
+                    "unless you sign another name)")
+            + field("language", "Language (pt, en, es, fr…)", size=12)
+            + "<p><label>License / rights<br>"
+              f"<select name=\"license_choice\">{options}</select>"
+              "</label></p>"
+            + field("license_custom",
+                    "…or state your own license / rights")
+            + field("tags", "Tags, comma-separated")
+            + field("edition_of",
+                    "New edition of (work ID, optional)", size=60)
+            + "<p><label>Your text (plain text or Markdown, up to "
+            f"{MAX_WRITE_TEXT_CHARS:,} characters)<br>"
+            "<textarea name=\"text\" rows=\"24\" cols=\"72\">"
+            f"{_esc(v.get('text', ''))}</textarea></label></p>"
+            "<p><button type=\"submit\">Publish on my shelf</button></p>"
+            "</form>"
+            "<p class=\"meta\">Only publish writing you have the "
+            "right to share — the license is your signed claim, and "
+            "other shelves judge it for themselves. Rich formats "
+            "(EPUB, PDF) enter through Add a book instead.</p>"
+        )
+        return self._render("Write", body)
+
+    def publish_text(self, fields: dict) -> tuple[str, bool]:
+        """Publish a written text; ``(work_id, already_held)``.
+
+        The identical ``node.add_work`` path the CLI ``add`` and
+        the upload form take, with the text stored as Markdown so
+        first-class reading and full-text search apply. Raises
+        ValueError with a friendly reason; the caller redisplays
+        the draft.
+        """
+        title = fields.get("title", "").strip()
+        if not title:
+            raise ValueError("give your text a title")
+        # Browsers submit textarea lines as CRLF; the work is the
+        # text with plain LF lines, so the same writing hashes
+        # the same from any browser.
+        text = fields.get("text", "").replace("\r\n", "\n") \
+            .replace("\r", "\n")
+        if not text.strip():
+            raise ValueError("write something first — the text is empty")
+        if len(text) > MAX_WRITE_TEXT_CHARS:
+            raise ValueError(
+                f"that text is {len(text):,} characters; the Write "
+                f"page takes up to {MAX_WRITE_TEXT_CHARS:,}. Publish "
+                "it as a file through Add a book instead")
+        edition_of = fields.get("edition_of", "").strip()
+        if edition_of:
+            if not is_valid_work_id(edition_of) or (
+                    not self.node.records_for(edition_of)
+                    and edition_of not in self.node.manifests):
+                raise ValueError(
+                    "that edition link names no work this shelf "
+                    "knows; clear it, or paste the work ID from the "
+                    "earlier edition's page")
+        license_text = fields.get("license_custom", "").strip() or \
+            fields.get("license_choice", "").strip()
+        if license_text and license_text not in WRITE_LICENSES \
+                and not fields.get("license_custom", "").strip():
+            raise ValueError("choose a license from the list, or "
+                             "state your own")
+        data = text.encode("utf-8")
+        with self._add_lock:
+            work_id = work_id_for(data)
+            if work_id == edition_of:
+                raise ValueError(
+                    "that text is identical to the edition it would "
+                    "replace — change something, or publish it "
+                    "without the edition link")
+            if self.node.has_work(work_id) \
+                    and self.node.records_for(work_id):
+                return work_id, True
+            try:
+                record = self.node.add_work(
+                    data, self._curator_identity(), title=title,
+                    author=fields.get("author", "").strip(),
+                    year=time.gmtime().tm_year,
+                    language=fields.get("language", "").strip(),
+                    license=license_text,
+                    tags=[t.strip() for t in
+                          fields.get("tags", "").split(",")
+                          if t.strip()],
+                    format=".md", edition_of=edition_of,
+                    provenance="Written in the LIV reader")
             except (OSError, ValueError) as error:
                 raise ValueError(str(error)) from error
             return record.work_id, False
@@ -6583,7 +6738,7 @@ class Reader:
             else:
                 parts.append("<p>")
             parts.append(
-                f"<a href=\"/download/{quote(work_id)}\">Download verified copy</a></p>"
+                f"<a href=\"/download/{quote(work_id)}\">Download verified copy</a> · "                f"<a href=\"/write?edition_of={quote(work_id)}\">Publish a new edition</a></p>"
                 "<p class=\"meta\">Bytes are hash-verified against the work ID "
                 "before they are handed over.</p>"
             )
@@ -8170,6 +8325,54 @@ def make_reader_server(
                            extra={"Location":
                                   f"/work/{quote(work_id)}?{flag}"})
                 return
+            if path == "/write":
+                # Publishing signs a work onto this shelf, so it
+                # carries the same per-process form token as
+                # add/note/progress/display.
+                try:
+                    length = int(
+                        self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    length = -1
+                if length < 0 or length > MAX_WRITE_FORM_BYTES:
+                    self._html(reader.write_page(error=(
+                        "that text is too large for this form "
+                        f"(over {MAX_WRITE_TEXT_CHARS:,} characters); "
+                        "publish it as a file through Add a book "
+                        "instead")), status=413)
+                    return
+                try:
+                    fields = {
+                        key: values[0] for key, values in parse_qs(
+                            self.rfile.read(length).decode(
+                                "utf-8", "replace"),
+                            keep_blank_values=True,
+                            max_num_fields=32).items()
+                    }
+                except ValueError:
+                    self._send(b"form too large",
+                               "text/plain; charset=utf-8",
+                               status=413)
+                    return
+                if not secrets.compare_digest(
+                        fields.get("token", ""), reader.form_token):
+                    self._send(b"bad form token",
+                               "text/plain; charset=utf-8",
+                               status=403)
+                    return
+                try:
+                    work_id, already = reader.publish_text(fields)
+                except ValueError as error:
+                    # The draft comes back with the refusal: the
+                    # reader never eats someone's writing.
+                    self._html(reader.write_page(
+                        error=str(error), values=fields), status=400)
+                    return
+                flag = "already=1" if already else "published=1"
+                self._send(b"", "text/plain; charset=utf-8", status=303,
+                           extra={"Location":
+                                  f"/work/{quote(work_id)}?{flag}"})
+                return
             if path.startswith("/follow/"):
                 # Following changes local reader state, so it
                 # carries the same per-process form token.
@@ -8395,6 +8598,22 @@ def make_reader_server(
                         page=page))
             elif path == "/add":
                 self._html(reader.add_page())
+            elif path == "/write":
+                edition_of = parse_qs(parsed.query).get(
+                    "edition_of", [""])[0]
+                values = {}
+                if edition_of and is_valid_work_id(edition_of):
+                    records = reader.node.records_for(edition_of)
+                    if records:
+                        first = records[0]
+                        values = {
+                            "title": first.title,
+                            "author": first.author,
+                            "language": first.language,
+                            "tags": ", ".join(first.tags),
+                            "edition_of": edition_of,
+                        }
+                self._html(reader.write_page(values=values))
             elif path == "/help":
                 self._html(reader.help_page())
             elif path == "/display":
@@ -8439,6 +8658,11 @@ def make_reader_server(
                         "That exact file is already on your shelf — "
                         "same content, same work, nothing duplicated."
                         if params.get("already") == ["1"] else
+                        "Published on your shelf. Your text is now "
+                        "a work like any book: stored by its content "
+                        "hash, signed into the catalog, and ready "
+                        "for other shelves to replicate."
+                        if params.get("published") == ["1"] else
                         "Your note was signed with this shelf's "
                         "curator key and is ready to replicate to "
                         "other shelves."

@@ -52,6 +52,10 @@ pegam, e este foi feito para passar fácil de pessoa para pessoa — que
    obra, as notas e coleções recentes dele se juntam na página
    Following do leitor (cronológico, sem ranking), e o material dele
    replica preferencialmente dentro dos mesmos orçamentos de todos.
+   E a página **Write** do leitor publica o seu próprio texto como
+   uma obra igual a qualquer livro — assinada, buscável, replicável,
+   sem feed e sem assinatura de newsletter; editar publica uma nova
+   edição ligada à antiga, nunca uma alteração no lugar.
 
 ## O limite honesto
 

@@ -57,6 +57,10 @@ will go by VOX: LIV keeps, VOX speaks.
    notes and collections gather on the reader's Following page
    (chronological, no ranking), and their material replicates
    preferentially within the same budgets as everyone else.
+   And the reader's **Write** page publishes your own text as a
+   work like any book — signed, searchable, replicable, no feed and
+   no subscription; editing publishes a new edition linked to the
+   old, never an in-place change.
 
 ```text
 curator (key only) ──add + sign──► volunteer node ──gossip──► volunteer nodes
