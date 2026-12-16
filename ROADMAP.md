@@ -4188,11 +4188,23 @@ whether the world uses it is the next goal, not this one.
   verification or Merkle recomputation — a one-work package
   carrying thousands of forged records/collections previously
   cost thousands of verifications before refusal, now only its
-  own material is verified. Still missing:
-  a curated collection of public-domain classics — choosing the
-  works and checking their rights is the remaining work, so this
-  item stays open; the seed is a starting point, not that
-  collection.
+  own material is verified. Curated classics list done
+  (2026-12-16, `cypherlibrary/classics.py`,
+  `tests/test_classics.py`): `commons classics [--json]` prints
+  thirteen public-domain classics — Portuguese-language works
+  (Machado de Assis, José de Alencar, Euclides da Cunha, Lima
+  Barreto, Eça de Queirós) and world literature in the original
+  languages — each with a curation note and a stated rights
+  basis (every author died in or before 1955, so a life-plus-70
+  term has expired; a modern translation or edition may still
+  be copyrighted, and the list says so). It is a list, not a
+  collection: no text bundled, no download addresses, no shelf
+  opened or created; the operator supplies copies with
+  `add`/`add-many`/`fetch-list` and checks the edition in hand.
+  Still missing: the classics actually curated onto a shelf as
+  a signed collection ready to package and hand on, so this
+  item stays open; the seed plus the list are a starting point,
+  not that collection.
 - [~] A security-review package: protocol spec, threat model, and
   adversarial tests packaged so an independent reviewer can audit
   without reverse-engineering intent. (The independent review

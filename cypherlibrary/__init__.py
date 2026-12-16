@@ -24,6 +24,12 @@ from .commons import (
     verify_commons,
 )
 from .starter import STARTER_WORKS, seed_starter
+from .classics import (
+    CLASSICS,
+    ClassicEntry,
+    classics_as_dicts,
+    validate_classics,
+)
 from .doctor import DoctorReport, Finding, audit_shelf
 from .drill import DrillReport, DrillResult, DrillStep, format_drill_report, run_drills
 from .catalog import (
@@ -290,6 +296,10 @@ __all__ = [
     "verify_commons",
     "STARTER_WORKS",
     "seed_starter",
+    "CLASSICS",
+    "ClassicEntry",
+    "classics_as_dicts",
+    "validate_classics",
     "verify_signature",
     "work_id_for",
 ]

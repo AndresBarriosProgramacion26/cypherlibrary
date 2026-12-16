@@ -648,6 +648,17 @@ says plainly which is which.
   then proves exactly who claimed it. Adopting is a pledge, so it
   also commits disk on the next sync; read the verified totals
   and licenses before adopting, as with a blocklist.
+- **The classics list is a claim, not a clearance.**
+  `commons classics` names public-domain works and states each
+  rights basis (author dead since 1955 or earlier, life-plus-70
+  expired), but it bundles no text and points at no copies, so
+  it cannot make the copy an operator actually adds free to
+  copy: a modern translation, edited apparatus, or typesetting
+  of a public-domain work can still be copyrighted, and rights
+  terms vary by jurisdiction. The list says so on every entry;
+  the operator must check the edition in hand and state what
+  it is in the record's license and provenance, where the
+  claim is signed and checkable by the next volunteer.
 - **Hostile EPUB/PDF metadata.** `--use-epub-metadata` /
   `--use-pdf-metadata` parse a file that may come from anywhere,
   so they read only the container and package documents (EPUB) or

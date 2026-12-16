@@ -48,6 +48,7 @@ from .bundle import (
     export_bundle,
     import_bundle,
 )
+from .classics import LANGUAGE_NAMES, classics_as_dicts
 from .commons import (
     MAX_COMMONS_BYTES,
     CommonsError,
@@ -1119,6 +1120,21 @@ def main(argv: list[str] | None = None) -> int:
     commons_adopt.add_argument(
         "--until", default=None, metavar="YYYY-MM-DD",
         help="pledge expiry date (default: no expiry)")
+    commons_classics = commons_sub.add_parser(
+        "classics",
+        help="print the curated list of public-domain classics "
+        "for the starter commons: title, author, original "
+        "language, why each work is on the list, and the rights "
+        "basis (every author died in or before 1955, so a "
+        "life-plus-70 term has expired). A list, not a "
+        "collection: nothing is bundled, downloaded, or dialed, "
+        "and no shelf is opened or created — you supply the "
+        "copies with add, add-many, or fetch-list, checking "
+        "that the edition or translation in hand is itself "
+        "free to copy")
+    commons_classics.add_argument(
+        "--json", action="store_true",
+        help="print the classics list as JSON")
 
     sync = sub.add_parser(
         "sync",
@@ -1921,6 +1937,49 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(format_drill_report(report))
         return report.exit_code
+    if args.command == "commons" \
+            and args.commons_command == "classics":
+        # No shelf is opened, read, or created, like commons
+        # verify: the curated list is printed from the software
+        # itself, dials nothing, and must work before the
+        # operator has a node or a curator key. It is a list,
+        # not a collection — no text is bundled or downloaded.
+        entries = classics_as_dicts()
+        if args.json:
+            print(json.dumps(
+                {"classics": entries,
+                 "bundled": False,
+                 "note": "A curated list, not a collection: "
+                         "nothing is bundled or downloaded. "
+                         "Supply copies with add, add-many, or "
+                         "fetch-list, and check that the "
+                         "edition or translation in hand is "
+                         "itself free to copy."},
+                ensure_ascii=False, indent=1))
+        else:
+            print("Curated public-domain classics for the "
+                  "starter commons")
+            print("A list, not a collection: nothing here is "
+                  "bundled or downloaded, and no shelf was "
+                  "opened. Supply the copies yourself with "
+                  "add, add-many, or a reviewed fetch-list, "
+                  "and check the edition in hand — a modern "
+                  "translation or edition may still be "
+                  "copyrighted even when the work is not.")
+            for entry in entries:
+                language = LANGUAGE_NAMES.get(
+                    entry["language"], entry["language"])
+                print()
+                print(f"{_printable(entry['title'])} — "
+                      f"{_printable(entry['author'])} "
+                      f"(first published "
+                      f"{entry['first_published_year']}, "
+                      f"original language: {language})")
+                print(f"  Why: "
+                      f"{_printable(entry['curation_note'])}")
+                print(f"  Rights: "
+                      f"{_printable(entry['rights_basis'])}")
+        return 0
     if args.command == "commons" and args.commons_command == "verify":
         # No shelf is opened, read, or created: verifying a package
         # a stranger handed you must not touch your node, and must

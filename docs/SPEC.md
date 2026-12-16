@@ -5284,8 +5284,24 @@ asserts the at-risk flag, not knowledge of the loss itself.
   or a tampered chunk is repaired rather than called current
   (the operator's superseded own records for a seed work are
   removed locally). It is a starting point so a fresh shelf is
-  not empty, not a curated library of classics, which remains
-  future curation work.
+  not empty, not a curated library of classics.
+- **Classics list** (`commons classics [--json]`,
+  `cypherlibrary/classics.py`) is the curation step toward that
+  library: thirteen named public-domain classics,
+  Portuguese-language and world literature in the original
+  languages, each with first-publication year, a curation note,
+  and a rights basis — every author died in or before 1955, so
+  a life-plus-70-years term has expired, with the warning that
+  a modern translation or edition may still be copyrighted.
+  Invariants are validated in code (no duplicates, death year
+  bound, rights basis naming the death year and the translation
+  warning, no download addresses in any field). The command
+  prints the list and nothing else: no shelf is opened, read,
+  or created, nothing is dialed, bundled, or downloaded. The
+  operator supplies copies (`add`, `add-many`, `fetch-list`)
+  and checks the edition in hand; until a curator does that
+  and publishes the collection, the classics are a list, not a
+  shelf.
 
 ## 23. What the protocol does not do yet
 

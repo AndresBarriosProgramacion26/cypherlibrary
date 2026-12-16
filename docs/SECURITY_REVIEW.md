@@ -49,7 +49,7 @@ In scope for review:
 Module inventory, so a new module cannot silently fall outside
 this package: `__init__.py`, `__main__.py`, `_ed25519.py`,
 `backup.py`, `bulk.py`, `bundle.py`, `catalog.py`, `ccitt.py`,
-`cli.py`, `commons.py`, `debpackage.py`, `display.py`, `doctor.py`,
+`classics.py`, `cli.py`, `commons.py`, `debpackage.py`, `display.py`, `doctor.py`,
 `drill.py`,
 `epub_text.py`,
 `fetchlist.py`, `fulltext.py`, `fuzzing.py`, `health.py`,
@@ -89,6 +89,7 @@ are present and signed, never that they are true.
 | Key files are hostile until proven otherwise: symlinks/non-regular/oversized key files are refused, creation is atomic at mode 0600 and never replaces an existing key, and the reader refuses a rebound Host header on loopback and guards its progress and display forms with a per-process token | `test_keyfile_hardening.py`, `test_reader.py`, `test_reader_host_guard.py`, `test_reading.py` |
 | A rendezvous server cannot forge a presence (signed by the curator key; rollback/conflicting reposts refused, exact-key lookup, no listing) or read an introduction (the reader's invite sealed to the encryption key the signed presence vouches for; tampered envelopes do not unseal), and hands introductions only to the targeted key proving itself with a fresh signed single-use proof, consuming the queue; tables/queues/bodies capped, requests rate-limited, everything in memory | `test_rendezvous.py` |
 | A relay cannot forge what it carries (answers still verify by signature/hash at the peer), peer paths are allowlisted, and a shelf id derives from its secret so another secret cannot claim it after a prune or restart | `test_relay.py`, `test_relay_hardening.py`, `test_relay_shelf_id.py` |
+| The curated classics list (`commons classics`) is data, not a download: every listed author died in or before 1955 (life-plus-70 expired), each entry states its rights basis with the modern-translation/edition warning, no entry carries a download address, and printing the list opens or creates no shelf and dials nothing | `test_classics.py` |
 | Bad days are rehearsed, not assumed: shelf audit/repair, backup/restore with hash verification (future-dated manifests refused before extraction, private files owner-only, mid-backup symlink swaps abort, entry cap read from the zip tail before parsing), and mass-node-loss / key-compromise drills with structured step results | `test_doctor.py`, `test_repair.py`, `test_backup.py`, `test_backup_hardening.py`, `test_drill.py` |
 
 ## Reproduce the checks
