@@ -93,6 +93,7 @@ from .epub_text import (
     normalize_font_palette,
     normalize_overflow_anchor,
     normalize_hyphenate_limit_chars,
+    normalize_hyphenate_limit_lines,
     normalize_font_optical_sizing,
     normalize_font_variant_emoji,
     normalize_font_synthesis,
@@ -332,7 +333,8 @@ margin-trim:none!important;
 initial-letter-align:auto!important;
 font-palette:normal!important;
 overflow-anchor:auto!important;
-hyphenate-limit-chars:auto!important}
+hyphenate-limit-chars:auto!important;
+hyphenate-limit-lines:no-limit!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -4603,6 +4605,45 @@ def _hyphenate_limit_chars_declarations(
     return []
 
 
+def _hyphenate_limit_lines_declarations(
+        block: object) -> list:
+    """The block's stated
+    consecutive-hyphenated-line limit
+    as one fixed style declaration:
+    how many lines in a row may end
+    with a hyphen before the next
+    line must break whole, as the
+    book stated it. Extraction
+    already reduces the limit to the
+    canonical integer (the nearest
+    container's limit already stamped
+    on the blocks inside it, a stated
+    ``no-limit`` reset riding as
+    nothing, leaving no cap standing);
+    this re-checks it with the shared
+    normalizer so the declaration is
+    uninjectable by construction,
+    whatever a hand-built block
+    carries. The limit only governs
+    how many lines in a row may end
+    hyphenated — no word is moved or
+    hidden — and where the browser
+    does not support the property the
+    block breaks by the browser's own
+    limit; the words stay on the page
+    and the reader's own controls
+    outside the block are unaffected.
+    The print stylesheet's
+    ``hyphenate-limit-lines:no-limit!important``
+    still wins over this declaration,
+    so paper carries no cap."""
+    stated = normalize_hyphenate_limit_lines(
+        getattr(block, "hyphenate_limit_lines", ""))
+    if stated:
+        return [f"hyphenate-limit-lines:{stated}"]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -5067,6 +5108,8 @@ def _align_attr(block: object) -> str:
         _overflow_anchor_declarations(block))
     declarations.extend(
         _hyphenate_limit_chars_declarations(block))
+    declarations.extend(
+        _hyphenate_limit_lines_declarations(block))
     declarations.extend(
         _overflow_declarations(block))
     declarations.extend(
@@ -6606,6 +6649,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _hyphenate_limit_chars_declarations(
+                                block))
+                        declarations.extend(
+                            _hyphenate_limit_lines_declarations(
                                 block))
                         declarations.extend(
                             _overflow_declarations(

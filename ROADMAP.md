@@ -3638,6 +3638,46 @@ that a work they care about has enough copies. Those are the product.
   stay on the page and in search, and the reader's
   own controls outside the block are unaffected —
   and printing resets them to ``auto``.
+  A stated ``hyphenate-limit-lines`` on a text
+  block rides beside the hyphenation limits: one
+  integer from 1 to 100 — how many lines in a row
+  may end with a hyphen before the next line must
+  break whole, ``hyphenate-limit-lines: 2``
+  letting two lines in a row end hyphenated and
+  no third so the hyphens never form a ladder
+  down the margin of a narrow column — read
+  inline and from stylesheets under the same
+  cascade, reduced to the canonical integer with
+  leading zeros and a leading ``+`` dropped, a
+  container's cap stamped on each block inside
+  it with the nearest stated cap winning whole,
+  a stated ``no-limit`` (the initial value, no
+  cap on consecutive hyphenated lines) or
+  ``initial``/``unset`` resetting it, ``inherit``
+  taking the container's cap, and a stated reset
+  not undoing a limited container's stamp, and a
+  block's own cap escaping the container's
+  whole; ``none``, ``normal``, ``auto``, and
+  ``revert`` (not values of this property), a
+  second integer, a zero, negative, fractional,
+  or over-100 value, a unit or percentage, a
+  quoted value, a backslash escape, ``url()``,
+  ``var()``, ``calc()``, a vendor-prefixed
+  spelling, any other value, and a cap on the
+  page frame, an inline element, an image, a
+  scene break, a table, or a cell stamp no block
+  either and fetch nothing — the cap rides at
+  block level as the hyphenate character does,
+  so a cap stated for one container governs
+  every block inside it; the cap only governs
+  how many lines in a row may end hyphenated —
+  no word is moved, hidden, or taken from the
+  text, and where the browser does not support
+  the property the block breaks by the browser's
+  own limit — the words stay on the page and in
+  search, and the reader's own controls outside
+  the block are unaffected — and printing resets
+  it to ``no-limit``.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

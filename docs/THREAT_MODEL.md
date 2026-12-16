@@ -3214,6 +3214,35 @@ says plainly which is which.
   stating limits of its own, the reader's own
   controls outside the block are unaffected, and
   printing resets them to ``auto``),
+  the consecutive-hyphenated-line cap a block
+  asks for is read beside the hyphenation limits
+  as a ``hyphenate-limit-lines`` declaration
+  reduced to one canonical integer from 1 to 100
+  (leading zeros and a leading ``+`` dropped; no
+  ``url()``, ``var()``, ``calc()``, or
+  vendor-prefixed spelling; the reader
+  re-validates the integer with the shared
+  normalizer before emitting it, so a book
+  cannot smuggle a declaration through a cap — a
+  second integer, a zero, negative, fractional,
+  or over-100 value, a unit or percentage,
+  quotes, and backslashes state nothing — or
+  make the reader fetch anything; ``none``,
+  ``normal``, ``auto``, and ``revert`` are not
+  values of this property and any other value
+  stamping no block and fetching nothing; a
+  container's cap stamps each block inside it
+  with the nearest stated cap winning whole, and
+  a stated ``no-limit`` reset does not undo a
+  limited container's stamp; the cap only
+  governs how many lines in a row may end
+  hyphenated — no word is moved, hidden, or
+  taken from the text — the words stay on the
+  page, in search, and in the plain text, a
+  block escapes a container by stating a cap of
+  its own, the reader's own controls outside the
+  block are unaffected, and printing resets it
+  to ``no-limit``),
   the snapping
   only shows where the block is a scroll
   container, and printing resets it), and
