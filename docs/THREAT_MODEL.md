@@ -2827,7 +2827,35 @@ says plainly which is which.
   plain text, a block escapes a container by
   stating a list of its own, the reader's own
   controls outside the block are unaffected, and
-  printing resets them to ``normal``), the snapping
+  printing resets them to ``normal``); the font
+  variation settings a block asks for are read
+  beside the feature settings as
+  ``font-variation-settings`` declarations reduced
+  to their canonical form (at most sixteen axes,
+  each a quoted four-character tag of printable
+  ASCII with its case preserved beside a finite
+  number bounded to -10000 to 10000, sorted by
+  tag; no ``url()``, ``var()``, ``calc()``, or
+  vendor-prefixed spelling; the reader
+  re-validates the form with the shared
+  normalizer before emitting it, so a book cannot
+  smuggle a declaration through an axis tag —
+  quotes and backslashes in a tag state nothing,
+  and the characters an attribute value would
+  read as markup or an entity are escaped on
+  emission — or make the reader fetch anything;
+  an unquoted or wrong-length tag, an empty list,
+  an out-of-bounds number, and any other value
+  stating nothing and fetching nothing; a
+  container's settings stamp each block inside it
+  with the nearest stated list winning whole; the
+  settings only change which glyphs the reader's
+  font shows for that block — the words stay on
+  the page, in search, and in the plain text, a
+  block escapes a container by stating a list of
+  its own, the reader's own controls outside the
+  block are unaffected, and printing resets them
+  to ``normal``), the snapping
   only shows where the block is a scroll
   container, and printing resets it), and
   ``display`` declarations reduced to hidden or shown (only

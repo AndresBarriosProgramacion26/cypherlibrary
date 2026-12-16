@@ -3048,6 +3048,44 @@ that a work they care about has enough copies. Those are the product.
   and the reader's own controls outside the
   block are unaffected — and printing resets
   them to ``normal``.
+  A stated ``font-variation-settings`` rides
+  beside the feature settings: its canonical form —
+  the named axes of a variable font a book sets
+  for a passage, ``"wght"`` weight, ``"wdth"``
+  width, ``"opsz"`` optical size, ``"slnt"``
+  slant, or a custom axis such as ``"GRAD"``
+  grade — read inline and from stylesheets
+  under the same cascade, at most sixteen
+  axes, each a quoted four-character tag of
+  printable ASCII with its case preserved (a
+  registered axis is lowercase, a custom one
+  uppercase, and the two are different axes)
+  beside the finite number it is set to,
+  bounded to -10000 to 10000 and written
+  plainly with no exponent and no trailing
+  zeros, sorted by tag with a repeated tag
+  keeping its last stated value, a
+  container's settings stamped on each block
+  inside it with the nearest stated list winning
+  whole, a stated ``normal`` (the initial value),
+  ``initial``, or ``unset`` resetting them away,
+  ``inherit`` taking the container's
+  settings, and a block's own list escaping the
+  container's whole; an unquoted or wrong-length
+  tag, a tag carrying a quote, a backslash, or a
+  control character, a missing, non-finite, or
+  out-of-bounds number, an empty list or trailing
+  comma, more than sixteen axes, ``url()``,
+  ``revert``, ``var()``, ``calc()``, a
+  vendor-prefixed spelling, any other value, and
+  settings on the page frame, an inline element,
+  an image, a table, or a cell state nothing
+  either and fetch nothing; the settings only
+  change which glyphs the reader's font shows
+  for that block — the words stay on the page
+  and in search, and the reader's own controls
+  outside the block are unaffected — and
+  printing resets them to ``normal``.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

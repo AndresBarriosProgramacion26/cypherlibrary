@@ -3917,7 +3917,48 @@ reader's own controls outside the block are
 unaffected; the reader re-validates the canonical
 form before emitting it, and the print
 stylesheet's reset to ``normal`` still wins over
-the emitted declaration), and
+the emitted declaration), a stated font variation
+settings list (``font-variation-settings``, read
+inline and from stylesheets under the same cascade
+as the feature settings, reduced to its canonical
+form of at most sixteen axes, each a quoted
+four-character tag of printable ASCII with its
+case preserved — a registered axis is lowercase, a
+custom one uppercase, and the two are different
+axes — beside the finite number it is set to,
+bounded to -10000 to 10000 and written plainly
+with no exponent and no trailing zeros, sorted by
+tag with a repeated tag keeping its last stated
+value, a stated ``normal`` alone riding as the
+reset it is); this reader carries it at block
+level as it carries the feature settings, so a
+container's settings are stamped on each text
+block inside it, the nearest stated list winning
+whole over a container's, a stated ``normal``,
+``initial``, or ``unset`` resetting them away
+while winning its cascade, and ``inherit`` taking
+the enclosing container's stamped settings,
+neither undoing a container, which a block escapes
+only by stating a list of its own, and settings
+stated on an inline element or an image alone not
+read; an unquoted or wrong-length tag, a tag
+carrying a quote, a backslash, or a control
+character, an empty list or trailing comma, a
+missing, non-finite, or out-of-bounds number,
+more than sixteen axes, ``url()``, ``revert``,
+``var()``, ``calc()``, a vendor-prefixed spelling,
+any other value, and settings stated on the
+html/body page frame, an inline element, an
+image, a table, or a table cell state nothing
+either and fetch nothing; the settings only change
+which glyphs the reader's font shows for that
+block — the words stay on the page, in search,
+and in the plain text, and the reader's own
+controls outside the block are unaffected; the
+reader re-validates the canonical form before
+emitting it, and the print stylesheet's reset to
+``normal`` still wins over the emitted
+declaration), and
 hidden content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides

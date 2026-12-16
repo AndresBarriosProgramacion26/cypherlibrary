@@ -118,6 +118,7 @@ from .epub_text import (
     normalize_user_select,
     normalize_touch_action,
     normalize_font_feature_settings,
+    normalize_font_variation_settings,
     normalize_outline,
     normalize_outline_offset,
     normalize_list_style_position,
@@ -305,7 +306,8 @@ scrollbar-gutter:auto!important;
 cursor:auto!important;
 user-select:auto!important;
 touch-action:auto!important;
-font-feature-settings:normal!important}
+font-feature-settings:normal!important;
+font-variation-settings:normal!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -3941,7 +3943,56 @@ def _font_feature_settings_declarations(
     stated = normalize_font_feature_settings(
         getattr(block, "font_feature_settings", ""))
     if stated:
-        return [f"font-feature-settings:{stated}"]
+        # Single quotes around each tag: the
+        # declaration rides inside a
+        # double-quoted style attribute, where
+        # the canonical form's double quotes
+        # would end the attribute and lose the
+        # settings.
+        return ["font-feature-settings:"
+                + stated.replace('"', "'")]
+    return []
+
+
+def _font_variation_settings_declarations(
+        block: object) -> list:
+    """The block's stated font variation
+    settings as one fixed style declaration:
+    the variable-font axis positions the
+    book asked for the block's words, as the
+    book stated them. Extraction already
+    reduces the settings to their canonical
+    list (the nearest container's settings
+    already stamped on the blocks inside
+    it); this re-checks them with the shared
+    normalizer so the declaration is
+    uninjectable by construction, whatever a
+    hand-built block carries, and a stated
+    normal/reset rides as nothing, leaving
+    the font's own default axis positions
+    over the words. The settings only change
+    which glyphs the font shows; the words
+    stay on the page and the reader's own
+    controls outside the block are
+    unaffected. The print stylesheet's
+    ``font-variation-settings:normal!important``
+    still wins over this declaration, so
+    paper carries the font's defaults."""
+    stated = normalize_font_variation_settings(
+        getattr(block, "font_variation_settings", ""))
+    if stated:
+        # Single quotes around each tag, as
+        # with the feature settings, and the
+        # three characters an axis tag may
+        # carry that an attribute value would
+        # otherwise read as markup or an entity
+        # escaped, so the browser hands the
+        # CSS parser the tag as stated.
+        emitted = (stated.replace('"', "'")
+                   .replace("&", "&amp;")
+                   .replace("<", "&lt;")
+                   .replace(">", "&gt;"))
+        return [f"font-variation-settings:{emitted}"]
     return []
 
 def _outline_declarations(block: object) -> list:
@@ -4418,6 +4469,8 @@ def _align_attr(block: object) -> str:
         _touch_action_declarations(block))
     declarations.extend(
         _font_feature_settings_declarations(block))
+    declarations.extend(
+        _font_variation_settings_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -5934,6 +5987,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _font_feature_settings_declarations(
+                                block))
+                        declarations.extend(
+                            _font_variation_settings_declarations(
                                 block))
                         declarations.extend(
                             _outline_declarations(

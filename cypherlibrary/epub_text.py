@@ -70,6 +70,7 @@ import posixpath
 import re
 import zipfile
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation, localcontext
 from html.parser import HTMLParser
 from itertools import permutations as _permutations
 from math import gcd
@@ -5629,8 +5630,43 @@ def _text_decoration_value(value: str) -> str:
     return " ".join(parts)
 
 
+def _split_css_declarations(declarations: str) -> list:
+    """One declaration block split on its semicolons,
+    leaving a semicolon inside a quoted string where it
+    sits — a ``font-variation-settings`` axis tag may
+    itself carry one (``"a;b"``), and splitting there
+    would state nothing for a valid list. A backslash
+    escapes the next character inside a string for
+    this scan (the value reducers still refuse an
+    escaped string), and a newline ends a string the
+    way a browser's bad-string token does, so an
+    unclosed quote cannot swallow the declarations
+    after it on later lines."""
+    parts = []
+    start = 0
+    quote = ""
+    index = 0
+    while index < len(declarations):
+        char = declarations[index]
+        if quote:
+            if char == "\\":
+                index += 1
+            elif char == quote or char in "\r\n\f":
+                quote = ""
+        elif char in ("'", '"'):
+            quote = char
+        elif char == ";":
+            parts.append(declarations[start:index])
+            start = index + 1
+        index += 1
+    parts.append(declarations[start:])
+    return parts
+
+
 def _decoration_declaration(declarations: str, prop,
-                            reducer) -> tuple[str, bool]:
+                            reducer,
+                            preserve_case: bool = False
+                            ) -> tuple[str, bool]:
     """The ``prop`` a declaration block states, as (value,
     important) with the value already reduced by
     ``reducer``, or ("", False) — the same
@@ -5640,15 +5676,27 @@ def _decoration_declaration(declarations: str, prop,
     name several spellings of one property (a physical
     size beside its logical name): they are read in
     declaration order together, so the last valid one
-    wins within one importance, as in a browser."""
+    wins within one importance, as in a browser. With
+    ``preserve_case`` the value reaches ``reducer`` as
+    stated and the block is split around quoted
+    strings, for a property whose stated names are
+    case-sensitive (a variation axis: ``"GRAD"`` is
+    not ``"grad"``); the property name and
+    ``!important`` still read case-insensitively, as
+    in a browser."""
     names = (prop,) if isinstance(prop, str) else prop
     found = ("", False)
-    for declaration in declarations[:8192].split(";"):
+    block = declarations[:8192]
+    pieces = (_split_css_declarations(block)
+              if preserve_case else block.split(";"))
+    for declaration in pieces:
         name, sep, value = declaration.partition(":")
         if not sep or name.strip().lower() not in names:
             continue
-        value = value.strip().lower()
-        important = value.endswith("!important")
+        value = value.strip()
+        if not preserve_case:
+            value = value.lower()
+        important = value.lower().endswith("!important")
         if important:
             value = value[:-len("!important")].strip()
         reduced = reducer(value)
@@ -7171,6 +7219,65 @@ _TOUCH_ACTION_TAGS = _BOX_SHADOW_TAGS
 # a scene break, a table, or a cell state
 # nothing.
 _FONT_FEATURE_SETTINGS_TAGS = _BOX_SHADOW_TAGS
+
+# The variable-font axis settings a block may
+# carry, beside its feature settings: a stated
+# CSS ``font-variation-settings`` (the named
+# axes of a variable font a book sets for a
+# passage — ``"wght"`` weight, ``"wdth"``
+# width, ``"opsz"`` optical size, ``"slnt"``
+# slant, or a custom axis such as ``"GRAD"``
+# grade), reduced by
+# ``normalize_font_variation_settings`` to its
+# canonical form — at most sixteen axes, each a
+# quoted four-character tag of printable ASCII
+# beside the finite number it is set to, the
+# tag's case preserved (a registered axis is
+# lowercase, a custom one uppercase, and the
+# two are different axes), the number bounded
+# and written plainly, the axes sorted by tag
+# and a repeated tag keeping its last stated
+# value — never the book's CSS text. ``normal``
+# is the initial value, the font's own default
+# axis positions, so it rides as the reset it
+# is. An unquoted tag, a tag of any other
+# length or with a quote, a backslash, or a
+# non-printable character in it, a missing or
+# non-finite or out-of-bounds number, an empty
+# list or a trailing comma, more than sixteen
+# axes, ``url()``, ``var()``, ``calc()``,
+# ``revert``, a vendor-prefixed spelling, and
+# any other value are invalid declarations and
+# take no part in the cascade; nothing is
+# fetched. This reader carries the settings at
+# block level as it carries the feature
+# settings — a container's settings are
+# stamped on each text block inside it, the
+# nearest stated list winning whole, a block's
+# own over its container's, and settings
+# stated on an inline element or an image
+# alone are not read. That keeps one list per
+# block instead of splitting every run, at the
+# honest cost that settings stated for one
+# highlighted phrase inside a paragraph do
+# not ride. A stated ``normal``, ``initial``,
+# or ``unset`` resets the settings away,
+# winning its cascade but stating none of its
+# own, and ``inherit`` takes the enclosing
+# container's settings where stamped the same
+# way; neither undoes a container around the
+# block, as with the feature settings. The
+# settings only change which glyphs the
+# reader's font shows for the block's words;
+# the words stay on the page, in search, and
+# in the plain text, the reader's own
+# controls outside the block are unaffected,
+# and printing resets the settings to
+# ``normal``; and settings on the html/body
+# page frame, an inline element, an image, a
+# scene break, a table, or a cell state
+# nothing.
+_FONT_VARIATION_SETTINGS_TAGS = _BOX_SHADOW_TAGS
 
 # The only page breaks a block may carry: a stated CSS
 # ``break-before``/``break-after`` (or the legacy
@@ -14168,6 +14275,162 @@ def _font_feature_settings_value(value: str) -> str:
     return normalize_font_feature_settings(value)
 
 
+_FONT_VARIATION_NUMBER = re.compile(
+    r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)"
+    r"(?:[eE][+-]?[0-9]+)?")
+_FONT_VARIATION_WHITESPACE = " \t\r\n\f"
+
+
+def _canonical_variation_number(token: str) -> str:
+    """One stated axis number in its canonical form —
+    plain decimal with no exponent, no leading ``+``,
+    no trailing zeros, and no negative zero — or ""
+    when the number is not finite, lies outside
+    -10000 to 10000, or is stated so small or with
+    so many digits that its plain form would run
+    long. The token has already matched
+    ``_FONT_VARIATION_NUMBER``, so it is a decimal
+    literal and nothing else; ``Decimal`` keeps it
+    exact, where a float would round a stated
+    position."""
+    if len(token) > 40:
+        return ""
+    try:
+        number = Decimal(token)
+    except InvalidOperation:
+        # An exponent too large for Decimal to
+        # hold at all states no bounded number.
+        return ""
+    if not number.is_finite():
+        return ""
+    if number < -10000 or number > 10000:
+        return ""
+    if number == 0:
+        return "0"
+    # A magnitude under 1e-12 states no axis
+    # position a font could show, and its plain
+    # form would be a run of zeros; it states
+    # nothing here rather than riding long.
+    if number.adjusted() < -12:
+        return ""
+    with localcontext() as context:
+        context.prec = 64
+        plain = format(number.normalize(), "f")
+    if len(plain) > 32:
+        return ""
+    return plain
+
+
+def normalize_font_variation_settings(
+        value: object) -> str:
+    """One stated ``font-variation-settings``
+    value reduced to its canonical form — at
+    most sixteen axes, each a quoted
+    four-character tag of printable ASCII
+    (0x20 to 0x7E, quotes and backslash
+    refused) with its case preserved, beside
+    the finite number it is set to, bounded to
+    -10000 to 10000 and written plainly with
+    no exponent and no trailing zeros, sorted
+    by tag with a repeated tag keeping its
+    last stated value, as ``"tag" N`` pairs
+    joined by ``", "`` — or "" when it states
+    nothing this reader honours (``normal``,
+    ``initial``, ``unset``, and ``inherit``
+    included: the initial settings are the
+    font's own default axis positions, and an
+    inherited list is the enclosing
+    container's, stamped there; an unquoted
+    or wrong-length tag, a tag carrying a
+    quote, a backslash, or a control
+    character, an empty list or trailing
+    comma, a missing, non-finite, or
+    out-of-bounds number, an escaped string,
+    and more than sixteen axes state nothing
+    either). The list is scanned rather than
+    split on commas, so a tag may itself carry
+    a comma or a semicolon. The reader shares
+    this re-check before emitting a value, so
+    a hand-built block can only ever produce
+    the canonical list, however hostile the
+    value it carries."""
+    if not isinstance(value, str) or len(value) > 2048:
+        return ""
+    settings: dict = {}
+    stated = 0
+    index = 0
+    length = len(value)
+    while True:
+        while (index < length and value[index]
+               in _FONT_VARIATION_WHITESPACE):
+            index += 1
+        if index >= length or value[index] not in ("'", '"'):
+            return ""
+        quote = value[index]
+        closing = value.find(quote, index + 1)
+        if closing < 0:
+            return ""
+        tag = value[index + 1:closing]
+        if len(tag) != 4 or any(
+                not 0x20 <= ord(char) <= 0x7E
+                or char in ("'", '"', "\\")
+                for char in tag):
+            return ""
+        index = closing + 1
+        while (index < length and value[index]
+               in _FONT_VARIATION_WHITESPACE):
+            index += 1
+        match = _FONT_VARIATION_NUMBER.match(value, index)
+        if match is None:
+            return ""
+        number = _canonical_variation_number(match.group(0))
+        if not number:
+            return ""
+        index = match.end()
+        stated += 1
+        if stated > 16:
+            return ""
+        settings[tag] = number
+        while (index < length and value[index]
+               in _FONT_VARIATION_WHITESPACE):
+            index += 1
+        if index >= length:
+            break
+        if value[index] != ",":
+            return ""
+        index += 1
+    if not settings:
+        return ""
+    return ", ".join(
+        f'"{tag}" {settings[tag]}'
+        for tag in sorted(settings))
+
+
+def _font_variation_settings_value(value: str) -> str:
+    """One ``font-variation-settings``
+    declaration's value reduced for the
+    cascade: the canonical axis list, or the
+    reset marker ``normal`` for a stated
+    ``normal``, ``initial``, or ``unset``
+    (each winning its cascade while stating
+    no settings), or the marker ``inherit``
+    for a stated ``inherit``, or "" when the
+    value states nothing this reader honours
+    — an unquoted or wrong-length tag, an
+    empty list, an out-of-bounds number,
+    ``url()``, ``var()``, ``calc()``,
+    ``revert`` included — and so takes no
+    part in the cascade at all. The value is
+    read as stated, never lowercased: an axis
+    tag's case is part of its name."""
+    lowered = value.strip().lower()
+    if lowered in ("normal", "initial", "unset"):
+        return "normal"
+    if lowered == "inherit":
+        return "inherit"
+    return normalize_font_variation_settings(value)
+
+
 # The bounds a stated outline is clamped to, so no
 # book can break the reader's layout: a ring never
 # thicker than 0.5em, and never set more than 1em
@@ -20057,6 +20320,83 @@ def _stamp_font_feature_settings(
                 block.ordered_blocks, stated)
 
 
+def _font_variation_settings(
+        style: str | None,
+        rules: list | None = None,
+        tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's own stated font variation
+    settings as the canonical form, or ""
+    when it states none this reader
+    honours, under the same cascade as the
+    feature settings: a normal inline style
+    beats normal rules, a stylesheet
+    ``!important`` beats a normal inline
+    style, an inline ``!important`` beats
+    everything, and within one declaration
+    block the last valid statement wins
+    unless an ``!important`` one stands. A
+    stated ``normal``/``initial``/``unset``
+    is no settings here — it has already won
+    its cascade over a competing
+    declaration — and a stated ``inherit``
+    is no settings the same way: the
+    enclosing container's settings reach the
+    block by stamping, where the block
+    states none of its own. The inline value
+    is read with its case preserved, so a
+    custom axis keeps its capitals."""
+    inline, inline_important = _decoration_declaration(
+        style or "", "font-variation-settings",
+        _font_variation_settings_value,
+        preserve_case=True)
+    sheet, sheet_important = _sheet_value(
+        rules or [], "font-variation-settings", tag,
+        class_attr, element_id)
+    if inline and inline_important:
+        value = inline
+    elif sheet and sheet_important:
+        value = sheet
+    else:
+        value = inline or sheet
+    if value in ("", "normal", "inherit"):
+        return ""
+    return normalize_font_variation_settings(value)
+
+
+def _stamp_font_variation_settings(
+        blocks: list, stated: str) -> None:
+    """Stamp a container's (or the element's
+    own) font variation settings on each
+    text block it holds that states none of
+    its own — the reader carries the
+    settings at block level, so a
+    container's settings ride the blocks
+    inside it, as its feature settings do,
+    and the nearest stated list wins whole
+    where containers nest. Scene breaks and
+    table rows carry none, and a section's
+    or figure's inner blocks are stamped
+    through the group, whose own element
+    the reader rebuilds bare."""
+    if not stated:
+        return
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            if block.kind in ("hr", "tr"):
+                continue
+            if not block.font_variation_settings:
+                block.font_variation_settings = stated
+        elif isinstance(block, EpubDetails):
+            _stamp_font_variation_settings(
+                [*block.summary_blocks, *block.blocks],
+                stated)
+        elif isinstance(block, EpubFigure):
+            _stamp_font_variation_settings(
+                block.ordered_blocks, stated)
+
+
 def _outline(style: str | None,
              rules: list | None = None,
              tag: str = "",
@@ -20462,6 +20802,7 @@ class _CssAlignRule:
     ``scrollbar-gutter``, ``cursor``,
     ``user-select``, ``touch-action``,
     ``font-feature-settings``,
+    ``font-variation-settings``,
     the ``outline-width``/
     ``outline-style``/``outline-color``/
     ``outline-offset`` longhands (the ``outline``
@@ -20503,6 +20844,75 @@ class _CssAlignRule:
 _CSS_SELECTOR = re.compile(
     r"^(\*|[A-Za-z][A-Za-z0-9-]*)?((?:[.#][A-Za-z0-9_-]+)*)$")
 _CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+_CSS_COMMENT_OR_QUOTE = re.compile(r"/\*|['\"]")
+
+
+def _strip_css_comments(text: str) -> str:
+    """One stylesheet with its comments removed,
+    leaving comment marks inside a quoted string
+    where they sit — a ``font-variation-settings``
+    axis tag may itself carry them (``"a/*b"``),
+    and stripping there would state nothing for
+    a valid list. A newline ends a string the
+    way a browser's bad-string token does, and
+    an unterminated comment is left as stated,
+    as the plain substitution left it."""
+    pieces = []
+    index = 0
+    while index < len(text):
+        match = _CSS_COMMENT_OR_QUOTE.search(text, index)
+        if match is None:
+            pieces.append(text[index:])
+            break
+        if match.group(0) == "/*":
+            pieces.append(text[index:match.start()])
+            closing = text.find("*/", match.end())
+            if closing < 0:
+                pieces.append(text[match.start():])
+                break
+            index = closing + 2
+            continue
+        # A quoted string rides whole, comment
+        # marks and all; a backslash escapes the
+        # next character for this scan, and a
+        # newline ends the string.
+        quote = match.group(0)
+        cursor = match.end()
+        while cursor < len(text):
+            char = text[cursor]
+            cursor += 1
+            if char == "\\":
+                cursor += 1
+            elif char == quote or char in "\r\n\f":
+                break
+        pieces.append(text[index:cursor])
+        index = cursor
+    return "".join(pieces)
+
+
+def _css_rule_closing(text: str, opening: int) -> int:
+    """The index of the ``}`` closing the rule
+    whose ``{`` sits at ``opening``, or -1 —
+    leaving a brace inside a quoted string
+    where it sits, as an axis tag may carry
+    one (``"a}b"``). A newline ends a string
+    the way a browser's bad-string token
+    does."""
+    quote = ""
+    index = opening + 1
+    while index < len(text):
+        char = text[index]
+        if quote:
+            if char == "\\":
+                index += 1
+            elif char == quote or char in "\r\n\f":
+                quote = ""
+        elif char in ("'", '"'):
+            quote = char
+        elif char == "}":
+            return index
+        index += 1
+    return -1
 
 
 def _parse_css_rules(text: str, order: int) -> list:
@@ -20514,7 +20924,7 @@ def _parse_css_rules(text: str, order: int) -> list:
     element/class/id selector or which states no valid value
     of a property this reader honours. Bounded at
     ``MAX_CSS_RULES`` rules across all of them."""
-    text = _CSS_COMMENT.sub("", text[:MAX_STYLESHEET_BYTES])
+    text = _strip_css_comments(text[:MAX_STYLESHEET_BYTES])
     rules: list = []
     position = 0
     while len(rules) < MAX_CSS_RULES:
@@ -20540,7 +20950,7 @@ def _parse_css_rules(text: str, order: int) -> list:
                 cursor += 1
             position = cursor + 1
             continue
-        closing = text.find("}", opening)
+        closing = _css_rule_closing(text, opening)
         if closing < 0:
             break
         declarations = text[opening + 1:closing]
@@ -21071,6 +21481,18 @@ def _parse_css_rules(text: str, order: int) -> list:
         if value:
             stated.append(
                 ("font-feature-settings", value,
+                 important))
+        # Font variation settings likewise: the
+        # rule keeps only the canonical list or
+        # reset marker, read with the axis tags'
+        # case preserved.
+        value, important = _decoration_declaration(
+            declarations, "font-variation-settings",
+            _font_variation_settings_value,
+            preserve_case=True)
+        if value:
+            stated.append(
+                ("font-variation-settings", value,
                  important))
         # Outline likewise: the rule keeps only each
         # component's bounded canonical value or reset
@@ -24830,6 +25252,7 @@ class EpubParagraph(str):
     user_select: str
     touch_action: str
     font_feature_settings: str
+    font_variation_settings: str
     outline: str
     outline_offset: str
     list_kind: str
@@ -24887,6 +25310,7 @@ class EpubParagraph(str):
                 user_select: str = "",
                 touch_action: str = "",
                 font_feature_settings: str = "",
+                font_variation_settings: str = "",
                 outline: str = "",
                 outline_offset: str = ""):
         paragraph = super().__new__(cls, text)
@@ -25357,6 +25781,18 @@ class EpubParagraph(str):
         paragraph.font_feature_settings = (
             normalize_font_feature_settings(
                 font_feature_settings))
+        # Likewise the font variation settings
+        # the book states for this block
+        # (``font-variation-settings``, its own
+        # or the nearest container's stamped
+        # on it), the canonical list only, so
+        # a display heading keeps its weight
+        # and width axes; it carries no words,
+        # so search and the text cap never
+        # see it.
+        paragraph.font_variation_settings = (
+            normalize_font_variation_settings(
+                font_variation_settings))
         # Likewise the outline the book states for
         # this block (``outline`` and its longhands,
         # its own or the nearest container's stamped
@@ -28699,6 +29135,19 @@ def _blocks_from_xml(root: ElementTree.Element,
                     element.get("style"), rules, tag,
                     element.get("class"),
                     element.get("id")))
+        # Stated font variation settings apply
+        # the same way (see
+        # _FONT_VARIATION_SETTINGS_TAGS),
+        # stamped on each text block the
+        # element produced that states none
+        # of its own.
+        if tag in _FONT_VARIATION_SETTINGS_TAGS \
+                and not _element_hidden(element, rules):
+            _stamp_font_variation_settings(
+                blocks, _font_variation_settings(
+                    element.get("style"), rules, tag,
+                    element.get("class"),
+                    element.get("id")))
         # A stated outline applies the same way
         # (see _OUTLINE_TAGS), stamped with its offset
         # on each text block the element produced that
@@ -30218,7 +30667,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -30235,7 +30684,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -30261,7 +30710,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -30464,7 +30913,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -30494,7 +30943,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -30521,7 +30970,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -31864,6 +32313,46 @@ class _TextHTMLParser(HTMLParser):
                     and depth + 1 >= best_depth:
                 best_depth = depth + 1
                 stated = entry[44]
+        return stated
+
+    def _stated_font_variation_settings(
+            self, tag: str, values: dict) -> str:
+        # One element's own stated font
+        # variation settings, or "" for an
+        # element whose stated value is not
+        # read (inline, an image, a table
+        # part, a scene break, the html/body
+        # page frame).
+        if tag not in _FONT_VARIATION_SETTINGS_TAGS:
+            return ""
+        return _font_variation_settings(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _effective_font_variation_settings(self) -> str:
+        # The block carries the nearest stated
+        # font variation settings among the
+        # open lists' and open blocks', as in
+        # the XML path — the block's own entry
+        # stands deepest, so it wins where it
+        # states one. The aside/nav/header/
+        # footer/main containers this fallback
+        # reads as inline lend no settings
+        # here, as they lend no feature
+        # settings. The html/body page frame
+        # is not read.
+        best_depth = -1
+        stated = ""
+        for ctx in self._list_stack:
+            if len(ctx) > 46 and ctx[46] \
+                    and ctx[15] + 1 >= best_depth:
+                best_depth = ctx[15] + 1
+                stated = ctx[46]
+        for depth, entry in enumerate(self._block_stack):
+            if len(entry) > 45 and entry[45] \
+                    and depth + 1 >= best_depth:
+                best_depth = depth + 1
+                stated = entry[45]
         return stated
 
     def _stated_outline(self, tag: str,
@@ -33310,6 +33799,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_touch_action(
                 tag, values),
             self._stated_font_feature_settings(
+                tag, values),
+            self._stated_font_variation_settings(
                 tag, values)))
 
     def _flush(self, kind: str | None = None,
@@ -33327,7 +33818,7 @@ class _TextHTMLParser(HTMLParser):
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -33470,6 +33961,9 @@ class _TextHTMLParser(HTMLParser):
             _stamp_font_feature_settings(
                 [paragraph],
                 self._effective_font_feature_settings())
+            _stamp_font_variation_settings(
+                [paragraph],
+                self._effective_font_variation_settings())
             _stamp_outline(
                 [paragraph],
                 *self._effective_outline())
@@ -34740,6 +35234,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_touch_action(
                 tag, values),
             self._stated_font_feature_settings(
+                tag, values),
+            self._stated_font_variation_settings(
                 tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
@@ -34866,6 +35362,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_touch_action(
                                              tag, values),
                                          self._stated_font_feature_settings(
+                                             tag, values),
+                                         self._stated_font_variation_settings(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -34975,6 +35473,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_touch_action(
                                              tag, values),
                                          self._stated_font_feature_settings(
+                                             tag, values),
+                                         self._stated_font_variation_settings(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -35053,6 +35553,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_touch_action(
                 tag, values),
             self._stated_font_feature_settings(
+                tag, values),
+            self._stated_font_variation_settings(
                 tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",

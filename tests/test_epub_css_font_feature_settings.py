@@ -103,9 +103,9 @@ def test_inline_and_stylesheet_font_feature_settings():
     # action beside its feature settings.
     assert found[0].touch_action == "none"
     html = _block_html(found[0], _segments_html(found[0].segments))
-    assert 'font-feature-settings:"smcp" 1' in html
+    assert "font-feature-settings:'smcp' 1" in html
     html = _block_html(found[1], _segments_html(found[1].segments))
-    assert 'font-feature-settings:"onum" 1' in html
+    assert "font-feature-settings:'onum' 1" in html
 
 
 def test_values_ride_canonically_and_resets_alone():
@@ -162,8 +162,8 @@ def test_lists_sort_dedupe_and_state_on_off():
         ("extremos", '"a1b2" 100, "kern" 0'),
     ]
     html = _block_html(found[0], _segments_html(found[0].segments))
-    assert ('font-feature-settings:"liga" 0, '
-            '"smcp" 1, "tnum" 1') in html
+    assert ("font-feature-settings:'liga' 0, "
+            "'smcp' 1, 'tnum' 1") in html
 
 
 def test_cascade_specificity_source_order_and_important():
@@ -471,7 +471,7 @@ def test_reader_revalidates_a_forged_block_value():
     assert _font_feature_settings_declarations(
         EpubParagraph(
             "x", font_feature_settings='"smcp" 1')) == [
-                'font-feature-settings:"smcp" 1']
+                "font-feature-settings:'smcp' 1"]
     assert _font_feature_settings_declarations(
         EpubParagraph("x")) == []
     # A hand-built block carrying hostile text
@@ -484,7 +484,7 @@ def test_reader_revalidates_a_forged_block_value():
     forged = SimpleNamespace(
         font_feature_settings='"TNUM" on, "liga" off')
     assert _font_feature_settings_declarations(forged) == [
-        'font-feature-settings:"liga" 0, "tnum" 1']
+        "font-feature-settings:'liga' 0, 'tnum' 1"]
     forged = SimpleNamespace(
         font_feature_settings="normal")
     assert _font_feature_settings_declarations(forged) == []
