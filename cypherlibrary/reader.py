@@ -117,6 +117,7 @@ from .epub_text import (
     normalize_cursor,
     normalize_user_select,
     normalize_touch_action,
+    normalize_font_feature_settings,
     normalize_outline,
     normalize_outline_offset,
     normalize_list_style_position,
@@ -303,7 +304,8 @@ scrollbar-color:auto!important;
 scrollbar-gutter:auto!important;
 cursor:auto!important;
 user-select:auto!important;
-touch-action:auto!important}
+touch-action:auto!important;
+font-feature-settings:normal!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -3910,6 +3912,38 @@ def _touch_action_declarations(block: object) -> list:
         return [f"touch-action:{stated}"]
     return []
 
+
+def _font_feature_settings_declarations(
+        block: object) -> list:
+    """The block's stated font feature
+    settings as one fixed style declaration:
+    the OpenType switches the book asked
+    the font to flip for the block's words,
+    as the book stated them. Extraction
+    already reduces the settings to their
+    canonical list (the nearest container's
+    settings already stamped on the blocks
+    inside it); this re-checks them with
+    the shared normalizer so the
+    declaration is uninjectable by
+    construction, whatever a hand-built
+    block carries, and a stated
+    normal/reset rides as nothing, leaving
+    the font's own default features over
+    the words. The settings only change
+    which glyphs the font shows; the words
+    stay on the page and the reader's own
+    controls outside the block are
+    unaffected. The print stylesheet's
+    ``font-feature-settings:normal!important``
+    still wins over this declaration, so
+    paper carries the font's defaults."""
+    stated = normalize_font_feature_settings(
+        getattr(block, "font_feature_settings", ""))
+    if stated:
+        return [f"font-feature-settings:{stated}"]
+    return []
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -4382,6 +4416,8 @@ def _align_attr(block: object) -> str:
         _user_select_declarations(block))
     declarations.extend(
         _touch_action_declarations(block))
+    declarations.extend(
+        _font_feature_settings_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -5895,6 +5931,9 @@ class Reader:
                             _user_select_declarations(block))
                         declarations.extend(
                             _touch_action_declarations(
+                                block))
+                        declarations.extend(
+                            _font_feature_settings_declarations(
                                 block))
                         declarations.extend(
                             _outline_declarations(

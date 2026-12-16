@@ -3878,7 +3878,46 @@ are unaffected; the reader re-validates
 the canonical form before emitting it,
 and the print stylesheet's reset to
 ``auto`` still wins over the emitted
-declaration), and
+declaration), a stated font feature settings list
+(``font-feature-settings``, read inline and from
+stylesheets under the same cascade as the touch
+action, reduced to its canonical form of at most
+sixteen settings, each a quoted four-character tag
+of ASCII letters and digits, lowercased, beside
+the integer it is set to — a bare tag or ``on`` is
+1, ``off`` is 0, a stated integer from 0 to 100
+rides as stated — sorted by tag with a repeated
+tag keeping its last stated value, a stated
+``normal`` alone riding as the reset it is); in a
+browser the property inherits, and this reader
+carries it at block level as it carries the
+scrollbar colours, so a container's settings are
+stamped on each text block inside it, the nearest
+stated list winning whole over a container's, a
+stated ``normal`` or ``initial`` resetting them
+away while winning its cascade, and ``inherit`` or
+``unset`` taking the enclosing container's stamped
+settings — ``unset`` stating the inherited value
+for a property that inherits — neither undoing a
+container, which a block escapes only by stating a
+list of its own, and settings stated on an inline
+element or an image alone not read; an unquoted or
+wrong-length tag, a non-ASCII tag, an empty list
+or trailing comma, a negative, fractional, or
+over-100 number, more than sixteen settings,
+``url()``, ``revert``, ``var()``, ``calc()``, a
+vendor-prefixed spelling, any other value, and
+settings stated on the html/body page frame, an
+inline element, an image, a table, or a table cell
+state nothing either and fetch nothing; the
+settings only change which glyphs the reader's
+font shows for that block — the words stay on the
+page, in search, and in the plain text, and the
+reader's own controls outside the block are
+unaffected; the reader re-validates the canonical
+form before emitting it, and the print
+stylesheet's reset to ``normal`` still wins over
+the emitted declaration), and
 hidden content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides

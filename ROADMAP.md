@@ -3009,6 +3009,45 @@ that a work they care about has enough copies. Those are the product.
   search, and the reader's own controls
   outside the block are unaffected — and
   printing resets it to ``auto``.
+  A stated ``font-feature-settings`` rides
+  beside the touch action: its canonical form —
+  the low-level OpenType switches a book flips
+  in the font itself, ``"smcp"`` small capitals
+  for a chapter opening, ``"onum"`` old-style
+  figures in prose, ``"tnum"`` tabular figures
+  in a column of numbers, ``"frac"`` fractions,
+  ``"liga"``/``"kern"`` ligatures and kerning on
+  or off — read inline and from stylesheets
+  under the same cascade, at most sixteen
+  settings, each a quoted four-character tag of
+  ASCII letters and digits, lowercased, beside
+  the integer it is set to (a bare tag or ``on``
+  is 1, ``off`` is 0, a stated integer from 0 to
+  100 rides as stated), sorted by tag with a
+  repeated tag keeping its last stated value, a
+  container's settings stamped on each block
+  inside it with the nearest stated list winning
+  whole, the property inheriting in a browser, a
+  stated ``normal`` (the initial value) or
+  ``initial`` resetting them away,
+  ``inherit``/``unset`` taking the container's
+  settings — ``unset`` stating the inherited
+  value for a property that inherits — and a
+  block's own list escaping the container's
+  whole; an unquoted or wrong-length tag, an
+  empty list or trailing comma, a negative,
+  fractional, or over-100 number, more than
+  sixteen settings, ``url()``, ``revert``,
+  ``var()``, ``calc()``, a vendor-prefixed
+  spelling, any other value, and settings on the
+  page frame, an inline element, an image, a
+  table, or a cell state nothing either and
+  fetch nothing; the settings only change which
+  glyphs the reader's font shows for that block
+  — the words stay on the page and in search,
+  and the reader's own controls outside the
+  block are unaffected — and printing resets
+  them to ``normal``.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute
