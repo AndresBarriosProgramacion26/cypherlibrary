@@ -16,9 +16,11 @@ dictionaries and text regions (every reference corner, strip
 heights 1/2/4/8, transposed or not) decode too, and pattern dictionaries/
 halftone regions decode too (MMR or arithmetic collective
 patterns, Gray-coded gray-scale bitplanes, rotated grids and
-the skip mask included), while Huffman-coded symbol/text and
-refinement machinery are refused by name rather than shown
-wrong — that is the honest remainder of JBIG2.
+the skip mask included), and generic refinement regions decode
+too (templates 0 and 1 against an intermediate region's
+bitmap), while Huffman-coded symbol/text, refined instances
+and refinement typical prediction are refused by name rather
+than shown wrong — that is the honest remainder of JBIG2.
 
 The MMR bitmap is the independent Group 4 vector from
 ``test_pdf_ccitt.py`` (same 16x8 pattern), wrapped here in JBIG2
@@ -569,13 +571,108 @@ def test_halftone_machinery_beyond_the_slice_refused():
             bytes(orphan)), 16, 8)
     intermediate = bytearray(HALFTONE_MMR)
     intermediate[4] = 20  # intermediate halftone region type
-    with pytest.raises(Jbig2Error, match="intermediate halftone"):
+    # An intermediate region paints nothing itself: alone, the
+    # stream paints nothing and is refused; beside a painting
+    # region it is kept, unpainted, as refinement reference.
+    with pytest.raises(Jbig2Error, match="paints nothing"):
         decode_jbig2(jbig2_stream(
             page_info(), PATTERN_DICTIONARY_MMR,
             bytes(intermediate)), 16, 8)
+    rows = decode_jbig2(jbig2_stream(
+        page_info(), PATTERN_DICTIONARY_MMR, bytes(intermediate),
+        generic_region(number=4)), 16, 8)
+    # EXPECTED_ROWS is PNG polarity; decode_jbig2 is T.88's.
+    assert [list(row) for row in rows] == [
+        [0 if pixel else 1 for pixel in row]
+        for row in EXPECTED_ROWS]
     mmr_skip = bytearray(HALFTONE_MMR)
     mmr_skip[12 + 17] |= 0x08  # HENABLESKIP beside HMMR
     with pytest.raises(Jbig2Error, match="skip mask"):
         decode_jbig2(jbig2_stream(
             page_info(), PATTERN_DICTIONARY_MMR,
             bytes(mmr_skip)), 16, 8)
+
+
+# Generic refinement regions: an intermediate generic region's
+# bitmap (a repeated glyph-like tile, so refinement contexts
+# recur) re-coded into a corrected bitmap under refinement
+# template 0 (nominal and moved adaptive pixels) and template 1.
+# Coded with the same test encoder and verified pixel for pixel
+# against an independent PDF renderer's JBIG2 decoder before
+# freezing; that renderer does not read the non-lossless
+# immediate refinement type (41) at all, so the vectors carry
+# the lossless type (42) and both types decode here.
+REFINEMENT_REFERENCE = bytes.fromhex(
+    "000000022400010000002f000000180000000c000000000000000004"
+    "0003fffdff02fefefe3e0267472facccd1fd567cef6755b61f4e1507"
+    "ffac")
+REFINEMENT_TEMPLATE0 = bytes.fromhex(
+    "000000032a20020100000037000000180000000c0000000000000000"
+    "0400ffffffffb7e74c9612e1f2692907455a595e1267ae7969467d9e"
+    "023afd00d4be48babcffac")
+REFINEMENT_TEMPLATE0_MOVED = bytes.fromhex(
+    "000000032a20020100000036000000180000000c0000000000000000"
+    "0400feff0201be41504cd18148525f265c96f26c92778ad4af1ebd6c"
+    "4086ca0eb6906866ffac")
+REFINEMENT_TEMPLATE1 = bytes.fromhex(
+    "000000032a20020100000032000000180000000c0000000000000000"
+    "0401b7e74c9330a40f002989595175ba885680bade55218365504c99"
+    "a0903e12ffac")
+REFINEMENT_ROWS = (
+    "#.#.....##....###...#...",
+    "........#.....#.....#.#.",
+    ".#..#...#.......#......#",
+    "##..####..##.#..####..##",
+    ".....#.##.....#.....#..#",
+    "#.#.....#...........#...",
+    "....#.....#..#..##....#.",
+    "##..####..####..####..##",
+    "..#.....#.....#.....#...",
+    "..#..##.#...#.#.....#...",
+    "...##.#...##...#...#..#.",
+    "#...####..####..###..###")
+
+
+def test_refinement_regions_decode():
+    for region in (REFINEMENT_TEMPLATE0,
+                   REFINEMENT_TEMPLATE0_MOVED,
+                   REFINEMENT_TEMPLATE1):
+        stream = jbig2_stream(
+            page_info(24, 12), REFINEMENT_REFERENCE, region)
+        rows = decode_jbig2(stream, 24, 12)
+        assert [''.join('#' if v else '.' for v in row)
+                for row in rows] == list(REFINEMENT_ROWS)
+    # The non-lossless immediate type (41) and an intermediate
+    # refinement region feeding a second refinement decode the
+    # same way.
+    immediate = bytearray(REFINEMENT_TEMPLATE1)
+    immediate[4] = 41
+    rows = decode_jbig2(jbig2_stream(
+        page_info(24, 12), REFINEMENT_REFERENCE,
+        bytes(immediate)), 24, 12)
+    assert [''.join('#' if v else '.' for v in row)
+            for row in rows] == list(REFINEMENT_ROWS)
+
+
+def test_refinement_machinery_beyond_the_slice_refused():
+    # Typical prediction, a reference that is not there, and an
+    # adaptive current pixel below the current row: refused by
+    # name, never painted at a guess.
+    typical = bytearray(REFINEMENT_TEMPLATE0)
+    typical[12 + 17] |= 0x02  # TPGRON beside template 0
+    with pytest.raises(Jbig2Error, match="typical prediction"):
+        decode_jbig2(jbig2_stream(
+            page_info(24, 12), REFINEMENT_REFERENCE,
+            bytes(typical)), 24, 12)
+    orphan = bytearray(REFINEMENT_TEMPLATE1)
+    orphan[6] = 9  # referred-to segment number
+    with pytest.raises(Jbig2Error, match="intermediate region"):
+        decode_jbig2(jbig2_stream(
+            page_info(24, 12), REFINEMENT_REFERENCE,
+            bytes(orphan)), 24, 12)
+    below = bytearray(REFINEMENT_TEMPLATE0)
+    below[12 + 18 + 1] = 1  # current adaptive pixel at (255, 1)
+    with pytest.raises(Jbig2Error, match="out of field"):
+        decode_jbig2(jbig2_stream(
+            page_info(24, 12), REFINEMENT_REFERENCE,
+            bytes(below)), 24, 12)

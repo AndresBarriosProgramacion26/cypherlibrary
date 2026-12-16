@@ -24,11 +24,16 @@ strips of 1, 2, 4 or 8 rows, transposed or not. Pattern
 dictionaries and halftone regions decode too — MMR or arithmetic
 collective patterns and Gray-coded gray-scale bitplanes on a
 grid at any offset or angle, with the skip mask for cells that
-fall entirely outside the region. Everything else
-JBIG2 defines — Huffman-coded dictionaries/text, refined
-instances, refinement regions — raises :class:`Jbig2Error` rather
-than guessing, so the reader drops such an image instead of
-showing a wrong page.
+fall entirely outside the region. Generic refinement regions
+decode too — a region re-coded against an intermediate region's
+bitmap (generic, text, halftone or refinement) under refinement
+templates 0 (thirteen context pixels, two of them adaptive, one
+in each bitmap) and 1 (ten), typical prediction aside.
+Everything else JBIG2 defines — Huffman-coded
+dictionaries/text, refined instances, aggregate symbols,
+refinement typical prediction — raises :class:`Jbig2Error`
+rather than guessing, so the reader drops such an image instead
+of showing a wrong page.
 
 The input is hostile: segment counts, referred-to counts, region
 sizes and the page size are all bounded by the caller's stated
@@ -75,12 +80,6 @@ _EXTENSION = 62
 # slice does not decode. Meeting one means the page would come out
 # wrong, so the whole image is refused, never partially shown.
 _UNSUPPORTED_PAINTING = {
-    _INTERMEDIATE_TEXT_REGION: "intermediate text region",
-    _INTERMEDIATE_HALFTONE_REGION: "intermediate halftone region",
-    _INTERMEDIATE_GENERIC_REFINEMENT_REGION: "refinement region",
-    _IMMEDIATE_GENERIC_REFINEMENT_REGION: "refinement region",
-    _IMMEDIATE_LOSSLESS_GENERIC_REFINEMENT_REGION:
-        "refinement region",
     _TABLES: "custom Huffman tables",
 }
 
@@ -1003,6 +1002,136 @@ def _halftone_region(
     return region, x, y, operator
 
 
+# Refinement context pixels (T.88 6.3.5.3, figures 12-13) as
+# (in the reference bitmap, dx, dy) in context-bit order. Template
+# 0 takes thirteen: four already-decoded pixels of the current
+# bitmap and the reference's 3x3 neighbourhood, with one adaptive
+# pixel in each bitmap replacing the (-1, -1) slot of its bitmap
+# (``None`` below; the segment states both, nominally (-1, -1)
+# each). Template 1 takes ten: the same four current pixels and
+# six reference pixels. Bit order only has to partition
+# neighbourhoods the way the encoder's did — relabelling contexts
+# consistently changes nothing in an arithmetic stream — but the
+# pixel sets themselves are the standard's, established against an
+# independent renderer pixel for pixel.
+_REFINEMENT_TEMPLATES = (
+    ((False, -1, 0), (False, 1, -1), (False, 0, -1), None,
+     (True, -1, -1), (True, 0, -1), (True, 1, -1),
+     (True, -1, 0), (True, 0, 0), (True, 1, 0),
+     (True, -1, 1), (True, 0, 1), (True, 1, 1)),
+    ((False, -1, 0), (False, 1, -1), (False, 0, -1),
+     (False, -1, -1),
+     (True, 0, -1), (True, -1, 0), (True, 0, 0), (True, 1, 0),
+     (True, 0, 1), (True, 1, 1)),
+)
+
+
+def _refinement_bitmap(
+        data: bytes, width: int, height: int,
+        reference: list[bytearray], template: int,
+        adaptive: list[tuple[int, int]] | None = None,
+        decoder: _MqDecoder | None = None,
+        context_offset: int = 0,
+        dx: int = 0, dy: int = 0) -> list[bytearray]:
+    """Decode one refinement bitmap (T.88 6.3) against
+    ``reference``, whose pixel for current (x, y) sits at
+    (x + dx, y + dy); pixels outside either bitmap read as 0.
+    ``adaptive`` is template 0's two stated pixels, the current
+    bitmap's first. The current adaptive pixel must fall in the
+    field of already-decoded pixels, as in a generic region."""
+    layout = []
+    taken = iter(adaptive or ())
+    for entry in _REFINEMENT_TEMPLATES[template]:
+        if entry is None:
+            layout.append((False,) + next(taken))
+        elif template == 0 and entry == (True, -1, -1):
+            layout.append((True,) + next(taken))
+        else:
+            layout.append(entry)
+    for in_reference, px, py in layout:
+        if not in_reference and (py > 0 or py < -128
+                                 or px < -255 or px > 127
+                                 or (py == 0 and px >= 0)):
+            raise Jbig2Error(
+                "JBIG2 adaptive template pixel out of field")
+    if decoder is None:
+        decoder = _MqDecoder(data, 1 << len(layout))
+    ref_height = len(reference)
+    ref_width = len(reference[0]) if ref_height else 0
+    rows: list[bytearray] = []
+    for y in range(height):
+        row = bytearray(width)
+        rows.append(row)
+        for x in range(width):
+            context = 0
+            for bit, (in_reference, px, py) in enumerate(layout):
+                if in_reference:
+                    rx, ry = x + dx + px, y + dy + py
+                    if 0 <= rx < ref_width and 0 <= ry < ref_height \
+                            and reference[ry][rx]:
+                        context |= 1 << bit
+                else:
+                    cx, cy = x + px, y + py
+                    if 0 <= cx < width and 0 <= cy < y + 1 \
+                            and rows[cy][cx]:
+                        context |= 1 << bit
+            row[x] = decoder.decode(context_offset + context)
+    return rows
+
+
+def _refinement_region(
+        segment: _Segment, page_width: int, page_height: int,
+        intermediates: dict[int, list[bytearray]],
+) -> tuple[list[bytearray], int, int, int]:
+    """One generic refinement region segment (T.88 6.3, 7.4.7):
+    region information, a flags byte (bit 0 the template, bit 1
+    typical prediction), template 0's two adaptive pixels, then
+    the coded bitmap, re-coded against the referred-to
+    intermediate region's bitmap aligned at its top-left corner.
+    Typical prediction is refused by name."""
+    data = segment.data
+    if len(data) < 18:
+        raise Jbig2Error("truncated JBIG2 refinement region")
+    width = int.from_bytes(data[0:4], "big")
+    height = int.from_bytes(data[4:8], "big")
+    x = int.from_bytes(data[8:12], "big")
+    y = int.from_bytes(data[12:16], "big")
+    operator = data[16] & 0x07
+    if operator > 4:
+        raise Jbig2Error("bad JBIG2 combination operator")
+    if width == 0 or height == 0 \
+            or width > page_width or height > page_height \
+            or x > page_width or y > page_height:
+        raise Jbig2Error("JBIG2 refinement region outside the page")
+    flags = data[17]
+    if flags & 0x02:
+        raise Jbig2Error(
+            "JBIG2 refinement typical prediction is not decoded yet")
+    template = flags & 0x01
+    adaptive = None
+    at = 18
+    if template == 0:
+        if len(data) < at + 4:
+            raise Jbig2Error("truncated JBIG2 refinement region")
+        adaptive = [
+            (int.from_bytes(data[at + 2 * i:at + 2 * i + 1], "big",
+                            signed=True),
+             int.from_bytes(data[at + 2 * i + 1:at + 2 * i + 2],
+                            "big", signed=True))
+            for i in range(2)
+        ]
+        at += 4
+    if len(segment.referred) != 1 \
+            or segment.referred[0] not in intermediates:
+        raise Jbig2Error(
+            "JBIG2 refinement region refers to a segment that is "
+            "not a decoded intermediate region")
+    rows = _refinement_bitmap(
+        data[at:], width, height,
+        intermediates[segment.referred[0]], template, adaptive)
+    return rows, x, y, operator
+
+
 def decode_jbig2(data: bytes, width: int, height: int,
                  globals_data: bytes = b"") -> list[bytearray]:
     """Decode a PDF ``JBIG2Decode`` stream to ``height`` rows of
@@ -1035,9 +1164,19 @@ def decode_jbig2(data: bytes, width: int, height: int,
                 raise Jbig2Error(
                     f"JBIG2 {_UNSUPPORTED_PAINTING[segment.type]} "
                     "is not decoded yet")
+            elif segment.type not in (
+                    _END_OF_PAGE, _END_OF_FILE, _END_OF_STRIPE,
+                    _PROFILES, _EXTENSION):
+                # A painting segment in the globals would paint a
+                # page that is not there; refuse rather than drop
+                # it silently.
+                raise Jbig2Error(
+                    "JBIG2 globals stream holds a segment that is "
+                    "not a dictionary")
     segments = _parse_segments(data)
     page: list[bytearray] | None = None
     painted = False
+    intermediates: dict[int, list[bytearray]] = {}
     for segment in segments:
         if segment.type == _PAGE_INFORMATION:
             if page is not None:
@@ -1090,6 +1229,45 @@ def decode_jbig2(data: bytes, width: int, height: int,
                 segment, width, height, dictionaries)
             _combine(page, rows, x, y, operator)
             painted = True
+        elif segment.type in (
+                _INTERMEDIATE_GENERIC_REGION,
+                _INTERMEDIATE_TEXT_REGION,
+                _INTERMEDIATE_HALFTONE_REGION,
+                _INTERMEDIATE_GENERIC_REFINEMENT_REGION):
+            # An intermediate region paints nothing itself; its
+            # bitmap is kept for a refinement region to re-code
+            # against. Bounded like any region, and the store is
+            # bounded by the segment cap.
+            if page is None:
+                raise Jbig2Error(
+                    "JBIG2 region before its page information")
+            if segment.type == _INTERMEDIATE_GENERIC_REGION:
+                if segment.referred:
+                    raise Jbig2Error(
+                        "JBIG2 generic region referring to other "
+                        "segments is not decoded yet")
+                rows, _, _, _ = _generic_region(
+                    segment, width, height)
+            elif segment.type == _INTERMEDIATE_TEXT_REGION:
+                rows, _, _, _ = _text_region(
+                    segment, width, height, dictionaries)
+            elif segment.type == _INTERMEDIATE_HALFTONE_REGION:
+                rows, _, _, _ = _halftone_region(
+                    segment, width, height, pattern_dictionaries)
+            else:
+                rows, _, _, _ = _refinement_region(
+                    segment, width, height, intermediates)
+            intermediates[segment.number] = rows
+        elif segment.type in (
+                _IMMEDIATE_GENERIC_REFINEMENT_REGION,
+                _IMMEDIATE_LOSSLESS_GENERIC_REFINEMENT_REGION):
+            if page is None:
+                raise Jbig2Error(
+                    "JBIG2 region before its page information")
+            rows, x, y, operator = _refinement_region(
+                segment, width, height, intermediates)
+            _combine(page, rows, x, y, operator)
+            painted = True
         elif segment.type in (_END_OF_PAGE, _END_OF_FILE,
                               _END_OF_STRIPE, _PROFILES, _EXTENSION):
             continue  # bookkeeping; nothing paints
@@ -1097,9 +1275,6 @@ def decode_jbig2(data: bytes, width: int, height: int,
             raise Jbig2Error(
                 f"JBIG2 {_UNSUPPORTED_PAINTING[segment.type]} "
                 "is not decoded yet")
-        elif segment.type == _INTERMEDIATE_GENERIC_REGION:
-            raise Jbig2Error(
-                "JBIG2 intermediate generic region is not decoded yet")
         else:
             raise Jbig2Error(
                 f"unknown JBIG2 segment type {segment.type}")

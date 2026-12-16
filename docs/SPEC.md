@@ -4416,7 +4416,7 @@ becomes its alpha, sampled nearest-neighbour onto the
 picture's size; a colour-key `/Mask` array (per-component min/max ranges over raw sample values, indexed keys over the palette index, inline images included) becomes transparency for pixels inside every range, a malformed array ignored like a broken stencil and JPEG/CCITT pictures staying opaque, and
 a header claiming a stencil it cannot be (more than one bit,
 a colour space, a JPEG) is refused. JPEG 2000 images, JBIG2 beyond generic, arithmetic
-symbol/text and halftone regions, and images inside form XObjects are not
+symbol/text, halftone and generic refinement regions, and images inside form XObjects are not
 listed rather than shown broken; JBIG2 immediate generic
 regions, MMR or arithmetic-coded with typical prediction and
 the extended template, and arithmetic-coded symbol
@@ -4429,7 +4429,9 @@ offset or angle, skip mask for cells falling entirely outside
 the region), decode
 (segment headers validated, five combination operators over
 the page default pixel, T.88 1-is-black turned round into PDF
-samples), and Huffman-coded symbol/text JBIG2 is refused at
+samples), generic refinement regions (templates 0 and 1 against an
+intermediate region's bitmap), and Huffman-coded symbol/text
+and refined-instance JBIG2 is refused at
 serve time by name; a stream that does not decode as its header claims
 is refused at serve time. Images are addressed by index
 (`GET /image/<work-id>/<index>`, shared with EPUB) with `nosniff`
