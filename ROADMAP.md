@@ -3413,6 +3413,53 @@ that a work they care about has enough copies. Those are the product.
   a third edge keyword, ``auto`` beside an
   edge keyword, or a global keyword beside
   another state nothing.
+  A stated ``margin-trim`` on a text
+  block rides beside the text box trim:
+  the canonical combination — the trimmed
+  child margins a boxed aside is set with,
+  the first child's top margin and the
+  last child's bottom margin trimmed where
+  they meet the container's edges,
+  ``margin-trim: block-start block-end``,
+  or at the inline edges,
+  ``inline-start``/``inline-end``, any
+  combination of the four each at most
+  once, single-spaced in block-start,
+  block-end, inline-start, inline-end
+  order however the book stated them —
+  read inline and from stylesheets under
+  the same cascade, a container's trim
+  stamped on each block inside it with the
+  nearest stated combination winning
+  whole, a stated ``none`` (the initial
+  value, child margins standing as stated)
+  or ``initial``/``unset`` resetting it
+  away, ``inherit`` taking the container's
+  trim, and a block's own trim escaping
+  the container's whole;
+  ``auto``, ``normal``, and ``revert`` (not
+  values of this property), a repeated
+  token, ``none`` beside another token, a
+  quoted value, a backslash escape,
+  ``url()``, ``var()``, ``calc()``, a
+  vendor-prefixed spelling, any other
+  value, and a trim on the page frame, an
+  inline element, an image, a scene break,
+  a table, or a cell stamp no block either
+  and fetch nothing — the trim rides at
+  block level as the text box trim does, so
+  a trim stated for one container rides
+  every block inside it rather than only
+  its edge children; the trim only ever
+  takes child margin space away at the
+  container's edges — no word is moved,
+  hidden, or taken from the text, and where
+  the browser does not support the property
+  the block reads with its margins standing
+  — the words stay on the page and in
+  search, and the reader's own controls
+  outside the block are unaffected — and
+  printing resets it to ``none``.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

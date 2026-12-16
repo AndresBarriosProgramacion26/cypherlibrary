@@ -3077,6 +3077,28 @@ says plainly which is which.
   keyword, ``auto`` beside an edge keyword, a
   global keyword beside another — states
   nothing and fetches nothing),
+  the margin trim a
+  block asks for is read beside the text box trim as ``margin-trim`` declarations
+  reduced to the canonical combination
+  (any of ``block-start``, ``block-end``,
+  ``inline-start``, and ``inline-end``, each at most once,
+  single-spaced in that order, lowercased; no ``url()``,
+  ``var()``, ``calc()``, or vendor-prefixed spelling; the
+  reader re-validates the combination with the shared normalizer
+  before emitting it, so a book cannot smuggle a declaration
+  through a trim — a repeated token, ``none`` beside another
+  token, quotes, and backslashes state nothing — or make the
+  reader fetch anything; ``auto``, ``normal``, and ``revert``
+  are not values of this property and any other value stamping
+  no block and fetching nothing; a container's trim
+  stamps each block inside it with the nearest stated
+  combination winning whole; the trim only ever takes
+  child margin space away at the container's edges — no word
+  is moved, hidden, or taken from the text — the words stay on
+  the page, in search, and in the plain text, a block escapes
+  a container by stating a trim of its own, the reader's own
+  controls outside the block are unaffected, and printing
+  resets it to ``none``),
   the snapping
   only shows where the block is a scroll
   container, and printing resets it), and

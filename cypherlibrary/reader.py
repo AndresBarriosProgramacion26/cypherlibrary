@@ -88,6 +88,7 @@ from .epub_text import (
     normalize_initial_letter,
     normalize_text_box_trim,
     normalize_text_box_edge,
+    normalize_margin_trim,
     normalize_font_optical_sizing,
     normalize_font_variant_emoji,
     normalize_font_synthesis,
@@ -322,7 +323,8 @@ box-decoration-break:slice!important;
 hyphenate-character:auto!important;
 initial-letter:normal!important;
 text-box-trim:none!important;
-text-box-edge:auto!important}
+text-box-edge:auto!important;
+margin-trim:none!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -4380,6 +4382,43 @@ def _text_box_edge_declarations(
     return []
 
 
+def _margin_trim_declarations(
+        block: object) -> list:
+    """The block's stated margin trim as
+    one fixed style declaration: which of
+    the container's edges its children's
+    margins are trimmed at — block-start,
+    block-end, inline-start, inline-end,
+    in canonical order — as the book
+    stated it. Extraction already reduces
+    the trim to the canonical combination
+    (the nearest container's trim already
+    stamped on the blocks inside it); this
+    re-checks it with the shared
+    normalizer so the declaration is
+    uninjectable by construction, whatever
+    a hand-built block carries, and a
+    stated none/reset rides as nothing,
+    leaving child margins standing. The
+    trim only ever takes child margin
+    space away at the container's edges —
+    no word is moved or hidden — and
+    where the browser does not support
+    the property the block reads with its
+    margins standing; the words stay on
+    the page and the reader's own
+    controls outside the block are
+    unaffected. The print stylesheet's
+    ``margin-trim:none!important`` still
+    wins over this declaration, so paper
+    carries the standing margins."""
+    stated = normalize_margin_trim(
+        getattr(block, "margin_trim", ""))
+    if stated:
+        return [f"margin-trim:{stated}"]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -4834,6 +4873,8 @@ def _align_attr(block: object) -> str:
         _text_box_trim_declarations(block))
     declarations.extend(
         _text_box_edge_declarations(block))
+    declarations.extend(
+        _margin_trim_declarations(block))
     declarations.extend(
         _overflow_declarations(block))
     declarations.extend(
@@ -6358,6 +6399,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _text_box_edge_declarations(
+                                block))
+                        declarations.extend(
+                            _margin_trim_declarations(
                                 block))
                         declarations.extend(
                             _overflow_declarations(

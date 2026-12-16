@@ -7887,6 +7887,65 @@ _TEXT_BOX_TRIM_TAGS = _BOX_SHADOW_TAGS
 # nothing.
 _TEXT_BOX_EDGE_TAGS = _BOX_SHADOW_TAGS
 
+# The margin trim a block may carry: a
+# stated CSS ``margin-trim`` (whether the
+# margins of a container's children are
+# trimmed where they meet the container's
+# own edges — ``block-start`` at the first
+# child's block-start margin, ``block-end``
+# at the last child's, ``inline-start`` and
+# ``inline-end`` at the inline edges — any
+# combination of the four, each at most
+# once), reduced by ``normalize_margin_trim``
+# to the canonical combination, its tokens
+# single-spaced in block-start, block-end,
+# inline-start, inline-end order — never the
+# book's CSS text. ``none`` is the initial
+# value, child margins standing as stated,
+# so it rides as the reset it is, as
+# ``initial`` and ``unset`` do (the property
+# does not inherit, so ``unset`` is the
+# initial value in a browser too). ``auto``,
+# ``normal``, and ``revert`` are not values
+# of this property in CSS, so a stated one
+# is an invalid declaration that takes no
+# part in the cascade, and a repeated token,
+# ``none`` beside another token, a quoted
+# value, ``url()``, ``var()``, ``calc()``, a
+# backslash escape, a vendor-prefixed
+# spelling, and any other value likewise
+# state nothing; nothing is fetched. In a
+# browser ``margin-trim`` does not inherit
+# and applies to a block container; this
+# reader carries it at block level, as it
+# carries the text box trim — a container's
+# trim is stamped on each text block inside
+# it, the nearest stated combination winning
+# whole, a block's own over its container's,
+# and a trim stated on an inline element or
+# an image alone is not read. That keeps one
+# combination per block instead of splitting
+# every run, at the honest cost that a trim
+# stated for one container rides every block
+# inside it rather than only its edge
+# children, and a ``none`` reset meant to
+# untrim one block inside a trimmed
+# container does not ride. The trim only
+# ever takes child margin space away at the
+# container's edges — no word is moved,
+# hidden, or taken from the text, and where
+# the reader's browser does not support the
+# property the block simply reads with its
+# margins standing; the words stay on the
+# page, in search, and in the plain text,
+# the reader's own controls outside the
+# block are unaffected, and printing resets
+# the trim to ``none``; and a trim on the
+# html/body page frame, an inline element,
+# an image, a scene break, a table, or a
+# cell states nothing.
+_MARGIN_TRIM_TAGS = _BOX_SHADOW_TAGS
+
 # The only page breaks a block may carry: a stated CSS
 # ``break-before``/``break-after`` (or the legacy
 # ``page-break-before``/``page-break-after`` aliases) of
@@ -13953,6 +14012,80 @@ def _text_box_edge_value(value: str) -> str:
     if value == "inherit":
         return "inherit"
     return normalize_text_box_edge(value)
+
+
+
+_MARGIN_TRIM_TOKENS = ("block-start", "block-end",
+                       "inline-start", "inline-end")
+
+
+def normalize_margin_trim(
+        value: object) -> str:
+    """One stated ``margin-trim`` value
+    reduced to its canonical combination —
+    any of ``block-start``, ``block-end``,
+    ``inline-start``, and ``inline-end``,
+    each at most once, lowercased and
+    single-spaced in that order however the
+    book stated them — or "" when it states
+    nothing this reader honours (``none``,
+    ``initial``, ``unset``, and ``inherit``
+    included: the initial trim is none,
+    which leaves child margins standing and
+    trims nothing, and an inherited one is
+    the enclosing container's, stamped
+    there; ``auto``, ``normal``, and
+    ``revert`` are not values of this
+    property and state nothing either, and
+    a repeated token or ``none`` beside
+    another token is invalid in CSS and
+    states nothing). The reader shares this
+    re-check before emitting a value, so a
+    hand-built block can only ever produce
+    a canonical combination, however
+    hostile the value it carries."""
+    if not isinstance(value, str):
+        return ""
+    tokens = value.strip().lower().split()
+    if not 1 <= len(tokens) <= 4:
+        return ""
+    if any(token not in _MARGIN_TRIM_TOKENS
+           for token in tokens):
+        return ""
+    if len(set(tokens)) != len(tokens):
+        return ""
+    return " ".join(
+        token for token in _MARGIN_TRIM_TOKENS
+        if token in tokens)
+
+
+def _margin_trim_value(value: str) -> str:
+    """One ``margin-trim`` declaration's
+    value reduced for the cascade: the
+    canonical combination, or the reset
+    marker ``none`` for a stated ``none``,
+    ``initial``, or ``unset`` (each winning
+    its cascade while stating no trim of
+    its own; the property does not inherit,
+    so ``unset`` is the initial value), or
+    the marker ``inherit``, or "" when the
+    value states nothing this reader
+    honours — ``auto``, ``normal``, and
+    ``revert`` included, as they are not
+    values of this property, a repeated
+    token and ``none`` beside another
+    token likewise, and ``url()``,
+    ``var()``, and ``calc()`` likewise —
+    and so takes no part in the cascade
+    at all."""
+    if len(value) > 2048:
+        return ""
+    value = value.strip().lower()
+    if value in ("none", "initial", "unset"):
+        return "none"
+    if value == "inherit":
+        return "inherit"
+    return normalize_margin_trim(value)
 
 
 def _text_box_shorthand(value: str):
@@ -22480,6 +22613,79 @@ def _stamp_text_box_edge(blocks: list,
                 block.ordered_blocks, stated)
 
 
+def _block_margin_trim(
+        style: str | None,
+        rules: list | None = None,
+        tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's own stated margin trim
+    as the canonical combination, or ""
+    when it states none this reader
+    honours, under the same cascade as the
+    text box trim: a normal inline style
+    beats normal rules, a stylesheet
+    ``!important`` beats a normal inline
+    style, an inline ``!important`` beats
+    everything, and within one declaration
+    block the last valid statement wins
+    unless an ``!important`` one stands. A
+    stated ``none``/``initial``/``unset``
+    is no trim here — it has already won
+    its cascade over a competing
+    declaration — and a stated ``inherit``
+    is no trim the same way: the enclosing
+    container's trim reaches the block by
+    stamping, where the block states none
+    of its own."""
+    inline, inline_important = _decoration_declaration(
+        style or "", "margin-trim",
+        _margin_trim_value)
+    sheet, sheet_important = _sheet_value(
+        rules or [], "margin-trim", tag,
+        class_attr, element_id)
+    if inline and inline_important:
+        value = inline
+    elif sheet and sheet_important:
+        value = sheet
+    else:
+        value = inline or sheet
+    if value in ("", "none", "inherit"):
+        return ""
+    return normalize_margin_trim(value)
+
+
+def _stamp_margin_trim(blocks: list,
+                       stated: str) -> None:
+    """Stamp a container's (or the
+    element's own) margin trim on each
+    text block it holds that states none
+    of its own — the reader carries the
+    trim at block level, so a container's
+    trim rides the blocks inside it, as
+    its text box trim does, and the
+    nearest stated combination wins whole
+    where containers nest. Scene breaks
+    and table rows carry none, and a
+    section's or figure's inner blocks are
+    stamped through the group, whose own
+    element the reader rebuilds bare."""
+    if not stated:
+        return
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            if block.kind in ("hr", "tr"):
+                continue
+            if not block.margin_trim:
+                block.margin_trim = stated
+        elif isinstance(block, EpubDetails):
+            _stamp_margin_trim(
+                [*block.summary_blocks, *block.blocks],
+                stated)
+        elif isinstance(block, EpubFigure):
+            _stamp_margin_trim(
+                block.ordered_blocks, stated)
+
 def _outline(style: str | None,
              rules: list | None = None,
              tag: str = "",
@@ -22895,6 +23101,7 @@ class _CssAlignRule:
     ``initial-letter``,
     ``text-box-trim``,
     ``text-box-edge``,
+    ``margin-trim``,
     the ``outline-width``/
     ``outline-style``/``outline-color``/
     ``outline-offset`` longhands (the ``outline``
@@ -23649,6 +23856,15 @@ def _parse_css_rules(text: str, order: int) -> list:
         # order.
         stated.extend(
             _text_box_declarations(declarations))
+        # Margin trim likewise: the rule
+        # keeps only the canonical
+        # combination or reset marker.
+        value, important = _decoration_declaration(
+            declarations, "margin-trim",
+            _margin_trim_value)
+        if value:
+            stated.append(
+                ("margin-trim", value, important))
         # Outline likewise: the rule keeps only each
         # component's bounded canonical value or reset
         # marker, the shorthand already expanded to
@@ -27484,6 +27700,7 @@ class EpubParagraph(str):
     initial_letter: str
     text_box_trim: str
     text_box_edge: str
+    margin_trim: str
     outline: str
     outline_offset: str
     list_kind: str
@@ -27549,6 +27766,7 @@ class EpubParagraph(str):
                 initial_letter: str = "",
                 text_box_trim: str = "",
                 text_box_edge: str = "",
+                margin_trim: str = "",
                 outline: str = "",
                 outline_offset: str = ""):
         paragraph = super().__new__(cls, text)
@@ -28119,6 +28337,18 @@ class EpubParagraph(str):
         paragraph.text_box_edge = (
             normalize_text_box_edge(
                 text_box_edge))
+        # Likewise the margin trim the book
+        # states for this block
+        # (``margin-trim``, its own or the
+        # nearest container's stamped on it),
+        # the canonical combination only, so
+        # a boxed aside keeps the edge
+        # margins it was set with; it carries
+        # no words, so search and the text
+        # cap never see it.
+        paragraph.margin_trim = (
+            normalize_margin_trim(
+                margin_trim))
         # Likewise the outline the book states for
         # this block (``outline`` and its longhands,
         # its own or the nearest container's stamped
@@ -31596,6 +31826,18 @@ def _blocks_from_xml(root: ElementTree.Element,
                     element.get("style"), rules, tag,
                     element.get("class"),
                     element.get("id")))
+        # A stated margin trim applies the
+        # same way (see _MARGIN_TRIM_TAGS),
+        # stamped on each text block the
+        # element produced that states none
+        # of its own.
+        if tag in _MARGIN_TRIM_TAGS \
+                and not _element_hidden(element, rules):
+            _stamp_margin_trim(
+                blocks, _block_margin_trim(
+                    element.get("style"), rules, tag,
+                    element.get("class"),
+                    element.get("id")))
         # A stated outline applies the same way
         # (see _OUTLINE_TAGS), stamped with its offset
         # on each text block the element produced that
@@ -33121,7 +33363,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -33138,7 +33380,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -33164,7 +33406,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -33367,7 +33609,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -33397,7 +33639,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -33424,7 +33666,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -35092,6 +35334,45 @@ class _TextHTMLParser(HTMLParser):
                 stated = entry[52]
         return stated
 
+    def _stated_margin_trim(
+            self, tag: str, values: dict) -> str:
+        # One element's own stated margin
+        # trim, or "" for an element whose
+        # stated value is not read (inline,
+        # an image, a table part, a scene
+        # break, the html/body page frame).
+        if tag not in _MARGIN_TRIM_TAGS:
+            return ""
+        return _block_margin_trim(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _effective_margin_trim(self) -> str:
+        # The block carries the nearest
+        # stated margin trim among the open
+        # lists' and open blocks', as in the
+        # XML path — the block's own entry
+        # stands deepest, so it wins where
+        # it states one. The aside/nav/
+        # header/footer/main containers this
+        # fallback reads as inline lend no
+        # trim here, as they lend no text box
+        # edge. The html/body page frame is
+        # not read.
+        best_depth = -1
+        stated = ""
+        for ctx in self._list_stack:
+            if len(ctx) > 54 and ctx[54] \
+                    and ctx[15] + 1 >= best_depth:
+                best_depth = ctx[15] + 1
+                stated = ctx[54]
+        for depth, entry in enumerate(self._block_stack):
+            if len(entry) > 53 and entry[53] \
+                    and depth + 1 >= best_depth:
+                best_depth = depth + 1
+                stated = entry[53]
+        return stated
+
     def _stated_outline(self, tag: str,
                         values: dict) -> tuple:
         # One element's own stated outline and offset,
@@ -36596,6 +36877,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_text_box_trim(
                 tag, values),
             self._stated_text_box_edge(
+                tag, values),
+            self._stated_margin_trim(
                 tag, values)))
 
     def _flush(self, kind: str | None = None,
@@ -36613,7 +36896,7 @@ class _TextHTMLParser(HTMLParser):
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -36780,6 +37063,9 @@ class _TextHTMLParser(HTMLParser):
             _stamp_text_box_edge(
                 [paragraph],
                 self._effective_text_box_edge())
+            _stamp_margin_trim(
+                [paragraph],
+                self._effective_margin_trim())
             _stamp_outline(
                 [paragraph],
                 *self._effective_outline())
@@ -38066,6 +38352,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_text_box_trim(
                 tag, values),
             self._stated_text_box_edge(
+                tag, values),
+            self._stated_margin_trim(
                 tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
@@ -38208,6 +38496,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_text_box_trim(
                                              tag, values),
                                          self._stated_text_box_edge(
+                                             tag, values),
+                                         self._stated_margin_trim(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -38333,6 +38623,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_text_box_trim(
                                              tag, values),
                                          self._stated_text_box_edge(
+                                             tag, values),
+                                         self._stated_margin_trim(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -38427,6 +38719,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_text_box_trim(
                 tag, values),
             self._stated_text_box_edge(
+                tag, values),
+            self._stated_margin_trim(
                 tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
