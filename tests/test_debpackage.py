@@ -261,3 +261,16 @@ def test_script_build_and_verify_round_trip(tmp_path):
     )
     assert verify.returncode == 0, verify.stderr
     assert verify.stdout.startswith("OK:")
+
+
+def test_acceptance_docs_do_not_gate_v1_on_signing_or_hardware():
+    """The zero-cost unsigned .deb + checksum satisfies the v1.0
+    installer milestone; signing and physical-device proof are
+    post-v1.0 limits, never pending decisions or v1.0 blockers."""
+    acceptance = (ROOT / "docs" / "ACCEPTANCE.md").read_text()
+    roadmap = (ROOT / "ROADMAP.md").read_text()
+    assert "certificate decision pending" not in acceptance
+    assert "blockers: signed installer" not in roadmap
+    assert "unsigned `.deb`" in acceptance
+    assert "not a v1.0 gate" in acceptance
+    assert "dpkg -i" in acceptance

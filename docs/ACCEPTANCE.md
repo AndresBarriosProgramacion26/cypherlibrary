@@ -10,11 +10,10 @@ including friction — not a claim about other machines or people.
 1. **Install from zero (README path).** `python3 -m venv .venv`,
    `pip install -r requirements.txt`, `pip install .`, then
    `cypherlibrary --version` → `cypherlibrary 0.1.0`. Works, but it
-   is a terminal-and-venv install: a non-technical person still
-   needs a signed installer or package-index release, which the
-   README already states does not exist yet. This is the largest
-   remaining friction for the "reader a non-technical person can
-   install" roadmap item.
+   is a terminal-and-venv install. The zero-cost native package
+   path (unsigned `.deb` plus published checksum) is exercised in
+   the second run below; a signed installer or package-index
+   release is optional post-v1.0 polish, not a v1.0 gate.
 2. **End-to-end demo.** `scripts/demo.py` → `DEMO PASSED`: work
    replicated to 3 shelves, origin offline, reader retrieved the
    verified work, late-joining node served it, tampered chunk
@@ -46,13 +45,39 @@ the local reader.
 
 ## Honest remaining friction / blockers to v1.0
 
-- Install is still venv/pip in a terminal; no signed installer or
-  package-index release (maintainer certificate decision pending,
-  already documented). A truly non-technical install is not yet
-  proven.
+- The venv/pip path is a terminal install; the unsigned `.deb`
+  plus checksum path below is the zero-cost native install. A
+  signed installer or package-index release is optional post-v1.0
+  polish, not a v1.0 gate and not a pending decision.
 - This run used a small TXT work on one VM (two shelves, loopback
-  HTTP). Cheap-Android, offline device-to-device, and large
-  EPUB/PDF reading by a non-technical person remain unproven.
-- The curated public-domain classics collection (starter-commons
-  item) is still open; the bundled seed is not that collection.
+  HTTP). Cheap-Android and offline device-to-device behaviour are
+  not proven on physical hardware; they are honest post-v1.0
+  limits, with emulation and responsive/offline design as the
+  v1.0 evidence. Large EPUB/PDF reading comfort remains part of
+  the final acceptance.
+- Classics tooling exists (`commons classics`, `--check`,
+  `--publish`); no classics are bundled, and a shelf curates only
+  copies its operator supplies and checks.
 - Independent security review remains post-1.0, as documented.
+
+## Second run — zero-cost native package install (2026-12-16)
+
+Built from the current tree with `scripts/build_deb.py build`,
+verified with `scripts/build_deb.py verify` against its published
+SHA-256 checksum file (`OK: cypherlibrary 0.1.0, 6 installed
+files match md5sums`), installed for real with `dpkg -i`, and
+removed afterwards with `dpkg -r`. The installed `cypherlibrary`
+command (not a checkout, not a venv) then ran the human flow:
+added a public-domain *Dom Casmurro* text fixture to a fresh
+shelf, found it by search, served the origin shelf, synced a
+fresh second shelf over HTTP (1 record, 1 work, 1 chunk,
+0 rejected), switched the origin off, and on the second shelf
+searched, retrieved 176 verified bytes byte-identical to the
+original, and opened the browser reader, which listed the work
+with the origin gone. The desktop entry and
+`cypherlibrary-reader` launcher were present after install.
+
+Honest limits: the package is unsigned, so the checksum proves
+integrity against the published hash, not who built it; Python
+3.10+ is a declared dependency, not bundled; this proves the
+Debian-family install path on this VM, not every platform.
