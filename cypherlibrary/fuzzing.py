@@ -43,6 +43,7 @@ from .commons import verify_commons
 from .epub_text import extract_epub_text
 from .fetchlist import parse_fetch_list
 from .holders import HolderStatement
+from .jpeg2000 import parse_codestream, unwrap_jp2
 from .keystatements import KeyStatement
 from .metadata import extract_epub_metadata, extract_pdf_metadata
 from .node import Node
@@ -100,6 +101,19 @@ _PDF_SEED = (
     b"trailer<</Root 1 0 R>>\n%%EOF"
 )
 
+# A minimal well-formed codestream (8x8 gray, 5/3, no quantization,
+# one tile-part) so mutations reach past SOC/SIZ into COD/QCD/SOT.
+_JPEG2000_SEED = bytes.fromhex(
+    "ff4f"                                            # SOC
+    "ff510029" "0000" "00000008" "00000008" "00000000" "00000000"
+    "00000008" "00000008" "00000000" "00000000" "0001" "070101"  # SIZ
+    "ff52000c" "00" "00" "0001" "00" "02" "02" "02" "00" "01"    # COD
+    "ff5c000a" "40" "50505050505050"                             # QCD
+    "ff90000a" "0000" "00000011" "00" "01"                       # SOT
+    "ff93" "000102"                                              # SOD + data
+    "ffd9"                                                       # EOC
+)
+
 # Byte parsers: each must refuse garbage with ValueError (or a subclass
 # such as MetadataError) and never raise anything else.
 _BYTE_TARGETS = (
@@ -113,6 +127,9 @@ _BYTE_TARGETS = (
     ("extract_epub_text", extract_epub_text, None),  # EPUB seed
     ("extract_pdf_metadata", extract_pdf_metadata, _PDF_SEED),
     ("extract_pdf_text", extract_pdf_text, _PDF_SEED),
+    ("parse_jpeg2000_header",
+     lambda data: parse_codestream(unwrap_jp2(data).codestream),
+     _JPEG2000_SEED),
 )
 
 # Signed-object classes: verify()/validate() on an object whose fields

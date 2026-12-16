@@ -3364,7 +3364,7 @@ says plainly which is which.
   — no object number or name from the book or the request selects
   bytes. Encrypted PDFs are refused rather than guessed at. What
   remains is the content itself — a hostile book can still *say*
-  and *show* anything — plus honest gaps: JPEG 2000 images, JBIG2 beyond generic,
+  and *show* anything — plus honest gaps: JPEG 2000 images (JP2/codestream headers parse under length/component/tile caps, pixels not decoded yet), JBIG2 beyond generic,
   arithmetic and Huffman symbol/text with refined instances, refinement/aggregate dictionary symbols in either coding, halftone and generic refinement regions, and images inside form
   XObjects are not shown
   (JBIG2 generic, arithmetic and Huffman symbol/text with refined instances, refinement/aggregate dictionary symbols in either coding, halftone and generic refinement regions with typical prediction, CCITT fax scanned pages and

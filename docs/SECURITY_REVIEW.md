@@ -56,7 +56,7 @@ this package: `__init__.py`, `__main__.py`, `_ed25519.py`,
 `drill.py`,
 `epub_text.py`,
 `fetchlist.py`, `fulltext.py`, `fuzzing.py`, `health.py`,
-`holders.py`, `holepunch.py`, `httpserver.py`, `identity.py`, `jbig2.py`, `keystatements.py`,
+`holders.py`, `holepunch.py`, `httpserver.py`, `identity.py`, `jbig2.py`, `jpeg2000.py`, `keystatements.py`,
 `macospackage.py`, `metadata.py`, `node.py`, `pdf_text.py`, `peers.py`, `pledges.py`,
 `policy.py`, `portmap.py`, `punchinvite.py`, `punchtransport.py`,
 `ratelimit.py`,
@@ -108,7 +108,8 @@ are present and signed, never that they are true.
 Fuzz targets, enumerated so the coverage claim cannot drift:
 byte parsers `verify_commons`, `parse_directory`,
 `parse_fetch_list`, `extract_epub_metadata`, `extract_epub_text`,
-`extract_pdf_metadata`, `extract_pdf_text`; signed-object
+`extract_pdf_metadata`, `extract_pdf_text`,
+`parse_jpeg2000_header`; signed-object
 verification for `CatalogRecord`, `Collection`, `KeyStatement`,
 `PeerAnnouncement`, `PeerDirectory`, `HolderStatement`,
 `Manifest`; plus bundle import (`import_bundle`, at a tenth of
