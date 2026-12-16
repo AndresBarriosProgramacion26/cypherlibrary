@@ -90,6 +90,7 @@ from .epub_text import (
     normalize_text_box_edge,
     normalize_margin_trim,
     normalize_initial_letter_align,
+    normalize_font_palette,
     normalize_font_optical_sizing,
     normalize_font_variant_emoji,
     normalize_font_synthesis,
@@ -326,7 +327,8 @@ initial-letter:normal!important;
 text-box-trim:none!important;
 text-box-edge:auto!important;
 margin-trim:none!important;
-initial-letter-align:auto!important}
+initial-letter-align:auto!important;
+font-palette:normal!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -4462,6 +4464,53 @@ def _initial_letter_align_declarations(
     return []
 
 
+def _font_palette_declarations(
+        block: object) -> list:
+    """The block's stated font palette as
+    one fixed style declaration: which
+    palette of a colour font the text is
+    drawn with — the font's own light or
+    dark palette, or a custom palette
+    name the book states — as the book
+    stated it. Extraction already
+    reduces the palette to the one
+    canonical keyword or bounded custom
+    name (the nearest container's
+    palette already stamped on the
+    blocks inside it, a stated ``normal``
+    reset riding as itself); this
+    re-checks it with the shared
+    normalizer so the declaration is
+    uninjectable by construction,
+    whatever a hand-built block carries.
+    The ``@font-palette-values``
+    definitions that would define a
+    custom name are not read, so the
+    browser resolves a stated name only
+    if it is defined there, and an
+    undefined name leaves the font's own
+    palette standing. The palette only
+    ever chooses among the colour font's
+    own palettes — no colour is invented
+    and no word is moved or hidden — and
+    where the browser or the font does
+    not support the property the block
+    reads in the font's own palette; the
+    words stay on the page and the
+    reader's own controls outside the
+    block are unaffected. The print
+    stylesheet's
+    ``font-palette:normal!important``
+    still wins over this declaration, so
+    paper carries the font's own
+    palette."""
+    stated = normalize_font_palette(
+        getattr(block, "font_palette", ""))
+    if stated:
+        return [f"font-palette:{stated}"]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -4920,6 +4969,8 @@ def _align_attr(block: object) -> str:
         _margin_trim_declarations(block))
     declarations.extend(
         _initial_letter_align_declarations(block))
+    declarations.extend(
+        _font_palette_declarations(block))
     declarations.extend(
         _overflow_declarations(block))
     declarations.extend(
@@ -6450,6 +6501,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _initial_letter_align_declarations(
+                                block))
+                        declarations.extend(
+                            _font_palette_declarations(
                                 block))
                         declarations.extend(
                             _overflow_declarations(

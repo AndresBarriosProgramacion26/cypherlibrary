@@ -3121,6 +3121,43 @@ says plainly which is which.
   a container by stating an alignment of its own, the reader's own
   controls outside the block are unaffected, and printing
   resets it to ``auto``),
+  the font palette a block asks for is read
+  beside the margin trim as ``font-palette``
+  declarations reduced to the one canonical
+  keyword (``normal``, ``light``, or
+  ``dark``, lowercased) or a custom palette
+  name as a bounded dashed identifier with
+  its case preserved (the ``@font-palette-
+  values`` definitions are not read, so a
+  stated name is resolved by the browser
+  only if defined there; no ``url()``,
+  ``var()``, ``calc()``, or vendor-prefixed
+  spelling; the reader re-validates the
+  keyword or name with the shared normalizer
+  before emitting it, so a book cannot
+  smuggle a declaration through a palette —
+  a second keyword or name, a global keyword
+  beside another value, quotes, backslashes,
+  and an overlong or malformed dashed
+  identifier state nothing — or make the
+  reader fetch anything; ``none``, ``auto``,
+  and ``revert`` are not values of this
+  property and any other value stamping no
+  block and fetching nothing; a container's
+  palette stamps each block inside it with
+  the nearest stated palette winning whole,
+  and a stated ``normal`` reset switches a
+  container's palette off for that block;
+  the palette only ever chooses among the
+  colour font's own palettes — no colour is
+  invented and no word is moved, hidden, or
+  taken from the text — the words stay on
+  the page, in search, and in the plain
+  text, a block escapes a container by
+  stating a palette of its own, the reader's
+  own controls outside the block are
+  unaffected, and printing resets it to
+  ``normal``),
   the snapping
   only shows where the block is a scroll
   container, and printing resets it), and

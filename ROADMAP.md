@@ -3504,6 +3504,56 @@ that a work they care about has enough copies. Those are the product.
   search, and the reader's own controls
   outside the block are unaffected — and
   printing resets it to ``auto``.
+  A stated ``font-palette`` on a text block
+  rides beside the margin trim: the one
+  canonical keyword — which palette of a
+  colour font a passage is drawn with,
+  ``light`` or ``dark`` for the font's own
+  light or dark palette, or a custom palette
+  name the book states, ``font-palette:
+  --my-palette`` — read inline and from
+  stylesheets under the same cascade,
+  reduced to the keyword lowercased however
+  the book spelled it or the custom name as
+  a bounded dashed identifier with its case
+  preserved, the ``@font-palette-values``
+  rules that would define a custom name not
+  read, so the name rides as stated and the
+  browser resolves it only if defined there,
+  a container's palette stamped on each
+  block inside it with the nearest stated
+  palette winning whole, a stated ``normal``
+  (the initial value, the font's own default
+  palette) or ``initial``/``unset``
+  resetting it, ``inherit`` taking the
+  container's palette, and because the
+  property inherits a stated reset switching
+  off a container's palette for that block,
+  and a block's own palette escaping the
+  container's whole; ``none``, ``auto``, and
+  ``revert`` (not values of this property),
+  a second keyword or name, a global keyword
+  beside another value, a quoted value, a
+  backslash escape, ``url()``, ``var()``,
+  ``calc()``, a vendor-prefixed spelling, an
+  overlong or malformed dashed identifier,
+  any other value, and a palette on the page
+  frame, an inline element, an image, a
+  scene break, a table, or a cell stamp no
+  block either and fetch nothing — the
+  palette rides at block level as the margin
+  trim does, so a palette stated for one
+  container rides every block inside it; the
+  palette only ever chooses among the colour
+  font's own palettes — no colour is
+  invented and no word is moved, hidden, or
+  taken from the text, and where the browser
+  or the font does not support the property
+  the block reads in the font's own palette
+  — the words stay on the page and in
+  search, and the reader's own controls
+  outside the block are unaffected — and
+  printing resets it to ``normal``.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

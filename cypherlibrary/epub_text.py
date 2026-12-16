@@ -8015,6 +8015,89 @@ _MARGIN_TRIM_TAGS = _BOX_SHADOW_TAGS
 # table, or a cell states nothing.
 _INITIAL_LETTER_ALIGN_TAGS = _BOX_SHADOW_TAGS
 
+# The font palette a block may carry: a
+# stated CSS ``font-palette`` (which
+# palette of a colour font the text is
+# drawn with — ``light`` or ``dark`` for
+# the font's own light or dark palette,
+# or a custom palette name the book
+# states as a dashed identifier such as
+# ``--my-palette``), reduced by
+# ``normalize_font_palette`` to the one
+# canonical keyword, lowercased however
+# the book spelled it, or the custom
+# name with its case preserved, as CSS
+# custom identifiers are case-sensitive
+# — never the book's CSS text beyond
+# that bounded name. The
+# ``@font-palette-values`` rules that
+# would define a custom palette are not
+# read, so a stated custom name rides
+# as the book's stated name and the
+# reader's browser resolves it only if
+# it is defined there; an undefined
+# name simply leaves the font's own
+# palette standing. ``normal`` is the
+# initial value, the font's own default
+# palette, so it rides as the reset it
+# is, as ``initial`` and ``unset`` do.
+# ``none``, ``auto``, and ``revert`` are
+# not values of this property in CSS,
+# so a stated one is an invalid
+# declaration that takes no part in the
+# cascade, and a second keyword or name
+# beside the first, a quoted value,
+# ``url()``, ``var()``, ``calc()``, a
+# backslash escape, a vendor-prefixed
+# spelling, a global keyword beside
+# another value, an overlong or
+# malformed dashed identifier, and any
+# other value likewise state nothing;
+# nothing is fetched. In a browser
+# ``font-palette`` inherits and applies
+# to every element; this reader carries
+# it at block level, as it carries the
+# margin trim — a container's palette
+# is stamped on each text block inside
+# it, the nearest stated palette
+# winning whole, a block's own over its
+# container's, and a palette stated on
+# an inline element or an image alone
+# is not read. Because the property
+# inherits, a stated ``normal`` (or
+# ``initial``/``unset``) is stated, not
+# absent: it switches off a palette an
+# enclosing container stated, as a
+# stated ``normal`` does for the other
+# inherited settings this reader
+# carries, and ``inherit`` takes the
+# enclosing container's palette where
+# that is stamped. That keeps one
+# palette per block instead of
+# splitting every run, at the honest
+# cost that a palette stated for one
+# run inside a paragraph does not ride,
+# and a palette stated through a
+# container colours every block inside
+# it. The palette only ever chooses
+# among the colour font's own palettes
+# — no colour is invented, no word is
+# moved, hidden, or taken from the
+# text, and where the reader's browser
+# or the font does not support the
+# property the block simply reads in
+# the font's own palette; the words
+# stay on the page, in search, and in
+# the plain text, the reader's own
+# controls outside the block are
+# unaffected, and printing resets the
+# palette to ``normal``; and a palette
+# on the html/body page frame, an
+# inline element, an image, a scene
+# break, a table, or a cell states
+# nothing.
+_FONT_PALETTE_TAGS = _BOX_SHADOW_TAGS
+
 # The only page breaks a block may carry: a stated CSS
 # ``break-before``/``break-after`` (or the legacy
 # ``page-break-before``/``page-break-after`` aliases) of
@@ -14220,6 +14303,85 @@ def _initial_letter_align_value(value: str) -> str:
     if value == "inherit":
         return "inherit"
     return normalize_initial_letter_align(value)
+
+
+_FONT_PALETTE_VALUES = ("normal", "light", "dark")
+_FONT_PALETTE_NAME = re.compile(
+    r"--[A-Za-z_][A-Za-z0-9_-]*")
+
+
+def normalize_font_palette(
+        value: object) -> str:
+    """One stated ``font-palette`` value
+    reduced to its canonical form —
+    ``normal`` (the initial value, which
+    a stated ``initial`` or ``unset``
+    also states), ``light``, or ``dark``,
+    lowercased however the book spelled
+    it, or a custom palette name as a
+    bounded dashed identifier with its
+    case preserved, as CSS custom
+    identifiers are case-sensitive — or
+    "" when it states nothing this
+    reader honours (``inherit``
+    included: an inherited palette is
+    the enclosing container's, stamped
+    there; ``none``, ``auto``, and
+    ``revert`` are not values of this
+    property and state nothing either,
+    and a second keyword or name beside
+    the first, a quoted value, ``url()``,
+    ``var()``, ``calc()``, a backslash
+    escape, and an overlong or malformed
+    dashed identifier likewise). The
+    ``@font-palette-values`` rules that
+    would define a custom name are not
+    read; the name rides as stated. The
+    reader shares this re-check before
+    emitting a value, so a hand-built
+    block can only ever produce the one
+    canonical keyword or bounded name,
+    however hostile the value it
+    carries."""
+    if not isinstance(value, str):
+        return ""
+    stated = value.strip()
+    if len(stated) > 64:
+        return ""
+    lowered = stated.lower()
+    if lowered in ("initial", "unset"):
+        return "normal"
+    if lowered in _FONT_PALETTE_VALUES:
+        return lowered
+    if _FONT_PALETTE_NAME.fullmatch(stated):
+        return stated
+    return ""
+
+
+def _font_palette_value(value: str) -> str:
+    """One ``font-palette`` declaration's
+    value reduced for the cascade: the
+    canonical keyword or bounded custom
+    name, or the reset ``normal`` for a
+    stated ``normal``, ``initial``, or
+    ``unset`` (each winning its cascade
+    and, the property inheriting,
+    switching off a palette an enclosing
+    container stated), or the marker
+    ``inherit``, or "" when the value
+    states nothing this reader honours —
+    ``none``, ``auto``, and ``revert``
+    included, as they are not values of
+    this property, a second keyword or
+    name likewise, and ``url()``,
+    ``var()``, and ``calc()`` likewise —
+    and so takes no part in the cascade
+    at all."""
+    if len(value) > 2048:
+        return ""
+    if value.strip().lower() == "inherit":
+        return "inherit"
+    return normalize_font_palette(value)
 
 
 def _text_box_shorthand(value: str):
@@ -22899,6 +23061,88 @@ def _stamp_initial_letter_align(blocks: list,
             _stamp_initial_letter_align(
                 block.ordered_blocks, stated)
 
+
+def _block_font_palette(
+        style: str | None,
+        rules: list | None = None,
+        tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's own stated font
+    palette as the canonical keyword or
+    bounded custom name, or "" when it
+    states none this reader honours,
+    under the same cascade as the margin
+    trim: a normal inline style beats
+    normal rules, a stylesheet
+    ``!important`` beats a normal inline
+    style, an inline ``!important`` beats
+    everything, and within one
+    declaration block the last valid
+    statement wins unless an
+    ``!important`` one stands. A stated
+    ``normal``/``initial``/``unset`` is
+    the stated reset ``normal`` here —
+    it has already won its cascade over
+    a competing declaration and, the
+    property inheriting, it switches off
+    a palette an enclosing container
+    stated — and a stated ``inherit`` is
+    no palette of its own: the enclosing
+    container's palette reaches the
+    block by stamping, where the block
+    states none of its own."""
+    inline, inline_important = _decoration_declaration(
+        style or "", "font-palette",
+        _font_palette_value, preserve_case=True)
+    sheet, sheet_important = _sheet_value(
+        rules or [], "font-palette", tag,
+        class_attr, element_id)
+    if inline and inline_important:
+        value = inline
+    elif sheet and sheet_important:
+        value = sheet
+    else:
+        value = inline or sheet
+    if value in ("", "inherit"):
+        return ""
+    return normalize_font_palette(value)
+
+
+def _stamp_font_palette(blocks: list,
+                        stated: str) -> None:
+    """Stamp a container's (or the
+    element's own) font palette on each
+    text block it holds that states none
+    of its own — the reader carries the
+    palette at block level, so a
+    container's palette rides the blocks
+    inside it, as its margin trim does,
+    and the nearest stated palette wins
+    whole where containers nest; a
+    block's stated ``normal`` reset is
+    its own and is never stamped over.
+    Scene breaks and table rows carry
+    none, and a section's or figure's
+    inner blocks are stamped through the
+    group, whose own element the reader
+    rebuilds bare."""
+    if not stated:
+        return
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            if block.kind in ("hr", "tr"):
+                continue
+            if not block.font_palette:
+                block.font_palette = stated
+        elif isinstance(block, EpubDetails):
+            _stamp_font_palette(
+                [*block.summary_blocks, *block.blocks],
+                stated)
+        elif isinstance(block, EpubFigure):
+            _stamp_font_palette(
+                block.ordered_blocks, stated)
+
 def _outline(style: str | None,
              rules: list | None = None,
              tag: str = "",
@@ -23316,6 +23560,7 @@ class _CssAlignRule:
     ``text-box-edge``,
     ``margin-trim``,
     ``initial-letter-align``,
+    ``font-palette``,
     the ``outline-width``/
     ``outline-style``/``outline-color``/
     ``outline-offset`` longhands (the ``outline``
@@ -24089,6 +24334,17 @@ def _parse_css_rules(text: str, order: int) -> list:
             stated.append(
                 ("initial-letter-align", value,
                  important))
+        # Font palette likewise: the rule
+        # keeps only the canonical keyword,
+        # bounded custom name, or reset
+        # marker; ``@font-palette-values``
+        # definitions are not read.
+        value, important = _decoration_declaration(
+            declarations, "font-palette",
+            _font_palette_value, preserve_case=True)
+        if value:
+            stated.append(
+                ("font-palette", value, important))
         # Outline likewise: the rule keeps only each
         # component's bounded canonical value or reset
         # marker, the shorthand already expanded to
@@ -27926,6 +28182,7 @@ class EpubParagraph(str):
     text_box_edge: str
     margin_trim: str
     initial_letter_align: str
+    font_palette: str
     outline: str
     outline_offset: str
     list_kind: str
@@ -27993,6 +28250,7 @@ class EpubParagraph(str):
                 text_box_edge: str = "",
                 margin_trim: str = "",
                 initial_letter_align: str = "",
+                font_palette: str = "",
                 outline: str = "",
                 outline_offset: str = ""):
         paragraph = super().__new__(cls, text)
@@ -28589,6 +28847,20 @@ class EpubParagraph(str):
         paragraph.initial_letter_align = (
             normalize_initial_letter_align(
                 initial_letter_align))
+        # Likewise the font palette the
+        # book states for this block
+        # (``font-palette``, its own or the
+        # nearest container's stamped on
+        # it), the canonical keyword or
+        # bounded custom name only, so a
+        # passage set in a colour font
+        # keeps the palette it was set
+        # with; it carries no words, so
+        # search and the text cap never
+        # see it.
+        paragraph.font_palette = (
+            normalize_font_palette(
+                font_palette))
         # Likewise the outline the book states for
         # this block (``outline`` and its longhands,
         # its own or the nearest container's stamped
@@ -32091,6 +32363,18 @@ def _blocks_from_xml(root: ElementTree.Element,
                     element.get("style"), rules, tag,
                     element.get("class"),
                     element.get("id")))
+        # A stated font palette applies the
+        # same way (see _FONT_PALETTE_TAGS),
+        # stamped on each text block the
+        # element produced that states none
+        # of its own.
+        if tag in _FONT_PALETTE_TAGS \
+                and not _element_hidden(element, rules):
+            _stamp_font_palette(
+                blocks, _block_font_palette(
+                    element.get("style"), rules, tag,
+                    element.get("class"),
+                    element.get("id")))
         # A stated outline applies the same way
         # (see _OUTLINE_TAGS), stamped with its offset
         # on each text block the element produced that
@@ -33616,7 +33900,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila, _fpl) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -33633,7 +33917,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila, _fpl) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -33659,7 +33943,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila, _fpl) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -33862,7 +34146,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila, _fpl) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -33892,7 +34176,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila, _fpl) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -33919,7 +34203,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila, _fpl) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -35666,6 +35950,47 @@ class _TextHTMLParser(HTMLParser):
                 stated = entry[54]
         return stated
 
+    def _stated_font_palette(
+            self, tag: str, values: dict) -> str:
+        # One element's own stated font
+        # palette, or "" for an element
+        # whose stated value is not read
+        # (inline, an image, a table part,
+        # a scene break, the html/body page
+        # frame).
+        if tag not in _FONT_PALETTE_TAGS:
+            return ""
+        return _block_font_palette(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _effective_font_palette(self) -> str:
+        # The block carries the nearest
+        # stated font palette among the
+        # open lists' and open blocks', as
+        # in the XML path — the block's own
+        # entry stands deepest, so it wins
+        # where it states one, a stated
+        # ``normal`` reset included. The
+        # aside/nav/header/footer/main
+        # containers this fallback reads as
+        # inline lend no palette here, as
+        # they lend no margin trim. The
+        # html/body page frame is not read.
+        best_depth = -1
+        stated = ""
+        for ctx in self._list_stack:
+            if len(ctx) > 56 and ctx[56] \
+                    and ctx[15] + 1 >= best_depth:
+                best_depth = ctx[15] + 1
+                stated = ctx[56]
+        for depth, entry in enumerate(self._block_stack):
+            if len(entry) > 55 and entry[55] \
+                    and depth + 1 >= best_depth:
+                best_depth = depth + 1
+                stated = entry[55]
+        return stated
+
     def _stated_outline(self, tag: str,
                         values: dict) -> tuple:
         # One element's own stated outline and offset,
@@ -37174,6 +37499,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_margin_trim(
                 tag, values),
             self._stated_initial_letter_align(
+                tag, values),
+            self._stated_font_palette(
                 tag, values)))
 
     def _flush(self, kind: str | None = None,
@@ -37191,7 +37518,7 @@ class _TextHTMLParser(HTMLParser):
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila, _fpl) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -37364,6 +37691,9 @@ class _TextHTMLParser(HTMLParser):
             _stamp_initial_letter_align(
                 [paragraph],
                 self._effective_initial_letter_align())
+            _stamp_font_palette(
+                [paragraph],
+                self._effective_font_palette())
             _stamp_outline(
                 [paragraph],
                 *self._effective_outline())
@@ -38654,6 +38984,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_margin_trim(
                 tag, values),
             self._stated_initial_letter_align(
+                tag, values),
+            self._stated_font_palette(
                 tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
@@ -38800,6 +39132,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_margin_trim(
                                              tag, values),
                                          self._stated_initial_letter_align(
+                                             tag, values),
+                                         self._stated_font_palette(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -38929,6 +39263,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_margin_trim(
                                              tag, values),
                                          self._stated_initial_letter_align(
+                                             tag, values),
+                                         self._stated_font_palette(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -39027,6 +39363,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_margin_trim(
                 tag, values),
             self._stated_initial_letter_align(
+                tag, values),
+            self._stated_font_palette(
                 tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
