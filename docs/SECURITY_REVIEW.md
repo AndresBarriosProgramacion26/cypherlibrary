@@ -56,7 +56,7 @@ this package: `__init__.py`, `__main__.py`, `_ed25519.py`,
 `drill.py`,
 `epub_text.py`,
 `fetchlist.py`, `fulltext.py`, `fuzzing.py`, `health.py`,
-`holders.py`, `holepunch.py`, `httpserver.py`, `identity.py`, `keystatements.py`,
+`holders.py`, `holepunch.py`, `httpserver.py`, `identity.py`, `jbig2.py`, `keystatements.py`,
 `macospackage.py`, `metadata.py`, `node.py`, `pdf_text.py`, `peers.py`, `pledges.py`,
 `policy.py`, `portmap.py`, `punchinvite.py`, `punchtransport.py`,
 `ratelimit.py`,
@@ -170,9 +170,12 @@ metadata/reader extraction — both fixed, with regression tests in
   (atomically written,
   owner-only `relay.json`).
 - The reader extracts EPUB/PDF text and raster images under caps;
-  it is not a layout engine, and PDF JPEG 2000/JBIG2
-  images are not decoded (CCITT fax scanned pages and
-  one-bit image-mask stencils are, under the same caps; a
+  it is not a layout engine, and PDF JPEG 2000 images are not
+  decoded and JBIG2 only as MMR generic regions (CCITT fax
+  scanned pages and one-bit image-mask stencils are, under the
+  same caps; JBIG2 segment parsing is bounded by the stated
+  page size and unsupported segment machinery is refused by
+  name; a
   stencil's fill colour is not recovered).
 - The standard-library Ed25519 fallback is not constant-time
   (see Scope); timing side channels against a publishing shelf

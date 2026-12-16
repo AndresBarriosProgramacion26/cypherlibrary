@@ -37,8 +37,10 @@ followed, subset fonts without a ToUnicode map decode as
 best-effort single-byte text (their glyph codes may not be
 characters at all), multi-column layout comes out in content-stream
 order, image codecs beyond JPEG (DCTDecode), CCITT fax, and
-raw/Flate/LZW samples (JPEG 2000, JBIG2) are not decoded — such an image
-is simply not listed — and nothing here does OCR. Inline images
+raw/Flate/LZW samples and JBIG2 generic regions coded with MMR are
+decoded; JPEG 2000 and the arithmetic-coded and symbol-coded parts
+of JBIG2 are not — such an image is simply not listed — and nothing
+here does OCR. Inline images
 (``BI`` … ``ID`` … ``EI`` in a content stream) are read like
 image XObjects, under the same caps; because inline data has no
 declared length, its end is accepted only where the bytes decode
@@ -64,6 +66,7 @@ import zlib
 from dataclasses import dataclass, field
 
 from .ccitt import CcittError, decode_ccitt
+from .jbig2 import Jbig2Error, decode_jbig2
 
 MAX_OBJECTS = 20_000
 MAX_PAGES = 2_000
@@ -1650,8 +1653,12 @@ def _page_flow(content: bytes, fonts: dict[str, dict[bytes, str]],
 # where it does not, and an explicit /Mask stencil on a picture
 # becomes its alpha; the fill colour a stencil was painted with
 # is not recovered, so the marks are black. Everything else —
-# JPEG 2000, JBIG2, images inside form
-# XObjects — is not listed rather than shown broken. Listing
+# JPEG 2000, JBIG2 beyond MMR generic regions, images inside form
+# XObjects — is not listed rather than shown broken. JBIG2 generic
+# regions coded with MMR (the Group 4 fax coding) decode like the
+# CCITT scans; T.88 stores 1 for black where PDF stores 0, and the
+# filter turns it round, so a black JBIG2 pixel is sample 0 before
+# the /Decode range applies. Listing
 # reads only the
 # image dictionary; the stream is decoded on request, under caps
 # derived from the declared dimensions, so a hostile header cannot
@@ -1662,6 +1669,7 @@ _FLATE_FILTERS = {"FlateDecode", "Fl"}
 _LZW_FILTERS = {"LZWDecode", "LZW"}
 _JPEG_FILTERS = {"DCTDecode", "DCT"}
 _CCITT_FILTERS = {"CCITTFaxDecode", "CCF"}
+_JBIG2_FILTERS = {"JBIG2Decode"}
 _COLOR_COMPONENTS = {
     "DeviceGray": 1, "G": 1,
     "DeviceRGB": 3, "RGB": 3,
@@ -1687,6 +1695,7 @@ class _ImageSpec:
     ccitt_end_of_line: bool = False
     ccitt_byte_align: bool = False
     mask: bool = False  # an ImageMask stencil, not a picture
+    jbig2_globals: bytes = b""  # decoded /JBIG2Globals stream
     # A colour-key /Mask: per-component (min, max) in raw sample
     # values; a pixel inside every range is not painted.
     color_key: tuple[tuple[int, int], ...] = ()
@@ -1913,6 +1922,53 @@ def _ccitt_spec(objects: dict[int, _PdfObject], body: bytes,
                       ccitt_byte_align=bool(byte_align), mask=mask)
 
 
+def _jbig2_spec(objects: dict[int, _PdfObject], body: bytes,
+                width: int, height: int, filters: list[str],
+                stream_bytes: int,
+                mask: bool = False) -> _ImageSpec | None:
+    """A JBIG2Decode image's spec, or None when the header claims
+    something this module does not decode: not bilevel, a colour
+    space other than gray (or none stated), or a /JBIG2Globals
+    reference that does not resolve to a decodable stream under
+    the image cap. Whether the segments themselves decode (MMR
+    generic regions only, for now) is decided when served, as with
+    a CCITT stream that turns out not to decode as claimed."""
+    if stream_bytes > MAX_IMAGE_BYTES:
+        return None
+    bits = _int_after(body, b"BitsPerComponent", b"BPC")
+    if bits not in (None, 1):
+        return None
+    space = _color_space(objects, body)
+    if space is not None and space[0] != "gray":
+        return None
+    globals_data = b""
+    parms = _decode_parms(objects, body)
+    codec_parms = parms[-1] if len(parms) == len(filters) else None
+    if codec_parms:
+        globals_ref = _ref_after(codec_parms, b"JBIG2Globals")
+        if globals_ref is not None:
+            target = objects.get(globals_ref)
+            if target is None or target.stream is None:
+                return None
+            try:
+                globals_data = _decode_stream(
+                    target, [MAX_IMAGE_BYTES], objects)
+            except _StreamProblem:
+                return None
+            if len(globals_data) > MAX_IMAGE_BYTES:
+                return None
+    invert = False
+    decode = _value_after(body, b"Decode")
+    if decode.startswith(b"["):
+        numbers = [float(n) for n in _NUMBER_RE.findall(
+            decode[:decode.find(b"]") + 1] if b"]" in decode else decode)]
+        if len(numbers) >= 2 and numbers[0] > numbers[1]:
+            invert = True
+    return _ImageSpec(width, height, 1, 1, "gray", invert=invert,
+                      filters=filters, mask=mask,
+                      jbig2_globals=globals_data)
+
+
 def _color_key(body: bytes, components: int,
                bits: int) -> tuple[tuple[int, int], ...]:
     """A colour-key /Mask array, or () when there is none worth
@@ -1971,11 +2027,12 @@ def _image_spec(objects: dict[int, _PdfObject],
         if name in _SIMPLE_FILTERS:
             continue
         if name in _FLATE_FILTERS or name in _LZW_FILTERS \
-                or name in _JPEG_FILTERS or name in _CCITT_FILTERS:
+                or name in _JPEG_FILTERS or name in _CCITT_FILTERS \
+                or name in _JBIG2_FILTERS:
             if index != len(filters) - 1:
                 return None  # a codec filter is the last step
             continue
-        return None  # JPX/JBIG2/…: not decoded here
+        return None  # JPX/…: not decoded here
     if filters and filters[-1] in _JPEG_FILTERS:
         if mask:
             return None  # a stencil is one bit, never a JPEG
@@ -1989,6 +2046,9 @@ def _image_spec(objects: dict[int, _PdfObject],
                           filters=filters)
     if filters and filters[-1] in _CCITT_FILTERS:
         return _ccitt_spec(objects, body, width, height, filters,
+                           len(obj.stream), mask=mask)
+    if filters and filters[-1] in _JBIG2_FILTERS:
+        return _jbig2_spec(objects, body, width, height, filters,
                            len(obj.stream), mask=mask)
     space = _color_space(objects, body)
     if mask:
@@ -2203,6 +2263,25 @@ def _image_rows(objects: dict[int, _PdfObject], obj: _PdfObject,
     row_bytes = (spec.width * spec.components * spec.bits + 7) // 8
     cap = (row_bytes + 1) * spec.height
     data = obj.stream or b""
+    if spec.filters and spec.filters[-1] in _JBIG2_FILTERS:
+        for name in spec.filters[:-1]:
+            data = _apply_simple_filter(name, data, MAX_IMAGE_BYTES)
+        if len(data) > MAX_IMAGE_BYTES:
+            raise _StreamProblem("JBIG2 stream larger than the cap")
+        try:
+            rows = decode_jbig2(data, spec.width, spec.height,
+                                spec.jbig2_globals)
+        except Jbig2Error as error:
+            raise _StreamProblem(str(error)) from error
+        samples = bytearray()
+        for row in rows:
+            for black in row:
+                # T.88 stores 1 for black; the PDF filter turns it
+                # round, so black is sample 0 and white sample 1,
+                # then the /Decode range applies as usual.
+                value = 0 if black else 255
+                samples.append(255 - value if spec.invert else value)
+        return bytes(samples)
     if spec.filters and spec.filters[-1] in _CCITT_FILTERS:
         for name in spec.filters[:-1]:
             data = _apply_simple_filter(name, data, MAX_IMAGE_BYTES)

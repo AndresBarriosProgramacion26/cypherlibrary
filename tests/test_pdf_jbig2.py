@@ -1,0 +1,189 @@
+"""PDF JBIG2Decode, first slice: MMR generic regions.
+
+A scanned book's pages are often bilevel JBIG2 images, and they
+used to be dropped as an unsupported codec — the scan opened as
+nothing. Now the embedded segment stream PDF carries is parsed and
+immediate generic regions coded with MMR (the Group 4 fax coding)
+decode to PNG under the same dimension/pixel/size caps as every
+other image, combined over the page's default pixel with the five
+combination operators, T.88 polarity (1 = black) turned round into
+PDF samples. Arithmetic-coded generic regions and the symbol/text,
+halftone and refinement machinery are refused by name rather than
+shown wrong — that is the honest remainder of JBIG2.
+
+The MMR bitmap is the independent Group 4 vector from
+``test_pdf_ccitt.py`` (same 16x8 pattern), wrapped here in JBIG2
+segments built by hand from the T.88 header layout.
+"""
+
+import struct
+import zlib
+
+import pytest
+
+from cypherlibrary import extract_pdf_image, extract_pdf_text
+from cypherlibrary.jbig2 import Jbig2Error, decode_jbig2
+from test_pdf_ccitt import EXPECTED_ROWS, GROUP4
+from test_pdf_images import book, image_obj, png_pixels
+
+
+def segment(number, type_, data, page=1, referred=()):
+    """One embedded-organisation segment: four-byte number, flags
+    (type, one-byte page association), referred-to count in the
+    short form, referred numbers (one byte each while the segment
+    number is at most 256), page, four-byte data length."""
+    assert number <= 256 and len(referred) < 7
+    header = struct.pack(">I", number)
+    header += bytes([type_, len(referred) << 5])
+    header += bytes(referred)
+    header += bytes([page])
+    header += struct.pack(">I", len(data))
+    return header + data
+
+
+def page_info(width=16, height=8, default_pixel=0):
+    flags = 0x04 if default_pixel else 0x00
+    flags |= 0x40  # combination operator may be overridden
+    return segment(1, 48, struct.pack(">IIII", width, height, 0, 0)
+                   + bytes([flags]) + b"\x00\x00")
+
+
+def generic_region(mmr=GROUP4, width=16, height=8, x=0, y=0,
+                   operator=4, number=2, referred=()):
+    data = struct.pack(">IIII", width, height, x, y)
+    data += bytes([operator, 0x01])  # MMR-coded
+    return segment(number, 38, data + mmr, referred=referred)
+
+
+def jbig2_stream(*segments):
+    return b"".join(segments)
+
+
+def scanned(stream, extra=b"", width=16, height=8, bits_per=1,
+            space=b"/DeviceGray", objects=None):
+    extra_objects = {30: image_obj(
+        width, height, space, bits_per, stream, extra=extra,
+        filter_name=b"JBIG2Decode")}
+    extra_objects.update(objects or {})
+    return book([(b"q /Scan Do Q", {b"Scan": 30})],
+                extra=extra_objects)
+
+
+def served_rows(pdf):
+    text = extract_pdf_text(pdf)
+    assert [(i.width, i.height) for i in text.images] == [(16, 8)]
+    served = extract_pdf_image(pdf, 0)
+    assert served is not None
+    data, media_type = served
+    assert media_type == "image/png"
+    width, height, color_type, rows = png_pixels(data)
+    assert (width, height, color_type) == (16, 8, 0)
+    return rows
+
+
+def test_mmr_generic_region_scanned_page_decodes():
+    pdf = scanned(jbig2_stream(page_info(), generic_region(),
+                               segment(3, 49, b"")))
+    assert served_rows(pdf) == EXPECTED_ROWS
+
+
+def test_decode_range_inverts_as_claimed():
+    pdf = scanned(jbig2_stream(page_info(), generic_region()),
+                  extra=b"/Decode [1 0]")
+    rows = served_rows(pdf)
+    assert rows == [bytes(255 - value for value in row)
+                    for row in EXPECTED_ROWS]
+
+
+def test_default_pixel_and_combination_operators():
+    # A black page (default pixel 1) with the pattern XORed onto
+    # it inverts the pattern; REPLACE ignores the default.
+    pdf = scanned(jbig2_stream(page_info(default_pixel=1),
+                               generic_region(operator=2)))
+    assert served_rows(pdf) == [
+        bytes(255 - value for value in row) for row in EXPECTED_ROWS]
+    pdf = scanned(jbig2_stream(page_info(default_pixel=1),
+                               generic_region(operator=4)))
+    assert served_rows(pdf) == EXPECTED_ROWS
+
+
+def test_region_placed_on_larger_page():
+    # The 16x8 pattern at (0, 0) of a page whose lower half stays
+    # at the default white: page height 16, region height 8.
+    stream = jbig2_stream(page_info(height=16),
+                          generic_region(height=8))
+    pdf = scanned(stream, height=16)
+    text = extract_pdf_text(pdf)
+    assert [(i.width, i.height) for i in text.images] == [(16, 16)]
+    served = extract_pdf_image(pdf, 0)
+    assert served is not None
+    _, _, _, rows = png_pixels(served[0])
+    assert rows[:8] == EXPECTED_ROWS
+    assert rows[8:] == [bytes([255]) * 16] * 8
+
+
+def test_globals_stream_validated_and_tolerated():
+    # A globals stream carrying a symbol dictionary the page does
+    # not refer to: headers validated, page still paints.
+    globals_data = segment(1, 0, b"\x00" * 10, page=0)
+    pdf = scanned(
+        jbig2_stream(page_info(), generic_region()),
+        extra=b"/DecodeParms << /JBIG2Globals 31 0 R >>",
+        objects={31: (b"<< /Length %d >>" % len(globals_data),
+                      globals_data)})
+    assert served_rows(pdf) == EXPECTED_ROWS
+    # The same globals Flate-compressed, as producers write it.
+    packed = zlib.compress(globals_data)
+    pdf = scanned(
+        jbig2_stream(page_info(), generic_region()),
+        extra=b"/DecodeParms << /JBIG2Globals 31 0 R >>",
+        objects={31: (b"<< /Length %d /Filter /FlateDecode >>"
+                      % len(packed), packed)})
+    assert served_rows(pdf) == EXPECTED_ROWS
+
+
+def test_unsupported_machinery_refused_not_shown_wrong():
+    # Arithmetic-coded generic region (MMR flag clear).
+    arithmetic = segment(2, 38, struct.pack(">IIII", 16, 8, 0, 0)
+                         + bytes([4, 0x00]) + b"\x00" * 20)
+    # A text region referring to a symbol dictionary.
+    text_region = segment(2, 6, b"\x00" * 30, referred=(1,))
+    for stream in (jbig2_stream(page_info(), arithmetic),
+                   jbig2_stream(page_info(), text_region)):
+        pdf = scanned(stream)
+        # Listed by header like a CCITT claim, but serving refuses
+        # rather than painting a wrong page.
+        assert extract_pdf_image(pdf, 0) is None
+    with pytest.raises(Jbig2Error, match="arithmetic"):
+        decode_jbig2(jbig2_stream(page_info(), arithmetic), 16, 8)
+    with pytest.raises(Jbig2Error, match="text region"):
+        decode_jbig2(jbig2_stream(page_info(), text_region), 16, 8)
+
+
+def test_hostile_or_mismatched_streams_refused():
+    good = jbig2_stream(page_info(), generic_region())
+    cases = [
+        b"",                                   # nothing at all
+        good[:20],                             # truncated segment
+        jbig2_stream(generic_region()),        # no page information
+        jbig2_stream(page_info(width=8),       # page/header mismatch
+                     generic_region()),
+        jbig2_stream(page_info(),              # region wider than page
+                     generic_region(width=32)),
+        jbig2_stream(page_info(),              # bad operator
+                     generic_region(operator=7)),
+        jbig2_stream(page_info(),              # paints nothing
+                     segment(2, 49, b"")),
+    ]
+    for stream in cases:
+        with pytest.raises(Jbig2Error):
+            decode_jbig2(stream, 16, 8)
+        assert extract_pdf_image(scanned(stream), 0) is None
+    # Not bilevel / not gray: not even listed.
+    for pdf in (scanned(good, bits_per=8),
+                scanned(good, space=b"/DeviceRGB")):
+        assert extract_pdf_text(pdf).images == []
+    # A globals reference that resolves nowhere: not listed.
+    pdf = scanned(good,
+                  extra=b"/DecodeParms << /JBIG2Globals 99 0 R >>")
+    assert extract_pdf_text(pdf).images == []

@@ -4415,9 +4415,14 @@ not recovered — and an explicit `/Mask` stencil on a picture
 becomes its alpha, sampled nearest-neighbour onto the
 picture's size; a colour-key `/Mask` array (per-component min/max ranges over raw sample values, indexed keys over the palette index, inline images included) becomes transparency for pixels inside every range, a malformed array ignored like a broken stencil and JPEG/CCITT pictures staying opaque, and
 a header claiming a stencil it cannot be (more than one bit,
-a colour space, a JPEG) is refused. JPEG 2000 and JBIG2
-images and images inside form XObjects are not listed rather
-than shown broken; a stream that does not decode as its header claims
+a colour space, a JPEG) is refused. JPEG 2000 images, JBIG2 beyond MMR generic regions, and
+images inside form XObjects are not listed rather than shown
+broken; JBIG2 immediate generic regions coded with MMR decode
+(segment headers validated, five combination operators over
+the page default pixel, T.88 1-is-black turned round into PDF
+samples, `/JBIG2Globals` validated but not painted from), and
+arithmetic-coded or symbol-coded JBIG2 is refused at serve
+time by name; a stream that does not decode as its header claims
 is refused at serve time. Images are addressed by index
 (`GET /image/<work-id>/<index>`, shared with EPUB) with `nosniff`
 and a sandbox policy, shown where the page paints them: the page
@@ -5467,7 +5472,7 @@ encryption of works, no storage proofs or replication incentives, no
 in-place PDF/EPUB layout (EPUB images, SVG included after
 sanitizing, show where the chapter places them in reading order,
 not CSS layout or
-positioning; PDF raster images show where the page paints them in content-stream order, not visual position; PDF JPEG 2000/JBIG2 images are not decoded; CCITT fax scanned pages decode), no signed
+positioning; PDF raster images show where the page paints them in content-stream order, not visual position; PDF JPEG 2000 images are not decoded and JBIG2 decodes only as MMR generic regions; CCITT fax scanned pages decode), no signed
 installer or package-index release yet (installing
 the package provides a `cypherlibrary` command and
 `read --open`, and `scripts/build_zipapp.py` builds
