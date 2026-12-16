@@ -2727,7 +2727,26 @@ says plainly which is which.
   where the block is itself a scroll
   container and only ever reserves space
   beside the words, never hides them, and
-  printing resets it), the snapping
+  printing resets it); the pointer shape a
+  block asks for is read beside the gutter
+  as ``cursor`` declarations reduced to the
+  one canonical keyword (no custom cursor
+  image ``url(...)``, length, ``var()``, or
+  ``calc()``; the reader re-validates the
+  keyword with the shared normalizer
+  before emitting it, so a book cannot make
+  the reader fetch a cursor image or
+  smuggle a declaration through a cursor
+  token; a container's pointer stamps each
+  block inside it with the nearest stated
+  pointer winning whole, as the property
+  inherits in a browser, and a custom
+  image with or without a fallback
+  keyword, two keywords, and any other
+  value state nothing and fetch nothing;
+  the pointer only changes its shape over
+  the words, never hides or moves them,
+  and printing resets it), the snapping
   only shows where the block is a scroll
   container, and printing resets it), and
   ``display`` declarations reduced to hidden or shown (only

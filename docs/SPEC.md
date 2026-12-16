@@ -3750,6 +3750,40 @@ reserves space beside the words, never
 hides them; the reader re-validates the
 canonical gutter before emitting it, and the
 print stylesheet's reset still wins over the
+emitted declaration), a stated pointer shape
+(``cursor``, read inline and from
+stylesheets under the same cascade as the
+scrollbar gutter, reduced to the one
+canonical keyword, a stated ``auto`` alone
+riding as the reset it is); in a browser
+the property inherits, as the scrollbar
+width and colours beside it do, and this
+reader carries it at block level as it
+carries the gutter, so a container's
+pointer is stamped on each text block
+inside it, the nearest stated pointer
+winning whole over a container's, a stated
+``auto`` or ``initial`` resetting it away
+while winning its cascade and ``inherit``
+or ``unset`` taking the enclosing
+container's stamped pointer — ``unset``
+stating the inherited value for a property
+that inherits — neither undoing a pointing
+container, and a pointer stated on an
+inline element or an image alone not read;
+a custom cursor image ``url(...)`` with or
+without a fallback keyword and hotspot
+coordinates, two keywords, a length,
+``revert``, ``var()``, ``calc()``, any
+other value, and a pointer stated on the
+html/body page frame, an inline element,
+an image, a table, or a table cell state
+nothing either and fetch nothing; the
+pointer only changes its shape over the
+words, never hides or moves them; the
+reader re-validates the canonical keyword
+before emitting it, and the print
+stylesheet's reset still wins over the
 emitted declaration), and
 hidden content (a
 stated CSS ``display: none``, inline or stylesheet class

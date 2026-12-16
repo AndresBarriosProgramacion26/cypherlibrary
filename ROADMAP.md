@@ -2901,6 +2901,31 @@ that a work they care about has enough copies. Those are the product.
   visible and it only ever reserves space
   beside the words, never hides them, and
   printing resets it.
+  A stated ``cursor`` rides beside the
+  gutter: the canonical keyword — the
+  pointer shape over an interactive panel
+  or figure, the pointing hand, the
+  ``zoom-in`` magnifier, the ``help``
+  question mark — read inline and from
+  stylesheets under the same cascade, a
+  container's pointer stamped on each
+  block inside it with the nearest stated
+  pointer winning whole, as the property
+  inherits in a browser, a stated ``auto``
+  (the initial value) or ``initial``
+  resetting it away, and ``inherit`` or
+  ``unset`` taking the container's
+  pointer; a custom cursor image
+  ``url(...)`` with or without a fallback
+  keyword, two keywords, a length,
+  ``revert``, ``var()``, ``calc()``, any
+  other value, and a pointer on the page
+  frame, an inline element, an image, a
+  table, or a cell state nothing either
+  and fetch nothing; the pointer only
+  changes its shape over the words, never
+  hides or moves them, and printing
+  resets it.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

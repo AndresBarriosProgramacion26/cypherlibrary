@@ -114,6 +114,7 @@ from .epub_text import (
     normalize_scrollbar_width,
     normalize_scrollbar_color,
     normalize_scrollbar_gutter,
+    normalize_cursor,
     normalize_outline,
     normalize_outline_offset,
     normalize_list_style_position,
@@ -297,7 +298,8 @@ scroll-margin:0!important;
 scroll-padding:auto!important;
 scrollbar-width:auto!important;
 scrollbar-color:auto!important;
-scrollbar-gutter:auto!important}
+scrollbar-gutter:auto!important;
+cursor:auto!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -3811,6 +3813,35 @@ def _scrollbar_gutter_declarations(
         return [f"scrollbar-gutter:{stated}"]
     return []
 
+
+def _cursor_declarations(block: object) -> list:
+    """The block's stated pointer shape as one
+    fixed style declaration: the pointing
+    hand, magnifier, or question mark an
+    interactive panel or figure asked for,
+    as the book stated it. Extraction
+    already reduces the pointer to its
+    canonical keyword (the nearest
+    container's pointer already stamped on
+    the blocks inside it); this re-checks
+    it with the shared normalizer so the
+    declaration is uninjectable by
+    construction, whatever a hand-built
+    block carries, and a stated auto/reset
+    rides as nothing, leaving the reader's
+    own pointer over the words. The pointer
+    only changes its shape over the block;
+    the words are never hidden or moved.
+    The print stylesheet's
+    ``cursor:auto!important`` still wins
+    over this declaration, so paper carries
+    no pointer at all."""
+    stated = normalize_cursor(
+        getattr(block, "cursor", ""))
+    if stated:
+        return [f"cursor:{stated}"]
+    return []
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -4277,6 +4308,8 @@ def _align_attr(block: object) -> str:
         _scrollbar_color_declarations(block))
     declarations.extend(
         _scrollbar_gutter_declarations(block))
+    declarations.extend(
+        _cursor_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -5784,6 +5817,8 @@ class Reader:
                         declarations.extend(
                             _scrollbar_gutter_declarations(
                                 block))
+                        declarations.extend(
+                            _cursor_declarations(block))
                         declarations.extend(
                             _outline_declarations(
                                 block))
