@@ -2855,7 +2855,31 @@ says plainly which is which.
   block escapes a container by stating a list of
   its own, the reader's own controls outside the
   block are unaffected, and printing resets them
-  to ``normal``), the snapping
+  to ``normal``); the font language override a
+  block asks for is read beside the variation
+  settings as ``font-language-override``
+  declarations reduced to their canonical form
+  (one quoted tag of one to eight ASCII letters
+  and digits, uppercased, padding spaces trimmed;
+  no ``url()``, ``var()``, ``calc()``, or
+  vendor-prefixed spelling; the reader
+  re-validates the form with the shared
+  normalizer before emitting it, so a book cannot
+  smuggle a declaration through a tag — quotes,
+  backslashes, and non-ASCII characters in a tag
+  state nothing — or make the reader fetch
+  anything; an unquoted or empty tag, a tag over
+  eight characters, more than one string, and
+  any other value stating nothing and fetching
+  nothing; a container's override stamps each
+  block inside it with the nearest stated tag
+  winning whole; the override only changes which
+  glyphs the reader's font shows for that block
+  — the words stay on the page, in search, and
+  in the plain text, a block escapes a container
+  by stating a tag of its own, the reader's own
+  controls outside the block are unaffected, and
+  printing resets it to ``normal``), the snapping
   only shows where the block is a scroll
   container, and printing resets it), and
   ``display`` declarations reduced to hidden or shown (only

@@ -119,6 +119,7 @@ from .epub_text import (
     normalize_touch_action,
     normalize_font_feature_settings,
     normalize_font_variation_settings,
+    normalize_font_language_override,
     normalize_outline,
     normalize_outline_offset,
     normalize_list_style_position,
@@ -307,7 +308,8 @@ cursor:auto!important;
 user-select:auto!important;
 touch-action:auto!important;
 font-feature-settings:normal!important;
-font-variation-settings:normal!important}
+font-variation-settings:normal!important;
+font-language-override:normal!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -3995,6 +3997,47 @@ def _font_variation_settings_declarations(
         return [f"font-variation-settings:{emitted}"]
     return []
 
+
+def _font_language_override_declarations(
+        block: object) -> list:
+    """The block's stated font language
+    override as one fixed style
+    declaration: the OpenType language
+    system the book asked the font to use
+    for the block's words, as the book
+    stated it. Extraction already reduces
+    the override to its canonical tag (the
+    nearest container's override already
+    stamped on the blocks inside it); this
+    re-checks it with the shared
+    normalizer so the declaration is
+    uninjectable by construction, whatever
+    a hand-built block carries, and a
+    stated normal/reset rides as nothing,
+    leaving the language system the
+    passage's own language picks. The
+    override only changes which glyphs the
+    font shows; the words stay on the page
+    and the reader's own controls outside
+    the block are unaffected. The print
+    stylesheet's
+    ``font-language-override:normal!important``
+    still wins over this declaration, so
+    paper carries the passage's own
+    language system."""
+    stated = normalize_font_language_override(
+        getattr(block, "font_language_override", ""))
+    if stated:
+        # Single quotes around the tag: the
+        # declaration rides inside a
+        # double-quoted style attribute,
+        # where the canonical form's double
+        # quotes would end the attribute and
+        # lose the override.
+        return ["font-language-override:"
+                + stated.replace('"', "'")]
+    return []
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -4471,6 +4514,8 @@ def _align_attr(block: object) -> str:
         _font_feature_settings_declarations(block))
     declarations.extend(
         _font_variation_settings_declarations(block))
+    declarations.extend(
+        _font_language_override_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -5990,6 +6035,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _font_variation_settings_declarations(
+                                block))
+                        declarations.extend(
+                            _font_language_override_declarations(
                                 block))
                         declarations.extend(
                             _outline_declarations(

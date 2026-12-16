@@ -3086,6 +3086,42 @@ that a work they care about has enough copies. Those are the product.
   and in search, and the reader's own controls
   outside the block are unaffected — and
   printing resets them to ``normal``.
+  A stated ``font-language-override`` rides
+  beside the variation settings: its canonical
+  form — the OpenType language system a book
+  asks the font to use for a passage instead of
+  the one its language would pick, ``"TRK"`` so
+  a Turkish passage gets its dotted and dotless
+  i forms, ``"SRB"`` for Serbian Cyrillic letter
+  shapes, ``"AZE"`` for Azerbaijani — read
+  inline and from stylesheets under the same
+  cascade, one quoted tag of one to eight ASCII
+  letters and digits, uppercased however the
+  book cased it (registered OpenType language
+  tags are uppercase) with the padding spaces a
+  registered tag is stated with (``"TRK "``)
+  trimmed away, a container's override stamped
+  on each block inside it with the nearest
+  stated tag winning whole, a stated ``normal``
+  (the initial value) or ``initial`` resetting
+  it away, ``inherit`` and ``unset`` taking the
+  container's override (the property inherits),
+  and a block's own tag escaping the
+  container's whole; an unquoted or empty tag,
+  a tag over eight characters or with a space
+  inside it, a quote, a backslash escape, or a
+  non-ASCII character in it, more than one
+  string, ``url()``, ``revert``, ``var()``,
+  ``calc()``, a vendor-prefixed spelling, any
+  other value, and an override on the page
+  frame, an inline element, an image, a table,
+  or a cell state nothing either and fetch
+  nothing; the override only changes which
+  glyphs the reader's font shows for that
+  block — the words stay on the page and in
+  search, and the reader's own controls outside
+  the block are unaffected — and printing
+  resets it to ``normal``.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

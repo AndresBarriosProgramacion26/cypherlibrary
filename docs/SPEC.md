@@ -3958,7 +3958,44 @@ controls outside the block are unaffected; the
 reader re-validates the canonical form before
 emitting it, and the print stylesheet's reset to
 ``normal`` still wins over the emitted
-declaration), and
+declaration), a stated font language
+override (``font-language-override``, read inline
+and from stylesheets under the same cascade as
+the feature settings, reduced to its canonical
+form of one quoted tag of one to eight ASCII
+letters and digits, uppercased however the book
+cased it — registered OpenType language tags are
+uppercase — with the padding spaces a registered
+tag is stated with trimmed away, a stated
+``normal`` alone riding as the reset it is);
+this reader carries it at block level as it
+carries the feature settings, so a container's
+override is stamped on each text block inside
+it, the nearest stated tag winning whole over a
+container's, a stated ``normal`` or ``initial``
+resetting it away while winning its cascade, and
+``inherit`` and ``unset`` taking the enclosing
+container's stamped override (the property
+inherits), neither undoing a container, which a
+block escapes only by stating a tag of its own,
+and an override stated on an inline element or
+an image alone not read; an unquoted or empty
+tag, a tag over eight characters or with a space
+inside it, a quote, a backslash escape, or a
+non-ASCII character in it, more than one string,
+``url()``, ``revert``, ``var()``, ``calc()``, a
+vendor-prefixed spelling, any other value, and
+an override stated on the html/body page frame,
+an inline element, an image, a table, or a table
+cell state nothing either and fetch nothing; the
+override only changes which glyphs the reader's
+font shows for that block — the words stay on
+the page, in search, and in the plain text, and
+the reader's own controls outside the block are
+unaffected; the reader re-validates the
+canonical form before emitting it, and the print
+stylesheet's reset to ``normal`` still wins over
+the emitted declaration), and
 hidden content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides

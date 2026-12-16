@@ -7279,6 +7279,75 @@ _FONT_FEATURE_SETTINGS_TAGS = _BOX_SHADOW_TAGS
 # nothing.
 _FONT_VARIATION_SETTINGS_TAGS = _BOX_SHADOW_TAGS
 
+# The font language override a block may
+# carry, beside its variation settings: a
+# stated CSS ``font-language-override``
+# (the OpenType language system a book
+# asks the font to use for a passage
+# instead of the one its language would
+# pick — ``"TRK"`` so a Turkish passage
+# gets its dotted and dotless i forms,
+# ``"SRB"`` for Serbian Cyrillic letter
+# shapes, ``"AZE"`` for Azerbaijani),
+# reduced by
+# ``normalize_font_language_override`` to
+# its canonical form — one quoted tag of
+# one to eight ASCII letters and digits,
+# uppercased however the book cased it
+# (registered OpenType language tags are
+# uppercase, so a lowercase spelling names
+# the same tag the book meant), with the
+# padding spaces a registered tag is
+# stated with (``"TRK "``) trimmed away —
+# never the book's CSS text. ``normal``
+# is the initial value, the language
+# system the passage's own language
+# picks, so it rides as the reset it is.
+# An unquoted tag, an empty string, a tag
+# over eight characters or with a space
+# inside it, a quote, a backslash escape,
+# or a non-ASCII character in it, more
+# than one string, ``url()``, ``var()``,
+# ``calc()``, ``revert``, a
+# vendor-prefixed spelling, and any other
+# value are invalid declarations and take
+# no part in the cascade; nothing is
+# fetched. In a browser
+# ``font-language-override`` inherits;
+# this reader carries it at block level
+# as it carries the feature settings — a
+# container's override is stamped on each
+# text block inside it, the nearest
+# stated tag winning whole, a block's own
+# over its container's, and an override
+# stated on an inline element or an image
+# alone is not read. That keeps one tag
+# per block instead of splitting every
+# run, at the honest cost that an
+# override stated for one highlighted
+# phrase inside a paragraph does not
+# ride. A stated ``normal`` or
+# ``initial`` resets the override away,
+# winning its cascade but stating none of
+# its own, and ``inherit`` — or
+# ``unset``, which states the same for
+# an inherited property — takes the
+# enclosing container's override where
+# stamped the same way; neither undoes a
+# container around the block, as with the
+# feature settings. The override only
+# changes which glyphs the reader's font
+# shows for the block's words; the words
+# stay on the page, in search, and in the
+# plain text, the reader's own controls
+# outside the block are unaffected, and
+# printing resets the override to
+# ``normal``; and an override on the
+# html/body page frame, an inline
+# element, an image, a scene break, a
+# table, or a cell states nothing.
+_FONT_LANGUAGE_OVERRIDE_TAGS = _BOX_SHADOW_TAGS
+
 # The only page breaks a block may carry: a stated CSS
 # ``break-before``/``break-after`` (or the legacy
 # ``page-break-before``/``page-break-after`` aliases) of
@@ -14431,6 +14500,73 @@ def _font_variation_settings_value(value: str) -> str:
     return normalize_font_variation_settings(value)
 
 
+def normalize_font_language_override(
+        value: object) -> str:
+    """One stated ``font-language-override``
+    value reduced to its canonical form —
+    one quoted tag of one to eight ASCII
+    letters and digits, uppercased however
+    it was cased (registered OpenType
+    language tags are uppercase), with
+    padding spaces around the tag inside
+    the quotes trimmed away, as ``"TAG"``
+    — or "" when it states nothing this
+    reader honours (``normal``,
+    ``initial``, ``unset``, and
+    ``inherit`` included: the initial
+    override is the language system the
+    passage's own language picks, and an
+    inherited tag is the enclosing
+    container's, stamped there; an
+    unquoted or empty tag, a tag over
+    eight characters or with a space
+    inside it, a quote, a backslash
+    escape, or a non-ASCII character in
+    it, and more than one string state
+    nothing either). The reader shares
+    this re-check before emitting a value,
+    so a hand-built block can only ever
+    produce the canonical tag, however
+    hostile the value it carries."""
+    if not isinstance(value, str) or len(value) > 2048:
+        return ""
+    stated = value.strip()
+    if len(stated) < 2 or stated[0] not in ("'", '"') \
+            or stated[-1] != stated[0]:
+        return ""
+    tag = stated[1:-1].strip(" ")
+    if not 1 <= len(tag) <= 8 or not tag.isascii() \
+            or not tag.isalnum():
+        return ""
+    return f'"{tag.upper()}"'
+
+
+def _font_language_override_value(value: str) -> str:
+    """One ``font-language-override``
+    declaration's value reduced for the
+    cascade: the canonical quoted tag, or
+    the reset marker ``normal`` for a
+    stated ``normal`` or ``initial``
+    (each winning its cascade while
+    stating no override), or the marker
+    ``inherit`` for a stated ``inherit``
+    or ``unset`` (the property inherits,
+    so ``unset`` states the same), or ""
+    when the value states nothing this
+    reader honours — an unquoted, empty,
+    or overlong tag, more than one
+    string, ``url()``, ``var()``,
+    ``calc()``, ``revert`` included — and
+    so takes no part in the cascade at
+    all."""
+    lowered = value.strip().lower()
+    if lowered in ("normal", "initial"):
+        return "normal"
+    if lowered in ("inherit", "unset"):
+        return "inherit"
+    return normalize_font_language_override(value)
+
+
 # The bounds a stated outline is clamped to, so no
 # book can break the reader's layout: a ring never
 # thicker than 0.5em, and never set more than 1em
@@ -20397,6 +20533,81 @@ def _stamp_font_variation_settings(
                 block.ordered_blocks, stated)
 
 
+def _font_language_override(
+        style: str | None,
+        rules: list | None = None,
+        tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's own stated font language
+    override as the canonical form, or ""
+    when it states none this reader
+    honours, under the same cascade as the
+    feature settings: a normal inline
+    style beats normal rules, a stylesheet
+    ``!important`` beats a normal inline
+    style, an inline ``!important`` beats
+    everything, and within one declaration
+    block the last valid statement wins
+    unless an ``!important`` one stands. A
+    stated ``normal``/``initial`` is no
+    override here — it has already won
+    its cascade over a competing
+    declaration — and a stated
+    ``inherit``/``unset`` is no override
+    the same way: the enclosing
+    container's override reaches the block
+    by stamping, where the block states
+    none of its own."""
+    inline, inline_important = _decoration_declaration(
+        style or "", "font-language-override",
+        _font_language_override_value)
+    sheet, sheet_important = _sheet_value(
+        rules or [], "font-language-override", tag,
+        class_attr, element_id)
+    if inline and inline_important:
+        value = inline
+    elif sheet and sheet_important:
+        value = sheet
+    else:
+        value = inline or sheet
+    if value in ("", "normal", "inherit"):
+        return ""
+    return normalize_font_language_override(value)
+
+
+def _stamp_font_language_override(
+        blocks: list, stated: str) -> None:
+    """Stamp a container's (or the element's
+    own) font language override on each
+    text block it holds that states none
+    of its own — the reader carries the
+    override at block level, so a
+    container's override rides the blocks
+    inside it, as its feature settings do,
+    and the nearest stated tag wins whole
+    where containers nest. Scene breaks
+    and table rows carry none, and a
+    section's or figure's inner blocks are
+    stamped through the group, whose own
+    element the reader rebuilds bare."""
+    if not stated:
+        return
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            if block.kind in ("hr", "tr"):
+                continue
+            if not block.font_language_override:
+                block.font_language_override = stated
+        elif isinstance(block, EpubDetails):
+            _stamp_font_language_override(
+                [*block.summary_blocks, *block.blocks],
+                stated)
+        elif isinstance(block, EpubFigure):
+            _stamp_font_language_override(
+                block.ordered_blocks, stated)
+
+
 def _outline(style: str | None,
              rules: list | None = None,
              tag: str = "",
@@ -20803,6 +21014,7 @@ class _CssAlignRule:
     ``user-select``, ``touch-action``,
     ``font-feature-settings``,
     ``font-variation-settings``,
+    ``font-language-override``,
     the ``outline-width``/
     ``outline-style``/``outline-color``/
     ``outline-offset`` longhands (the ``outline``
@@ -21493,6 +21705,16 @@ def _parse_css_rules(text: str, order: int) -> list:
         if value:
             stated.append(
                 ("font-variation-settings", value,
+                 important))
+        # Font language override likewise:
+        # the rule keeps only the canonical
+        # tag or reset marker.
+        value, important = _decoration_declaration(
+            declarations, "font-language-override",
+            _font_language_override_value)
+        if value:
+            stated.append(
+                ("font-language-override", value,
                  important))
         # Outline likewise: the rule keeps only each
         # component's bounded canonical value or reset
@@ -25253,6 +25475,7 @@ class EpubParagraph(str):
     touch_action: str
     font_feature_settings: str
     font_variation_settings: str
+    font_language_override: str
     outline: str
     outline_offset: str
     list_kind: str
@@ -25311,6 +25534,7 @@ class EpubParagraph(str):
                 touch_action: str = "",
                 font_feature_settings: str = "",
                 font_variation_settings: str = "",
+                font_language_override: str = "",
                 outline: str = "",
                 outline_offset: str = ""):
         paragraph = super().__new__(cls, text)
@@ -25793,6 +26017,18 @@ class EpubParagraph(str):
         paragraph.font_variation_settings = (
             normalize_font_variation_settings(
                 font_variation_settings))
+        # Likewise the font language override
+        # the book states for this block
+        # (``font-language-override``, its own
+        # or the nearest container's stamped
+        # on it), the canonical tag only, so
+        # a passage keeps the language system
+        # its glyphs were shaped for; it
+        # carries no words, so search and
+        # the text cap never see it.
+        paragraph.font_language_override = (
+            normalize_font_language_override(
+                font_language_override))
         # Likewise the outline the book states for
         # this block (``outline`` and its longhands,
         # its own or the nearest container's stamped
@@ -29148,6 +29384,19 @@ def _blocks_from_xml(root: ElementTree.Element,
                     element.get("style"), rules, tag,
                     element.get("class"),
                     element.get("id")))
+        # A stated font language override
+        # applies the same way (see
+        # _FONT_LANGUAGE_OVERRIDE_TAGS),
+        # stamped on each text block the
+        # element produced that states none
+        # of its own.
+        if tag in _FONT_LANGUAGE_OVERRIDE_TAGS \
+                and not _element_hidden(element, rules):
+            _stamp_font_language_override(
+                blocks, _font_language_override(
+                    element.get("style"), rules, tag,
+                    element.get("class"),
+                    element.get("id")))
         # A stated outline applies the same way
         # (see _OUTLINE_TAGS), stamped with its offset
         # on each text block the element produced that
@@ -30667,7 +30916,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -30684,7 +30933,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -30710,7 +30959,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -30913,7 +31162,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -30943,7 +31192,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -30970,7 +31219,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -32353,6 +32602,46 @@ class _TextHTMLParser(HTMLParser):
                     and depth + 1 >= best_depth:
                 best_depth = depth + 1
                 stated = entry[45]
+        return stated
+
+    def _stated_font_language_override(
+            self, tag: str, values: dict) -> str:
+        # One element's own stated font
+        # language override, or "" for an
+        # element whose stated value is not
+        # read (inline, an image, a table
+        # part, a scene break, the html/body
+        # page frame).
+        if tag not in _FONT_LANGUAGE_OVERRIDE_TAGS:
+            return ""
+        return _font_language_override(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _effective_font_language_override(self) -> str:
+        # The block carries the nearest stated
+        # font language override among the
+        # open lists' and open blocks', as in
+        # the XML path — the block's own
+        # entry stands deepest, so it wins
+        # where it states one. The aside/nav/
+        # header/footer/main containers this
+        # fallback reads as inline lend no
+        # override here, as they lend no
+        # feature settings. The html/body
+        # page frame is not read.
+        best_depth = -1
+        stated = ""
+        for ctx in self._list_stack:
+            if len(ctx) > 47 and ctx[47] \
+                    and ctx[15] + 1 >= best_depth:
+                best_depth = ctx[15] + 1
+                stated = ctx[47]
+        for depth, entry in enumerate(self._block_stack):
+            if len(entry) > 46 and entry[46] \
+                    and depth + 1 >= best_depth:
+                best_depth = depth + 1
+                stated = entry[46]
         return stated
 
     def _stated_outline(self, tag: str,
@@ -33801,6 +34090,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_font_feature_settings(
                 tag, values),
             self._stated_font_variation_settings(
+                tag, values),
+            self._stated_font_language_override(
                 tag, values)))
 
     def _flush(self, kind: str | None = None,
@@ -33818,7 +34109,7 @@ class _TextHTMLParser(HTMLParser):
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -33964,6 +34255,9 @@ class _TextHTMLParser(HTMLParser):
             _stamp_font_variation_settings(
                 [paragraph],
                 self._effective_font_variation_settings())
+            _stamp_font_language_override(
+                [paragraph],
+                self._effective_font_language_override())
             _stamp_outline(
                 [paragraph],
                 *self._effective_outline())
@@ -35236,6 +35530,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_font_feature_settings(
                 tag, values),
             self._stated_font_variation_settings(
+                tag, values),
+            self._stated_font_language_override(
                 tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
@@ -35364,6 +35660,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_font_feature_settings(
                                              tag, values),
                                          self._stated_font_variation_settings(
+                                             tag, values),
+                                         self._stated_font_language_override(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -35475,6 +35773,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_font_feature_settings(
                                              tag, values),
                                          self._stated_font_variation_settings(
+                                             tag, values),
+                                         self._stated_font_language_override(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -35555,6 +35855,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_font_feature_settings(
                 tag, values),
             self._stated_font_variation_settings(
+                tag, values),
+            self._stated_font_language_override(
                 tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
