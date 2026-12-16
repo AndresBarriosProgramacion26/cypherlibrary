@@ -4430,9 +4430,10 @@ the region), decode
 (segment headers validated, five combination operators over
 the page default pixel, T.88 1-is-black turned round into PDF
 samples), generic refinement regions (templates 0 and 1 against an
-intermediate region's bitmap), and Huffman-coded symbol/text
-and refined-instance JBIG2 is refused at
-serve time by name; a stream that does not decode as its header claims
+intermediate region's bitmap) and refined text instances (a
+stamped bitmap re-coded against its dictionary symbol) decode,
+and Huffman-coded symbol/text and refinement/aggregate
+dictionary JBIG2 is refused at serve time by name; a stream that does not decode as its header claims
 is refused at serve time. Images are addressed by index
 (`GET /image/<work-id>/<index>`, shared with EPUB) with `nosniff`
 and a sandbox policy, shown where the page paints them: the page

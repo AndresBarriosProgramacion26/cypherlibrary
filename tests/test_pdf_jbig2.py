@@ -16,10 +16,12 @@ dictionaries and text regions (every reference corner, strip
 heights 1/2/4/8, transposed or not) decode too, and pattern dictionaries/
 halftone regions decode too (MMR or arithmetic collective
 patterns, Gray-coded gray-scale bitplanes, rotated grids and
-the skip mask included), and generic refinement regions decode
+the skip mask included), generic refinement regions decode
 too (templates 0 and 1 against an intermediate region's
-bitmap), while Huffman-coded symbol/text, refined instances
-and refinement typical prediction are refused by name rather
+bitmap), and refined text instances decode too (a stamped
+bitmap re-coded against its dictionary symbol), while Huffman-coded symbol/text, refinement/aggregate
+dictionary symbols and refinement typical prediction are
+refused by name rather
 than shown wrong — that is the honest remainder of JBIG2.
 
 The MMR bitmap is the independent Group 4 vector from
@@ -676,3 +678,73 @@ def test_refinement_machinery_beyond_the_slice_refused():
         decode_jbig2(jbig2_stream(
             page_info(24, 12), REFINEMENT_REFERENCE,
             bytes(below)), 24, 12)
+
+
+# Refined text instances (SBREFINE): a stamped bitmap re-coded
+# against its dictionary symbol. The dictionary holds a 4x3 and
+# a 5x5 glyph; each text region stamps the 5x5 refined, then
+# the 4x3 plain, so the cursor advance over the refined size is
+# checked too. Coded with the same test encoder and verified
+# pixel for pixel against an independent PDF renderer's JBIG2
+# decoder before freezing: the reference pixel for the refined
+# bitmap's (x, y) sits at (x - (floor(delta/2) + offset), ...),
+# established with growing, shrinking and offset instances.
+REFINED_DICTIONARY = bytes.fromhex(
+    "000000020000000000001e000003fffdff02fefefe"
+    "000000020000000266007f5f862a4f491f000000")
+REFINED_TEXT_VARIANTS = [
+    # Template 1, growing 5x5 to 7x7 (deltas +2/+2, offsets
+    # -1/-1), plain instance after it at x=9.
+    ("000000030620020100000026000000100000000800000000"
+     "0000000004801200000002a8ee097a5bee65be620606c5000000",
+     (".#.....#.##.....",
+      "..#.#.#....#....",
+      "...###...#..#...",
+      ".#.#.#.#........",
+      "...#............",
+      "..#..##.........",
+      ".#..#..#........",
+      "................")),
+    # Template 0 with its adaptive pixels stated, same size
+    # 5x5, plain instance at x=7.
+    ("000000030620020100000027000000100000000800000000"
+     "00000000040012ffffffff00000002a8ee6676f1ca8e0b87000000",
+     ("..##...##.......",
+      ".#..#....#......",
+      "...#...#..#.....",
+      ".##..#..........",
+      "...##...........",
+      "................",
+      "................",
+      "................")),
+    # Template 1, shrinking 5x5 to 3x4 (deltas -2/-1, offsets
+    # 0/+1), plain instance at x=5.
+    ("000000030620020100000021000000100000000800000000"
+     "0000000004801200000002a8eca03de7311f1b0000",
+     (".##..##.........",
+      "..#....#........",
+      ".#.#.#..#.......",
+      "..##............",
+      "................",
+      "................",
+      "................",
+      "................")),
+]
+
+
+def test_refined_text_instances_decode():
+    for segment_hex, expected in REFINED_TEXT_VARIANTS:
+        stream = jbig2_stream(
+            page_info(), REFINED_DICTIONARY,
+            bytes.fromhex(segment_hex))
+        rows = decode_jbig2(stream, 16, 8)
+        assert [''.join('#' if v else '.' for v in row)
+                for row in rows] == list(expected)
+    # A template-0 refined region whose adaptive pixels are cut
+    # off is refused, never stamped at a guess.
+    truncated = bytes.fromhex(REFINED_TEXT_VARIANTS[1][0])
+    data = truncated[12:12 + 17 + 2 + 2]  # flags + half the AT
+    with pytest.raises(Jbig2Error, match="truncated"):
+        decode_jbig2(jbig2_stream(
+            page_info(), REFINED_DICTIONARY,
+            segment(3, 6, data, referred=(2,))), 16, 8)

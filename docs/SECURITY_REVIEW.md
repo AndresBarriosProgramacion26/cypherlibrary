@@ -171,7 +171,7 @@ metadata/reader extraction — both fixed, with regression tests in
   owner-only `relay.json`).
 - The reader extracts EPUB/PDF text and raster images under caps;
   it is not a layout engine, and PDF JPEG 2000 images are not
-  decoded and JBIG2 as generic regions, MMR or arithmetic-coded with typical prediction and the extended template, plus arithmetic-coded symbol dictionaries/text regions, pattern dictionaries/halftone regions and generic refinement regions (CCITT fax
+  decoded and JBIG2 as generic regions, MMR or arithmetic-coded with typical prediction and the extended template, plus arithmetic-coded symbol dictionaries/text regions with refined instances, pattern dictionaries/halftone regions and generic refinement regions (CCITT fax
   scanned pages and one-bit image-mask stencils are, under the
   same caps; JBIG2 segment parsing is bounded by the stated
   page size and unsupported segment machinery is refused by

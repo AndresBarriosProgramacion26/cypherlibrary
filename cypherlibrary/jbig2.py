@@ -20,7 +20,9 @@ sample polarity is the caller's job.
 Arithmetic-coded symbol dictionaries and text regions — the
 usual scanned-text encoding, dictionary in the globals stream or
 the page stream — decode too, in every reference corner, with
-strips of 1, 2, 4 or 8 rows, transposed or not. Pattern
+strips of 1, 2, 4 or 8 rows, transposed or not, refined
+instances included (a stamped bitmap re-coded against its
+dictionary symbol, growing, shrinking or offset). Pattern
 dictionaries and halftone regions decode too — MMR or arithmetic
 collective patterns and Gray-coded gray-scale bitplanes on a
 grid at any offset or angle, with the skip mask for cells that
@@ -30,7 +32,7 @@ bitmap (generic, text, halftone or refinement) under refinement
 templates 0 (thirteen context pixels, two of them adaptive, one
 in each bitmap) and 1 (ten), typical prediction aside.
 Everything else JBIG2 defines — Huffman-coded
-dictionaries/text, refined instances, aggregate symbols,
+dictionaries/text, refinement/aggregate dictionary symbols,
 refinement typical prediction — raises :class:`Jbig2Error`
 rather than guessing, so the reader drops such an image instead
 of showing a wrong page.
@@ -679,8 +681,13 @@ def _text_region(
     (0 bottom-left, 1 top-left, 2 bottom-right, 3 top-right) says
     which corner of the symbol the S/T point names, and the cursor
     advance before/after stamping follows from it; transposed
-    regions swap the S and T axes. Huffman-coded regions and
-    refined instances are refused by name.
+    regions swap the S and T axes. An instance may instead be
+    refined (SBREFINE): after its ID, a refine flag and, when set,
+    width/height deltas and reference offsets state a bitmap
+    re-coded against the symbol under the region's refinement
+    template (template 0's two adaptive pixels follow the flags),
+    and the refined bitmap is what stamps and advances the
+    cursor. Huffman-coded regions are refused by name.
     """
     data = segment.data
     if len(data) < 17 + 2 + 4:
@@ -700,9 +707,21 @@ def _text_region(
     if flags & 0x0001:
         raise Jbig2Error(
             "JBIG2 Huffman-coded text region is not decoded yet")
-    if flags & 0x0002:
-        raise Jbig2Error(
-            "JBIG2 refined text instances are not decoded yet")
+    refine = bool(flags & 0x0002)
+    refine_template = (flags >> 15) & 0x01
+    at = 19
+    refine_adaptive = None
+    if refine and refine_template == 0:
+        if len(data) < at + 4 + 4:
+            raise Jbig2Error("truncated JBIG2 text region")
+        refine_adaptive = [
+            (int.from_bytes(data[at + 2 * i:at + 2 * i + 1], "big",
+                            signed=True),
+             int.from_bytes(data[at + 2 * i + 1:at + 2 * i + 2],
+                            "big", signed=True))
+            for i in range(2)
+        ]
+        at += 4
     strip_height = 1 << ((flags >> 2) & 0x03)
     corner = (flags >> 4) & 0x03
     transposed = bool(flags & 0x0040)
@@ -711,7 +730,7 @@ def _text_region(
     ds_offset = (flags >> 10) & 0x1F
     if ds_offset >= 16:
         ds_offset -= 32
-    instances = int.from_bytes(data[19:23], "big")
+    instances = int.from_bytes(data[at:at + 4], "big")
     if instances > _MAX_INSTANCES:
         raise Jbig2Error("JBIG2 text region claims too many instances")
     symbols: list[list[bytearray]] = []
@@ -727,8 +746,15 @@ def _text_region(
     # IAFS, IADS, IADT and IAIT integer sets, then the symbol
     # IDs. The first integer and each strip's delta T share the
     # IADT set; delta first-S uses IAFS, delta S uses IADS and
-    # the in-strip T offset uses IAIT.
-    decoder = _MqDecoder(data[23:], 4 * 512 + (1 << (code_length + 1)))
+    # the in-strip T offset uses IAIT. Refinement adds the IARI,
+    # IARDW, IARDH, IARDX and IARDY integer sets and the
+    # refinement contexts, all on the same arithmetic stream.
+    iaid_offset = 4 * 512
+    refine_offset = iaid_offset + (1 << (code_length + 1))
+    gr_offset = refine_offset + 5 * 512
+    contexts = gr_offset + (8192 if refine_template == 0 else 1024) \
+        if refine else refine_offset
+    decoder = _MqDecoder(data[at + 4:], contexts)
     region = [bytearray([default_pixel]) * width
               for _ in range(height)]
     first = _ia_decode(decoder, 1024)
@@ -768,6 +794,45 @@ def _text_region(
             if symbol_id >= len(symbols):
                 raise Jbig2Error("JBIG2 text instance symbol out of range")
             symbol = symbols[symbol_id]
+            if refine:
+                refine_flag = _ia_decode(decoder, refine_offset)
+                if refine_flag not in (0, 1):
+                    raise Jbig2Error(
+                        "bad JBIG2 text instance refine flag")
+                if refine_flag:
+                    deltas = [
+                        _ia_decode(decoder, refine_offset + 512 * i)
+                        for i in range(1, 5)
+                    ]
+                    if any(delta is None for delta in deltas):
+                        raise Jbig2Error(
+                            "bad JBIG2 text instance refinement "
+                            "deltas")
+                    delta_width, delta_height, ref_dx, ref_dy = \
+                        deltas
+                    refined_width = (len(symbol[0]) if symbol
+                                     else 0) + delta_width
+                    refined_height = len(symbol) + delta_height
+                    if refined_width <= 0 or refined_height <= 0 \
+                            or refined_width > _MAX_SYMBOL_SIDE \
+                            or refined_height > _MAX_SYMBOL_SIDE \
+                            or refined_width * refined_height \
+                            > _MAX_SYMBOL_PIXELS:
+                        raise Jbig2Error(
+                            "JBIG2 refined instance claims a bad "
+                            "size")
+                    # The reference symbol's pixel for the
+                    # refined bitmap's (x, y) sits at
+                    # (x - (floor(delta/2) + offset), ...):
+                    # established against an independent
+                    # renderer, growing, shrinking and offset
+                    # instances alike.
+                    symbol = _refinement_bitmap(
+                        b"", refined_width, refined_height, symbol,
+                        refine_template, refine_adaptive,
+                        decoder=decoder, context_offset=gr_offset,
+                        dx=-(delta_width // 2 + ref_dx),
+                        dy=-(delta_height // 2 + ref_dy))
             symbol_height = len(symbol)
             symbol_width = len(symbol[0]) if symbol_height else 0
             # Right-side corners (and, transposed, the bottom

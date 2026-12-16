@@ -6,7 +6,7 @@ shelf and a reader needs to read, built and tested. A *living
 network* — many independent volunteers, an independent security
 review, a starter commons preserved by enough shelves — is the
 post-1.0 goal below; software alone cannot produce it, so it no
-longer sets the percentage. Current estimate: **~88%** (first human-use acceptance run passed 2026-12-16, docs/ACCEPTANCE.md; zero-cost unsigned .deb + checksum install proven 2026-12-16 (docs/ACCEPTANCE.md); visible reader aesthetic pass and curated classics sources landed 2026-12-16; signing and physical cheap-Android proof are post-v1.0 limits, not gates; remaining: PDF JPEG 2000 and the Huffman/refined-instance remainder of JBIG2 (MMR and arithmetic generic regions, typical prediction, the extended template, arithmetic symbol/text, halftone and generic refinement regions included, decode since 2026-12-16), the curated classics actually on a shelf as a signed collection, final acceptance) (seed,
+longer sets the percentage. Current estimate: **~90%** (first human-use acceptance run passed 2026-12-16, docs/ACCEPTANCE.md; zero-cost unsigned .deb + checksum install proven 2026-12-16 (docs/ACCEPTANCE.md); visible reader aesthetic pass and curated classics sources landed 2026-12-16; signing and physical cheap-Android proof are post-v1.0 limits, not gates; remaining: PDF JPEG 2000 and the Huffman/refinement-aggregate remainder of JBIG2 (MMR and arithmetic generic regions, typical prediction, the extended template, arithmetic symbol/text with refined instances, halftone and generic refinement regions included, decode since 2026-12-16), the curated classics actually on a shelf as a signed collection, final acceptance) (seed,
 adversarial ingest hardening, discovery with peer directory files,
 reader with local progress/bookmarks, resumable multi-peer fetching,
 catalog bundles, operator policy, EPUB/PDF metadata prefill, bulk
@@ -3904,8 +3904,8 @@ that a work they care about has enough copies. Those are the product.
   grid at any offset or angle, skip mask included) and generic
   refinement regions (templates 0 and 1 against an intermediate
   region's bitmap) decode
-  too; Huffman-coded symbol/text, refined instances and
-  refinement typical prediction are
+  too; Huffman-coded symbol/text, refinement/aggregate
+  dictionary symbols and refinement typical prediction are
   refused by name, never
   shown wrong. CCITT fax
   scanned pages decode since 2026-12-13 — Group 3 1D/2D and
