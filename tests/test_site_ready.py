@@ -172,3 +172,20 @@ def test_guardar_um_livro_button_and_helper():
     assert 'id="arquivo"' in html
     assert "crypto.subtle.digest" in html
     assert "Não há um servidor central" in html
+
+
+def test_download_button_and_how_it_works():
+    # The owner: site visitors need a button to download the
+    # software and the explanation of how the network works,
+    # inside the site. The download is the single-file app built
+    # from this tree, pinned by the sha256 the page prints.
+    import hashlib
+    html = _site_text()["index.html"]
+    assert 'href="#baixar">Baixar a prateleira</a>' in html
+    assert 'href="#como-funciona">Como funciona</a>' in html
+    assert "o seu computador é a biblioteca" in html
+    assert "Não existe um servidor" in html
+    pyz = SITE / "download" / "cypherlibrary.pyz"
+    assert pyz.is_file()
+    digest = hashlib.sha256(pyz.read_bytes()).hexdigest()
+    assert digest in html, "page must print the download's sha256"

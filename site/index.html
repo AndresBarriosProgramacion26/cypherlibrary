@@ -65,8 +65,9 @@ form.guardar button:hover{background:var(--gold);color:#081a12}
   prateleiras de quem escolhe preservá-la. Derrube uma prateleira e a
   obra continua nas outras — não há um interruptor central para desligar,
   porque não há centro.</p>
-  <p><a class="cta" href="#guardar">Guardar um livro</a>
-  <a class="cta" href="#classicos">Ver a prateleira</a></p>
+  <p><a class="cta" href="#baixar">Baixar a prateleira</a>
+  <a class="cta" href="#como-funciona">Como funciona</a>
+  <a class="cta" href="#guardar">Guardar um livro</a></p>
   <div class="rule"></div>
 </header>
 
@@ -142,6 +143,63 @@ form.guardar button:hover{background:var(--gold);color:#081a12}
   prateleira. Uma tradução moderna ou as notas de um editor moderno
   podem continuar protegidas mesmo quando a obra original não está —
   por isso cada fonte declara a sua edição.</p>
+</section>
+
+<section id="como-funciona">
+  <h2>Como funciona: o seu computador é a biblioteca</h2>
+  <p>Não existe um servidor de uma grande empresa guardando os livros.
+  O programa roda no computador de cada pessoa que participa, e
+  <strong>esse conjunto de computadores é a biblioteca</strong>. Se um
+  desligar, os outros continuam. Se uma empresa fechar, nada fecha
+  junto. Para apagar um livro, seria preciso apagar a cópia de cada
+  pessoa que o guarda — não há um botão central para apertar.</p>
+  <div class="grid">
+    <article class="card"><h3>1. Você guarda</h3>
+      <p>Baixe a prateleira, abra o leitor e adicione os livros que
+      quer preservar. Cada obra é nomeada pela impressão digital do
+      conteúdo: o mesmo arquivo tem o mesmo nome em toda prateleira.</p></article>
+    <article class="card"><h3>2. As prateleiras replicam</h3>
+      <p>Os nós trocam o catálogo assinado e copiam os pedaços
+      verificáveis das obras. Você escolhe o que guardar: seus livros,
+      os clássicos, as coleções dos curadores que você segue.</p></article>
+    <article class="card"><h3>3. Origem fora do ar, livro de pé</h3>
+      <p>Se a prateleira que colocou um livro na rede desligar para
+      sempre, quem replicou continua servindo — e quem baixa confere
+      pela impressão digital que recebeu o livro exato, sem precisar
+      confiar em quem enviou. Isso já foi provado com a origem
+      desligada.</p></article>
+    <article class="card"><h3>Ler não exige nada</h3>
+      <p>Para só ler, esta página basta: clique em Ler num clássico.
+      Guardar é para quem quer ser parte da biblioteca — escola,
+      biblioteca pública, coletivo, você.</p></article>
+  </div>
+  <p class="note">O limite honesto: se ninguém guardar um livro, ele
+  desaparece. A LIV não faz mágica; ela faz guardar custar tão pouco
+  que muita gente guarda — e é a quantidade de cópias que torna a
+  biblioteca resistente.</p>
+</section>
+
+<section id="baixar">
+  <h2>Baixar a prateleira</h2>
+  <p>Um arquivo só, com o leitor e tudo o que a prateleira faz:
+  guardar, catalogar, buscar, ler e replicar. Precisa de Python 3.10
+  ou mais novo já instalado no computador (gratuito, em
+  python.org). Sem conta, sem cadastro.</p>
+  <p><a class="cta" href="download/cypherlibrary.pyz" download>Baixar a prateleira · 0,9 MB</a></p>
+  <p>Depois de baixar, abra um terminal na pasta do arquivo e rode:</p>
+  <pre><code>python3 cypherlibrary.pyz --data ./prateleira read --open</code></pre>
+  <p>O leitor abre no seu navegador, só na sua máquina, e funciona
+  offline. Dentro dele, o botão <strong>Add a book</strong> guarda
+  seus livros sem terminal. Para servir sua prateleira a outros nós e
+  replicar coleções, o passo a passo completo está no
+  repositório do projeto
+  (<code>github.com/ScorpionCodeBr/cypherlibrary</code>), junto do
+  código-fonte inteiro — aberto para qualquer
+  pessoa conferir, copiar e melhorar.</p>
+  <p class="note">Impressão digital deste arquivo (SHA-256):
+  <code>53fbc740d964f7db63b2e3b0ae36845f526cfc09232f895e5029f2a8da344e05</code>.
+  Ainda não há instalador assinado de um clique; ele está no caminho,
+  e esta página dirá quando existir.</p>
 </section>
 
 <section id="guardar">
