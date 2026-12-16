@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="CypherLibrary (LIV) — Livros livres, guardados por todos. Uma biblioteca sem prédio e sem dono: obras identificadas por hash, catálogo assinado e cópias em prateleiras voluntárias.">
+<title>CypherLibrary (LIV) — Livros livres, guardados por todos.</title>
+<style>
+:root{--bg:#14110b;--bg2:#1c1810;--card:#211c12;--gold:#c9a227;--gold-soft:#e3c766;--ink:#f0e7d3;--muted:#c9bda0;--line:#4a3f24}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1200px 600px at 50% -10%,#2a2213 0,var(--bg) 55%);color:var(--ink);font-family:Georgia,"Times New Roman",serif;line-height:1.65}
+.wrap{max-width:62rem;margin:0 auto;padding:0 1.1rem}
+header{padding:4.5rem 0 2.5rem;text-align:center;border-bottom:1px solid var(--line)}
+.eyebrow{letter-spacing:.35em;text-transform:uppercase;color:var(--gold);font-size:.78rem;margin:0}
+h1{font-size:clamp(2.4rem,7vw,4.2rem);margin:.4rem 0 .2rem;font-weight:normal}
+h1 .liv{color:var(--gold-soft)}
+.slogan{font-size:clamp(1.25rem,3.6vw,1.8rem);font-style:italic;color:var(--gold-soft);margin:.6rem 0}
+.lede{max-width:42rem;margin:1rem auto 0;color:var(--muted);font-size:1.08rem}
+.rule{width:7rem;height:2px;background:var(--gold);margin:1.8rem auto 0}
+section{padding:2.6rem 0;border-bottom:1px solid var(--line)}
+h2{font-size:1.9rem;font-weight:normal;color:var(--gold-soft);margin:0 0 .8rem}
+h3{font-weight:normal;color:var(--gold-soft)}
+p,li{color:var(--muted)}
+strong{color:var(--ink)}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:1rem}
+.step,.book{background:linear-gradient(180deg,var(--card),var(--bg2));border:1px solid var(--line);border-top:3px solid var(--gold);border-radius:.35rem;padding:1rem 1.1rem}
+.step .n{color:var(--gold);font-size:1.6rem}
+.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(13.5rem,1fr));gap:1rem;margin-top:1.2rem}
+.book h3{margin:.1rem 0 .3rem;font-size:1.12rem;line-height:1.35}
+.book p{margin:.15rem 0;font-size:.94rem}
+.book .meta{color:var(--gold);font-size:.85rem;letter-spacing:.04em}
+.note{border-left:3px solid var(--gold);padding:.4rem 0 .4rem 1rem}
+code{background:#0d0b07;border:1px solid var(--line);border-radius:.25rem;padding:.08rem .35rem;color:var(--gold-soft);font-size:.92em}
+pre{background:#0d0b07;border:1px solid var(--line);border-radius:.35rem;padding:1rem;overflow-x:auto}
+pre code{border:0;padding:0;background:none}
+footer{padding:2.2rem 0 3rem;text-align:center;color:var(--muted);font-size:.95rem}
+a{color:var(--gold-soft)}
+@media (max-width:34rem){header{padding-top:2.8rem}section{padding:1.9rem 0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <p class="eyebrow">A biblioteca que ninguém pode queimar</p>
+  <h1>CypherLibrary <span class="liv">(LIV)</span></h1>
+  <p class="slogan">Livros livres, guardados por todos.</p>
+  <p class="lede">Uma biblioteca sem prédio e sem dono. Cada obra é nomeada
+  pela impressão digital do seu conteúdo, descrita num catálogo assinado
+  que voluntários replicam, e guardada em pedaços verificáveis nas
+  prateleiras de quem escolhe preservá-la. Derrube uma prateleira e a
+  obra continua nas outras — não há um interruptor central para desligar,
+  porque não há centro.</p>
+  <div class="rule"></div>
+</header>
+
+<section id="nome">
+  <h2>Por que “LIV”?</h2>
+  <p><strong>CypherLibrary</strong> é o nome completo; <strong>LIV</strong>
+  é o nome de todo dia — três letras, uma sílaba, fácil de dizer em
+  português e em inglês. Vem de <em>library</em> e ecoa <em>livro</em> e
+  <em>live</em> (viver): a biblioteca que continua viva porque as cópias
+  vivem nas prateleiras dos voluntários, não num prédio só. Nomes curtos
+  pegam, e este foi feito para passar de pessoa em pessoa — que é como
+  as prateleiras se espalham.</p>
+</section>
+
+<section id="como">
+  <h2>Como funciona, em três passos</h2>
+  <div class="steps">
+    <div class="step"><div class="n">I</div><h3>Adicionar a obra</h3>
+      <p>Um livro ou documento (PDF, EPUB, TXT, MD, qualquer arquivo) é
+      dividido em pedaços verificáveis e nomeado pelo hash do conteúdo
+      (<code>cl1-&lt;sha256&gt;</code>). O mesmo arquivo tem sempre o
+      mesmo nome, em qualquer nó; duplicatas se fundem sozinhas.</p></div>
+    <div class="step"><div class="n">II</div><h3>Catalogar com assinatura</h3>
+      <p>Um registro assinado descreve a obra — título, autor, ano,
+      idioma, edição, direitos e proveniência. A assinatura é uma chave
+      local, não uma conta: leitores seguem curadores por pseudônimo, e
+      qualquer pessoa pode publicar um registro concorrente ou
+      corrigido para a mesma obra.</p></div>
+    <div class="step"><div class="n">III</div><h3>Voluntários guardam cópias</h3>
+      <p>Os nós trocam o catálogo entre si e fixam as obras ou coleções
+      que escolhem preservar. O leitor busca na sua cópia local do
+      catálogo — sem servidor de busca — e recebe a obra de qualquer nó
+      que a tenha, conferindo cada pedaço contra o hash antes de abrir
+      a primeira página.</p></div>
+  </div>
+  <p>Sem empresa, sem servidor central, sem contas obrigatórias. Só
+  hashes, assinaturas e voluntários — e cada voluntário escolhe o que a
+  própria prateleira guarda.</p>
+</section>
+
+<section id="classicos" data-classics="13" data-works="17">
+  <h2>A prateleira de clássicos</h2>
+  <p>A coleção inicial curada reúne <strong>13 clássicos</strong> em
+  <strong>17 obras</strong> (um deles em cinco tomos), todos em domínio
+  público: cada autor morreu há mais de setenta anos, e cada cópia-fonte
+  declara edição, base de direitos e proveniência para o próximo
+  voluntário conferir, em vez de apenas confiar. É uma prateleira de
+  partida, não um cânone — curadores devem discordar dela e publicar as
+  próprias coleções; essa discordância, assinada e replicada, é o ponto
+  do software.</p>
+  <div class="shelf">
+    <article class="book"><h3>Dom Casmurro</h3><p>Machado de Assis</p><p class="meta">1899 · português · EPUB</p></article>
+    <article class="book"><h3>Iracema</h3><p>José de Alencar</p><p class="meta">1865 · português · EPUB</p></article>
+    <article class="book"><h3>Os Sertões</h3><p>Euclides da Cunha</p><p class="meta">1902 · português · PDF</p></article>
+    <article class="book"><h3>Triste Fim de Policarpo Quaresma</h3><p>Lima Barreto</p><p class="meta">1915 · português · EPUB</p></article>
+    <article class="book"><h3>Os Maias</h3><p>Eça de Queirós</p><p class="meta">1888 · português · EPUB</p></article>
+    <article class="book"><h3>Don Quijote de la Mancha</h3><p>Miguel de Cervantes</p><p class="meta">1605 · espanhol · EPUB</p></article>
+    <article class="book"><h3>Hamlet</h3><p>William Shakespeare</p><p class="meta">1603 · inglês · EPUB</p></article>
+    <article class="book"><h3>Pride and Prejudice</h3><p>Jane Austen</p><p class="meta">1813 · inglês · EPUB</p></article>
+    <article class="book"><h3>Frankenstein; or, The Modern Prometheus</h3><p>Mary Shelley</p><p class="meta">1818 · inglês · EPUB</p></article>
+    <article class="book"><h3>Les Misérables</h3><p>Victor Hugo</p><p class="meta">1862 · francês · EPUB · cinco tomos</p></article>
+    <article class="book"><h3>Crime and Punishment</h3><p>Fyodor Dostoevsky</p><p class="meta">1866 · tradução inglesa em domínio público · EPUB</p></article>
+    <article class="book"><h3>War and Peace</h3><p>Leo Tolstoy</p><p class="meta">1869 · tradução inglesa em domínio público · EPUB</p></article>
+    <article class="book"><h3>Adventures of Huckleberry Finn</h3><p>Mark Twain</p><p class="meta">1884 · inglês · EPUB</p></article>
+  </div>
+  <p class="note">Nenhum texto vem embutido nesta página e nada é baixado
+  dela. A lista curada acompanha o software como uma lista de busca
+  revisável: o operador confere cada edição em mãos, busca as cópias e
+  assina a coleção na própria prateleira. Uma tradução moderna ou as
+  notas de um editor moderno podem continuar protegidas mesmo quando a
+  obra original não está — por isso cada fonte declara a sua edição.</p>
+</section>
+
+<section id="navegador">
+  <h2>E no navegador?</h2>
+  <p><strong>O que existe hoje:</strong> o leitor da LIV roda localmente,
+  na sua máquina ou no seu celular, servido pelo seu próprio nó — você
+  navega, busca e lê na sua prateleira, mesmo sem rede, depois que a
+  obra foi baixada e verificada.</p>
+  <p><strong>O que está planejado, e ainda não existe:</strong> um nó
+  leve dentro do navegador, usando WebRTC para o navegador do visitante
+  trocar pedaços verificáveis com outras prateleiras e ajudar a guardar
+  o que lê. Esta página <strong>não</strong> faz isso: ela é só uma
+  página estática, não conecta com nenhum par, não baixa livro nenhum e
+  não guarda nada no seu aparelho. Quando o nó de navegador existir, ele
+  terá de provar o mesmo que o nó de hoje prova — cada pedaço conferido
+  contra o hash — e será anunciado como pronto só depois de passar por
+  essa verificação. Até lá, quem guarda os livros é o nó que você roda.</p>
+</section>
+
+<section id="limites">
+  <h2>Os limites, ditos com honestidade</h2>
+  <ul>
+    <li><strong>“Incensurável” é uma direção, não um feitiço.</strong>
+    Se nenhum nó guardar uma obra, ela desaparece. O objetivo é tornar a
+    remoção global praticamente impossível com muitas cópias
+    independentes — não prometer o impossível.</li>
+    <li><strong>Cada voluntário escolhe a própria prateleira.</strong>
+    Não há interruptor central de exclusão, mas também ninguém é
+    obrigado a guardar o que não quer.</li>
+    <li><strong>A assinatura prova quem afirmou, não que a afirmação é
+    verdade.</strong> Título, autor e direitos são declarações do
+    curador; o hash prova que os bytes são os bytes, e a proveniência
+    declarada é o que permite conferir o resto.</li>
+    <li><strong>Isto não é uma ferramenta de anonimato por si só.</strong>
+    Há caminhos para sincronizar por proxy e por ligações cifradas, mas
+    o anonimato depende da rede usada, e sincronizar expõe endereços
+    aos pares com quem você fala.</li>
+    <li><strong>Uma rede viva depende de gente.</strong> O software pode
+    estar completo e testado; uma biblioteca guardada por todos só
+    existe se pessoas de fato guardarem.</li>
+  </ul>
+</section>
+
+<section id="comecar">
+  <h2>Comece a sua prateleira</h2>
+  <p>Com Python 3.10 ou mais novo, a partir do código-fonte do projeto:</p>
+  <pre><code>python -m venv .venv &amp;&amp; .venv/bin/pip install .
+.venv/bin/cypherlibrary --data ./shelf read --open</code></pre>
+  <p>O leitor abre no seu navegador, servido pela sua própria máquina.
+  Adicione um livro, catalogue, busque, leia — e, quando quiser,
+  sincronize com outra prateleira e fixe os clássicos acima para que a
+  sua cópia seja mais uma das que guardam.</p>
+</section>
+
+<footer>
+  <p>CypherLibrary (LIV) — Livros livres, guardados por todos.</p>
+  <p>Uma biblioteca não é um lugar. É a promessa de que cópias existem,
+  e um jeito de provar que elas são reais.</p>
+</footer>
+
+</div>
+</body>
+</html>

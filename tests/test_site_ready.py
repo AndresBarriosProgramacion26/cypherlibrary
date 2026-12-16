@@ -1,0 +1,120 @@
+"""The publish-ready site in ``site/``: built and checked before
+v1.0 closes, published only after final acceptance. These tests
+keep it honest and in step with the curated classics it shows —
+the slogan exact, the shelf counts matching the real list, no
+external requests, no invented claims, no personal data, and no
+company names."""
+
+import json
+import re
+from pathlib import Path
+
+from cypherlibrary.classics import CLASSICS
+
+ROOT = Path(__file__).resolve().parent.parent
+SITE = ROOT / "site"
+SLOGAN = "Livros livres, guardados por todos."
+
+
+def _site_text():
+    return {
+        path.name: path.read_text(encoding="utf-8")
+        for path in sorted(SITE.iterdir())
+        if path.is_file() and path.name != ".nojekyll"
+    }
+
+
+def test_site_files_exist_and_stay_light():
+    for name in ("index.html", "classics.json", "README.md",
+                 "README.pt-BR.md", ".nojekyll"):
+        assert (SITE / name).is_file(), name
+    total = sum(path.stat().st_size for path in SITE.iterdir()
+                if path.is_file())
+    # One page a cheap phone can load whole: no build step, no
+    # assets, nothing to fetch after the first byte.
+    assert total < 100_000
+
+
+def test_slogan_and_nickname_are_exact():
+    html = _site_text()["index.html"]
+    assert SLOGAN in html
+    assert "<title>CypherLibrary (LIV)" in html
+    # The nickname is explained, briefly and without hype.
+    assert "três letras, uma sílaba" in html
+    assert "livro" in html and "live" in html
+
+
+def test_no_external_urls_or_requests():
+    for name, text in _site_text().items():
+        assert "http://" not in text, name
+        assert "https://" not in text, name
+        assert "@import" not in text, name
+        assert "url(" not in text, name
+        assert "<script" not in text.lower(), name
+        assert not re.search(r'(?:src|href)\s*=\s*["\']//', text), name
+
+
+def test_classics_shelf_matches_the_real_list():
+    fetch = json.loads(
+        (ROOT / "classics-fetch-list.json").read_text(
+            encoding="utf-8"))
+    site_data = json.loads(_site_text()["classics.json"])
+    html = _site_text()["index.html"]
+
+    assert len(CLASSICS) == 13
+    assert sum(entry.volumes for entry in CLASSICS) == 17
+    assert len(fetch["works"]) == 17
+    assert site_data["classics"] == len(CLASSICS)
+    assert len(site_data["works"]) == len(fetch["works"])
+    # Same works, same order, same pinned bytes — a mirror, not a
+    # second curation that could drift or invent a book.
+    for mirrored, source in zip(site_data["works"],
+                                fetch["works"]):
+        for field in ("title", "author", "year", "language",
+                      "format", "size", "sha256"):
+            assert mirrored[field] == source[field]
+    assert f'data-classics="{len(CLASSICS)}"' in html
+    assert f'data-works="{len(fetch["works"])}"' in html
+    for entry in CLASSICS:
+        assert entry.title in html
+        assert entry.author in html
+
+
+def test_honest_limits_and_no_fake_browser_node():
+    html = _site_text()["index.html"]
+    # Uncensorable is not absolute, said on the page itself.
+    assert "Se nenhum nó guardar uma obra, ela desaparece" in html
+    # The WebRTC light node is planned, not claimed working.
+    assert "WebRTC" in html
+    assert "ainda não existe" in html
+    assert "não conecta com nenhum par" in html
+    # No invented adoption: no user/node counts are claimed.
+    assert not re.search(r"\d[\d.,]*\s*(usuários|users|nós ativos|"
+                         r"active nodes)", html)
+
+
+def test_no_personal_data_or_company_names():
+    companies = (
+        "google", "amazon", "microsoft", "apple", "meta platforms",
+        "facebook", "instagram", "twitter", "netflix", "spotify",
+        "gutenberg", "wikimedia", "wikipedia",
+    )
+    for name, text in _site_text().items():
+        lowered = text.lower()
+        assert "\u00e1lesson" not in lowered, name
+        assert "ales" + "son" not in lowered, name
+        assert not re.search(
+            r"[\w.+-]+@[\w-]+\.[\w.]+", text), name
+        assert not re.search(
+            r"\b\d{3}\.\d{3}\.\d{3}-\d{2}\b", text), name
+        for company in companies:
+            assert company not in lowered, (name, company)
+
+
+def test_publish_steps_wait_for_final_acceptance():
+    for name in ("README.md", "README.pt-BR.md"):
+        text = _site_text()[name]
+        assert SLOGAN in text
+        assert "/site" in text
+    assert "not published yet" in _site_text()["README.md"]
+    assert "ainda não publicado" in _site_text()["README.pt-BR.md"]
