@@ -532,7 +532,7 @@ def test_reader_pages_carry_the_chosen_class(tmp_path):
     # the choice so form controls and scrollbars match.
     assert "body.theme-light{color-scheme:light}" in home
     assert "body.theme-dark{" in home
-    assert "--paper:#171713" in home
+    assert "--paper:#14100b" in home
     assert "color-scheme:dark" in home
     system_dark = home.split(
         "@media (prefers-color-scheme:dark)", 1)[1]

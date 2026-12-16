@@ -38,7 +38,7 @@ def test_every_page_has_landmarks_and_a_skip_link():
         assert '<a class="skip" href="#main">Skip to content</a>' in page, name
         assert '<nav aria-label="Library">' in page, name
         assert '<main id="main" tabindex="-1">' in page, name
-        assert "</main></body>" in page, name
+        assert "</main>" in page and page.endswith("</footer></body></html>"), name
         # The skip link comes before the navigation it skips.
         assert page.index('class="skip"') < page.index("<nav"), name
         # Exactly one main landmark per page.
@@ -56,12 +56,12 @@ def test_keyboard_focus_is_clearly_visible_in_both_themes():
     page = _pages()["home"]
     assert ":focus-visible" in page
     # The focus outline takes the link colour variable: the
-    # light purple by default, the pale purple in the dark
+    # bronze gold by default, the antique gold in the dark
     # palette the system theme selects.
     assert "outline:3px solid var(--link)" in page
-    assert "--link:#5b3a8e" in page
+    assert "--link:#7a5410" in page
     dark = page.split("@media (prefers-color-scheme:dark)", 1)[1]
-    assert "--link:#c9a7eb" in dark
+    assert "--link:#d9b45c" in dark
     # The skip link is off-screen until focused, then shown.
     assert ".skip{position:absolute;left:-9999px" in page
     assert ".skip:focus{left:0}" in page

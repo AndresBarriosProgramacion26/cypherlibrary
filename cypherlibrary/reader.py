@@ -211,20 +211,44 @@ _PAGE_CSP = (
 # the chosen theme so form controls and scrollbars match; the
 # forced-colours and print blocks come last and win over any theme.
 _STYLE = """
-body{--ink:#1a1a1a;--paper:#fdfcf8;--link:#5b3a8e;--rule:#ddd;
---badge:#999;--muted:#555;--border:#ccc;--quote-ink:#333;
---wash:#f0ead8;--mark-bg:#f7e08b;--mark-ink:currentColor;
---caption:#444;color-scheme:light;
-font-family:Georgia,serif;max-width:46rem;margin:2rem auto;padding:0 1rem;
+body{--ink:#1a1a1a;--paper:#fdfcf8;--link:#7a5410;--rule:#e0d3ae;
+--badge:#8a6d2f;--muted:#5c5340;--border:#cbbd8f;--quote-ink:#333;
+--wash:#f3ead2;--mark-bg:#f7e08b;--mark-ink:currentColor;
+--caption:#444;--gold:#9a7414;--shelf:#fffdf4;--field:#fffdf4;
+--btn-bg:#8a6410;--btn-ink:#fff;color-scheme:light;
+font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+max-width:46rem;margin:2rem auto;padding:0 1rem;
 line-height:1.55;color:var(--ink);background:var(--paper)}
 body.theme-light{color-scheme:light}
-body.theme-dark{--ink:#e8e4d8;--paper:#171713;--link:#c9a7eb;
---rule:#3a3a33;--badge:#8a877c;--muted:#b3afa2;--border:#55534a;
---quote-ink:#d8d4c8;--wash:#2c2a21;--mark-bg:#6b5a1e;
---mark-ink:#f5efdc;--caption:#c4c0b2;color-scheme:dark}
+body.theme-dark{--ink:#ece2cc;--paper:#14100b;--link:#d9b45c;
+--rule:#4a3a1e;--badge:#a98c4f;--muted:#c2b498;--border:#5c4a26;
+--quote-ink:#e2d5b8;--wash:#241c11;--mark-bg:#6b5518;
+--mark-ink:#f5efdc;--caption:#cdbd97;--gold:#c9a227;--shelf:#1d1710;
+--field:#1e180e;--btn-bg:#c9a227;--btn-ink:#1d1607;color-scheme:dark}
 body.theme-dark input,body.theme-dark button,body.theme-dark select,
-body.theme-dark textarea{background:#23231e;border:1px solid #55534a}
-a{color:var(--link)} nav a{margin-right:1rem}
+body.theme-dark textarea{background:#1e180e;border:1px solid #5c4a26}
+a{color:var(--link)}
+.masthead{text-align:center;margin-bottom:1.8rem}
+.brand{font-size:1.95rem;letter-spacing:.03em;margin:0;line-height:1.15}
+.brand a{color:var(--ink);text-decoration:none}
+.brand .liv{color:var(--link);letter-spacing:.22em}
+.tagline{color:var(--muted);font-style:italic;margin:.25rem 0 .9rem}
+nav{border-top:1px solid var(--gold);
+border-bottom:3px double var(--gold);padding:.15rem 0}
+nav a{margin-right:1rem;text-decoration:none;text-transform:uppercase;
+font-size:.82rem;letter-spacing:.14em}
+nav a:hover{text-decoration:underline}
+h1{font-size:2.05rem;line-height:1.2;text-align:center;
+margin:.4rem 0 1rem;padding-bottom:.55rem;
+border-bottom:3px double var(--gold)}
+h2{font-variant:small-caps;letter-spacing:.06em;color:var(--link);
+border-bottom:1px solid var(--rule);padding-bottom:.25rem;
+margin-top:1.8rem}
+footer{margin-top:3rem;padding-top:.8rem;text-align:center;
+color:var(--muted);font-style:italic;font-size:.92rem;
+border-top:3px double var(--gold)}
+body.font-sans .brand,body.font-sans h1,body.font-sans h2{
+font-family:ui-sans-serif,system-ui,sans-serif}
 body.text-small{font-size:.9rem}
 body.text-large{font-size:1.15rem}
 body.text-extra-large{font-size:1.35rem}
@@ -243,13 +267,33 @@ body.para-default article p,body.para-default .sample{
 margin-top:1em;margin-bottom:1em}
 body.para-relaxed article p,body.para-relaxed .sample{
 margin-top:1.7em;margin-bottom:1.7em}
-.work{border-bottom:1px solid var(--rule);padding:.6rem 0}
-.badge{font-size:.8rem;border:1px solid var(--badge);border-radius:.6rem;padding:.05rem .5rem}
+.work{background:var(--shelf);border:1px solid var(--rule);
+border-left:4px solid var(--gold);border-radius:.35rem;
+padding:.8rem 1rem;margin:.7rem 0}
+.work>a:first-child{font-size:1.18rem;font-weight:600;
+text-decoration:none;line-height:1.3}
+.work>a:first-child:hover{text-decoration:underline}
+.badge{font-size:.72rem;text-transform:uppercase;letter-spacing:.08em;
+color:var(--badge);border:1px solid var(--badge);
+border-radius:.6rem;padding:.08rem .55rem;white-space:nowrap}
 .meta{color:var(--muted);font-size:.92rem} pre{white-space:pre-wrap;word-wrap:break-word;
 font-family:Georgia,serif;font-size:1.02em}
 input[type=search]{width:70%;padding:.4rem;font-size:1rem}
+form[action="/search"]{background:var(--wash);
+border:1px solid var(--rule);border-radius:.4rem;
+padding:.9rem 1rem;margin:1rem 0}
+button{background:var(--btn-bg);color:var(--btn-ink);
+border:1px solid var(--gold);border-radius:.3rem;
+padding:.45rem 1.05rem;letter-spacing:.04em;cursor:pointer}
+input,select,textarea{background:var(--field);
+border:1px solid var(--border);border-radius:.3rem;padding:.4rem}
+article{background:var(--shelf);border:1px solid var(--rule);
+border-radius:.4rem;padding:1.4rem 1.5rem;margin:1rem 0;
+box-shadow:0 .15rem .6rem rgba(0,0,0,.14)}
+article>p:first-of-type::first-letter{font-size:2.7em;float:left;
+line-height:.88;padding:.05em .14em 0 0;color:var(--link)}
 blockquote{margin:1rem 0 1rem 1rem;padding-left:1rem;
-border-left:3px solid var(--border);color:var(--quote-ink)}
+border-left:3px solid var(--gold);color:var(--quote-ink)}
 .tablewrap{overflow-x:auto;margin:1rem 0}
 table{border-collapse:collapse}
 th,td{border:1px solid var(--border);padding:.35rem .6rem;text-align:left;
@@ -275,18 +319,21 @@ button,input[type=search]{min-height:2.75rem}
 @media (max-width:40rem){body{margin:1rem auto}
 input[type=search]{width:100%;box-sizing:border-box;margin-bottom:.4rem}}
 @media (prefers-color-scheme:dark){
-body.theme-system{--ink:#e8e4d8;--paper:#171713;--link:#c9a7eb;
---rule:#3a3a33;--badge:#8a877c;--muted:#b3afa2;--border:#55534a;
---quote-ink:#d8d4c8;--wash:#2c2a21;--mark-bg:#6b5a1e;
---mark-ink:#f5efdc;--caption:#c4c0b2;color-scheme:dark}
+body.theme-system{--ink:#ece2cc;--paper:#14100b;--link:#d9b45c;
+--rule:#4a3a1e;--badge:#a98c4f;--muted:#c2b498;--border:#5c4a26;
+--quote-ink:#e2d5b8;--wash:#241c11;--mark-bg:#6b5518;
+--mark-ink:#f5efdc;--caption:#cdbd97;--gold:#c9a227;--shelf:#1d1710;
+--field:#1e180e;--btn-bg:#c9a227;--btn-ink:#1d1607;color-scheme:dark}
 body.theme-system input,body.theme-system button,
 body.theme-system select,body.theme-system textarea{
-background:#23231e;border:1px solid #55534a}
+background:#1e180e;border:1px solid #5c4a26}
 }
 @media (forced-colors:active){
 body{background:Canvas;color:CanvasText}
 a{color:LinkText} mark{background:Highlight;color:HighlightText}
-.badge,th,td,blockquote{border-color:CanvasText}
+.badge,th,td,blockquote,.work,article,nav,footer,h1,h2{
+border-color:CanvasText}
+.brand a,.brand .liv,.tagline,footer,h2{color:CanvasText}
 .skip{background:Canvas;color:LinkText}
 a:focus-visible,button:focus-visible,input:focus-visible,
 select:focus-visible,textarea:focus-visible,summary:focus-visible{
@@ -337,7 +384,9 @@ overflow-anchor:auto!important;
 hyphenate-limit-chars:auto!important;
 hyphenate-limit-lines:no-limit!important;
 hyphenate-limit-zone:0!important}
-nav,.skip,form{display:none!important}
+header,footer,nav,.skip,form{display:none!important}
+article,.work{border:none!important;box-shadow:none!important;
+padding:0!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
 .meta,figcaption,blockquote{color:#000!important}
@@ -5280,11 +5329,17 @@ def _page(title: str, body: str, body_class: str = "") -> bytes:
         "<meta name=\"color-scheme\" content=\"light dark\">"
         f"<title>{_esc(title)} — CypherLibrary</title><style>{_STYLE}</style></head>"
         f"<body{class_attr}><a class=\"skip\" href=\"#main\">Skip to content</a>"
+        "<header class=\"masthead\">"
+        "<p class=\"brand\"><a href=\"/\">CypherLibrary "
+        "<span class=\"liv\">(LIV)</span></a></p>"
+        "<p class=\"tagline\">A library no one can burn.</p>"
         "<nav aria-label=\"Library\"><a href=\"/\">Shelf</a>"
         "<a href=\"/collections\">Collections</a>"
         "<a href=\"/display\">Display</a>"
-        "<a href=\"/help\">Help</a></nav>"
-        f"<main id=\"main\" tabindex=\"-1\">{body}</main></body></html>"
+        "<a href=\"/help\">Help</a></nav></header>"
+        f"<main id=\"main\" tabindex=\"-1\">{body}</main>"
+        "<footer>LIV keeps, VOX speaks — copies live on "
+        "volunteers' shelves.</footer></body></html>"
     ).encode("utf-8")
 
 

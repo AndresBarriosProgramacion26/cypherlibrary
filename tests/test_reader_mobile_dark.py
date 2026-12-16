@@ -48,9 +48,9 @@ def test_stylesheet_follows_the_system_dark_mode():
     # and fields all follow, not just body.
     dark = page.split("@media (prefers-color-scheme:dark)", 1)[1]
     assert "body.theme-system{" in dark
-    for variable in ("--ink:#e8e4d8", "--paper:#171713",
-                     "--link:#c9a7eb", "--muted:#b3afa2",
-                     "--wash:#2c2a21", "--mark-bg:#6b5a1e"):
+    for variable in ("--ink:#ece2cc", "--paper:#14100b",
+                     "--link:#d9b45c", "--muted:#c2b498",
+                     "--wash:#241c11", "--mark-bg:#6b5518"):
         assert variable in dark, variable
     assert "body.theme-system input" in dark
     for rule in ("a{color:var(--link)}", ".meta{color:var(--muted)",
