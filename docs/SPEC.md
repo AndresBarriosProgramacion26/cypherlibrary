@@ -4430,7 +4430,7 @@ the region), decode
 (segment headers validated, five combination operators over
 the page default pixel, T.88 1-is-black turned round into PDF
 samples), generic refinement regions (templates 0 and 1 against an
-intermediate region's bitmap), refined text instances (a
+intermediate region's bitmap, typical prediction included), refined text instances (a
 stamped bitmap re-coded against its dictionary symbol) and
 refinement/aggregate dictionary symbols (a new symbol
 re-coded against an earlier one, or stamped together from

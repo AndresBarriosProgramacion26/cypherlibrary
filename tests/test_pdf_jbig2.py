@@ -22,10 +22,11 @@ bitmap), refined text instances decode too (a stamped
 bitmap re-coded against its dictionary symbol), and
 refinement/aggregate dictionary symbols decode too (a new
 symbol re-coded against an earlier one, or stamped together
-from several, refined instances included), while
-Huffman-coded symbol/text and refinement typical prediction
-are refused by name rather than shown wrong — that is the
-honest remainder of JBIG2.
+from several, refined instances included), and refinement
+typical prediction decodes too (a row may leave pixels whose
+3x3 reference neighbourhood is uniform uncoded), while
+Huffman-coded symbol/text is refused by name rather than
+shown wrong — that is the honest remainder of JBIG2.
 
 The MMR bitmap is the independent Group 4 vector from
 ``test_pdf_ccitt.py`` (same 16x8 pattern), wrapped here in JBIG2
@@ -659,16 +660,58 @@ def test_refinement_regions_decode():
             for row in rows] == list(REFINEMENT_ROWS)
 
 
+# Refinement typical prediction (TPGRON): each row's SLTP bit
+# toggles LTP; while it is 1, pixels whose 3x3 reference
+# neighbourhood is uniform arrive uncoded with that value.
+# The reference is checkerboard-framed blocks (so border
+# neighbourhoods are never uniform), the target differs only
+# where the neighbourhood is not uniform, and LTP alternates
+# 110010110100 over the rows. Coded with the test encoder
+# under the T.88 6.3.5.6 procedure (SLTP under the reused
+# context whose only set pixel is the reference centre,
+# figures 14-15). The independent renderer used for the other
+# vectors decodes template 1's TPGRON bit under a different
+# context than figure 15 states, so these vectors rest on the
+# procedure text instead of that renderer.
+TPGRON_REFERENCE = bytes.fromhex(
+    "0000000224000100000039000000180000000c000000000000000004"
+    "0003fffdff02fefefe1d67468e869b517b9bfc0d2e7341d15233abb0"
+    "e06040ce641736ec963fffac")
+TPGRON_TEMPLATE1 = bytes.fromhex(
+    "000000032a2002010000003a000000180000000c0000000000000000"
+    "0403ee3cf776a604d5218cd9a5922ff28e5e88479cc1aa469e365f7"
+    "2e6decae8c20422c2c5a4b4afffac")
+TPGRON_TEMPLATE0 = bytes.fromhex(
+    "000000032a2002010000003c000000180000000c0000000000000000"
+    "0402ffffffffee3cf77ae6e75c35df54ea1b8190d4d7bb787795527"
+    "38fa3e31bb1ba20b7fbb30b5e47b8ffac")
+TPGRON_ROWS = (
+    "##.#..###..#.#...#.#...#",
+    ".##.#.#.#.#.##.##.###.#.",
+    ".#......####.#..#.##.#..",
+    "......#####.....#######.",
+    "#.....#.####....#.######",
+    "#......#######....##.###",
+    ".#####.#..#.#.#.#.#..#.#",
+    ".#####.#....####.#...##.",
+    "...####......###.....#.#",
+    ".####..#.##.###.......##",
+    ".#.##.#......#.#.####..#",
+    "#.##..#.###...#.###..#..")
+
+
+def test_refinement_typical_prediction_decodes():
+    for region in (TPGRON_TEMPLATE0, TPGRON_TEMPLATE1):
+        rows = decode_jbig2(jbig2_stream(
+            page_info(24, 12), TPGRON_REFERENCE, region), 24, 12)
+        assert [''.join('#' if v else '.' for v in row)
+                for row in rows] == list(TPGRON_ROWS)
+
+
 def test_refinement_machinery_beyond_the_slice_refused():
-    # Typical prediction, a reference that is not there, and an
-    # adaptive current pixel below the current row: refused by
-    # name, never painted at a guess.
-    typical = bytearray(REFINEMENT_TEMPLATE0)
-    typical[12 + 17] |= 0x02  # TPGRON beside template 0
-    with pytest.raises(Jbig2Error, match="typical prediction"):
-        decode_jbig2(jbig2_stream(
-            page_info(24, 12), REFINEMENT_REFERENCE,
-            bytes(typical)), 24, 12)
+    # A reference that is not there, and an adaptive current
+    # pixel below the current row: refused by name, never
+    # painted at a guess.
     orphan = bytearray(REFINEMENT_TEMPLATE1)
     orphan[6] = 9  # referred-to segment number
     with pytest.raises(Jbig2Error, match="intermediate region"):

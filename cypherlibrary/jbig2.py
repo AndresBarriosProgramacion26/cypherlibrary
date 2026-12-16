@@ -33,9 +33,11 @@ fall entirely outside the region. Generic refinement regions
 decode too — a region re-coded against an intermediate region's
 bitmap (generic, text, halftone or refinement) under refinement
 templates 0 (thirteen context pixels, two of them adaptive, one
-in each bitmap) and 1 (ten), typical prediction aside.
+in each bitmap) and 1 (ten), typical prediction included (a row
+may leave every pixel whose 3x3 reference neighbourhood is
+uniform uncoded, taking that uniform value).
 Everything else JBIG2 defines — Huffman-coded
-dictionaries/text, refinement typical prediction — raises
+dictionaries/text — raises
 :class:`Jbig2Error`
 rather than guessing, so the reader drops such an image instead
 of showing a wrong page.
@@ -1230,13 +1232,20 @@ def _refinement_bitmap(
         adaptive: list[tuple[int, int]] | None = None,
         decoder: _MqDecoder | None = None,
         context_offset: int = 0,
-        dx: int = 0, dy: int = 0) -> list[bytearray]:
+        dx: int = 0, dy: int = 0,
+        typical: bool = False) -> list[bytearray]:
     """Decode one refinement bitmap (T.88 6.3) against
     ``reference``, whose pixel for current (x, y) sits at
     (x + dx, y + dy); pixels outside either bitmap read as 0.
     ``adaptive`` is template 0's two stated pixels, the current
     bitmap's first. The current adaptive pixel must fall in the
-    field of already-decoded pixels, as in a generic region."""
+    field of already-decoded pixels, as in a generic region.
+    With ``typical`` (TPGRON, T.88 6.3.5.6), each row starts
+    with an SLTP bit toggling LTP, decoded under the reused
+    context whose only set pixel is the reference centre
+    (figures 14-15); while LTP is 1, a pixel whose 3x3
+    reference neighbourhood is uniform is not coded and takes
+    that uniform value, and the rest decode as usual."""
     layout = []
     taken = iter(adaptive or ())
     for entry in _REFINEMENT_TEMPLATES[template]:
@@ -1256,11 +1265,28 @@ def _refinement_bitmap(
         decoder = _MqDecoder(data, 1 << len(layout))
     ref_height = len(reference)
     ref_width = len(reference[0]) if ref_height else 0
+
+    def reference_pixel(rx: int, ry: int) -> int:
+        if 0 <= rx < ref_width and 0 <= ry < ref_height:
+            return reference[ry][rx]
+        return 0
+
+    sltp_context = 1 << layout.index((True, 0, 0))
     rows: list[bytearray] = []
+    ltp = 0
     for y in range(height):
+        if typical:
+            ltp ^= decoder.decode(context_offset + sltp_context)
         row = bytearray(width)
         rows.append(row)
         for x in range(width):
+            if ltp:
+                centre = reference_pixel(x + dx - 1, y + dy - 1)
+                if all(reference_pixel(x + dx + ox, y + dy + oy)
+                       == centre
+                       for oy in (-1, 0, 1) for ox in (-1, 0, 1)):
+                    row[x] = centre
+                    continue
             context = 0
             for bit, (in_reference, px, py) in enumerate(layout):
                 if in_reference:
@@ -1285,8 +1311,8 @@ def _refinement_region(
     region information, a flags byte (bit 0 the template, bit 1
     typical prediction), template 0's two adaptive pixels, then
     the coded bitmap, re-coded against the referred-to
-    intermediate region's bitmap aligned at its top-left corner.
-    Typical prediction is refused by name."""
+    intermediate region's bitmap aligned at its top-left corner,
+    with typical prediction when the flags state it."""
     data = segment.data
     if len(data) < 18:
         raise Jbig2Error("truncated JBIG2 refinement region")
@@ -1302,9 +1328,6 @@ def _refinement_region(
             or x > page_width or y > page_height:
         raise Jbig2Error("JBIG2 refinement region outside the page")
     flags = data[17]
-    if flags & 0x02:
-        raise Jbig2Error(
-            "JBIG2 refinement typical prediction is not decoded yet")
     template = flags & 0x01
     adaptive = None
     at = 18
@@ -1326,7 +1349,8 @@ def _refinement_region(
             "not a decoded intermediate region")
     rows = _refinement_bitmap(
         data[at:], width, height,
-        intermediates[segment.referred[0]], template, adaptive)
+        intermediates[segment.referred[0]], template, adaptive,
+        typical=bool(flags & 0x02))
     return rows, x, y, operator
 
 

@@ -3367,7 +3367,7 @@ says plainly which is which.
   and *show* anything — plus honest gaps: JPEG 2000 images, JBIG2 beyond generic,
   arithmetic symbol/text with refined instances, refinement/aggregate dictionary symbols, halftone and generic refinement regions, and images inside form
   XObjects are not shown
-  (JBIG2 generic, arithmetic symbol/text with refined instances, refinement/aggregate dictionary symbols, halftone and generic refinement regions, CCITT fax scanned pages and
+  (JBIG2 generic, arithmetic symbol/text with refined instances, refinement/aggregate dictionary symbols, halftone and generic refinement regions with typical prediction, CCITT fax scanned pages and
   one-bit image-mask stencils decode under the same caps,
   JBIG2 segment headers and region sizes bounded by the stated
   page before anything is allocated, runs bounded by the stated
