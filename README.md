@@ -140,7 +140,8 @@ unzip dist/CypherLibrary-<version>-macos.zip
 # or, on Windows, build the package (a .zip holding a CypherLibrary
 # folder) and extract it — double-clicking CypherLibrary.cmd opens
 # the reader on a per-user shelf. Unsigned for now: SmartScreen may
-# warn on first launch. Python 3.10+ must already be installed.
+# warn on first launch. No Python install needed: the official
+# Python embeddable distribution is bundled in the package.
 .venv/bin/python scripts/build_windows_package.py build . dist
 
 # 1. Run the tests and the end-to-end demo
@@ -210,9 +211,11 @@ On Windows there is a package folder instead:
 `scripts/build_windows_package.py` builds
 `CypherLibrary-<version>-windows.zip` holding a `CypherLibrary`
 folder — the same deterministic single-file app, a
-`CypherLibrary.cmd` launcher to double-click (it finds Python 3.10+
-via the `py` launcher or `python`, rejecting the Microsoft Store
-stub by actually running the version check, and opens the reader on
+`CypherLibrary.cmd` launcher to double-click (it prefers the
+bundled Python embeddable interpreter under `python\`, so no
+Python install is needed, falls back to a system Python 3.10+ via
+the `py` launcher or `python` — rejecting the Microsoft Store
+stub by actually running the version check — and opens the reader on
 a per-user shelf under `%LOCALAPPDATA%\CypherLibrary`), a
 `manifest.json` recording the app's SHA-256, and a
 `README-FIRST.txt` — with a `.sha256` beside it and a `verify`

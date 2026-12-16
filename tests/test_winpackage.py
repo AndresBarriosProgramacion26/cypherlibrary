@@ -7,12 +7,18 @@ hash, the bundled single-file app byte-identical to the zipapp
 build, the honest unsigned wording, and verification refusing
 hostile or tampered packages without extracting anything. The
 launcher itself cannot run here (no Windows), so its text is pinned
-instead: interpreter search order, the version check that rejects
-the Microsoft Store stub, the per-user shelf, and the overrides.
+instead: bundled interpreter first, then the system search whose
+version check rejects the Microsoft Store stub, the per-user shelf,
+the overrides, and Portuguese-first error messages. In-process
+builds use a synthetic embeddable zip with the pinned hash patched
+to it, so the suite needs no network; the script test uses the real
+cached download when present.
 """
 
 import hashlib
+import io
 import json
+import os
 import stat
 import subprocess
 import sys
@@ -32,11 +38,34 @@ from cypherlibrary.winpackage import (
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def synthetic_embed() -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name in sorted(winpackage._REQUIRED_EMBED_ENTRIES):
+            if name in ("python.exe", "pythonw.exe"):
+                data = b"MZ" + b"\0" * 64
+            elif name == "LICENSE.txt":
+                data = b"PSF LICENSE (synthetic test double)\n"
+            elif name == "python312._pth":
+                data = b"python312.zip\r\n.\r\n"
+            else:
+                data = b"synthetic " + name.encode()
+            archive.writestr(name, data)
+    return buffer.getvalue()
+
+
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
+    embed = synthetic_embed()
+    patch = pytest.MonkeyPatch()
+    patch.setattr(winpackage, "EMBED_PYTHON_SHA256",
+                  hashlib.sha256(embed).hexdigest())
+    patch.setattr(winpackage, "fetch_embed_zip",
+                  lambda explicit=None: embed)
     out = tmp_path_factory.mktemp("windows")
     report = build_windows_package(ROOT, out)
-    return Path(report.package), Path(report.checksum_file), report
+    yield Path(report.package), Path(report.checksum_file), report
+    patch.undo()
 
 
 def entries(package: Path) -> dict[str, bytes]:
@@ -95,13 +124,17 @@ def test_layout_modes_and_dates_are_exact(built):
     package, _, _ = built
     with zipfile.ZipFile(package) as archive:
         infos = archive.infolist()
-    assert [info.filename for info in infos] \
-        == sorted(winpackage._ENTRY_MODES)
+    names = [info.filename for info in infos]
+    assert names == sorted(names)
+    assert winpackage.PYTHON_EXE_PATH in names
+    assert winpackage.PYTHON_LICENSE_PATH in names
+    for name in names:
+        assert winpackage._entry_mode(name) is not None, name
     for info in infos:
         kind = stat.S_IFDIR if info.filename.endswith("/") \
             else stat.S_IFREG
         assert info.external_attr >> 16 \
-            == kind | winpackage._ENTRY_MODES[info.filename], \
+            == kind | winpackage._entry_mode(info.filename), \
             info.filename
         assert info.date_time == (1980, 1, 1, 0, 0, 0)
         assert info.create_system == 3
@@ -114,10 +147,23 @@ def test_manifest_records_version_and_app_hash(built):
     assert manifest == {
         "app_sha256": hashlib.sha256(
             found[winpackage.PYZ_PATH]).hexdigest(),
-        "format": "cypherlibrary-windows-package/1",
+        "format": "cypherlibrary-windows-package/2",
         "name": "CypherLibrary",
+        "python": {
+            "embed_zip_sha256": winpackage.EMBED_PYTHON_SHA256,
+            "source": winpackage.EMBED_PYTHON_URL,
+            "version": winpackage.EMBED_PYTHON_VERSION,
+        },
         "version": __version__,
     }
+    # Bundled interpreter present, PSF license shipped, ._pth puts
+    # the app archive on sys.path under isolation.
+    assert found[winpackage.PYTHON_EXE_PATH].startswith(b"MZ")
+    assert b"PSF" in found[winpackage.PYTHON_LICENSE_PATH]
+    assert found[winpackage.PYTHON_PTH_PATH] == \
+        winpackage._PTH_CONTENT.encode("utf-8")
+    assert b"..\\cypherlibrary.pyz" in \
+        found[winpackage.PYTHON_PTH_PATH]
 
 
 def test_bundled_app_is_the_zipapp_build(built, tmp_path):
@@ -141,15 +187,19 @@ def test_launcher_is_crlf_and_finds_python_honestly(built):
     assert "%LOCALAPPDATA%\\CypherLibrary" in text
     assert "CYPHERLIBRARY_DATA" in text
     assert "CYPHERLIBRARY_PYTHON" in text
-    # py launcher first, then python; each must prove 3.10+ by
-    # running, which is what rejects the Store stub.
+    # Bundled interpreter first, then py, then python; each must
+    # prove 3.10+ by running, which rejects the Store stub.
+    assert text.index("python\\python.exe") < text.index("py -3 -c")
     assert text.index("py -3 -c") < text.index("\r\npython -c")
-    assert text.count("sys.version_info >= (3, 10)") == 3
-    assert "Microsoft Store stub" in text
+    assert text.count("sys.version_info >= (3, 10)") == 4
+    assert "Microsoft Store" in text
+    # Portuguese first in every failure message.
+    assert text.index("O LIV nao conseguiu iniciar") \
+        < text.index("CypherLibrary could not start")
     # Reader on the shelf, arguments passed through, exit code kept.
     assert '--data "%SHELF%" read --open %*' in text
     assert "exit /b %ERRORLEVEL%" in text
-    assert "Python 3.10 or newer is required" in text
+    assert "nao precisa instalar nada" in text
 
 
 def test_readme_first_is_honest_about_unsigned(built):
@@ -157,8 +207,10 @@ def test_readme_first_is_honest_about_unsigned(built):
     text = entries(package)[winpackage.README_PATH].decode("utf-8")
     assert "UNSIGNED" in text
     assert "SmartScreen" in text
-    assert "Python 3.10 or newer must already be installed" in text
-    assert "no auto-update" in text
+    assert "Não precisa instalar Python" in text
+    assert "No Python or other program needs installing" in text
+    assert "python/LICENSE.txt" in text
+    assert "atualização automática" in text
 
 
 def test_verify_accepts_the_built_package(built):
@@ -166,7 +218,7 @@ def test_verify_accepts_the_built_package(built):
     report = verify_windows_package(package, checksum, ROOT)
     assert report.ok, report.problems
     assert report.version == __version__
-    assert report.files == 5
+    assert report.files == 5 + len(winpackage._REQUIRED_EMBED_ENTRIES)
 
 
 def test_verify_refuses_a_wrong_checksum(built, tmp_path):
@@ -245,12 +297,20 @@ def test_verify_refuses_garbage_and_missing(built, tmp_path):
 
 
 def test_script_builds_and_verifies(tmp_path):
+    cache = Path(os.environ.get(
+        winpackage.EMBED_CACHE_ENV,
+        Path.home() / ".cache" / "cypherlibrary"))
+    if not (os.environ.get(winpackage.EMBED_ZIP_ENV)
+            or (cache / winpackage.EMBED_PYTHON_FILENAME).is_file()):
+        pytest.skip("pinned Python embeddable zip not cached; "
+                    "the script build would download it")
     script = ROOT / "scripts" / "build_windows_package.py"
     built_run = subprocess.run(
         [sys.executable, str(script), "build", str(ROOT), str(tmp_path)],
         capture_output=True, text=True)
     assert built_run.returncode == 0, built_run.stderr
     assert "unsigned" in built_run.stdout
+    assert "no Python install needed" in built_run.stdout
     package = tmp_path / f"CypherLibrary-{__version__}-windows.zip"
     verify_run = subprocess.run(
         [sys.executable, str(script), "verify", str(package),
@@ -258,3 +318,21 @@ def test_script_builds_and_verifies(tmp_path):
         capture_output=True, text=True)
     assert verify_run.returncode == 0, verify_run.stderr
     assert verify_run.stdout.startswith("OK:")
+
+
+def test_embed_hash_mismatch_refuses_loudly(tmp_path):
+    bogus = tmp_path / winpackage.EMBED_PYTHON_FILENAME
+    bogus.write_bytes(b"not the pinned interpreter")
+    # _check_embed_bytes is the gate every source passes through;
+    # the module fixture patches fetch itself, so test the gate.
+    with pytest.raises(WindowsPackageError, match="refusing to bundle"):
+        winpackage._check_embed_bytes(bogus.read_bytes())
+
+
+def test_verify_refuses_tampered_bundled_python(built, tmp_path):
+    package, _, _ = built
+    target = rewrite(package, tmp_path, replace(
+        winpackage.PYTHON_PTH_PATH, b"evil\r\n"))
+    report = verify_windows_package(target)
+    assert not report.ok
+    assert any("python312._pth differs" in p for p in report.problems)
