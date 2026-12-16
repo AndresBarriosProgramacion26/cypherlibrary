@@ -52,6 +52,7 @@ from .classics import (
     LANGUAGE_NAMES,
     check_classics,
     classics_as_dicts,
+    publish_classics,
 )
 from .commons import (
     MAX_COMMONS_BYTES,
@@ -1138,8 +1139,10 @@ def main(argv: list[str] | None = None) -> int:
         "free to copy")
     commons_classics.add_argument(
         "--json", action="store_true",
-        help="print the classics list as JSON")
-    commons_classics.add_argument(
+        help="print the classics list as JSON (with --check or "
+        "--publish, print that report as JSON)")
+    classics_mode = commons_classics.add_mutually_exclusive_group()
+    classics_mode.add_argument(
         "--check", action="store_true",
         help="compare the curated list against this shelf's "
         "catalog instead of printing it: each classic is "
@@ -1148,6 +1151,19 @@ def main(argv: list[str] | None = None) -> int:
         "stated title and author with accents and case aside. "
         "Opens this shelf read-only in effect — nothing is "
         "dialed, pinned, or changed")
+    classics_mode.add_argument(
+        "--publish", action="store_true",
+        help="sign the classics this shelf actually holds as "
+        "one followable collection ('CypherLibrary Classics') "
+        "under your curator key: one held edition per classic "
+        "(original language preferred), catalog-only and "
+        "missing classics left out and counted, included "
+        "works pinned. Idempotent — re-running with the same "
+        "held classics signs nothing; holding more signs the "
+        "next version of the same series. Refuses, signing "
+        "nothing, when no classic is held or your key is "
+        "blocked or dead on this shelf. Publishing asserts "
+        "you checked the edition in hand; nothing is dialed")
 
     sync = sub.add_parser(
         "sync",
@@ -1952,7 +1968,7 @@ def main(argv: list[str] | None = None) -> int:
         return report.exit_code
     if args.command == "commons" \
             and args.commons_command == "classics" \
-            and not args.check:
+            and not args.check and not args.publish:
         # No shelf is opened, read, or created, like commons
         # verify: the curated list is printed from the software
         # itself, dials nothing, and must work before the
@@ -3146,6 +3162,49 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "commons":
+        if args.commons_command == "classics" and args.publish:
+            # --publish: opens the shelf and the curator
+            # identity, like commons seed. Only held classics
+            # are signed into the collection; nothing dialed.
+            identity = _load_or_create_identity(data_dir)
+            try:
+                report = publish_classics(node, identity)
+            except ValueError as error:
+                print(f"Refused: {_printable(str(error))}",
+                      file=sys.stderr)
+                return 1
+            if args.json:
+                print(json.dumps(report, ensure_ascii=False,
+                                 indent=1))
+            else:
+                print(f"Classics collection "
+                      f"{report['collection_action']}: "
+                      f"{report['included_count']} of "
+                      f"{report['total']} curated classics "
+                      f"included ({report['held']} held, "
+                      f"{report['catalog_only']} catalog-only, "
+                      f"{report['missing']} missing), all "
+                      "pinned.")
+                for item in report["included"]:
+                    language = _printable(
+                        item["stated_language"]) \
+                        or "language unstated"
+                    print(f"  {_printable(item['title'])} — "
+                          f"{_printable(item['author'])} "
+                          f"({language}) {item['work_id']}")
+                for item in report["skipped_editions"]:
+                    language = _printable(
+                        item["stated_language"]) \
+                        or "language unstated"
+                    print(f"  skipped edition of "
+                          f"{_printable(item['title'])} "
+                          f"({language}) {item['work_id']}")
+                print(f"  {report['follow_id']}")
+                print("Hand it on with 'commons build "
+                      f"{report['follow_id']} classics.json', "
+                      "or serve this shelf so others can sync "
+                      "the works. " + report["note"])
+            return 0
         if args.commons_command == "classics":
             # --check: the plain list is dispatched before Node
             # construction above; checking coverage needs this

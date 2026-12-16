@@ -26,8 +26,11 @@ from .commons import (
 from .starter import STARTER_WORKS, seed_starter
 from .classics import (
     CLASSICS,
+    CLASSICS_COLLECTION_NAME,
     ClassicEntry,
+    check_classics,
     classics_as_dicts,
+    publish_classics,
     validate_classics,
 )
 from .doctor import DoctorReport, Finding, audit_shelf
@@ -297,8 +300,11 @@ __all__ = [
     "STARTER_WORKS",
     "seed_starter",
     "CLASSICS",
+    "CLASSICS_COLLECTION_NAME",
     "ClassicEntry",
+    "check_classics",
     "classics_as_dicts",
+    "publish_classics",
     "validate_classics",
     "verify_signature",
     "work_id_for",

@@ -5308,9 +5308,32 @@ asserts the at-risk flag, not knowledge of the loss itself.
   translation cataloged under another title does not match.
   The check dials, pins, and changes nothing. The
   operator supplies copies (`add`, `add-many`, `fetch-list`)
-  and checks the edition in hand; until a curator does that
-  and publishes the collection, the classics are a list, not a
-  shelf.
+  and checks the edition in hand.
+- **Classics collection** (`commons classics --publish
+  [--json]`, mutually exclusive with `--check`) signs the
+  classics this shelf actually holds as one followable
+  collection, "CypherLibrary Classics", under the operator's
+  curator key. Matching reuses the coverage check (stated
+  title and author); only held matches are listed, one per
+  classic in list order — a held edition stating the original
+  language is preferred, otherwise the smallest work ID wins
+  and the other held editions are reported as skipped.
+  Catalog-only and missing classics are counted and left out.
+  The signed description states the coverage ("X of 13",
+  partial until all are held) and that the edition or
+  translation in hand must be checked, with each record
+  stating its license and provenance. Included works are
+  pinned and un-declined. Publishing is idempotent like
+  `commons seed`: the same held set under the same
+  description signs nothing ("already-current"), a different
+  set signs the next version of the same series, and it
+  refuses before signing or pinning anything when no classic
+  is held, the operator's key is blocked, revoked, or rotated
+  away on this shelf, or their own classics collection is
+  forked, duplicated across series, or renamed. Publishing
+  asserts the operator checked the edition in hand; the
+  signature proves the curator's claim, not that the bytes
+  are the classic.
 
 ## 23. What the protocol does not do yet
 

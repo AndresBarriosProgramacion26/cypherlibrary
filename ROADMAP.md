@@ -4209,11 +4209,28 @@ whether the world uses it is the next goal, not this one.
   enough) and reports each classic held, catalog-only, or
   missing with the matched records shown — a match is a
   catalog claim, not proof the bytes are the classic, and a
-  translation under another title does not match. Still
-  missing: the classics actually curated onto a shelf as
-  a signed collection ready to package and hand on, so this
-  item stays open; the seed plus the list are a starting point,
-  not that collection.
+  translation under another title does not match. Publishing
+  the held classics done (2026-12-16,
+  `tests/test_classics_publish.py`): `commons classics
+  --publish [--json]` signs the classics this shelf actually
+  holds as one followable collection ("CypherLibrary
+  Classics") under the operator's curator key — one held
+  edition per classic in list order (original language
+  preferred, else smallest work ID, other held editions
+  reported skipped), catalog-only and missing classics left
+  out and counted, included works pinned and un-declined,
+  description honest about partial coverage ("X of 13") and
+  the edition/translation check. Idempotent like `commons
+  seed`: same held set signs nothing, holding more signs the
+  next version of the same series; refuses before signing or
+  pinning when no classic is held, the operator's key is
+  blocked/revoked/rotated, or their classics collection is
+  forked, duplicated, or renamed. The published collection
+  packages with `commons build` like any other. The classics
+  themselves are still not bundled — a shelf curates only
+  copies its operator supplies and checks — so a great
+  collection on a living shelf remains adoption, not
+  software; the tooling side of this item is complete.
 - [~] A security-review package: protocol spec, threat model, and
   adversarial tests packaged so an independent reviewer can audit
   without reverse-engineering intent. (The independent review

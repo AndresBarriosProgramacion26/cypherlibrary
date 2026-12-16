@@ -26,6 +26,14 @@ in its original languages. It is a starting shelf, not a canon:
 curators are expected to argue with it and publish their own
 collections; that argument, signed and replicated, is the point of
 the software.
+
+``publish_classics`` is the step from list to shelf: it takes the
+classics whose bytes this shelf actually holds (matched by stated
+title and author, as in ``check_classics``), one edition per
+classic, and signs them as a followable collection under the
+operator's curator key. Publishing asserts the operator checked
+the edition in hand; the signature proves the curator's claim,
+never that the bytes are the classic.
 """
 
 from __future__ import annotations
@@ -374,4 +382,235 @@ def check_classics(records, held_work_ids,
                 "missing copies with add, add-many, or a "
                 "reviewed fetch-list, checking the edition "
                 "in hand.",
+    }
+
+
+CLASSICS_COLLECTION_NAME = "CypherLibrary Classics"
+
+
+def classics_collection_description(included: int,
+                                    total: int = len(CLASSICS)) -> str:
+    """The signed description: honest about partial coverage and
+    about what public domain does not settle."""
+    partial = (
+        " This collection is partial until all of them are held."
+        if included < total else "")
+    return (
+        "Curated public-domain classics held on this shelf: "
+        f"{included} of {total} from the CypherLibrary classics "
+        "list. The originals are in the public domain, but the "
+        "edition or translation in hand must be checked — a "
+        "modern translation or edition may still be copyrighted; "
+        "each work's record states its license and provenance."
+        + partial)
+
+
+def _language_matches(stated: str, original: str) -> bool:
+    """True when a record's stated language is the classic's
+    original language, allowing a regional tag ('pt-BR' states
+    Portuguese). An unstated language matches nothing."""
+    stated = (stated or "").strip().lower()
+    return bool(stated) and stated.split("-")[0] == original
+
+
+def publish_classics(node, identity) -> dict:
+    """Sign the classics this shelf holds as one collection.
+
+    Only held matches are included, one per classic, in
+    classics-list order: a held edition stating the original
+    language is preferred, otherwise the smallest work ID wins
+    deterministically; other held editions are reported as
+    skipped, never silently dropped. Catalog-only and missing
+    classics are counted and left out — a collection must not
+    claim a shelf holds what it does not.
+
+    Idempotent, like ``seed_starter``: an own current collection
+    with this name listing exactly these works under exactly
+    this description signs nothing ("already-current"); a
+    different list signs the next version of the same series;
+    no such collection publishes a new one. Included works are
+    pinned and un-declined, because publishing is the operator
+    saying this shelf keeps them.
+
+    Refuses (ValueError, before signing or pinning anything)
+    when no classic is held, when the operator's key is blocked,
+    revoked, or rotated away on this shelf, or when their own
+    classics collection is forked, duplicated across series, or
+    renamed — publishing must not silently start a second series
+    with the same name and call it the classics.
+    """
+    own_key = identity.public_key_hex
+    # Preflight, before any signing or pinning: a refusal must
+    # leave the shelf exactly as it was.
+    if node.trust_list.is_blocked(own_key):
+        raise ValueError(
+            "your curator key is on this shelf's blocklist; "
+            "unblock it ('trust unblock') or publish with "
+            "another key — nothing was signed or pinned")
+    statement = node.key_statement_for(own_key)
+    if statement is not None:
+        successor = (
+            f" Publish with the successor key "
+            f"{statement.successor} "
+            f"({statement.successor_pseudonym}) instead."
+            if statement.successor else "")
+        raise ValueError(
+            f"your curator key is "
+            f"{'revoked' if statement.kind == 'revoke' else 'rotated away'}"
+            f" on this shelf; refusing to sign the classics "
+            f"collection with it.{successor} Nothing was signed "
+            "or pinned")
+    own_named = [
+        collection for collection in node.collections.values()
+        if collection.curator == own_key
+        and collection.name == CLASSICS_COLLECTION_NAME
+    ]
+    own_series = {c.series for c in own_named if c.series}
+    legacy = [c for c in own_named if not c.series]
+    if len(own_series) > 1 or len(legacy) > 1 or (own_series and legacy):
+        raise ValueError(
+            "this shelf holds more than one classics collection "
+            f"under your key ({len(own_series)} series"
+            f"{', plus a legacy one' if legacy else ''}); "
+            "publishing cannot tell which one is the classics "
+            "collection — resolve that first; nothing was "
+            "signed or pinned")
+    existing = [
+        collection
+        for collection in node.current_collections()
+        if collection.curator == own_key
+        and collection.name == CLASSICS_COLLECTION_NAME
+    ]
+    if own_named and not existing:
+        # Named classics history exists but nothing current
+        # carries the name: the series is forked at its newest
+        # version, or was renamed. A fresh series would
+        # duplicate the name and hide the fork/rename.
+        raise ValueError(
+            "your classics collection on this shelf is forked "
+            "at its newest version or was renamed, so no "
+            "current version carries its name; resolve that "
+            "first (a fork needs a new series) — publishing "
+            "will not silently start a second one; nothing "
+            "was signed or pinned")
+
+    records = list(node.records.values())
+    held_ids = {record.work_id for record in records
+                if node.has_work(record.work_id)}
+    check = check_classics(records, held_ids)
+    included = []
+    skipped = []
+    chosen_ids: set[str] = set()
+    for item in check["classics"]:
+        held_matches = [match for match in item["matched"]
+                        if match["held"]]
+        if not held_matches:
+            continue
+        preferred = [
+            match for match in held_matches
+            if _language_matches(match["language"],
+                                 item["language"])]
+        pool = preferred or held_matches
+        chosen = min(pool, key=lambda match: match["work_id"])
+        for match in held_matches:
+            if match is not chosen:
+                skipped.append({
+                    "title": item["title"],
+                    "author": item["author"],
+                    "work_id": match["work_id"],
+                    "stated_title": match["title"],
+                    "stated_language": match["language"],
+                })
+        if chosen["work_id"] in chosen_ids:
+            # One work cannot stand for two classics; the
+            # duplicate match is reported, not listed twice.
+            skipped.append({
+                "title": item["title"],
+                "author": item["author"],
+                "work_id": chosen["work_id"],
+                "stated_title": chosen["title"],
+                "stated_language": chosen["language"],
+            })
+            continue
+        chosen_ids.add(chosen["work_id"])
+        included.append({
+            "title": item["title"],
+            "author": item["author"],
+            "language": item["language"],
+            "work_id": chosen["work_id"],
+            "stated_title": chosen["title"],
+            "stated_language": chosen["language"],
+        })
+    if not included:
+        raise ValueError(
+            "no curated classic is held on this shelf yet "
+            f"({check['catalog_only']} catalog-only, "
+            f"{check['missing']} missing, of {check['total']}); "
+            "supply copies first with add, add-many, or a "
+            "reviewed fetch-list, checking the edition in "
+            "hand — nothing was signed or pinned")
+
+    work_ids = [item["work_id"] for item in included]
+    description = classics_collection_description(
+        len(included), check["total"])
+    if existing and existing[0].series \
+            and existing[0].work_ids == work_ids \
+            and existing[0].description == description:
+        collection = existing[0]
+        action = "already-current"
+    elif existing:
+        # A legacy (unversioned) classics collection updates
+        # into a series even when its list already matches, so
+        # the report always carries a follow ID to hand on.
+        collection = node.update_collection(
+            identity,
+            existing[0].collection_id,
+            work_ids=work_ids,
+            description=description,
+        )
+        action = "updated"
+    else:
+        collection = node.publish_collection(
+            identity,
+            CLASSICS_COLLECTION_NAME,
+            work_ids,
+            description=description,
+        )
+        action = "created"
+
+    # Publishing is the operator saying this shelf keeps these
+    # works: pin them and clear any earlier decline, even on an
+    # already-current re-run that signed nothing.
+    changed = False
+    for work_id in work_ids:
+        if work_id not in node.pinned:
+            node.pinned.add(work_id)
+            changed = True
+        if work_id in node.declined:
+            node.declined.discard(work_id)
+            changed = True
+    if changed:
+        node._save()
+
+    return {
+        "collection_action": action,
+        "name": collection.name,
+        "description": description,
+        "collection_id": collection.collection_id,
+        "follow_id": collection.follow_id,
+        "version": collection.version,
+        "included": included,
+        "included_count": len(included),
+        "held": check["held"],
+        "catalog_only": check["catalog_only"],
+        "missing": check["missing"],
+        "total": check["total"],
+        "skipped_editions": skipped,
+        "note": "Matched by stated title and author, accents "
+                "and case aside, and only held works are "
+                "listed. Publishing asserts the operator "
+                "checked the edition or translation in hand; "
+                "the signature proves the curator's claim, "
+                "not that the bytes are the classic. Each "
+                "record states its license and provenance.",
     }

@@ -659,6 +659,14 @@ says plainly which is which.
   the operator must check the edition in hand and state what
   it is in the record's license and provenance, where the
   claim is signed and checkable by the next volunteer.
+  `commons classics --publish` matches held works to the list
+  by stated title and author, so a mislabeled or substituted
+  copy can be signed into the classics collection; publishing
+  asserts the operator checked the edition in hand, and the
+  signature proves that curator claim — never that the bytes
+  are the classic or that the edition is free to copy.
+  Followers should read the records' license and provenance
+  before pinning, as with any collection.
 - **Hostile EPUB/PDF metadata.** `--use-epub-metadata` /
   `--use-pdf-metadata` parse a file that may come from anywhere,
   so they read only the container and package documents (EPUB) or
