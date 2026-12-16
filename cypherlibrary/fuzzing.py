@@ -43,7 +43,7 @@ from .commons import verify_commons
 from .epub_text import extract_epub_text
 from .fetchlist import parse_fetch_list
 from .holders import HolderStatement
-from .jpeg2000 import parse_codestream, unwrap_jp2
+from .jpeg2000 import parse_codestream, parse_packets, unwrap_jp2
 from .keystatements import KeyStatement
 from .metadata import extract_epub_metadata, extract_pdf_metadata
 from .node import Node
@@ -129,6 +129,11 @@ _BYTE_TARGETS = (
     ("extract_pdf_text", extract_pdf_text, _PDF_SEED),
     ("parse_jpeg2000_header",
      lambda data: parse_codestream(unwrap_jp2(data).codestream),
+     _JPEG2000_SEED),
+    ("parse_jpeg2000_packets",
+     lambda data: parse_packets(
+         unwrap_jp2(data).codestream,
+         parse_codestream(unwrap_jp2(data).codestream)),
      _JPEG2000_SEED),
 )
 

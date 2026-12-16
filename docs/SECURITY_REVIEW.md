@@ -109,7 +109,7 @@ Fuzz targets, enumerated so the coverage claim cannot drift:
 byte parsers `verify_commons`, `parse_directory`,
 `parse_fetch_list`, `extract_epub_metadata`, `extract_epub_text`,
 `extract_pdf_metadata`, `extract_pdf_text`,
-`parse_jpeg2000_header`; signed-object
+`parse_jpeg2000_header`, `parse_jpeg2000_packets`; signed-object
 verification for `CatalogRecord`, `Collection`, `KeyStatement`,
 `PeerAnnouncement`, `PeerDirectory`, `HolderStatement`,
 `Manifest`; plus bundle import (`import_bundle`, at a tenth of

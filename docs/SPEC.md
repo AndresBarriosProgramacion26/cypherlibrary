@@ -5504,7 +5504,7 @@ encryption of works, no storage proofs or replication incentives, no
 in-place PDF/EPUB layout (EPUB images, SVG included after
 sanitizing, show where the chapter places them in reading order,
 not CSS layout or
-positioning; PDF raster images show where the page paints them in content-stream order, not visual position; PDF JPEG 2000 images are not decoded yet (the JP2 wrapper and codestream main/tile-part headers parse and validate under hostile bounds; packet, EBCOT and wavelet decoding remain) and JBIG2 decodes as generic regions (MMR or arithmetic-coded, typical prediction included); CCITT fax scanned pages decode), no signed
+positioning; PDF raster images show where the page paints them in content-stream order, not visual position; PDF JPEG 2000 images are not decoded yet (the JP2 wrapper and codestream main/tile-part headers parse and validate under hostile bounds; packet headers decode; EBCOT and wavelet decoding remain) and JBIG2 decodes as generic regions (MMR or arithmetic-coded, typical prediction included); CCITT fax scanned pages decode), no signed
 installer or package-index release yet (installing
 the package provides a `cypherlibrary` command and
 `read --open`, and `scripts/build_zipapp.py` builds
