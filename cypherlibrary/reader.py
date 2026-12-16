@@ -116,6 +116,7 @@ from .epub_text import (
     normalize_scrollbar_gutter,
     normalize_cursor,
     normalize_user_select,
+    normalize_touch_action,
     normalize_outline,
     normalize_outline_offset,
     normalize_list_style_position,
@@ -301,7 +302,8 @@ scrollbar-width:auto!important;
 scrollbar-color:auto!important;
 scrollbar-gutter:auto!important;
 cursor:auto!important;
-user-select:auto!important}
+user-select:auto!important;
+touch-action:auto!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -3875,6 +3877,39 @@ def _user_select_declarations(block: object) -> list:
         return [f"user-select:{stated}"]
     return []
 
+
+def _touch_action_declarations(block: object) -> list:
+    """The block's stated touch action as
+    one fixed style declaration: the
+    gestures the book asked the browser to
+    handle itself over the block, or leave
+    to the page, as the book stated them.
+    Extraction already reduces the touch
+    action to its canonical form (the
+    nearest container's touch action
+    already stamped on the blocks inside
+    it); this re-checks it with the shared
+    normalizer so the declaration is
+    uninjectable by construction, whatever
+    a hand-built block carries, and a
+    stated auto/reset rides as nothing,
+    leaving the browser's own handling of
+    every gesture over the words. A stated
+    ``none`` only changes which gestures
+    the browser handles over that block;
+    the words stay on the page and the
+    reader's own controls outside the
+    block are unaffected. The print
+    stylesheet's
+    ``touch-action:auto!important`` still
+    wins over this declaration, so paper
+    carries no touch action at all."""
+    stated = normalize_touch_action(
+        getattr(block, "touch_action", ""))
+    if stated:
+        return [f"touch-action:{stated}"]
+    return []
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -4345,6 +4380,8 @@ def _align_attr(block: object) -> str:
         _cursor_declarations(block))
     declarations.extend(
         _user_select_declarations(block))
+    declarations.extend(
+        _touch_action_declarations(block))
     declarations.extend(_outline_declarations(block))
     declarations.extend(_clear_declarations(block))
     declarations.extend(_width_declarations(block))
@@ -5856,6 +5893,9 @@ class Reader:
                             _cursor_declarations(block))
                         declarations.extend(
                             _user_select_declarations(block))
+                        declarations.extend(
+                            _touch_action_declarations(
+                                block))
                         declarations.extend(
                             _outline_declarations(
                                 block))

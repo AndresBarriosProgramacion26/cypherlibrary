@@ -2963,6 +2963,52 @@ that a work they care about has enough copies. Those are the product.
   printing resets it to ``auto`` so
   printed words stay selectable and
   copyable.
+  A stated ``touch-action`` rides beside
+  the selection: its canonical form —
+  which gestures the browser itself
+  handles over a block and which are left
+  to the page, ``none`` over a panel that
+  handles its own dragging,
+  ``manipulation`` where panning and
+  pinch-zoom stay but double-tap zoom
+  goes, ``pan-x``/``pan-y`` and their
+  one-direction kin where only one axis
+  scrolls, ``pinch-zoom`` where only the
+  pinch zooms — read inline and from
+  stylesheets under the same cascade,
+  ``auto``, ``none``, and
+  ``manipulation`` each standing alone,
+  the pan and pinch keywords combining
+  with at most one x pan and one y pan
+  beside an optional ``pinch-zoom`` and
+  riding in canonical order, a
+  container's touch action stamped on
+  each block inside it with the nearest
+  stated value winning whole, although
+  the property does not inherit in a
+  browser, a stated ``auto`` (the initial
+  value), ``initial``, or ``unset``
+  resetting it away — ``unset`` stating
+  the initial value for a property that
+  does not inherit — ``inherit`` taking
+  the container's touch action, and a
+  block's own value escaping a ``none``
+  container whole; a ``url()``, a
+  duplicate or conflicting pan such as
+  ``pan-x pan-left``, a standalone
+  keyword beside another, a length,
+  ``revert``, ``var()``, ``calc()``, a
+  vendor-prefixed spelling, any other
+  value, and a touch action on the page
+  frame, an inline element, an image, a
+  table, or a cell state nothing either
+  and fetch nothing; a stated ``none``
+  only changes which gestures the browser
+  handles over that block in the reader —
+  the words stay on the page and in
+  search, and the reader's own controls
+  outside the block are unaffected — and
+  printing resets it to ``auto``.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

@@ -3826,7 +3826,59 @@ reader re-validates the canonical keyword
 before emitting it, and the print
 stylesheet's reset to ``auto`` still wins
 over the emitted declaration so printed
-words stay selectable and copyable), and
+words stay selectable and copyable), a stated touch action
+(``touch-action``, read inline and from
+stylesheets under the same cascade as the
+text selection, reduced to its canonical
+form, a stated ``auto`` alone riding as
+the reset it is, ``none`` and
+``manipulation`` standing alone, and the
+pan and pinch keywords combining with at
+most one x pan (``pan-x``/``pan-left``/
+``pan-right``) and one y pan (``pan-y``/
+``pan-up``/``pan-down``) beside an
+optional ``pinch-zoom``, riding in
+canonical order however the book ordered
+them); in a browser the property does not
+inherit — the gestures allowed over a
+block are the intersection of the values
+on it and its ancestors up to the
+scrolling box — and this reader carries
+it at block level as it carries the
+selection, so a container's touch action
+is stamped on each text block inside it,
+the nearest stated value winning whole
+over a container's, a stated ``auto``,
+``initial``, or ``unset`` resetting it
+away while winning its cascade —
+``unset`` stating the initial value for
+a property that does not inherit — and
+``inherit`` taking the enclosing
+container's stamped touch action, neither
+undoing a ``none`` container, which a
+block escapes only by stating a value of
+its own, and a touch action stated on an
+inline element or an image alone not
+read; a ``url()``, a duplicate or
+conflicting pan such as ``pan-x
+pan-left``, a standalone keyword beside
+another, a length, ``revert``,
+``var()``, ``calc()``, a vendor-prefixed
+spelling, any other value, and a touch
+action stated on the html/body page
+frame, an inline element, an image, a
+table, or a table cell state nothing
+either and fetch nothing; a stated
+``none`` only changes which gestures the
+browser handles over that block in the
+reader — the words stay on the page, in
+search, and in the plain text, and the
+reader's own controls outside the block
+are unaffected; the reader re-validates
+the canonical form before emitting it,
+and the print stylesheet's reset to
+``auto`` still wins over the emitted
+declaration), and
 hidden content (a
 stated CSS ``display: none``, inline or stylesheet class
 under the same cascade, or the ``hidden`` attribute, hides

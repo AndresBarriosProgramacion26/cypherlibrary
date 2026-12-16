@@ -2772,7 +2772,37 @@ says plainly which is which.
   controls outside the block are
   unaffected, and printing resets it to
   ``auto`` so printed words stay selectable
-  and copyable), the snapping
+  and copyable); the touch action a
+  block asks for is read beside the
+  selection as ``touch-action``
+  declarations reduced to their canonical
+  form (no ``url()``, length, ``var()``,
+  ``calc()``, or vendor-prefixed spelling;
+  the reader re-validates the form with
+  the shared normalizer before emitting
+  it, so a book cannot smuggle a
+  declaration through a touch-action
+  token or make the reader fetch
+  anything; ``auto``, ``none``, and
+  ``manipulation`` stand alone and the
+  pan and pinch keywords combine with at
+  most one x pan and one y pan beside an
+  optional ``pinch-zoom``, a duplicate or
+  conflicting pan and any other value
+  stating nothing and fetching nothing; a
+  container's touch action stamps each
+  block inside it with the nearest stated
+  value winning whole, although the
+  property does not inherit in a browser;
+  a stated ``none`` only changes which
+  gestures the browser handles over that
+  block in the reader — the words stay on
+  the page, in search, and in the plain
+  text, a block escapes it by stating a
+  value of its own, the reader's own
+  controls outside the block are
+  unaffected, and printing resets it to
+  ``auto``), the snapping
   only shows where the block is a scroll
   container, and printing resets it), and
   ``display`` declarations reduced to hidden or shown (only
