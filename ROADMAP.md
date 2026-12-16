@@ -3554,6 +3554,49 @@ that a work they care about has enough copies. Those are the product.
   search, and the reader's own controls
   outside the block are unaffected — and
   printing resets it to ``normal``.
+  A stated ``overflow-anchor`` on a text
+  block rides beside the margin trim: the
+  one canonical keyword ``none`` — whether
+  the browser may hold the scroll position
+  against a chat-like or log-like passage
+  when content above it changes size,
+  ``overflow-anchor: none`` stilling that
+  anchoring so the view must not jump — read
+  inline and from stylesheets under the same
+  cascade, reduced to the keyword lowercased
+  however the book spelled it, a container's
+  ``none`` stamped on each block inside it
+  with the nearest stated ``none`` winning
+  whole, a stated ``auto`` (the initial
+  value, anchoring left to the browser) or
+  ``initial``/``unset`` resetting it,
+  ``inherit`` taking the container's
+  ``none``, and because the property does
+  not inherit a stated reset not undoing a
+  stilled container's stamp, and a block's
+  own ``none`` escaping the container's
+  whole; ``normal`` and ``revert`` (not
+  values of this property), a second
+  keyword, a global keyword beside another
+  value, a quoted value, a backslash escape,
+  ``url()``, ``var()``, ``calc()``, a
+  vendor-prefixed spelling, any other value,
+  and an anchoring on the page frame, an
+  inline element, an image, a scene break, a
+  table, or a cell stamp no block either and
+  fetch nothing — the anchoring rides at
+  block level as the margin trim does, so a
+  ``none`` stated for one container stills
+  every block inside it; the anchoring only
+  ever tells the browser whether it may hold
+  the scroll position against the block — no
+  word is moved, hidden, or taken from the
+  text, and where the browser does not
+  support the property the block anchors as
+  before — the words stay on the page and in
+  search, and the reader's own controls
+  outside the block are unaffected — and
+  printing resets it to ``auto``.
   Hidden content stays hidden
   (2026-12-13): a stated CSS ``display: none`` (inline or
   stylesheet class, same cascade) or the ``hidden`` attribute

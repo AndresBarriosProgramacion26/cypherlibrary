@@ -91,6 +91,7 @@ from .epub_text import (
     normalize_margin_trim,
     normalize_initial_letter_align,
     normalize_font_palette,
+    normalize_overflow_anchor,
     normalize_font_optical_sizing,
     normalize_font_variant_emoji,
     normalize_font_synthesis,
@@ -328,7 +329,8 @@ text-box-trim:none!important;
 text-box-edge:auto!important;
 margin-trim:none!important;
 initial-letter-align:auto!important;
-font-palette:normal!important}
+font-palette:normal!important;
+overflow-anchor:auto!important}
 nav,.skip,form{display:none!important}
 a{text-decoration:none}
 mark{text-decoration:underline}
@@ -4511,6 +4513,53 @@ def _font_palette_declarations(
     return []
 
 
+def _overflow_anchor_declarations(
+        block: object) -> list:
+    """The block's stated scroll
+    anchoring as one fixed style
+    declaration: whether the browser
+    may hold the scroll position
+    against this block when content
+    above it changes size — a stated
+    ``none`` stilling that anchoring,
+    as a chat-like or log-like
+    passage a book sets so the view
+    must not jump — as the book
+    stated it. Extraction already
+    reduces the anchoring to the one
+    canonical keyword (the nearest
+    container's ``none`` already
+    stamped on the blocks inside it,
+    a stated ``auto`` reset riding
+    as nothing, leaving the
+    browser's own anchoring
+    standing); this re-checks it
+    with the shared normalizer so
+    the declaration is uninjectable
+    by construction, whatever a
+    hand-built block carries. The
+    anchoring only ever tells the
+    browser whether it may hold the
+    scroll position against this
+    block — no word is moved or
+    hidden — and where the browser
+    does not support the property
+    the block anchors as before; the
+    words stay on the page and the
+    reader's own controls outside
+    the block are unaffected. The
+    print stylesheet's
+    ``overflow-anchor:auto!important``
+    still wins over this
+    declaration, so paper carries
+    the browser's own anchoring."""
+    stated = normalize_overflow_anchor(
+        getattr(block, "overflow_anchor", ""))
+    if stated:
+        return [f"overflow-anchor:{stated}"]
+    return []
+
+
 def _outline_declarations(block: object) -> list:
     """The block's stated outline as fixed style
     declarations: a boxed aside's ring shows around
@@ -4971,6 +5020,8 @@ def _align_attr(block: object) -> str:
         _initial_letter_align_declarations(block))
     declarations.extend(
         _font_palette_declarations(block))
+    declarations.extend(
+        _overflow_anchor_declarations(block))
     declarations.extend(
         _overflow_declarations(block))
     declarations.extend(
@@ -6504,6 +6555,9 @@ class Reader:
                                 block))
                         declarations.extend(
                             _font_palette_declarations(
+                                block))
+                        declarations.extend(
+                            _overflow_anchor_declarations(
                                 block))
                         declarations.extend(
                             _overflow_declarations(

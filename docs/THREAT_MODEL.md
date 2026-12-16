@@ -3158,6 +3158,35 @@ says plainly which is which.
   own controls outside the block are
   unaffected, and printing resets it to
   ``normal``),
+  the scroll anchoring a block asks for is
+  read beside the margin trim as
+  ``overflow-anchor`` declarations reduced
+  to the one canonical keyword (``none``,
+  lowercased; no ``url()``, ``var()``,
+  ``calc()``, or vendor-prefixed spelling;
+  the reader re-validates the keyword with
+  the shared normalizer before emitting it,
+  so a book cannot smuggle a declaration
+  through an anchoring — a second keyword, a
+  global keyword beside another value,
+  quotes, and backslashes state nothing — or
+  make the reader fetch anything; ``normal``
+  and ``revert`` are not values of this
+  property and any other value stamping no
+  block and fetching nothing; a container's
+  ``none`` stamps each block inside it with
+  the nearest stated ``none`` winning whole,
+  and a stated ``auto`` reset does not undo
+  a stilled container's stamp; the anchoring
+  only ever tells the browser whether it may
+  hold the scroll position against the block
+  — no word is moved, hidden, or taken from
+  the text — the words stay on the page, in
+  search, and in the plain text, a block
+  escapes a container by stating a ``none``
+  of its own, the reader's own controls
+  outside the block are unaffected, and
+  printing resets it to ``auto``),
   the snapping
   only shows where the block is a scroll
   container, and printing resets it), and

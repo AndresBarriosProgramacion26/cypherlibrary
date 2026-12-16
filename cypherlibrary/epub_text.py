@@ -8098,6 +8098,87 @@ _INITIAL_LETTER_ALIGN_TAGS = _BOX_SHADOW_TAGS
 # nothing.
 _FONT_PALETTE_TAGS = _BOX_SHADOW_TAGS
 
+# The scroll anchoring a block may
+# carry: a stated CSS
+# ``overflow-anchor`` of ``none``
+# (whether the browser may keep the
+# reader's place by anchoring the
+# scroll position to this block when
+# content above it changes size —
+# ``auto``, the initial value, lets
+# it; ``none`` forbids it, as a
+# chat-like or log-like passage a
+# book sets so the view must not
+# jump), reduced by
+# ``normalize_overflow_anchor`` to
+# the one canonical keyword
+# ``none``, lowercased however the
+# book spelled it — never the
+# book's CSS text. ``auto`` is the
+# initial value, anchoring left to
+# the browser, so it rides as the
+# reset it is, as ``initial`` and
+# ``unset`` do (the property does
+# not inherit, so ``unset`` is the
+# initial value in a browser too).
+# ``normal`` and ``revert`` are not
+# values of this property in CSS,
+# so a stated one is an invalid
+# declaration that takes no part in
+# the cascade, and a second keyword
+# beside the first, a global
+# keyword beside another value, a
+# quoted value, ``url()``,
+# ``var()``, ``calc()``, a
+# backslash escape, a
+# vendor-prefixed spelling, and any
+# other value likewise state
+# nothing; nothing is fetched. In a
+# browser ``overflow-anchor`` does
+# not inherit and applies to every
+# element; this reader carries it
+# at block level, as it carries the
+# margin trim — a container's
+# ``none`` is stamped on each text
+# block inside it, the nearest
+# stated ``none`` winning whole, a
+# block's own over its container's,
+# and a ``none`` stated on an
+# inline element or an image alone
+# is not read. That keeps one
+# anchoring choice per block
+# instead of splitting every run,
+# at the honest cost that a
+# ``none`` stated for one run
+# inside a paragraph does not
+# ride, a ``none`` stated through
+# a container stills every block
+# inside it, and an ``auto`` reset
+# meant to re-anchor one block
+# inside a stilled container does
+# not ride — it wins its own
+# cascade, but it does not undo
+# the container's stamp. The
+# anchoring only ever tells the
+# browser whether it may hold the
+# scroll position against this
+# block — no word is moved,
+# hidden, or taken from the text,
+# and where the reader's browser
+# does not support the property
+# the block simply anchors as
+# before; the words stay on the
+# page, in search, and in the
+# plain text, the reader's own
+# controls outside the block are
+# unaffected, and printing resets
+# the anchoring to ``auto``; and
+# an anchoring on the html/body
+# page frame, an inline element,
+# an image, a scene break, a
+# table, or a cell states nothing.
+_OVERFLOW_ANCHOR_TAGS = _BOX_SHADOW_TAGS
+
 # The only page breaks a block may carry: a stated CSS
 # ``break-before``/``break-after`` (or the legacy
 # ``page-break-before``/``page-break-after`` aliases) of
@@ -14382,6 +14463,74 @@ def _font_palette_value(value: str) -> str:
     if value.strip().lower() == "inherit":
         return "inherit"
     return normalize_font_palette(value)
+
+
+def normalize_overflow_anchor(
+        value: object) -> str:
+    """One stated ``overflow-anchor``
+    value reduced to its canonical
+    keyword — ``none``, lowercased
+    however the book spelled it, the
+    one stated choice that stills
+    scroll anchoring for the block —
+    or "" when it states nothing this
+    reader honours (``auto``,
+    ``initial``, ``unset``, and
+    ``inherit`` included: the
+    initial anchoring is the
+    browser's own, which needs no
+    stating, and an inherited one is
+    the enclosing container's,
+    stamped there; ``normal`` and
+    ``revert`` are not values of
+    this property and state nothing
+    either, and a second keyword
+    beside the first is invalid in
+    CSS and states nothing). The
+    reader shares this re-check
+    before emitting a value, so a
+    hand-built block can only ever
+    produce the one canonical
+    keyword, however hostile the
+    value it carries."""
+    if not isinstance(value, str):
+        return ""
+    stated = value.strip().lower()
+    if stated == "none":
+        return stated
+    return ""
+
+
+def _overflow_anchor_value(value: str) -> str:
+    """One ``overflow-anchor``
+    declaration's value reduced for
+    the cascade: the canonical
+    keyword ``none``, or the reset
+    marker ``auto`` for a stated
+    ``auto``, ``initial``, or
+    ``unset`` (each winning its
+    cascade while stating no
+    stilling of its own; the
+    property does not inherit, so
+    ``unset`` is the initial value),
+    or the marker ``inherit``, or ""
+    when the value states nothing
+    this reader honours — ``normal``
+    and ``revert`` included, as they
+    are not values of this property,
+    a second keyword likewise, and
+    ``url()``, ``var()``, and
+    ``calc()`` likewise — and so
+    takes no part in the cascade at
+    all."""
+    if len(value) > 2048:
+        return ""
+    value = value.strip().lower()
+    if value in ("auto", "initial", "unset"):
+        return "auto"
+    if value == "inherit":
+        return "inherit"
+    return normalize_overflow_anchor(value)
 
 
 def _text_box_shorthand(value: str):
@@ -23143,6 +23292,91 @@ def _stamp_font_palette(blocks: list,
             _stamp_font_palette(
                 block.ordered_blocks, stated)
 
+
+def _block_overflow_anchor(
+        style: str | None,
+        rules: list | None = None,
+        tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's own stated scroll
+    anchoring as the canonical
+    keyword ``none``, or "" when it
+    states none this reader honours,
+    under the same cascade as the
+    margin trim: a normal inline
+    style beats normal rules, a
+    stylesheet ``!important`` beats
+    a normal inline style, an inline
+    ``!important`` beats everything,
+    and within one declaration block
+    the last valid statement wins
+    unless an ``!important`` one
+    stands. A stated
+    ``auto``/``initial``/``unset``
+    is no stilling here — it has
+    already won its cascade over a
+    competing declaration — and a
+    stated ``inherit`` is no
+    stilling the same way: the
+    enclosing container's ``none``
+    reaches the block by stamping,
+    where the block states none of
+    its own."""
+    inline, inline_important = _decoration_declaration(
+        style or "", "overflow-anchor",
+        _overflow_anchor_value)
+    sheet, sheet_important = _sheet_value(
+        rules or [], "overflow-anchor", tag,
+        class_attr, element_id)
+    if inline and inline_important:
+        value = inline
+    elif sheet and sheet_important:
+        value = sheet
+    else:
+        value = inline or sheet
+    if value in ("", "auto", "inherit"):
+        return ""
+    return normalize_overflow_anchor(value)
+
+
+def _stamp_overflow_anchor(blocks: list,
+                           stated: str) -> None:
+    """Stamp a container's (or the
+    element's own) scroll anchoring
+    on each text block it holds that
+    states none of its own — the
+    reader carries the anchoring at
+    block level, so a container's
+    ``none`` rides the blocks inside
+    it, as its margin trim does, and
+    the nearest stated ``none`` wins
+    whole where containers nest; a
+    block's stated ``auto`` reset
+    does not undo the stamp, the
+    property not inheriting. Scene
+    breaks and table rows carry
+    none, and a section's or
+    figure's inner blocks are
+    stamped through the group, whose
+    own element the reader rebuilds
+    bare."""
+    if not stated:
+        return
+    for block in blocks:
+        if isinstance(block, EpubParagraph):
+            if block.kind in ("hr", "tr"):
+                continue
+            if not block.overflow_anchor:
+                block.overflow_anchor = stated
+        elif isinstance(block, EpubDetails):
+            _stamp_overflow_anchor(
+                [*block.summary_blocks, *block.blocks],
+                stated)
+        elif isinstance(block, EpubFigure):
+            _stamp_overflow_anchor(
+                block.ordered_blocks, stated)
+
 def _outline(style: str | None,
              rules: list | None = None,
              tag: str = "",
@@ -23561,6 +23795,7 @@ class _CssAlignRule:
     ``margin-trim``,
     ``initial-letter-align``,
     ``font-palette``,
+    ``overflow-anchor``,
     the ``outline-width``/
     ``outline-style``/``outline-color``/
     ``outline-offset`` longhands (the ``outline``
@@ -24345,6 +24580,16 @@ def _parse_css_rules(text: str, order: int) -> list:
         if value:
             stated.append(
                 ("font-palette", value, important))
+        # Scroll anchoring likewise: the
+        # rule keeps only the canonical
+        # keyword or reset marker.
+        value, important = _decoration_declaration(
+            declarations, "overflow-anchor",
+            _overflow_anchor_value)
+        if value:
+            stated.append(
+                ("overflow-anchor", value,
+                 important))
         # Outline likewise: the rule keeps only each
         # component's bounded canonical value or reset
         # marker, the shorthand already expanded to
@@ -28183,6 +28428,7 @@ class EpubParagraph(str):
     margin_trim: str
     initial_letter_align: str
     font_palette: str
+    overflow_anchor: str
     outline: str
     outline_offset: str
     list_kind: str
@@ -28251,6 +28497,7 @@ class EpubParagraph(str):
                 margin_trim: str = "",
                 initial_letter_align: str = "",
                 font_palette: str = "",
+                overflow_anchor: str = "",
                 outline: str = "",
                 outline_offset: str = ""):
         paragraph = super().__new__(cls, text)
@@ -28861,6 +29108,19 @@ class EpubParagraph(str):
         paragraph.font_palette = (
             normalize_font_palette(
                 font_palette))
+        # Likewise the scroll anchoring
+        # the book states for this block
+        # (``overflow-anchor``, its own
+        # or the nearest container's
+        # stamped on it), the canonical
+        # keyword only, so a chat-like
+        # or log-like passage keeps the
+        # stillness it was set with; it
+        # carries no words, so search
+        # and the text cap never see it.
+        paragraph.overflow_anchor = (
+            normalize_overflow_anchor(
+                overflow_anchor))
         # Likewise the outline the book states for
         # this block (``outline`` and its longhands,
         # its own or the nearest container's stamped
@@ -32375,6 +32635,19 @@ def _blocks_from_xml(root: ElementTree.Element,
                     element.get("style"), rules, tag,
                     element.get("class"),
                     element.get("id")))
+        # A stated scroll anchoring
+        # applies the same way (see
+        # _OVERFLOW_ANCHOR_TAGS), stamped
+        # on each text block the element
+        # produced that states none of
+        # its own.
+        if tag in _OVERFLOW_ANCHOR_TAGS \
+                and not _element_hidden(element, rules):
+            _stamp_overflow_anchor(
+                blocks, _block_overflow_anchor(
+                    element.get("style"), rules, tag,
+                    element.get("class"),
+                    element.get("id")))
         # A stated outline applies the same way
         # (see _OUTLINE_TAGS), stamped with its offset
         # on each text block the element produced that
@@ -33900,7 +34173,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_kind(self) -> str:
         kind = "p"
         for (tag, _align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila, _fpl) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila, _fpl, _ova) in (
                 self._block_stack):
             # A section (or its summary) and a figure (or its
             # caption) lend no list-item or term kind to the
@@ -33917,7 +34190,7 @@ class _TextHTMLParser(HTMLParser):
     def _effective_align(self) -> str:
         # The innermost stated alignment wins, as in a browser.
         for (_tag, align, _pending, _dir, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila, _fpl) in reversed(
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila, _fpl, _ova) in reversed(
                 self._block_stack):
             if align:
                 return align
@@ -33943,7 +34216,7 @@ class _TextHTMLParser(HTMLParser):
         # block/container first, then the enclosing list, then
         # the document's own.
         for (_tag, _align, _pending, direction, _ind, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila, _fpl) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila, _fpl, _ova) in (
                 reversed(self._block_stack)):
             if direction:
                 return direction
@@ -34146,7 +34419,7 @@ class _TextHTMLParser(HTMLParser):
         # stated zero ("none") switches an inherited indent
         # off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, indent, _ws, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila, _fpl) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila, _fpl, _ova) in (
                 reversed(self._block_stack)):
             if indent:
                 return "" if indent == "none" else indent
@@ -34176,7 +34449,7 @@ class _TextHTMLParser(HTMLParser):
         # inherited preservation off rather than leaving it
         # in place.
         for (_tag, _align, _pending, _dir, _ind, stated, _lh, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila, _fpl) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila, _fpl, _ova) in (
                 reversed(self._block_stack)):
             if stated:
                 return (stated if stated
@@ -34203,7 +34476,7 @@ class _TextHTMLParser(HTMLParser):
         # a stated ``normal`` switches an inherited tight/loose
         # leading off rather than leaving it in place.
         for (_tag, _align, _pending, _dir, _ind, _ws, stated, _ins,
-                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila, _fpl) in (
+                _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila, _fpl, _ova) in (
                 reversed(self._block_stack)):
             if stated:
                 return "" if stated == "normal" else stated
@@ -35991,6 +36264,48 @@ class _TextHTMLParser(HTMLParser):
                 stated = entry[55]
         return stated
 
+    def _stated_overflow_anchor(
+            self, tag: str, values: dict) -> str:
+        # One element's own stated scroll
+        # anchoring, or "" for an element
+        # whose stated value is not read
+        # (inline, an image, a table part,
+        # a scene break, the html/body page
+        # frame).
+        if tag not in _OVERFLOW_ANCHOR_TAGS:
+            return ""
+        return _block_overflow_anchor(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+
+    def _effective_overflow_anchor(self) -> str:
+        # The block carries the nearest
+        # stated scroll anchoring among
+        # the open lists' and open
+        # blocks', as in the XML path —
+        # the block's own entry stands
+        # deepest, so it wins where it
+        # states one. The aside/nav/
+        # header/footer/main containers
+        # this fallback reads as inline
+        # lend no anchoring here, as they
+        # lend no margin trim. The
+        # html/body page frame is not
+        # read.
+        best_depth = -1
+        stated = ""
+        for ctx in self._list_stack:
+            if len(ctx) > 57 and ctx[57] \
+                    and ctx[15] + 1 >= best_depth:
+                best_depth = ctx[15] + 1
+                stated = ctx[57]
+        for depth, entry in enumerate(self._block_stack):
+            if len(entry) > 56 and entry[56] \
+                    and depth + 1 >= best_depth:
+                best_depth = depth + 1
+                stated = entry[56]
+        return stated
+
     def _stated_outline(self, tag: str,
                         values: dict) -> tuple:
         # One element's own stated outline and offset,
@@ -37501,6 +37816,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_initial_letter_align(
                 tag, values),
             self._stated_font_palette(
+                tag, values),
+            self._stated_overflow_anchor(
                 tag, values)))
 
     def _flush(self, kind: str | None = None,
@@ -37518,7 +37835,7 @@ class _TextHTMLParser(HTMLParser):
         pending = None
         if effective == "li":
             for (tag, _align, candidate, _dir, _ind, _ws, _lh, _ins,
-                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila, _fpl) in reversed(
+                    _shd, _brd, _lang, _wm, _to, _tc, _bi, _col, _ow, _al, _wd, _ht, _vt, _br, _bs, _ol, _ts, _fl, _tr, _mb, _bb, _iso, _ovf, _sb, _ob, _sst, _ssa, _sss, _smg, _spd, _sbw, _sbc, _sbg, _cur, _usl, _tac, _ffs, _fvs, _flo, _fkn, _bdb, _hyc, _inl, _tbt, _tbe, _mgt, _ila, _fpl, _ova) in reversed(
                     self._block_stack):
                 if tag in ("details", "summary",
                            "figure", "figcaption"):
@@ -37694,6 +38011,9 @@ class _TextHTMLParser(HTMLParser):
             _stamp_font_palette(
                 [paragraph],
                 self._effective_font_palette())
+            _stamp_overflow_anchor(
+                [paragraph],
+                self._effective_overflow_anchor())
             _stamp_outline(
                 [paragraph],
                 *self._effective_outline())
@@ -38986,6 +39306,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_initial_letter_align(
                 tag, values),
             self._stated_font_palette(
+                tag, values),
+            self._stated_overflow_anchor(
                 tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("ul", "ol") and not self._skip_depth \
@@ -39134,6 +39456,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_initial_letter_align(
                                              tag, values),
                                          self._stated_font_palette(
+                                             tag, values),
+                                         self._stated_overflow_anchor(
                                              tag, values)])
             else:
                 self._list_stack.append(["ul", None, 0, True,
@@ -39265,6 +39589,8 @@ class _TextHTMLParser(HTMLParser):
                                          self._stated_initial_letter_align(
                                              tag, values),
                                          self._stated_font_palette(
+                                             tag, values),
+                                         self._stated_overflow_anchor(
                                              tag, values)])
         elif tag in ("div", "section", "article", "dl") \
                 and not self._skip_depth:
@@ -39365,6 +39691,8 @@ class _TextHTMLParser(HTMLParser):
             self._stated_initial_letter_align(
                 tag, values),
             self._stated_font_palette(
+                tag, values),
+            self._stated_overflow_anchor(
                 tag, values)))
             self._push_emphasis(tag, values)
         elif tag in ("div", "section", "article", "ul", "ol",
