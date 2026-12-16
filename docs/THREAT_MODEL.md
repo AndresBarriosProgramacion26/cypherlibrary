@@ -783,7 +783,8 @@ says plainly which is which.
   ``text-wrap-style``/``font-optical-sizing``/
   ``font-variant-emoji``/``text-rendering``/
   ``ruby-position``/``ruby-align``/
-  ``tab-size``/``caption-side``/
+  ``ruby-overhang``/``tab-size``/
+  ``caption-side``/
   ``empty-cells``/``border-collapse``/
   ``table-layout``/``border-spacing``/
   ``list-style-position``/``text-overflow``/
@@ -869,6 +870,7 @@ says plainly which is which.
   ``text-rendering:<setting>``,
   ``ruby-position:<position>``,
   ``ruby-align:<alignment>``,
+  ``ruby-overhang:<value>``,
   ``tab-size:<size>``,
   ``caption-side:<side>``,
   ``empty-cells:<value>``,
@@ -1292,6 +1294,24 @@ says plainly which is which.
   nothing while the words beside it still
   show; the reader re-validates the alignment
   and emits only the one fixed declaration it
+  names, on the run and on the rebuilt ruby
+  group, so a forged marker value never
+  reaches the page),
+  and ``ruby-overhang`` declarations reduced
+  to the one allowlisted ``none`` keyword,
+  however the book cased it (``auto`` — the
+  initial value, a stated ``initial`` stating
+  the same — riding unstated as the reset and
+  ``none`` riding as stated over inheritance,
+  ``inherit``/``unset`` stating nothing and
+  keeping the enclosing value, and ``normal``
+  not a ruby overhang; a multiple keyword, a
+  keyword twice, ``revert``, quoted and
+  functional values, and vendor-prefixed
+  spellings not read, an unread value stating
+  nothing while the words beside it still
+  show; the reader re-validates the value and
+  emits only the one fixed declaration it
   names, on the run and on the rebuilt ruby
   group, so a forged marker value never
   reaches the page),

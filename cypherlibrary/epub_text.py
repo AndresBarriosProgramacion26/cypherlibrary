@@ -655,6 +655,16 @@ class EpubEmphasis:
     and rides unstated, stating it only
     resetting an inherited alignment; there is
     no ``normal`` alignment), one
+    ``ruby-overhang:<value>`` entry for a
+    stated CSS ``ruby-overhang`` (whether the
+    book lets a ruby annotation wider than its
+    base overhang the words beside it —
+    ``none`` kept over its own base, ``auto``
+    allowed to overhang — kept only as that
+    one allowlisted keyword; ``auto`` is the
+    initial value and rides unstated, stating
+    it only resetting an inherited value; there
+    is no ``normal`` overhang), one
     ``tab-size:<size>`` entry for a stated CSS
     ``tab-size`` (how wide the book sets a tab
     character — in a ``pre``/code block, say —
@@ -1084,6 +1094,7 @@ class EpubEmphasis:
     text-rendering setting, the one
     allowlisted ruby-position setting, the one
     allowlisted ruby-align setting, the one
+    allowlisted ruby-overhang setting, the one
     canonical bounded tab-size setting, the one
     allowlisted caption-side setting, the one
     allowlisted empty-cells setting, the one
@@ -1474,6 +1485,32 @@ def _segment_text(segment) -> str:
 # annotation is invented — so elsewhere, and
 # in a browser without ruby layout support
 # for it, it changes nothing shown;
+# and a stated CSS ``ruby-overhang``
+# (whether a ruby annotation wider than its
+# base may overhang the words beside it, as
+# the book states it) as one
+# ``ruby-overhang:<value>`` entry carrying
+# only ``none`` however the book cased it
+# (see ``normalize_ruby_overhang``) —
+# ``auto`` is the initial value, so it rides
+# as no entry at all and is read only as the
+# reset that takes an enclosing value away, a
+# stated ``initial`` stating that same
+# ``auto`` again, as ``ruby-overhang``
+# inherits; there is no ``normal`` overhang,
+# and ``inherit``/``unset`` state nothing and
+# keep the enclosing value, and a keyword
+# beside another, a keyword twice, ``revert``,
+# quoted or functional values (``var()``,
+# ``calc()``, ``url()``), and vendor-prefixed
+# spellings are not read: an unread value
+# states nothing, so the words beside it
+# still show with the value already carried.
+# The value only bounds a ruby annotation the
+# book itself states — no annotation is
+# invented — so elsewhere, and in a browser
+# without ruby layout support for it, it
+# changes nothing shown;
 # and a stated CSS ``tab-size`` (how wide a tab
 # character is set, as a code block states it)
 # as one ``tab-size:<size>`` entry carrying only
@@ -4123,6 +4160,19 @@ def _clean_emphasis(emphasis) -> frozenset:
     if ruby_align:
         cleaned = cleaned | {
             f"{_RUBY_ALIGN_PREFIX}{ruby_align}"}
+    # At most one stated ruby-overhang setting
+    # rides a run, as its canonical
+    # ``ruby-overhang:<value>`` entry; a
+    # hand-built set carrying several or an
+    # unusable setting keeps only the first
+    # usable one, so nothing else can ride
+    # along. The initial ``auto`` rides as no
+    # entry at all.
+    ruby_overhang = _stated_ruby_overhang(
+        frozenset(emphasis))
+    if ruby_overhang:
+        cleaned = cleaned | {
+            f"{_RUBY_OVERHANG_PREFIX}{ruby_overhang}"}
     # At most one stated tab-size setting rides
     # a run, as its canonical ``tab-size:<size>``
     # entry; a hand-built set carrying several or
@@ -4554,6 +4604,7 @@ def _emphasis_for(tag: str, current: frozenset,
                   text_rendering: str = "",
                   ruby_position: str = "",
                   ruby_align: str = "",
+                  ruby_overhang: str = "",
                   tab_size: str = "",
                   caption_side: str = "",
                   empty_cells: str = "",
@@ -4709,6 +4760,13 @@ def _emphasis_for(tag: str, current: frozenset,
     the initial alignment, ``initial`` stating
     the same — returns the annotation to the
     usual spacing around it), and a stated CSS
+    ``ruby-overhang`` the same way (``none``
+    keeps a ruby annotation wider than its
+    base from overhanging the words beside it
+    as stated, replacing any enclosing value;
+    ``auto`` — the initial value, ``initial``
+    stating the same — lets it overhang
+    again), and a stated CSS
     ``tab-size`` the same way (a canonical
     bounded number/length sets how wide a tab
     character shows, replacing any enclosing
@@ -5129,7 +5187,9 @@ def _emphasis_for(tag: str, current: frozenset,
     is "", "start", "center", "space-between",
     or "space-around" (``space-around`` the
     stated reset, riding as no entry),
-    ``tab_size`` is "" or a canonical bounded
+    ``ruby_overhang`` is "", "auto", or
+    "none" (``auto`` the stated reset, riding
+    as no entry), ``tab_size`` is "" or a canonical bounded
     number/length (``8`` the stated reset,
     riding as no entry), ``caption_side`` is
     "", "top", or "bottom" (``top`` the stated
@@ -5334,6 +5394,9 @@ def _emphasis_for(tag: str, current: frozenset,
     if ruby_align:
         result = _with_ruby_align(
             result, ruby_align)
+    if ruby_overhang:
+        result = _with_ruby_overhang(
+            result, ruby_overhang)
     if tab_size:
         result = _with_tab_size(
             result, tab_size)
@@ -8518,6 +8581,38 @@ _RUBY_ALIGN_VALUES = {
     "start", "center", "space-between",
     "space-around"}
 _RUBY_ALIGN_PREFIX = "ruby-align:"
+# The only ruby overhang a run may carry:
+# ``none`` (a ruby annotation wider than its
+# base kept from overhanging the words beside
+# it), however the book cased it — inline or
+# by class, on a container, a paragraph, the
+# ruby element itself, or an inline span, a
+# nested passage stating its own the same
+# way, as ``ruby-overhang`` inherits. Only
+# the allowlisted keyword survives, so
+# nothing of the book's CSS text itself
+# reaches the page. ``auto`` is the initial
+# value, so it rides as no entry at all — it
+# is read only as the reset that takes an
+# enclosing value away, a stated ``initial``
+# stating that same ``auto`` again. There is
+# no ``normal`` overhang. ``inherit``/
+# ``unset`` state nothing (the enclosing
+# value is kept, as the property inherits),
+# and a keyword beside another, a keyword
+# twice, ``revert``, quoted or functional
+# values (``var()``, ``calc()``, ``url()``),
+# and vendor-prefixed spellings are not read:
+# an unread value states nothing, so the
+# words beside it still show with the value
+# already carried. The value only bounds a
+# ruby annotation the book itself states — no
+# annotation is invented — so elsewhere, and
+# in a browser without ruby layout support
+# for it, it changes nothing shown
+# (documented limit).
+_RUBY_OVERHANG_VALUES = {"auto", "none"}
+_RUBY_OVERHANG_PREFIX = "ruby-overhang:"
 # The only tab size a run may carry: how wide
 # the book sets a tab character — in a
 # ``pre``/code block, say — inline or by class,
@@ -10250,6 +10345,30 @@ def normalize_ruby_align(value: object) -> str:
     if len(words) == 1:
         return (words[0]
                 if words[0] in _RUBY_ALIGN_VALUES
+                else "")
+    return ""
+
+
+def normalize_ruby_overhang(value: object) -> str:
+    """One stated ruby overhang reduced to its
+    canonical form — ``none``, or ``auto``
+    (the initial value, which a stated
+    ``initial`` also states), lowercase
+    however the book cased it — or "" when it
+    states nothing this reader honours
+    (``normal``, which is not a ruby overhang,
+    and ``inherit``/``unset`` included). The
+    reader shares this re-check before
+    emitting a value, so a hand-built run can
+    only ever produce an allowlisted one."""
+    if not isinstance(value, str):
+        return ""
+    words = value.strip().lower().split()
+    if words == ["initial"]:
+        return "auto"
+    if len(words) == 1:
+        return (words[0]
+                if words[0] in _RUBY_OVERHANG_VALUES
                 else "")
     return ""
 
@@ -16546,6 +16665,53 @@ def _with_ruby_align(
     return result
 
 
+def _stated_ruby_overhang(
+        emphasis: frozenset) -> str:
+    """The ruby overhang an emphasis set
+    carries, or "". Extraction states at most
+    one; a hand-built set carrying several or
+    an unusable value keeps only the first
+    usable one in sorted order, re-checked
+    here so only an allowlisted value can
+    ride. The initial ``auto`` is no value at
+    all here: it rides unstated."""
+    values = sorted(
+        value for entry in emphasis
+        if isinstance(entry, str)
+        and entry.startswith(_RUBY_OVERHANG_PREFIX)
+        for value in [normalize_ruby_overhang(
+            entry[len(_RUBY_OVERHANG_PREFIX):])]
+        if value and value != "auto")
+    return values[0] if values else ""
+
+
+def _with_ruby_overhang(
+        emphasis: frozenset, value: str) -> frozenset:
+    """``emphasis`` with its ruby overhang
+    replaced by a stated one ("" keeps the
+    carried value, until a nested element
+    states its own — ``auto``, the initial
+    value a stated ``initial`` also states,
+    the stated reset back to letting the
+    annotation overhang, riding as no entry,
+    and ``none`` riding as stated, so an
+    annotation stated back to ``auto`` inside
+    one stated ``none`` keeps its own
+    showing)."""
+    reduced = normalize_ruby_overhang(value)
+    if not reduced:
+        return emphasis
+    result = frozenset(
+        entry for entry in emphasis
+        if not (isinstance(entry, str)
+                and entry.startswith(
+                    _RUBY_OVERHANG_PREFIX)))
+    if reduced != "auto":
+        result = result | {
+            f"{_RUBY_OVERHANG_PREFIX}{reduced}"}
+    return result
+
+
 def _stated_tab_size(
         emphasis: frozenset) -> str:
     """The tab size an emphasis set carries, or
@@ -21719,7 +21885,8 @@ class _CssAlignRule:
     ``font-optical-sizing``,
     ``font-variant-emoji``, ``text-rendering``,
     ``ruby-position``, ``ruby-align``,
-    ``tab-size``, ``caption-side``,
+    ``ruby-overhang``, ``tab-size``,
+    ``caption-side``,
     ``empty-cells``, ``border-collapse``,
     ``table-layout``, ``border-spacing``,
     ``text-overflow``, ``font-size-adjust``,
@@ -22022,7 +22189,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                 stated.append((prop, value, important))
         # The text-decoration shorthand and the thickness,
         # colour, underline-offset, underline-position,
-        # ruby-position, ruby-align, tab-size,
+        # ruby-position, ruby-align,
+        # ruby-overhang, tab-size,
         # caption-side, empty-cells,
         # border-collapse, table-layout,
         # border-spacing, text-overflow,
@@ -22077,6 +22245,8 @@ def _parse_css_rules(text: str, order: int) -> list:
                  normalize_ruby_position),
                 ("ruby-align",
                  normalize_ruby_align),
+                ("ruby-overhang",
+                 normalize_ruby_overhang),
                 ("tab-size",
                  normalize_tab_size),
                 ("caption-side",
@@ -24163,6 +24333,28 @@ def _ruby_align(
     return _cascaded_decoration(
         style, "ruby-align",
         normalize_ruby_align, rules, tag,
+        class_attr, element_id)
+
+
+def _ruby_overhang(
+        style: str | None,
+        rules: list | None = None, tag: str = "",
+        class_attr: str | None = None,
+        element_id: str | None = None) -> str:
+    """An element's stated CSS
+    ``ruby-overhang``, reduced to "auto",
+    "none", or "" when it states none this
+    reader honours, under the same cascade as
+    alignment. ``auto`` (and ``initial``, the
+    same value) is stated, not absent: it is
+    the reset, replacing a ``none`` an
+    enclosing element stated, as
+    ``ruby-overhang`` inherits;
+    ``inherit``/``unset`` state nothing, so
+    the enclosing value is kept."""
+    return _cascaded_decoration(
+        style, "ruby-overhang",
+        normalize_ruby_overhang, rules, tag,
         class_attr, element_id)
 
 
@@ -28479,6 +28671,9 @@ def _inline_flow(
         ruby_align=_ruby_align(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
+        ruby_overhang=_ruby_overhang(
+            element.get("style"), rules, tag,
+            element.get("class"), element.get("id")),
         tab_size=_tab_size(
             element.get("style"), rules, tag,
             element.get("class"), element.get("id")),
@@ -28788,6 +28983,9 @@ def _cell_runs(element, images: list, href: str | None = None,
             ruby_align=_ruby_align(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
+            ruby_overhang=_ruby_overhang(
+                node.get("style"), rules, node_tag,
+                node.get("class"), node.get("id")),
             tab_size=_tab_size(
                 node.get("style"), rules, node_tag,
                 node.get("class"), node.get("id")),
@@ -29009,7 +29207,8 @@ def _row_cells_xml(tr, images: list,
     # font-variant-emoji setting, a stated
     # text-rendering setting, a stated
     # ruby-position setting, a stated
-    # ruby-align setting, a stated tab-size
+    # ruby-align setting, a stated
+    # ruby-overhang setting, a stated tab-size
     # setting, a stated caption-side setting, a
     # stated empty-cells setting, a stated
     # border-collapse setting, a stated
@@ -29070,6 +29269,10 @@ def _row_cells_xml(tr, images: list,
             tr.get("class"), tr.get("id")))
     emphasis = _with_ruby_align(
         emphasis, _ruby_align(
+            tr.get("style"), rules, "tr",
+            tr.get("class"), tr.get("id")))
+    emphasis = _with_ruby_overhang(
+        emphasis, _ruby_overhang(
             tr.get("style"), rules, "tr",
             tr.get("class"), tr.get("id")))
     emphasis = _with_tab_size(
@@ -29366,7 +29569,8 @@ def _table_parts_xml(table,
         # setting, font-optical-sizing setting,
         # font-variant-emoji setting,
         # text-rendering setting, ruby-position
-        # setting, ruby-align setting, tab-size
+        # setting, ruby-align setting,
+        # ruby-overhang setting, tab-size
         # setting, caption-side setting,
         # empty-cells setting, border-collapse
         # setting, border-spacing setting,
@@ -29439,6 +29643,10 @@ def _table_parts_xml(table,
                 element.get("class"), element.get("id")))
         current = _with_ruby_align(
             current, _ruby_align(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")))
+        current = _with_ruby_overhang(
+            current, _ruby_overhang(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")))
         current = _with_tab_size(
@@ -30469,6 +30677,9 @@ def _blocks_from_xml(root: ElementTree.Element,
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             ruby_align=_ruby_align(
+                element.get("style"), rules, tag,
+                element.get("class"), element.get("id")),
+            ruby_overhang=_ruby_overhang(
                 element.get("style"), rules, tag,
                 element.get("class"), element.get("id")),
             tab_size=_tab_size(
@@ -33883,6 +34094,9 @@ class _TextHTMLParser(HTMLParser):
         ruby-align likewise
         (rubyalign-<alignment>,
         rubyalign-space-around the reset), a stated
+        ruby-overhang likewise
+        (rubyoverhang-<value>,
+        rubyoverhang-auto the reset), a stated
         tab-size likewise (tabsize-<size>,
         tabsize-8 the reset), a stated
         caption-side likewise (captside-<side>,
@@ -34030,6 +34244,9 @@ class _TextHTMLParser(HTMLParser):
             elif kind.startswith("rubyalign-"):
                 result = _with_ruby_align(
                     result, kind[10:])
+            elif kind.startswith("rubyoverhang-"):
+                result = _with_ruby_overhang(
+                    result, kind[13:])
             elif kind.startswith("tabsize-"):
                 result = _with_tab_size(
                     result, kind[8:])
@@ -34357,6 +34574,12 @@ class _TextHTMLParser(HTMLParser):
         if ruby_align:
             self._emphasis_stack.append(
                 (tag, f"rubyalign-{ruby_align}"))
+        ruby_overhang = _ruby_overhang(
+            values.get("style"), self._css_rules, tag,
+            values.get("class"), values.get("id"))
+        if ruby_overhang:
+            self._emphasis_stack.append(
+                (tag, f"rubyoverhang-{ruby_overhang}"))
         tab_size = _tab_size(
             values.get("style"), self._css_rules, tag,
             values.get("class"), values.get("id"))
