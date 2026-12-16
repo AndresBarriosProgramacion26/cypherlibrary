@@ -10,16 +10,23 @@ list, and states the rights basis for each: every author here died
 in or before 1955, so even a life-plus-70-years copyright term has
 expired everywhere that term applies.
 
-Honest limits, stated plainly: this is a list, not a collection.
-No text is bundled, no download address is given, and nothing is
-fetched. The operator supplies the copies — with ``add``,
-``add-many``, or a reviewed ``fetch-list`` — and must check the
-edition in hand, because a modern translation, a modern editor's
-notes and apparatus, or a modern typesetting can still be under
-copyright even when the underlying work is not. Use the original
-text or a translation that is itself in the public domain, and say
-which one it is in the record's license and provenance, so the next
-volunteer can check the claim instead of trusting it.
+Honest limits, stated plainly: no text is bundled and nothing is
+fetched by this module. What it now also carries is one curated
+public-domain source copy per classic (five for the five tomes of
+Les Misérables), as a ready ``fetch-list`` document
+(``classics_fetch_list``, shipped as ``classics-fetch-list.json``):
+the operator reviews the list, fetches with ``fetch-list --apply``,
+checks the edition in hand, and signs with
+``commons classics --publish``. A modern translation, a modern
+editor's notes and apparatus, or a modern typesetting can still be
+under copyright even when the underlying work is not, so each
+source states its edition or translation and its rights basis in
+the record's license and provenance, so the next volunteer can
+check the claim instead of trusting it. The two Russian classics
+are sourced in named public-domain English translations, stated
+as such; every other source is the original language. No byte
+pin is stated: a pin nobody verified would be a false promise, so
+the first operator to fetch a copy can pin what they checked.
 
 The list mixes Portuguese-language classics with world literature
 in its original languages. It is a starting shelf, not a canon:
@@ -30,10 +37,11 @@ the software.
 ``publish_classics`` is the step from list to shelf: it takes the
 classics whose bytes this shelf actually holds (matched by stated
 title and author, as in ``check_classics``), one edition per
-classic, and signs them as a followable collection under the
-operator's curator key. Publishing asserts the operator checked
-the edition in hand; the signature proves the curator's claim,
-never that the bytes are the classic.
+classic — one per volume for a multi-volume classic — and signs
+them as a followable collection under the operator's curator
+key. Publishing asserts the operator checked the edition in
+hand; the signature proves the curator's claim, never that the
+bytes are the classic.
 """
 
 from __future__ import annotations
@@ -78,6 +86,7 @@ class ClassicEntry:
     language: str  # original language, as a short code
     rights_basis: str
     curation_note: str
+    volumes: int = 1  # >1 when the work is shelved volume by volume
 
     def to_dict(self) -> dict:
         return {
@@ -91,7 +100,8 @@ class ClassicEntry:
         }
 
 
-def _entry(title, author, death, published, language, note):
+def _entry(title, author, death, published, language, note,
+           volumes=1):
     return ClassicEntry(
         title=title,
         author=author,
@@ -100,6 +110,7 @@ def _entry(title, author, death, published, language, note):
         language=language,
         rights_basis=_rights_basis(death),
         curation_note=note,
+        volumes=volumes,
     )
 
 
@@ -166,6 +177,7 @@ CLASSICS: tuple[ClassicEntry, ...] = (
         "The novel of the outcast and the law, vast and humane; "
         "included in the original French so the shelf is not "
         "only translations of other people's classics.",
+        volumes=5,
     ),
     _entry(
         "Crime and Punishment", "Fyodor Dostoevsky", 1881, 1866,
@@ -188,6 +200,310 @@ CLASSICS: tuple[ClassicEntry, ...] = (
         "and most worth keeping in circulation.",
     ),
 )
+
+
+
+@dataclass(frozen=True)
+class ClassicSource:
+    """One curated public-domain source copy of one classic.
+
+    ``classic_title`` names the list entry this copy shelves;
+    ``title`` is the record title the fetched copy is signed
+    under (a volume title for a multi-volume classic). The
+    edition, license, and provenance state exactly which copy
+    this is and why it may be copied, so the operator checks a
+    named edition instead of trusting a bare address."""
+
+    classic_title: str
+    title: str
+    author: str
+    year: int
+    language: str
+    edition: str
+    license: str
+    provenance: str
+    url: str
+    format: str
+
+    def to_fetch_entry(self) -> dict:
+        return {
+            "url": self.url,
+            "title": self.title,
+            "author": self.author,
+            "year": self.year,
+            "language": self.language,
+            "edition": self.edition,
+            "license": self.license,
+            "provenance": self.provenance,
+            "tags": ["classic", "public-domain",
+                     "starter-commons"],
+            "format": self.format,
+        }
+
+
+def _source_license(death_year: int) -> str:
+    return (
+        "Public domain: the author died in "
+        f"{death_year}, so a life-plus-70-years term has "
+        "expired, and the source catalog states this copy is "
+        "public domain in the USA. The operator checks the "
+        "edition in hand before signing.")
+
+
+def _epub_source(classic, title, author, year, language,
+                 edition, license_text, ebook_no):
+    url = (f"https://www.gutenberg.org/cache/epub/{ebook_no}"
+           f"/pg{ebook_no}.epub")
+    return ClassicSource(
+        classic_title=classic, title=title, author=author,
+        year=year, language=language, edition=edition,
+        license=license_text,
+        provenance=(
+            "Curated public-domain source copy, source eBook "
+            f"#{ebook_no} (catalog page "
+            f"https://www.gutenberg.org/ebooks/{ebook_no}); "
+            "fetched from the stated address and checked by "
+            "the operator before signing."),
+        url=url, format="epub")
+
+
+# One source copy per classic, in classics-list order, except
+# Les Misérables, whose French text is shelved as its five
+# tomes. Every address was checked against its source catalog
+# page on 2026-12-16: title, author, language, and the
+# catalog's public-domain statement. No sha256 pin is stated,
+# because none was verified against the fetched bytes; a pin
+# nobody checked would be a false promise.
+CLASSIC_SOURCES: tuple[ClassicSource, ...] = (
+    _epub_source(
+        "Dom Casmurro", "Dom Casmurro", "Machado de Assis",
+        1899, "pt",
+        "Original Portuguese text, source eBook #55752",
+        _source_license(1908), 55752),
+    _epub_source(
+        "Iracema", "Iracema", "José de Alencar", 1865, "pt",
+        "Original Portuguese text (1890 edition with a "
+        "biographical notice), source eBook #67740",
+        _source_license(1877), 67740),
+    ClassicSource(
+        classic_title="Os Sertões", title="Os Sertões",
+        author="Euclides da Cunha", year=1902, language="pt",
+        edition="Original Portuguese text, third corrected "
+                "edition scan (1905)",
+        license=_source_license(1909),
+        provenance=(
+            "Curated public-domain source copy: a mechanical "
+            "scan of the 1905 third edition, stated public "
+            "domain in Brazil and the USA on its file page "
+            "https://commons.wikimedia.org/wiki/"
+            "File:Os_sert%C3%B5es_1905.pdf; fetched from the "
+            "stated address and checked by the operator "
+            "before signing."),
+        url=("https://commons.wikimedia.org/wiki/"
+             "Special:FilePath/Os_sert%C3%B5es_1905.pdf"),
+        format="pdf"),
+    _epub_source(
+        "Triste Fim de Policarpo Quaresma",
+        "Triste Fim de Policarpo Quaresma", "Lima Barreto",
+        1915, "pt",
+        "Original Portuguese text (1915 edition, old "
+        "spelling 'Polycarpo' on its title page), source "
+        "eBook #67535",
+        _source_license(1922), 67535),
+    _epub_source(
+        "Os Maias", "Os Maias", "Eça de Queirós", 1888, "pt",
+        "Original Portuguese text ('episodios da vida "
+        "romantica', both volumes in one file), source "
+        "eBook #40409",
+        _source_license(1900), 40409),
+    _epub_source(
+        "Don Quijote de la Mancha",
+        "Don Quijote de la Mancha", "Miguel de Cervantes",
+        1605, "es",
+        "Original Spanish text (both parts; source title "
+        "'Don Quijote'), source eBook #2000",
+        _source_license(1616), 2000),
+    _epub_source(
+        "Hamlet", "Hamlet", "William Shakespeare", 1603,
+        "en", "Original English text, source eBook #1524",
+        _source_license(1616), 1524),
+    _epub_source(
+        "Pride and Prejudice", "Pride and Prejudice",
+        "Jane Austen", 1813, "en",
+        "Original English text, source eBook #1342",
+        _source_license(1817), 1342),
+    _epub_source(
+        "Frankenstein; or, The Modern Prometheus",
+        "Frankenstein; or, The Modern Prometheus",
+        "Mary Shelley", 1818, "en",
+        "Original English text, source eBook #84",
+        _source_license(1851), 84),
+    _epub_source(
+        "Les Misérables", "Les Misérables Tome I: Fantine",
+        "Victor Hugo", 1862, "fr",
+        "Original French text, Tome I of five, source "
+        "eBook #17489",
+        _source_license(1885), 17489),
+    _epub_source(
+        "Les Misérables", "Les Misérables Tome II: Cosette",
+        "Victor Hugo", 1862, "fr",
+        "Original French text, Tome II of five, source "
+        "eBook #17493",
+        _source_license(1885), 17493),
+    _epub_source(
+        "Les Misérables", "Les Misérables Tome III: Marius",
+        "Victor Hugo", 1862, "fr",
+        "Original French text, Tome III of five, source "
+        "eBook #17494",
+        _source_license(1885), 17494),
+    _epub_source(
+        "Les Misérables",
+        "Les Misérables Tome IV: L'idylle rue Plumet et "
+        "l'épopée rue Saint-Denis",
+        "Victor Hugo", 1862, "fr",
+        "Original French text, Tome IV of five, source "
+        "eBook #17518",
+        _source_license(1885), 17518),
+    _epub_source(
+        "Les Misérables",
+        "Les Misérables Tome V: Jean Valjean",
+        "Victor Hugo", 1862, "fr",
+        "Original French text, Tome V of five, source "
+        "eBook #17519",
+        _source_license(1885), 17519),
+    _epub_source(
+        "Crime and Punishment", "Crime and Punishment",
+        "Fyodor Dostoevsky", 1866, "en",
+        "English translation by Constance Garnett (1914), "
+        "itself in the public domain; not the Russian "
+        "original, source eBook #2554",
+        "Public domain: the author died in 1881 and this "
+        "named English translation is itself in the public "
+        "domain; the source catalog states this copy is "
+        "public domain in the USA. A modern translation "
+        "would not be: the operator checks the edition in "
+        "hand before signing.", 2554),
+    _epub_source(
+        "War and Peace", "War and Peace", "Leo Tolstoy",
+        1869, "en",
+        "English translation by Louise and Aylmer Maude "
+        "(1922-1923), itself in the public domain; not "
+        "the Russian original, source eBook #2600",
+        "Public domain: the author died in 1910 and this "
+        "named English translation is itself in the public "
+        "domain; the source catalog states this copy is "
+        "public domain in the USA. A modern translation "
+        "would not be: the operator checks the edition in "
+        "hand before signing.", 2600),
+    _epub_source(
+        "Adventures of Huckleberry Finn",
+        "Adventures of Huckleberry Finn", "Mark Twain",
+        1884, "en",
+        "Original English text, source eBook #76",
+        _source_license(1910), 76),
+)
+
+FETCH_LIST_FORMAT = "cypherlibrary-fetch-list/1"
+
+
+def classics_fetch_list(
+        sources: tuple[ClassicSource, ...] = CLASSIC_SOURCES
+        ) -> dict:
+    """The curated sources as a fetch-list document.
+
+    The operator reviews it, fetches every classic onto the
+    shelf with ``fetch-list classics-fetch-list.json --apply``
+    (the shipped file is this document), checks the editions
+    in hand, and signs them with ``commons classics
+    --publish``. Fetching dials the stated addresses only on
+    ``--apply``; planning dials and signs nothing."""
+    return {
+        "format": FETCH_LIST_FORMAT,
+        "works": [source.to_fetch_entry() for source in sources],
+    }
+
+
+def validate_classic_sources(
+        entries: tuple[ClassicEntry, ...] = CLASSICS,
+        sources: tuple[ClassicSource, ...] = CLASSIC_SOURCES
+        ) -> list[str]:
+    """Check the sources keep the curation's word.
+
+    Every classic has exactly one source copy per volume, in
+    list order; every address is HTTPS with no credentials,
+    fragment, or query; title, author, edition, license, and
+    provenance are stated; the copy's language is the
+    original unless the edition names a public-domain
+    translation; and no two sources share an address or a
+    record title. Empty means the list is shelf-ready."""
+    problems: list[str] = []
+    by_classic: dict[str, list[ClassicSource]] = {}
+    for source in sources:
+        by_classic.setdefault(source.classic_title,
+                              []).append(source)
+    expected_titles = [entry.title for entry in entries]
+    seen_order: list[str] = []
+    for source in sources:
+        if not seen_order or seen_order[-1] != source.classic_title:
+            seen_order.append(source.classic_title)
+    if seen_order != expected_titles:
+        problems.append(
+            "sources are not grouped in classics-list order "
+            f"covering every classic: {seen_order}")
+    seen_urls: set[str] = set()
+    seen_titles: set[str] = set()
+    for entry in entries:
+        copies = by_classic.get(entry.title, [])
+        if len(copies) != entry.volumes:
+            problems.append(
+                f"{entry.title!r}: {len(copies)} source "
+                f"copies for {entry.volumes} volume(s)")
+        for source in copies:
+            label = f"{source.title!r} ({entry.title!r})"
+            for field in ("title", "author", "edition",
+                          "license", "provenance", "url",
+                          "format"):
+                if not getattr(source, field).strip():
+                    problems.append(f"{label}: {field} is empty")
+            if source.author != entry.author:
+                problems.append(
+                    f"{label}: author {source.author!r} is "
+                    f"not the listed {entry.author!r}")
+            if source.year != entry.first_published_year:
+                problems.append(
+                    f"{label}: year {source.year} is not the "
+                    "first-publication year "
+                    f"{entry.first_published_year}")
+            if source.language != entry.language and                     "translation" not in source.edition.lower():
+                problems.append(
+                    f"{label}: language {source.language!r} "
+                    "is not the original "
+                    f"{entry.language!r} and the edition "
+                    "does not name a translation")
+            if "public domain" not in source.license.lower():
+                problems.append(
+                    f"{label}: license does not state the "
+                    "public-domain basis")
+            if not source.url.startswith("https://") or                     any(mark in source.url
+                        for mark in ("@", "#", "?", " ")):
+                problems.append(
+                    f"{label}: address is not a plain HTTPS "
+                    f"address: {source.url!r}")
+            if source.format not in ("epub", "pdf", "txt",
+                                     "md"):
+                problems.append(
+                    f"{label}: unsupported format "
+                    f"{source.format!r}")
+            if source.url in seen_urls:
+                problems.append(
+                    f"{label}: duplicate source address")
+            seen_urls.add(source.url)
+            folded = _fold(source.title)
+            if folded in seen_titles:
+                problems.append(
+                    f"{label}: duplicate record title")
+            seen_titles.add(folded)
+    return problems
 
 
 def classics_as_dicts(
@@ -293,6 +609,38 @@ def _title_forms(title: str) -> set[str]:
     return {form for form in forms if form}
 
 
+_ROMAN = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5,
+          "vi": 6, "vii": 7, "viii": 8, "ix": 9, "x": 10}
+_VOLUME_WORDS = {"tome", "volume", "vol", "part", "parte",
+                 "livro", "book"}
+
+
+def _volume_number(stated_title: str,
+                   entry: ClassicEntry) -> int | None:
+    """The volume a record title states for a multi-volume
+    classic ('Les Misérables Tome III: Marius' is volume 3),
+    or None when it states none. Only a volume word plus a
+    number within the classic's volume count counts, directly
+    after the classic's title — a sequel or a commentary that
+    merely starts with the title does not match, and a
+    single-volume classic never gains volumes this way."""
+    if entry.volumes <= 1:
+        return None
+    folded = _fold(stated_title)
+    for form in _title_forms(entry.title):
+        if not folded.startswith(form + " "):
+            continue
+        rest = folded[len(form) + 1:].split(" ")
+        if len(rest) < 2 or rest[0] not in _VOLUME_WORDS:
+            continue
+        number = _ROMAN.get(rest[1])
+        if number is None and rest[1].isdigit():
+            number = int(rest[1])
+        if number is not None and 1 <= number <= entry.volumes:
+            return number
+    return None
+
+
 def _authors_match(stated: str, listed: str) -> bool:
     """True when a record's stated author names the listed
     author: equal after folding, or one is the other with extra
@@ -331,28 +679,47 @@ def check_classics(records, held_work_ids,
     operator can see exactly what matched and judge it.
     """
     held = set(held_work_ids)
+    records = list(records)
     by_title: dict[str, list] = {}
+    by_first_word: dict[str, list] = {}
     for record in records:
-        by_title.setdefault(_fold(record.title), []).append(record)
+        folded = _fold(record.title)
+        by_title.setdefault(folded, []).append(record)
+        if folded:
+            by_first_word.setdefault(
+                folded.split(" ", 1)[0], []).append(record)
     checked = []
     counts = {"held": 0, "catalog-only": 0, "missing": 0}
     for entry in entries:
         matched = []
         seen_work_ids = set()
+        candidates = []
         for form in _title_forms(entry.title):
-            for record in by_title.get(form, []):
-                if record.work_id in seen_work_ids:
-                    continue
-                if not _authors_match(record.author, entry.author):
-                    continue
-                seen_work_ids.add(record.work_id)
-                matched.append({
-                    "work_id": record.work_id,
-                    "title": record.title,
-                    "author": record.author,
-                    "language": record.language,
-                    "held": record.work_id in held,
-                })
+            candidates.extend(by_title.get(form, []))
+        if entry.volumes > 1:
+            # Volume titles ('... Tome III: Marius') share the
+            # classic title's first word; only they are scanned
+            # beyond the exact-title index.
+            first = _fold(entry.title).split(" ", 1)[0]
+            candidates.extend(by_first_word.get(first, []))
+        for record in candidates:
+            if record.work_id in seen_work_ids:
+                continue
+            volume = _volume_number(record.title, entry)
+            if _fold(record.title) not in _title_forms(entry.title) \
+                    and volume is None:
+                continue
+            if not _authors_match(record.author, entry.author):
+                continue
+            seen_work_ids.add(record.work_id)
+            matched.append({
+                "work_id": record.work_id,
+                "title": record.title,
+                "author": record.author,
+                "language": record.language,
+                "held": record.work_id in held,
+                "volume": volume,
+            })
         matched.sort(key=lambda item: item["work_id"])
         if any(item["held"] for item in matched):
             status = "held"
@@ -378,7 +745,9 @@ def check_classics(records, held_work_ids,
                 "and case aside. A match proves the catalog "
                 "says the classic is here, not that the bytes "
                 "are the classic; a translation cataloged "
-                "under another title does not match. Supply "
+                "under another title does not match; a "
+                "multi-volume classic also matches its stated "
+                "volume titles. Supply "
                 "missing copies with add, add-many, or a "
                 "reviewed fetch-list, checking the edition "
                 "in hand.",
@@ -416,8 +785,9 @@ def _language_matches(stated: str, original: str) -> bool:
 def publish_classics(node, identity) -> dict:
     """Sign the classics this shelf holds as one collection.
 
-    Only held matches are included, one per classic, in
-    classics-list order: a held edition stating the original
+    Only held matches are included, one edition per classic
+    per volume, in classics-list and volume order: a held
+    edition stating the original
     language is preferred, otherwise the smallest work ID wins
     deterministically; other held editions are reported as
     skipped, never silently dropped. Catalog-only and missing
@@ -501,46 +871,64 @@ def publish_classics(node, identity) -> dict:
     included = []
     skipped = []
     chosen_ids: set[str] = set()
+    classics_included = 0
     for item in check["classics"]:
         held_matches = [match for match in item["matched"]
                         if match["held"]]
         if not held_matches:
             continue
-        preferred = [
-            match for match in held_matches
-            if _language_matches(match["language"],
-                                 item["language"])]
-        pool = preferred or held_matches
-        chosen = min(pool, key=lambda match: match["work_id"])
+        # One edition per volume: a multi-volume classic
+        # shelves every held volume, in volume order, while
+        # duplicate editions of one volume are skipped and
+        # reported. A classic stated without a volume is
+        # volume group 0.
+        groups: dict[int, list] = {}
         for match in held_matches:
-            if match is not chosen:
+            groups.setdefault(match.get("volume") or 0,
+                              []).append(match)
+        chosen_any = False
+        for volume in sorted(groups):
+            group = groups[volume]
+            preferred = [
+                match for match in group
+                if _language_matches(match["language"],
+                                     item["language"])]
+            pool = preferred or group
+            chosen = min(pool,
+                         key=lambda match: match["work_id"])
+            for match in group:
+                if match is not chosen:
+                    skipped.append({
+                        "title": item["title"],
+                        "author": item["author"],
+                        "work_id": match["work_id"],
+                        "stated_title": match["title"],
+                        "stated_language": match["language"],
+                    })
+            if chosen["work_id"] in chosen_ids:
+                # One work cannot stand for two classics; the
+                # duplicate match is reported, not listed twice.
                 skipped.append({
                     "title": item["title"],
                     "author": item["author"],
-                    "work_id": match["work_id"],
-                    "stated_title": match["title"],
-                    "stated_language": match["language"],
+                    "work_id": chosen["work_id"],
+                    "stated_title": chosen["title"],
+                    "stated_language": chosen["language"],
                 })
-        if chosen["work_id"] in chosen_ids:
-            # One work cannot stand for two classics; the
-            # duplicate match is reported, not listed twice.
-            skipped.append({
+                continue
+            chosen_ids.add(chosen["work_id"])
+            chosen_any = True
+            included.append({
                 "title": item["title"],
                 "author": item["author"],
+                "language": item["language"],
                 "work_id": chosen["work_id"],
                 "stated_title": chosen["title"],
                 "stated_language": chosen["language"],
+                "volume": volume or None,
             })
-            continue
-        chosen_ids.add(chosen["work_id"])
-        included.append({
-            "title": item["title"],
-            "author": item["author"],
-            "language": item["language"],
-            "work_id": chosen["work_id"],
-            "stated_title": chosen["title"],
-            "stated_language": chosen["language"],
-        })
+        if chosen_any:
+            classics_included += 1
     if not included:
         raise ValueError(
             "no curated classic is held on this shelf yet "
@@ -552,7 +940,7 @@ def publish_classics(node, identity) -> dict:
 
     work_ids = [item["work_id"] for item in included]
     description = classics_collection_description(
-        len(included), check["total"])
+        classics_included, check["total"])
     if existing and existing[0].series \
             and existing[0].work_ids == work_ids \
             and existing[0].description == description:
@@ -601,6 +989,7 @@ def publish_classics(node, identity) -> dict:
         "version": collection.version,
         "included": included,
         "included_count": len(included),
+        "classics_included": classics_included,
         "held": check["held"],
         "catalog_only": check["catalog_only"],
         "missing": check["missing"],
