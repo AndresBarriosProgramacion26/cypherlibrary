@@ -26,10 +26,9 @@ from several, refined instances included), and refinement
 typical prediction decodes too (a row may leave pixels whose
 3x3 reference neighbourhood is uniform uncoded), while
 Huffman-coded symbol/text decodes too, refined instances
-in a Huffman text region included; Huffman refinement/
-aggregate dictionary symbols are refused by name rather
-than shown wrong — that is the honest remainder of JBIG2
-besides JPEG 2000.
+in a Huffman text region included, and Huffman refinement/
+aggregate dictionary symbols decode too — JPEG 2000 is the
+honest remainder beside JBIG2.
 
 The MMR bitmap is the independent Group 4 vector from
 ``test_pdf_ccitt.py`` (same 16x8 pattern), wrapped here in JBIG2
@@ -549,15 +548,119 @@ def test_huffman_refined_text_instances_decode():
             page_info(), HUFFMAN_DICTIONARY, truncated), 16, 8)
 
 
-def test_symbol_machinery_beyond_the_slice_refused():
-    # Huffman coding combined with refinement/aggregate
-    # dictionary symbols: refused by name, never stamped at
-    # a guessed position.
-    huffman_dict = bytearray(SYMBOL_DICTIONARY)
-    huffman_dict[11 + 1] |= 0x03  # SDHUFF | SDREFAGG
-    with pytest.raises(Jbig2Error, match="Huffman"):
+# Huffman-coded refinement/aggregate dictionary symbols
+# (SDHUFF with SDREFAGG, T.88 6.5.8.2): a second dictionary
+# referred to the Huffman dictionary above builds two new
+# symbols from its glyphs — an aggregate stamped from three
+# instances (the third refined, growing) by the text-region
+# procedure under tables B.6/B.8/B.11 with fixed-length
+# symbol IDs, and a single symbol re-coded against an earlier
+# glyph at an offset — exports only the new pair, and a
+# Huffman text region stamps both. The instance counts come
+# from table B.1, delta widths from B.3, refinement deltas
+# and offsets from B.15, and each refinement bitmap is
+# arithmetic-coded in its stated-size block, the refinement
+# contexts persisting from the aggregate's refined instance
+# into the single symbol after it. Coded with a test encoder
+# written from the T.88 procedures; the aggregate-only form
+# was checked against an independent PDF renderer's JBIG2
+# decoder before freezing (that renderer does not advance
+# past a stated refinement bitmap size, so it misaligns
+# whatever follows a refined instance — the advance here
+# follows the procedure, not the renderer).
+HUFFMAN_REFAGG_DICTIONARY = bytes.fromhex(
+    "00000003002002010000002010130000000200000002"
+    "e1e046000691340cc7f37f7fbe42d100ba577ffff842")
+HUFFMAN_REFAGG_TEXT_REGION = bytes.fromhex(
+    "00000004062003010000002f00000010000000080000"
+    "00000000000004001100000000000201000000000000"
+    "000000000000000000000000070010")
+HUFFMAN_REFAGG_ROWS = (
+    "1010111110010000", "0100100101100000",
+    "1010100101100000", "0100111110010000",
+    "1010100000000000", "0101000000000000",
+    "1010100000000000", "0101000000000000")
+
+
+def test_huffman_refinement_aggregate_dictionary_decode():
+    stream = jbig2_stream(
+        page_info(), HUFFMAN_DICTIONARY,
+        HUFFMAN_REFAGG_DICTIONARY, HUFFMAN_REFAGG_TEXT_REGION)
+    rows = decode_jbig2(stream, 16, 8)
+    assert [''.join(str(pixel) for pixel in row)
+            for row in rows] == list(HUFFMAN_REFAGG_ROWS)
+    pdf = scanned(stream)
+    assert [list(row) for row in served_rows(pdf)] == [
+        [0 if pixel == '1' else 255 for pixel in row]
+        for row in HUFFMAN_REFAGG_ROWS]
+    # A truncated aggregate dictionary is refused, never
+    # stamped at a guessed position.
+    truncated = bytearray(HUFFMAN_REFAGG_DICTIONARY[:-6])
+    truncated[8:12] = (len(truncated) - 12).to_bytes(4, "big")
+    with pytest.raises(Jbig2Error):
         decode_jbig2(jbig2_stream(
-            page_info(), bytes(huffman_dict), TEXT_REGION), 16, 8)
+            page_info(), HUFFMAN_DICTIONARY, bytes(truncated),
+            HUFFMAN_REFAGG_TEXT_REGION), 16, 8)
+    # An aggregate stating no instances, and a refined symbol
+    # naming a symbol not yet decoded, are refused by name.
+    for coded, message in (
+            ("e1c000", "aggregate instance count"),
+            ("e1c038", "not yet decoded")):
+        dictionary = segment(
+            3, 0,
+            bytes.fromhex("10030000000100000001" + coded),
+            referred=(2,))
+        with pytest.raises(Jbig2Error, match=message):
+            decode_jbig2(jbig2_stream(
+                page_info(), HUFFMAN_DICTIONARY, dictionary),
+                16, 8)
+
+
+# The same machinery with the instance counts from a custom
+# tables segment (SDHUFFAGGINST) and refinement template 0,
+# whose two adaptive pixels follow the dictionary flags
+# before the counts: an aggregate of two instances (the
+# second refined) and a single refined symbol in a second
+# height class, stamped side by side.
+HUFFMAN_REFAGG_CUSTOM_TABLES = bytes.fromhex(
+    "000000023500010000000a1200000000000000046b")
+HUFFMAN_REFAGG_CUSTOM_INPUT = bytes.fromhex(
+    "000000030000000000001400010000000200000002e1"
+    "c2fc00be52b25e0080")
+HUFFMAN_REFAGG_CUSTOM_DICTIONARY = bytes.fromhex(
+    "000000040040020301000000210083ffffffff000000"
+    "0200000002e1d10000580cfe3b7f7f71284084cd0fff"
+    "fc42")
+HUFFMAN_REFAGG_CUSTOM_TEXT_REGION = bytes.fromhex(
+    "00000005062004010000002e00000010000000080000"
+    "00000000000004001100000000000201000000000000"
+    "0000000000000000000000000d40")
+HUFFMAN_REFAGG_CUSTOM_ROWS = (
+    "1011111010010000", "0101001001010000",
+    "1011001000100000", "0101111001010000",
+    "0000000010010000", "0000000000000000",
+    "0000000000000000", "0000000000000000")
+
+
+def test_huffman_refagg_custom_table_template0_decode():
+    stream = jbig2_stream(
+        page_info(), HUFFMAN_REFAGG_CUSTOM_TABLES,
+        HUFFMAN_REFAGG_CUSTOM_INPUT,
+        HUFFMAN_REFAGG_CUSTOM_DICTIONARY,
+        HUFFMAN_REFAGG_CUSTOM_TEXT_REGION)
+    rows = decode_jbig2(stream, 16, 8)
+    assert [''.join(str(pixel) for pixel in row)
+            for row in rows] == list(HUFFMAN_REFAGG_CUSTOM_ROWS)
+    # The custom aggregate table referred to but missing is
+    # refused, never read as a standard table.
+    with pytest.raises(Jbig2Error, match="custom table"):
+        decode_jbig2(jbig2_stream(
+            page_info(), HUFFMAN_REFAGG_CUSTOM_INPUT,
+            HUFFMAN_REFAGG_CUSTOM_DICTIONARY,
+            HUFFMAN_REFAGG_CUSTOM_TEXT_REGION), 16, 8)
+
+
+def test_symbol_machinery_beyond_the_slice_refused():
     # A text region referring to a dictionary that is not there.
     orphan = bytearray(TEXT_REGION)
     orphan[6] = 9  # referred-to segment number

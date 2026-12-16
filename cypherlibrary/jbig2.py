@@ -42,11 +42,14 @@ tables segments, collective bitmaps MMR-coded or
 uncompressed, the run-coded symbol ID table a Huffman
 text region carries, and refined instances in a Huffman text
 region (the refinement bitmap arithmetic-coded in its own
-stated-size block after a byte boundary). Huffman coding
-combined with refinement/aggregate dictionary symbols raises
-:class:`Jbig2Error`
-rather than guessing, so the reader drops such an image instead
-of showing a wrong page.
+stated-size block after a byte boundary), and Huffman coding
+combined with refinement/aggregate dictionary symbols too: the
+instance count comes from the selected aggregate table, symbol
+IDs are plain fixed-length fields, an aggregate stamps its
+instances by the text-region procedure under the standard
+tables T.88 names for it, and a single refined symbol states
+its reference offsets and bitmap size before the same kind of
+stated-size arithmetic refinement block.
 
 The input is hostile: segment counts, referred-to counts, region
 sizes and the page size are all bounded by the caller's stated
@@ -850,14 +853,32 @@ def _symbol_dictionary(
     segment as alternating run lengths (not exported first)
     over input plus new symbols.
 
-    A Huffman-coded dictionary (SDHUFF) states no adaptive
-    pixels: delta heights and widths come from the selected
-    Huffman tables, and each height class's symbols arrive as
-    one collective bitmap — MMR-coded in the stated number of
-    bytes, or uncompressed when that size is zero — starting at
-    the next byte boundary and sliced apart by the stated
-    widths. Export runs use table B.1. Huffman coding combined
-    with refinement/aggregate symbols is refused by name.
+    A Huffman-coded dictionary (SDHUFF) states no generic
+    adaptive pixels: delta heights and widths come from the
+    selected Huffman tables, and each height class's symbols
+    arrive as one collective bitmap — MMR-coded in the stated
+    number of bytes, or uncompressed when that size is zero —
+    starting at the next byte boundary and sliced apart by the
+    stated widths. Export runs use table B.1. With
+    refinement/aggregate symbols as well (SDREFAGG), the
+    refinement template's two adaptive pixels follow the flags
+    when the template is 0, and each symbol's bitmap follows
+    its width at once instead of arriving in a collective: an
+    instance count from the selected aggregate table (B.1, or
+    a referred-to custom table), then either one refined
+    symbol — its ID as a plain fixed-length field, reference
+    offsets from table B.15, a bitmap size from table B.1, a
+    skip to the next byte boundary and the refinement bitmap
+    arithmetic-coded in exactly that many bytes — or an
+    aggregate stamped by the text-region procedure with
+    one-row strips, the top-left corner, OR combination and a
+    white default, its first-S, delta-S and delta-T integers
+    from tables B.6, B.8 and B.11, its symbol IDs the same
+    fixed-length fields, and its refined instances' deltas
+    and offsets from table B.15 with bitmap sizes from B.1.
+    The refinement contexts persist across the dictionary's
+    symbols, each refinement bitmap's arithmetic stream being
+    its own stated-size block.
     """
     data = segment.data
     if len(data) < 2:
@@ -1018,25 +1039,109 @@ def _symbol_dictionary(
     return exported
 
 
+def _huffman_refagg_symbol(
+        reader, agginst_table, symbols, width, height,
+        code_length, refine_template, refine_adaptive, gr_state):
+    """One Huffman-coded refinement/aggregate dictionary
+    symbol (T.88 6.5.8.2), built from the symbols already
+    known: see ``_symbol_dictionary``. ``gr_state`` carries
+    the refinement contexts across the dictionary's symbols,
+    as the arithmetic form's one stream does."""
+    instances = reader.decode(agginst_table)
+    if instances is None or instances <= 0 \
+            or instances > _MAX_INSTANCES:
+        raise Jbig2Error("bad JBIG2 aggregate instance count")
+    if instances > 1:
+        if not symbols:
+            raise Jbig2Error(
+                "JBIG2 aggregate symbol has no symbols to stamp")
+        # The aggregate's text-region tables are the standard
+        # ones T.88 table 17 names, never selected ones.
+        named_tables = {
+            "iafs": _HUFFMAN_TABLES[6],
+            "iads": _HUFFMAN_TABLES[8],
+            "iadt": _HUFFMAN_TABLES[11],
+        }
+        refine_tables = {
+            "rdw": _HUFFMAN_TABLES[15],
+            "rdh": _HUFFMAN_TABLES[15],
+            "rdx": _HUFFMAN_TABLES[15],
+            "rdy": _HUFFMAN_TABLES[15],
+            "rsize": _HUFFMAN_TABLES[1],
+        }
+        return _text_instances(
+            None, {}, list(symbols), width, height, instances,
+            1, 1, False, 0, 0, 0, True, refine_template,
+            refine_adaptive, 0, code_length,
+            strip_end_required=True,
+            huffman=(reader, named_tables, code_length,
+                     refine_tables),
+            gr_state=gr_state)
+    symbol_id = reader.bits(code_length)
+    if symbol_id >= len(symbols):
+        raise Jbig2Error(
+            "JBIG2 refined symbol refers to a symbol not yet "
+            "decoded")
+    ref_dx = reader.decode(_HUFFMAN_TABLES[15])
+    ref_dy = reader.decode(_HUFFMAN_TABLES[15])
+    bitmap_size = reader.decode(_HUFFMAN_TABLES[1])
+    if ref_dx is None or ref_dy is None \
+            or bitmap_size is None or bitmap_size < 0:
+        raise Jbig2Error("bad JBIG2 refined symbol offsets")
+    reader.align()
+    start = reader.byte_offset
+    if start + bitmap_size > len(reader.data):
+        raise Jbig2Error(
+            "JBIG2 refinement bitmap runs past its segment")
+    block = reader.data[start:start + bitmap_size]
+    reader.advance_bytes(bitmap_size)
+    contexts = 8192 if refine_template == 0 else 1024
+    block_decoder = _MqDecoder(block, contexts)
+    if gr_state[0] is not None:
+        block_decoder.index[:] = gr_state[0]
+        block_decoder.mps[:] = gr_state[1]
+    symbol = _refinement_bitmap(
+        b"", width, height, symbols[symbol_id], refine_template,
+        refine_adaptive, decoder=block_decoder,
+        dx=-ref_dx, dy=-ref_dy)
+    gr_state[0] = bytes(block_decoder.index)
+    gr_state[1] = bytes(block_decoder.mps)
+    return symbol
+
 
 def _huffman_symbol_dictionary(segment, dictionaries, tables):
     """The Huffman-coded form of a symbol dictionary (T.88
     6.5.5, 6.5.9): see ``_symbol_dictionary``."""
     data = segment.data
     flags = int.from_bytes(data[0:2], "big")
-    if flags & 0x0002:
-        raise Jbig2Error(
-            "JBIG2 Huffman-coded refinement/aggregate symbol "
-            "dictionary is not decoded yet")
-    if len(data) < 10:
+    refagg = bool(flags & 0x0002)
+    refine_template = (flags >> 12) & 0x01
+    at = 2
+    refine_adaptive = None
+    if refagg and refine_template == 0:
+        # The refinement template's two adaptive pixels sit
+        # where the generic ones would, before the counts.
+        if len(data) < at + 4 + 8:
+            raise Jbig2Error("truncated JBIG2 symbol dictionary")
+        refine_adaptive = [
+            (int.from_bytes(data[at + 2 * i:at + 2 * i + 1],
+                            "big", signed=True),
+             int.from_bytes(data[at + 2 * i + 1:at + 2 * i + 2],
+                            "big", signed=True))
+            for i in range(2)
+        ]
+        at += 4
+    if len(data) < at + 8:
         raise Jbig2Error("truncated JBIG2 symbol dictionary")
     picker = _TablePicker(segment, tables)
     dh_table = picker.pick((flags >> 2) & 0x03, (4, 5, None))
     dw_table = picker.pick((flags >> 4) & 0x03, (2, 3, None))
     bmsize_table = picker.pick(
         (flags >> 6) & 0x01, (1,), custom_selector=1)
-    num_exported = int.from_bytes(data[2:6], "big")
-    num_new = int.from_bytes(data[6:10], "big")
+    agginst_table = picker.pick(
+        (flags >> 7) & 0x01, (1,), custom_selector=1)
+    num_exported = int.from_bytes(data[at:at + 4], "big")
+    num_new = int.from_bytes(data[at + 4:at + 8], "big")
     inputs: list[list[bytearray]] = []
     for referred in segment.referred:
         if referred in tables:
@@ -1049,10 +1154,15 @@ def _huffman_symbol_dictionary(segment, dictionaries, tables):
     if num_new > _MAX_SYMBOLS or len(inputs) + num_new > _MAX_SYMBOLS \
             or num_exported > len(inputs) + num_new:
         raise Jbig2Error("JBIG2 symbol dictionary claims too many symbols")
-    reader = _HuffmanReader(data[10:])
+    reader = _HuffmanReader(data[at + 8:])
     symbols = list(inputs)
     pixels = sum(len(row) * len(symbol)
                  for symbol in inputs for row in symbol[:1])
+    # Symbol IDs in a refinement/aggregate dictionary are
+    # fixed-length fields wide enough for every symbol the
+    # dictionary will hold, inputs plus new (T.88 6.5.8.2.3).
+    code_length = max(0, (len(inputs) + num_new - 1).bit_length())
+    gr_state: list = [None, None]
     decoded = 0
     height = 0
     while decoded < num_new:
@@ -1063,6 +1173,7 @@ def _huffman_symbol_dictionary(segment, dictionaries, tables):
         if height > _MAX_SYMBOL_SIDE:
             raise Jbig2Error("JBIG2 symbol is too tall")
         widths = []
+        class_symbols = 0
         width = 0
         while True:
             delta_width = reader.decode(dw_table)
@@ -1071,14 +1182,29 @@ def _huffman_symbol_dictionary(segment, dictionaries, tables):
             width += delta_width
             if width <= 0 or width > _MAX_SYMBOL_SIDE:
                 raise Jbig2Error("bad JBIG2 symbol width")
-            widths.append(width)
             pixels += width * height
             if pixels > _MAX_SYMBOL_PIXELS:
                 raise Jbig2Error("JBIG2 symbols claim too many pixels")
-            if decoded + len(widths) > num_new:
+            if decoded + len(widths) + 1 > num_new:
                 raise Jbig2Error(
                     "JBIG2 symbol dictionary decodes more symbols "
                     "than it states")
+            if refagg:
+                # Each symbol's bitmap follows its width at
+                # once; there is no collective bitmap.
+                symbols.append(_huffman_refagg_symbol(
+                    reader, agginst_table, symbols, width, height,
+                    code_length, refine_template, refine_adaptive,
+                    gr_state))
+                decoded += 1
+                class_symbols += 1
+            else:
+                widths.append(width)
+        if refagg:
+            if not class_symbols:
+                raise Jbig2Error(
+                    "JBIG2 symbol height class states no symbols")
+            continue
         if not widths:
             raise Jbig2Error(
                 "JBIG2 symbol height class states no symbols")
@@ -1150,7 +1276,8 @@ def _text_instances(
         refine_adaptive: list[tuple[int, int]] | None,
         gr_offset: int, code_length: int,
         strip_end_required: bool = False,
-        huffman=None) -> list[bytearray]:
+        huffman=None,
+        gr_state: list | None = None) -> list[bytearray]:
     """Stamp ``instances`` symbol instances onto a fresh
     ``width`` x ``height`` bitmap over ``default_pixel``: the
     text-region procedure (T.88 6.4) shared by text region
@@ -1172,8 +1299,11 @@ def _text_instances(
               for _ in range(height)]
     # Refinement contexts retained across a Huffman region's
     # refined instances (each bitmap's arithmetic stream is its
-    # own stated-size block, but the contexts persist).
-    gr_state: list = [None, None]
+    # own stated-size block, but the contexts persist). A
+    # Huffman refinement/aggregate dictionary passes one state
+    # in, so its contexts also persist across its symbols.
+    if gr_state is None:
+        gr_state = [None, None]
 
     def integer(name):
         if huffman is not None:
@@ -1221,7 +1351,14 @@ def _text_instances(
             else:
                 t_offset = 0
             if huffman is not None:
-                symbol_id = huffman[0].decode(huffman[2])
+                # A text region segment states a run-coded ID
+                # table; an aggregate dictionary symbol's IDs
+                # are plain fixed-length fields instead, which
+                # the caller states as that length.
+                if isinstance(huffman[2], int):
+                    symbol_id = huffman[0].bits(huffman[2])
+                else:
+                    symbol_id = huffman[0].decode(huffman[2])
                 if symbol_id is None:
                     raise Jbig2Error(
                         "JBIG2 text instance symbol out of range")
@@ -1400,8 +1537,11 @@ def _text_region(
     length run-coded with them (32 repeats the previous length
     3-6 times, 33 repeats zero 3-10 times, 34 repeats zero
     11-138 times), the ID prefixes assigned canonically. The
-    in-strip T offset is a plain fixed-width field. Huffman
-    coding combined with refined instances is refused by name.
+    in-strip T offset is a plain fixed-width field. A refined
+    instance states its flag as one plain bit, its deltas and
+    offsets from the selected refinement tables, and a bitmap
+    size, then the refinement bitmap arithmetic-coded in that
+    many bytes from the next byte boundary.
     """
     data = segment.data
     if len(data) < 17 + 2 + 4:

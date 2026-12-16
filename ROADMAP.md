@@ -3912,8 +3912,11 @@ that a work they care about has enough copies. Those are the product.
   collective bitmaps MMR-coded or uncompressed, the run-coded
   symbol ID table, refined instances included -- the
   refinement bitmap arithmetic-coded in its own stated-size
-  block); Huffman coding combined with refinement/aggregate
-  dictionary symbols is refused by name, never shown wrong. CCITT fax
+  block), and Huffman refinement/aggregate dictionary symbols
+  decode too (instance counts from the selected or a custom
+  table, fixed-length symbol IDs, aggregates stamped under
+  the standard tables, a single symbol re-coded against an
+  earlier one in its stated-size block). CCITT fax
   scanned pages decode since 2026-12-13 — Group 3 1D/2D and
   Group 4 to PNG under the same caps, DecodeParms honoured,
   hostile runs bounded by the stated columns; LZW content

@@ -4440,9 +4440,12 @@ Huffman-coded symbol dictionaries/text regions decode too
 collective bitmaps MMR-coded or uncompressed, the run-coded
 symbol ID table, refined instances included, their
 refinement bitmaps arithmetic-coded in stated-size blocks;
-a truncated Huffman stream is refused, never padded);
-Huffman coding combined with refinement/aggregate
-dictionary symbols is refused at serve time by name; a stream that does not decode as its header claims
+a truncated Huffman stream is refused, never padded), and
+Huffman refinement/aggregate dictionary symbols decode too
+(instance counts from the selected or a custom table,
+fixed-length symbol IDs, aggregates stamped under the
+standard tables, a single symbol re-coded against an
+earlier one in its stated-size block); a stream that does not decode as its header claims
 is refused at serve time. Images are addressed by index
 (`GET /image/<work-id>/<index>`, shared with EPUB) with `nosniff`
 and a sandbox policy, shown where the page paints them: the page
