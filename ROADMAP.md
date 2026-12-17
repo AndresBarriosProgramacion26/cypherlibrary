@@ -4886,6 +4886,13 @@ not code.
 - [ ] Many independent volunteer nodes across jurisdictions, syncing
   without any of them being load-bearing.
 
+- [x] Release 0.1.1 (2026-12-17): the opt-in network connection,
+  the premium reader redesign, and the hidden-client fixes ship as
+  version 0.1.1 — corrected the same morning from an initial 0.1.0
+  publication, because different software must never carry the same
+  version or file name. Versioning discipline (patch for fixes,
+  minor for features, major for breaks) is recorded in
+  docs/RELEASE.md.
 - [x] Automatic opt-in network connection in the reader: off by
   default, one switch ("Conectar à rede") to announce, discover
   (distributed discovery table with replaceable entry points,

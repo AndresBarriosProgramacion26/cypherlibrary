@@ -10,6 +10,25 @@ unsigned): the same
 tree always builds byte-identical output, so anyone can check that a
 downloaded archive or app file is exactly what a checkout produces.
 
+## Versioning
+
+Every published release bumps the version, the way programmers do
+(semantic versioning): a fix or small update raises the patch number
+(0.1.1 -> 0.1.2 -> 0.1.3 ...), a relevant new feature raises the
+minor number, and a breaking/incompatible change raises the major
+number. Different software is never republished under the same
+version or the same file name: if the bytes a user can download
+changed, the version changed, so anyone can tell the new software
+from the old by its name alone. The version lives in
+`pyproject.toml`, `cypherlibrary/__init__.py` (`__version__`, the
+build refuses when the two disagree), and the NSIS default in
+`packaging/windows/cypherlibrary.nsi`; the site download links and
+printed SHA-256 hashes are updated in the same change, and the
+previous release's files are removed from the site so nobody
+downloads the old build thinking it is the new one. (Recorded
+2026-12-17, when the opt-in network + premium redesign release
+initially shipped as 0.1.0 and was corrected to 0.1.1.)
+
 ## Build
 
 ```bash

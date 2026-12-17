@@ -187,8 +187,8 @@ def test_download_button_and_how_it_works():
     assert "o seu computador é a biblioteca" in html
     assert "Não existe um servidor" in html
     for name in ("cypherlibrary.pyz",
-                 "CypherLibrary-0.1.0-windows.zip",
-                 "CypherLibrary-Setup-0.1.0.exe"):
+                 "CypherLibrary-0.1.1-windows.zip",
+                 "CypherLibrary-Setup-0.1.1.exe"):
         artifact = SITE / "download" / name
         assert artifact.is_file(), name
         digest = hashlib.sha256(artifact.read_bytes()).hexdigest()

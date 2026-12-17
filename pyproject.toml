@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cypherlibrary"
-version = "0.1.0"
+version = "0.1.1"
 description = "CypherLibrary — the uncensorable library. Content-addressed works, signed catalog records, volunteer nodes."
 license = { text = "MIT" }
 requires-python = ">=3.10"
