@@ -226,7 +226,7 @@ def test_spam_from_many_fresh_curators_is_deferred_not_flooded(tmp_path):
     sa, sb = make_service(a), make_service(b)
     # One explicit round only: the periodic loop would legitimately
     # admit the next slice on its following round.
-    sb._loop = lambda: None
+    sb._loop = lambda *args: None
     try:
         sa.set_enabled(True)
         sb.set_enabled(True)
@@ -344,10 +344,12 @@ def test_discovery_table_announce_and_lookup():
             return responder.handle(message, ("127.0.0.1", 5000))
 
         announcer = DhtClient(b"\x02" * 20, entry,
-                              transport=transport)
+                              transport=transport,
+                              allow_private=True)
         assert announcer.lookup(announce_port=18788) == []
         announcer.close()
-        looker = DhtClient(b"\x03" * 20, entry, transport=transport)
+        looker = DhtClient(b"\x03" * 20, entry,
+                           transport=transport, allow_private=True)
         peers = looker.lookup()
         looker.close()
         assert ("127.0.0.1", 18788) in peers
@@ -496,3 +498,189 @@ def test_network_page_explains_before_the_switch():
     assert page.index("IP address is visible") < \
         page.index("Connect to the network")
     assert "off until you switch it on" in page
+
+
+# -- hidden-client round: budgets, stopping, hostile table ---------------
+
+def test_round_budget_is_spent_once_across_batches(tmp_path):
+    # Eight candidates sync in two batches; the cumulative
+    # download cap must bind the round, not each batch.
+    b = shelf(tmp_path, "b")
+    service = make_service(b, download_cap_bytes=1000)
+    service.settings.manual_peers = [
+        f"http://203.0.113.{index}:8788" for index in range(1, 9)]
+    budgets_seen = []
+
+    def fake_sync(urls, timeout=None, fetch_accept=None, budgets=None):
+        budgets_seen.append(budgets["max_fetch_bytes"])
+        return {"peers_failed": 0, "records": 0, "works": 0,
+                "fetched_bytes": budgets["max_fetch_bytes"],
+                "deferred_new_curator_items": 0,
+                "deferred_curator_items": 0}
+
+    b.sync_from_urls = fake_sync
+    service.settings.enabled = True
+    service.running = True
+    report = service._sync_round()
+    assert budgets_seen == [1000, 0]
+    assert report["fetched_bytes"] == 1000
+    assert service.settings.downloaded_bytes == 1000
+
+
+def test_disconnect_stops_the_round_between_batches(tmp_path):
+    a = shelf(tmp_path, "a")
+    add_work(a)
+    b = shelf(tmp_path, "b")
+    sa, sb = make_service(a), make_service(b)
+    try:
+        sa.set_enabled(True)
+        sb.set_enabled(True)
+        # First candidate is A; the rest would be tried in later
+        # batches, but disconnecting mid-round stops them.
+        sb.settings.manual_peers = (
+            [f"http://127.0.0.1:{sa.actual_port}"]
+            + [f"http://203.0.113.{index}:8788"
+               for index in range(1, 12)])
+        original = b.sync_from_urls
+        calls = []
+
+        def counting_sync(urls, **kwargs):
+            calls.append(list(urls))
+            result = original(urls, **kwargs)
+            sb.set_enabled(False)
+            return result
+
+        b.sync_from_urls = counting_sync
+        sb.sync_now()
+        assert len(calls) == 1
+        assert sb.running is False
+        # The in-flight batch landed; nothing after it started,
+        # and the shelf did not re-announce itself while off.
+        assert b.peers == {}
+    finally:
+        sa.set_enabled(False)
+        sb.set_enabled(False)
+
+
+def test_fetch_tries_at_most_a_round_of_shelves(tmp_path):
+    a, b = shelf(tmp_path, "a"), shelf(tmp_path, "b")
+    record = add_work(a)
+    sa, sb = make_service(a), make_service(b)
+    sb._loop = lambda *args: None  # only the click syncs here
+    try:
+        sa.set_enabled(True)
+        sb.set_enabled(True)
+        sb.add_manual_peer(f"http://127.0.0.1:{sa.actual_port}")
+        sb.sync_now()
+        assert b.records_for(record.work_id)
+        # Many dead manual addresses ahead of the holder: one
+        # click still tries only a round's worth.
+        sb.settings.manual_peers = [
+            f"http://203.0.113.{index}:8788" for index in range(1, 40)]
+        tried = []
+        original = b.sync_from_urls
+
+        def counting_sync(urls, **kwargs):
+            tried.extend(urls)
+            return original(urls, **kwargs)
+
+        b.sync_from_urls = counting_sync
+        with pytest.raises(NetworkError):
+            sb.fetch_work(record.work_id)
+        assert len(tried) <= 12
+    finally:
+        sa.set_enabled(False)
+        sb.set_enabled(False)
+
+
+def test_dht_client_ignores_wrong_transaction_and_private_nodes():
+    def forged(host, port, message, timeout):
+        return bencode({b"t": b"XX", b"y": b"r", b"r": {
+            b"id": b"\x09" * 20, b"token": b"tok12345",
+            b"values": [socket.inet_aton("203.0.113.7")
+                        + (8788).to_bytes(2, "big")]}})
+
+    client = DhtClient(b"\x01" * 20, ["203.0.113.1:6881"],
+                       transport=forged, budget_seconds=3)
+    assert client.lookup() == []
+    # Entry points and reply-named nodes on the local network are
+    # never dialed unless the reader allowed it.
+    dialed = []
+
+    def recording(host, port, message, timeout):
+        dialed.append(host)
+        return None
+
+    client = DhtClient(
+        b"\x01" * 20,
+        ["127.0.0.1:6881", "192.168.0.1:6881", "localhost:6881"],
+        transport=recording, budget_seconds=3)
+    assert client.lookup() == []
+    assert dialed == []
+
+
+def test_dht_responder_caps_reflected_peers():
+    responder = DhtResponder(b"\x05" * 20, host="127.0.0.1", port=0)
+    try:
+        token = responder._token_for("203.0.113.50")
+        for index in range(128):
+            message = bencode({
+                b"t": b"aa", b"y": b"q", b"q": b"announce_peer",
+                b"a": {b"id": bytes([index]) * 20,
+                       b"info_hash": NETWORK_INFO_HASH,
+                       b"port": 9000 + index, b"implied_port": 0,
+                       b"token": token}})
+            responder.handle(message, ("203.0.113.50", 5000))
+        query = bencode({
+            b"t": b"aa", b"y": b"q", b"q": b"get_peers",
+            b"a": {b"id": b"\x06" * 20,
+                   b"info_hash": NETWORK_INFO_HASH}})
+        reply = bdecode(responder.handle(
+            query, ("198.51.100.1", 5000)))
+        assert len(reply[b"r"][b"values"]) <= 32
+    finally:
+        responder.stop()
+
+
+def test_meeting_directory_on_local_network_not_fetched(tmp_path):
+    b = shelf(tmp_path, "b")
+    service = make_service(b)
+    service.settings.meeting_points = [
+        "http://127.0.0.1:9/internal.json",
+        "http://192.168.0.1:8080/directory.json"]
+    # Nothing is dialed: both are skipped before any request, so
+    # this returns instantly with nothing learned.
+    assert service._fetch_meeting_directories() == 0
+
+
+def test_options_reject_nan_with_a_plain_error(tmp_path):
+    service = make_service(shelf(tmp_path, "b"))
+    with pytest.raises(NetworkError):
+        service.update_options(
+            allow_lan=False, try_port_mapping=False,
+            serve_port=8788, download_cap_gb=float("nan"))
+    reader = Reader(Node("x"))
+    with pytest.raises(NetworkError):
+        reader.network_action(
+            "options",
+            {"serve_port": "8788", "download_cap_gb": "nan"})
+
+
+def test_invite_omits_loopback_when_a_real_address_exists(tmp_path):
+    service = make_service(shelf(tmp_path, "b"))
+    service.public_address = "http://203.0.113.10:8788"
+    addresses = service._announce_addresses(for_invite=True)
+    assert addresses == ["http://203.0.113.10:8788"]
+
+
+def test_status_does_not_count_own_shelf_as_a_peer(tmp_path):
+    a = shelf(tmp_path, "a")
+    service = make_service(a, allow_lan=True)
+    try:
+        service.set_enabled(True)
+        service.public_address = "http://203.0.113.10:8788"
+        service._refresh_announcement()
+        assert a.peers  # own announcement is stored for gossip
+        assert service.status()["peers_known"] == 0
+    finally:
+        service.set_enabled(False)

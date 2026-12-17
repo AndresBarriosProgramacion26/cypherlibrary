@@ -63,7 +63,7 @@ def test_home_catalog_caps_with_distinct_work_count():
     assert (f"Showing 1–{MAX_RESULTS} of {TOTAL} works "
             "in this shelf's catalog") in page
     catalog = page.split("<h2>Catalog</h2>")[1]
-    assert catalog.count("/work/") == MAX_RESULTS
+    assert catalog.count('class="work work-card"') == MAX_RESULTS
     assert f"Work {MAX_RESULTS - 1:04d}" in catalog
     assert f"Work {MAX_RESULTS:04d}" not in catalog
 
@@ -71,7 +71,7 @@ def test_home_catalog_caps_with_distinct_work_count():
 def test_home_catalog_at_cap_shows_no_note():
     page = Reader(_node_with_works(MAX_RESULTS)).home().decode()
     assert "Showing the first" not in page
-    assert page.count("/work/") == MAX_RESULTS
+    assert page.count('class="work work-card"') == MAX_RESULTS
 
 
 def test_collection_works_cap_with_total():
@@ -81,7 +81,7 @@ def test_collection_works_cap_with_total():
     page = Reader(node).collection_page("col").decode()
     assert (f"Showing 1–{MAX_RESULTS} of {TOTAL} works "
             "in this collection") in page
-    assert page.count("/work/") == MAX_RESULTS
+    assert page.count('class="work work-card"') == MAX_RESULTS
     assert f"Work {TOTAL - 1:04d}" not in page
 
 
@@ -91,7 +91,7 @@ def test_collection_works_at_cap_shows_no_note():
         "Exact list", ["cl1-%064x" % i for i in range(MAX_RESULTS)])
     page = Reader(node).collection_page("col").decode()
     assert "Showing the first" not in page
-    assert page.count("/work/") == MAX_RESULTS
+    assert page.count('class="work work-card"') == MAX_RESULTS
 
 
 def test_curator_works_cap_with_distinct_work_count():
@@ -103,13 +103,13 @@ def test_curator_works_cap_with_distinct_work_count():
     assert (f"Showing 1–{MAX_RESULTS} of {TOTAL} works "
             "catalogued by this curator") in page
     works = page.split("<h2>Catalogued works</h2>")[1]
-    assert works.count("/work/") == MAX_RESULTS
+    assert works.count('class="work work-card"') == MAX_RESULTS
 
 
 def test_curator_works_under_cap_shows_no_note():
     page = Reader(_node_with_works(3)).curator_page(CURATOR).decode()
     assert "Showing the first" not in page
-    assert page.count("/work/") == 3
+    assert page.count('class="work work-card"') == 3
 
 
 def test_collections_list_caps_with_total():
@@ -192,7 +192,7 @@ def test_catalog_search_header_counts_all_matches():
     page = Reader(_node_with_works(TOTAL)).search("Work").decode()
     assert (f"Showing 1–{MAX_RESULTS} of {TOTAL} work(s) that "
             "match in the local catalog (page 1 of 2).") in page
-    assert page.count("/work/") == MAX_RESULTS
+    assert page.count('class="work work-card"') == MAX_RESULTS
 
 
 def test_catalog_search_duplicate_records_shown_below_cap():
@@ -204,7 +204,7 @@ def test_catalog_search_duplicate_records_shown_below_cap():
         node.records[f"dup{i}"] = _record(
             0, curator="%064x" % (i + 1), title="Work 0000")
     page = Reader(node).search("Work").decode()
-    shown = page.count("/work/")
+    shown = page.count('class="work work-card"')
     assert shown == MAX_RESULTS
     assert (f"Showing 1–{MAX_RESULTS} of {TOTAL} work(s) that "
             "match in the local catalog (page 1 of 2).") in page
@@ -230,7 +230,7 @@ def test_full_text_search_header_counts_all_matches():
     assert (f"Showing 1–{MAX_RESULTS} of {TOTAL} held "
             "work(s) that match inside their text "
             "(page 1 of 2)") in page
-    assert page.count("/work/") == MAX_RESULTS
+    assert page.count('class="work work-card"') == MAX_RESULTS
 
 
 def test_full_text_search_under_cap_header_unchanged():

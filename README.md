@@ -101,8 +101,11 @@ other LIV shelves:
   limits bound what spam or a huge peer can make your shelf store.
 - Your IP address is visible to peers and meeting points, and your
   shelf is visible to other nodes — the page says so before the
-  switch. Disconnecting stops announcing, serving, and syncing.
-  The choice persists between opens.
+  switch. Disconnecting stops announcing, serving, and syncing
+  (a round in flight stops between batches). The choice persists
+  between opens. An invite file carries your shelf's addresses,
+  including its local-network address when it has one, so hand it
+  to people you choose.
 - Honest limit: content downloads from whoever is online holding
   it. A work can sit in your catalog while its download waits for a
   holder to return. Behind carrier-grade NAT (your provider's NAT

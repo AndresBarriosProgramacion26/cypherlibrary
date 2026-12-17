@@ -45,7 +45,7 @@ def _catalog(page_html):
 
 
 def _work_ids(page_html):
-    return re.findall(r'href="/work/(cl1-[0-9a-f]+)"',
+    return re.findall(r'work-title"><a href="/work/(cl1-[0-9a-f]+)"',
                       _catalog(page_html))
 
 
@@ -56,7 +56,7 @@ def test_first_page_links_to_second_and_states_its_range():
     assert '<a href="/?page=2">Next page</a>' in page
     assert "Previous page" not in page
     catalog = _catalog(page)
-    assert catalog.count("/work/") == MAX_RESULTS
+    assert catalog.count('class="work work-card"') == MAX_RESULTS
     assert f"Work {MAX_RESULTS:04d}" not in catalog
 
 
@@ -68,7 +68,7 @@ def test_second_page_shows_the_partial_rest():
     assert '<a href="/?page=1">Previous page</a>' in page
     assert "Next page" not in page
     catalog = _catalog(page)
-    assert catalog.count("/work/") == TOTAL - MAX_RESULTS
+    assert catalog.count('class="work work-card"') == TOTAL - MAX_RESULTS
     assert f"Work {TOTAL - 1:04d}" in catalog
     assert "Work 0000" not in catalog
 
@@ -94,13 +94,13 @@ def test_exactly_at_cap_has_no_note_and_no_next_link():
     page = Reader(_node_with_works(MAX_RESULTS)).home().decode()
     assert "Showing" not in _catalog(page)
     assert "?page=" not in page
-    assert _catalog(page).count("/work/") == MAX_RESULTS
+    assert _catalog(page).count('class="work work-card"') == MAX_RESULTS
 
 
 def test_under_cap_page_beyond_end_is_the_only_page():
     page = Reader(_node_with_works(3)).home(page=5).decode()
     assert "?page=" not in page
-    assert _catalog(page).count("/work/") == 3
+    assert _catalog(page).count('class="work work-card"') == 3
 
 
 def test_page_past_the_end_clamps_to_the_last_page():

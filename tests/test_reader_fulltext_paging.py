@@ -44,7 +44,7 @@ def shelf():
 
 
 def _work_ids(page_html):
-    return re.findall(r'href="/work/(cl1-[0-9a-f]+)"', page_html)
+    return re.findall(r'work-title"><a href="/work/(cl1-[0-9a-f]+)"', page_html)
 
 
 def test_first_page_links_to_second_and_states_its_range(shelf):

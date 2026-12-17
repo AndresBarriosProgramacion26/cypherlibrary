@@ -82,6 +82,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import math
 import secrets
 import socket
 import threading
@@ -96,8 +97,10 @@ from .peers import (
     MAX_DIRECTORY_BYTES,
     PeerAnnouncement,
     import_directory,
+    is_local_hostname,
     is_public_address,
     is_valid_peer_address,
+    literal_ip_for_host,
     publish_directory,
     serialize_directory,
 )
@@ -458,12 +461,18 @@ class DhtClient:
     def __init__(self, node_id: bytes, entry_points: list[str],
                  transport=None,
                  timeout: float = DHT_QUERY_TIMEOUT_SECONDS,
-                 budget_seconds: float = DHT_ROUND_BUDGET_SECONDS):
+                 budget_seconds: float = DHT_ROUND_BUDGET_SECONDS,
+                 allow_private: bool = False):
         if len(node_id) != 20:
             raise ValueError("DHT node id must be 20 bytes")
         self.node_id = node_id
         self.entry_points = list(entry_points)
         self._transport = transport
+        # A hostile table must not aim this shelf's UDP at the
+        # local network: entry points and nodes named in replies
+        # that are literal private/loopback/local addresses are
+        # never dialed unless the reader allowed the local network.
+        self.allow_private = allow_private
         self.timeout = timeout
         self.budget_seconds = budget_seconds
         self._socket: socket.socket | None = None
@@ -476,8 +485,19 @@ class DhtClient:
                 pass
             self._socket = None
 
+    def _dialable(self, host: str) -> bool:
+        if self.allow_private:
+            return True
+        if is_local_hostname(host):
+            return False
+        ip = literal_ip_for_host(host)
+        if ip is None:
+            return True  # a DNS name; resolution is checked at dial
+        return ip.is_global and not ip.is_multicast \
+            and not ip.is_unspecified
+
     def _exchange(self, host: str, port: int,
-                  message: bytes) -> dict | None:
+                  message: bytes, tid: bytes) -> dict | None:
         if self._transport is not None:
             raw = self._transport(host, port, message, self.timeout)
         else:
@@ -488,7 +508,14 @@ class DhtClient:
             decoded = bdecode(raw)
         except ValueError:
             return None
-        return decoded if isinstance(decoded, dict) else None
+        if not isinstance(decoded, dict):
+            return None
+        # Only the answer to this query counts: a datagram with a
+        # different transaction id is somebody else's traffic (or a
+        # forgery) and must not supply peers or announce tokens.
+        if decoded.get(b"t") != tid:
+            return None
+        return decoded
 
     def _udp_exchange(self, host: str, port: int,
                       message: bytes) -> bytes | None:
@@ -500,6 +527,16 @@ class DhtClient:
         if not infos:
             return None
         target = infos[0][4]
+        if not self.allow_private:
+            # A name that resolves into the local network (planted
+            # entry point, hostile DNS) is not dialed either.
+            try:
+                resolved = ipaddress.ip_address(target[0])
+            except ValueError:
+                return None
+            if not (resolved.is_global and not resolved.is_multicast
+                    and not resolved.is_unspecified):
+                return None
         if self._socket is None:
             self._socket = socket.socket(
                 socket.AF_INET, socket.SOCK_DGRAM)
@@ -509,7 +546,9 @@ class DhtClient:
             sock.sendto(message, target)
             deadline = time.monotonic() + self.timeout
             while time.monotonic() < deadline:
-                data, _addr = sock.recvfrom(MAX_DHT_MESSAGE_BYTES)
+                data, addr = sock.recvfrom(MAX_DHT_MESSAGE_BYTES)
+                if addr[0] != target[0]:
+                    continue  # not from the node we asked
                 # Queries from other table participants may arrive on
                 # the same socket; only a response counts here. The
                 # responder socket is separate, so a query here is
@@ -527,13 +566,16 @@ class DhtClient:
 
     def _query(self, host: str, port: int, method: bytes,
                args: dict) -> dict | None:
+        if not self._dialable(host):
+            return None
+        tid = secrets.token_bytes(2)
         message = bencode({
-            b"t": secrets.token_bytes(2),
+            b"t": tid,
             b"y": b"q",
             b"q": method,
             b"a": {b"id": self.node_id, **args},
         })
-        reply = self._exchange(host, port, message)
+        reply = self._exchange(host, port, message, tid)
         if reply is None or reply.get(b"y") != b"r":
             return None
         result = reply.get(b"r")
@@ -667,7 +709,10 @@ class DhtResponder:
                 return False
             stamps.append(now)
             if len(self._rates) > 4096:
-                self._rates.clear()
+                # Evict the oldest half; clearing everything would
+                # reset every abuser's budget at once.
+                for old in list(self._rates)[:2048]:
+                    del self._rates[old]
             self._rates[ip] = stamps
             return True
 
@@ -704,8 +749,12 @@ class DhtResponder:
         if isinstance(sender_id, bytes) and len(sender_id) == 20 \
                 and sender_id != self.node_id:
             with self._lock:
-                if len(self._nodes) < 1024:
-                    self._nodes[sender_id] = addr
+                if len(self._nodes) >= 1024 \
+                        and sender_id not in self._nodes:
+                    # Evict the oldest instead of freezing the
+                    # table forever once a flood fills it.
+                    self._nodes.pop(next(iter(self._nodes)))
+                self._nodes[sender_id] = addr
         ip = addr[0]
         if method == b"ping":
             result: dict = {b"id": self.node_id}
@@ -730,7 +779,10 @@ class DhtResponder:
                     self._peers = {
                         peer: self._peers[peer] for peer in live}
                 values = []
-                for peer_ip, peer_port in live[:MAX_DHT_PEERS_PER_MESSAGE]:
+                # Cap the answer well below the stored set: a small
+                # spoofed-source query must not reflect a response
+                # many times its size at a victim.
+                for peer_ip, peer_port in live[:32]:
                     try:
                         values.append(
                             ipaddress.IPv4Address(peer_ip).packed
@@ -753,9 +805,19 @@ class DhtResponder:
             if not _is_int(port) or not 1024 <= port <= 65535:
                 return None
             with self._lock:
-                if len(self._peers) < 4096 or (ip, port) in self._peers:
-                    self._peers[(ip, port)] = (
-                        time.monotonic() + DHT_PEER_TTL_SECONDS)
+                if len(self._peers) >= 4096 \
+                        and (ip, port) not in self._peers:
+                    now = time.monotonic()
+                    expired = [peer for peer, expiry
+                               in self._peers.items() if expiry <= now]
+                    for peer in expired:
+                        del self._peers[peer]
+                    if len(self._peers) >= 4096:
+                        oldest = min(self._peers,
+                                     key=self._peers.get)
+                        del self._peers[oldest]
+                self._peers[(ip, port)] = (
+                    time.monotonic() + DHT_PEER_TTL_SECONDS)
             result = {b"id": self.node_id}
         else:
             return None
@@ -828,6 +890,11 @@ class NetworkService:
         self._wake_event = threading.Event()
         self._sync_lock = threading.Lock()
         self._state_lock = threading.Lock()
+        self._lifecycle_lock = threading.Lock()
+        # Bumped on every start/stop: a loop or port-mapping
+        # thread from a previous on-period must not survive into
+        # the next one when the reader toggles quickly.
+        self._generation = 0
         self.running = False
         self.syncing = False
         self.actual_port: int | None = None
@@ -873,7 +940,11 @@ class NetworkService:
         lan = self.own_addresses()["lan"]
         if lan and (for_invite or self.settings.allow_lan):
             addresses.append(lan)
-        if for_invite:
+        if for_invite and not addresses:
+            # Loopback names the recipient's own machine, not
+            # this shelf, so it never rides an invite that has a
+            # real address to give. It remains only when nothing
+            # else exists (same-machine testing).
             addresses.append(self.own_addresses()["local"])
         return addresses
 
@@ -924,13 +995,18 @@ class NetworkService:
         if not self.settings.enabled:
             return False
         try:
-            self._start()
+            with self._lifecycle_lock:
+                self._start()
             return True
         except Exception as error:
             self.last_error = str(error)
             return False
 
     def set_enabled(self, enabled: bool) -> None:
+        with self._lifecycle_lock:
+            self._set_enabled(enabled)
+
+    def _set_enabled(self, enabled: bool) -> None:
         if enabled:
             if self.running:
                 self.settings.enabled = True
@@ -980,6 +1056,9 @@ class NetworkService:
                 "another program may be using it — choose another "
                 "port on the network page") from last_error
         self._stop_event.clear()
+        self._wake_event.clear()
+        self._generation += 1
+        generation = self._generation
         self._server_thread = threading.Thread(
             target=self._server.serve_forever,
             name="cypherlibrary-shelf", daemon=True)
@@ -1005,14 +1084,15 @@ class NetworkService:
         if self.settings.try_port_mapping and \
                 self._allow_port_mapping:
             threading.Thread(
-                target=self._try_port_mapping,
+                target=self._try_port_mapping, args=(generation,),
                 name="cypherlibrary-portmap", daemon=True).start()
         self._loop_thread = threading.Thread(
-            target=self._loop, name="cypherlibrary-network",
-            daemon=True)
+            target=self._loop, args=(generation,),
+            name="cypherlibrary-network", daemon=True)
         self._loop_thread.start()
 
     def _stop(self) -> None:
+        self._generation += 1
         self._stop_event.set()
         self._wake_event.set()
         if self._dht_responder is not None:
@@ -1049,12 +1129,15 @@ class NetworkService:
 
     def shutdown(self) -> None:
         """Reader closing: stop serving/syncing, keep the choice."""
-        self._stop()
+        with self._lifecycle_lock:
+            self._stop()
 
     # -- port mapping --------------------------------------------------
-    def _try_port_mapping(self) -> None:
+    def _try_port_mapping(self, generation: int | None = None) -> None:
         if self.actual_port is None:
             return
+        if generation is None:
+            generation = self._generation
         from .portmap import (
             PortMapError, map_port, map_port_natpmp, map_port_pcp)
         attempts = (
@@ -1074,13 +1157,15 @@ class NetworkService:
                             if self.data_dir is not None else None)),
         )
         for attempt in attempts:
-            if self._stop_event.is_set() or not self.running:
+            if self._stop_event.is_set() or not self.running \
+                    or generation != self._generation:
                 return
             try:
                 mapping = attempt()
             except Exception:
                 continue
-            if self._stop_event.is_set() or not self.running:
+            if self._stop_event.is_set() or not self.running \
+                    or generation != self._generation:
                 # Disabled while the router was answering: undo
                 # the mapping instead of announcing a stopped shelf.
                 self._unmap(mapping)
@@ -1171,6 +1256,15 @@ class NetworkService:
         for url in self.settings.meeting_points:
             if not url.lower().endswith(".json"):
                 continue
+            if not self.settings.allow_lan \
+                    and not is_public_address(url):
+                # A directory URL is fetched automatically every
+                # round; a private/loopback one (planted config, a
+                # link somebody talked the reader into adding)
+                # would make this shelf probe the local network.
+                # A peer address typed by hand is different: that
+                # is the reader naming a shelf at home.
+                continue
             try:
                 request = urllib.request.Request(
                     url, headers={"User-Agent": "cypherlibrary"})
@@ -1194,7 +1288,8 @@ class NetworkService:
             bytes.fromhex(identity.public_key_hex)).digest()
         client = DhtClient(
             node_id, self.settings.entry_points,
-            transport=self._dht_transport)
+            transport=self._dht_transport,
+            allow_private=self.settings.allow_lan)
         try:
             announce_port = self.actual_port
             if self._mapping is not None and self.public_address:
@@ -1249,15 +1344,37 @@ class NetworkService:
             "max_fetch_bytes": fetch_bytes,
         }
 
+    def _known_peer_count(self) -> int:
+        own = self._identity.public_key_hex \
+            if self._identity is not None else None
+        return sum(1 for peer in self.node.known_peers()
+                   if peer.node_key != own)
+
     def _sync_candidates(self, candidates: list[str],
                          fetch_accept, budgets) -> dict:
+        """Sync in batches under ONE budget for the whole call.
+
+        ``budgets`` is spent down in place as batches land, so a
+        round split into batches (and the discovered-peers extra
+        that shares the dict) cannot multiply the per-round caps
+        or the reader's cumulative download limit. Switching the
+        network off stops the round between batches: the batch in
+        flight finishes its current requests, nothing new starts.
+        """
         totals = {"records": 0, "works": 0, "fetched_bytes": 0,
                   "peers_tried": 0, "peers_reached": 0,
                   "deferred_new_curator_items": 0,
                   "deferred_curator_items": 0}
         for start in range(0, len(candidates), SYNC_BATCH_PEERS):
+            if self._stop_event.is_set() or not self.running:
+                break
             batch = candidates[start:start + SYNC_BATCH_PEERS]
             totals["peers_tried"] += len(batch)
+            known_before = self.node._known_curators()
+            counts_before: dict[str, int] = {}
+            for record in self.node.records.values():
+                key = record.curator.lower()
+                counts_before[key] = counts_before.get(key, 0) + 1
             try:
                 report = self.node.sync_from_urls(
                     batch, timeout=15.0,
@@ -1270,6 +1387,39 @@ class NetworkService:
                         "deferred_new_curator_items",
                         "deferred_curator_items"):
                 totals[key] += report.get(key, 0)
+            if budgets:
+                if budgets.get("max_fetch_bytes") is not None:
+                    budgets["max_fetch_bytes"] = max(
+                        0, budgets["max_fetch_bytes"]
+                        - report.get("fetched_bytes", 0))
+                counts_after: dict[str, int] = {}
+                for record in self.node.records.values():
+                    key = record.curator.lower()
+                    counts_after[key] = counts_after.get(key, 0) + 1
+                admitted = {
+                    key: count - counts_before.get(key, 0)
+                    for key, count in counts_after.items()
+                    if count > counts_before.get(key, 0)}
+                new_curators = [key for key in admitted
+                                if key not in known_before]
+                if budgets.get("max_new_curators") is not None:
+                    budgets["max_new_curators"] = max(
+                        0, budgets["max_new_curators"]
+                        - len(new_curators))
+                if budgets.get("max_new_curator_items") is not None:
+                    budgets["max_new_curator_items"] = max(
+                        0, budgets["max_new_curator_items"]
+                        - sum(admitted[key] for key in new_curators))
+                if budgets.get("max_items_per_curator") is not None \
+                        and admitted:
+                    # One number must stand for every curator in
+                    # the next batch; spending the largest single
+                    # admission keeps any one curator within the
+                    # round cap, at the price of deferring some
+                    # others to the next round.
+                    budgets["max_items_per_curator"] = max(
+                        0, budgets["max_items_per_curator"]
+                        - max(admitted.values()))
         return totals
 
     def sync_now(self, explicit_first: bool = True) -> dict:
@@ -1289,20 +1439,22 @@ class NetworkService:
                 explicit_first=explicit_first)
             if explicit_first:
                 candidates = candidates[:MAX_PEERS_PER_ROUND]
+            budgets = self._round_budgets()
             totals = self._sync_candidates(
-                candidates, self._auto_fetch_accept,
-                self._round_budgets())
+                candidates, self._auto_fetch_accept, budgets)
             # Discovery after the known peers: a manual address
             # answers fast even when the table is slow or blocked,
-            # and newly discovered shelves join this same round.
-            discovered = self._discover_via_table()
+            # and newly discovered shelves join this same round —
+            # under the same spent-down budget, and never after
+            # the reader switched the network off mid-round.
+            discovered = [] if self._stop_event.is_set() \
+                or not self.running else self._discover_via_table()
             fresh = [url for url in discovered
                      if url not in candidates]
             room = MAX_PEERS_PER_ROUND - totals["peers_tried"]
             if fresh and room > 0:
                 extra = self._sync_candidates(
-                    fresh[:room], self._auto_fetch_accept,
-                    self._round_budgets())
+                    fresh[:room], self._auto_fetch_accept, budgets)
                 for key, value in extra.items():
                     totals[key] = totals.get(key, 0) + value
             after = {r.work_id for r in self.node.records.values()}
@@ -1315,14 +1467,15 @@ class NetworkService:
             self.peers_tried_last = totals["peers_tried"]
             self.peers_reached_last = totals["peers_reached"]
             self.last_error = ""
-            self._refresh_announcement()
-            try:
-                self.node.publish_holder_statement(
-                    self._node_identity())
-            except Exception:
-                pass
+            if self.running and not self._stop_event.is_set():
+                self._refresh_announcement()
+                try:
+                    self.node.publish_holder_statement(
+                        self._node_identity())
+                except Exception:
+                    pass
             totals["new_works"] = new_works
-            totals["peers_known"] = len(self.node.known_peers())
+            totals["peers_known"] = self._known_peer_count()
             self._last_report = dict(totals)
             return totals
         except Exception as error:
@@ -1331,23 +1484,31 @@ class NetworkService:
         finally:
             self.syncing = False
 
-    def _loop(self) -> None:
+    def _loop(self, generation: int | None = None) -> None:
         # First round soon after connecting, then periodically.
         # The wake event lets "sync now" neighbours (a manual peer
         # just added, an invite just imported) pull a round forward.
-        while not self._stop_event.is_set():
+        # The generation pins this loop to one on-period: toggling
+        # off and on quickly must not leave two loops running.
+        if generation is None:
+            generation = self._generation
+        while not self._stop_event.is_set() \
+                and generation == self._generation:
             try:
                 with self._sync_lock:
                     if self.running and \
-                            not self._stop_event.is_set():
+                            not self._stop_event.is_set() \
+                            and generation == self._generation:
                         self._sync_round()
             except Exception:
                 pass  # last_error already recorded; next round retries
+            if generation != self._generation:
+                return
             if self._mapping is not None and \
                     time.monotonic() > self._mapping_expires_at - 600 \
                     and self.settings.try_port_mapping and \
                     self._allow_port_mapping:
-                self._try_port_mapping()
+                self._try_port_mapping(generation)
             self._wake_event.wait(
                 self.settings.sync_interval_seconds)
             self._wake_event.clear()
@@ -1379,24 +1540,47 @@ class NetworkService:
                 "this download would pass the network download "
                 "limit set on the network page; raise the limit "
                 "there and try again")
-        with self._sync_lock:
+        if not self._sync_lock.acquire(timeout=30):
+            raise NetworkError(
+                "a sync is already running; wait for it to finish "
+                "and try the download again")
+        try:
             if self.node.has_work(work_id):
                 return {"works": 0, "already_held": True}
-            candidates = self._candidate_urls(explicit_first=True)
+            if not self.settings.enabled or not self.running:
+                raise NetworkError(
+                    "the network is off; connect to the network "
+                    "first, then download this work")
+            # One click tries at most a round's worth of shelves,
+            # explicit addresses first — not every address ever
+            # learned, each with its own timeout, while the
+            # reader stares at a spinning page.
+            candidates = self._candidate_urls(
+                explicit_first=True)[:MAX_PEERS_PER_ROUND]
             budgets = self._round_budgets()
-            budgets["max_fetch_bytes"] = (
-                size + 1024**2 if size else ROUND_MAX_FETCH_BYTES)
+            wanted = size + 1024**2 if size \
+                else ROUND_MAX_FETCH_BYTES
+            if cap > 0:
+                # The cumulative limit binds even when the work's
+                # size is unknown or the round budget is larger.
+                wanted = min(
+                    wanted,
+                    max(0, cap - self.settings.downloaded_bytes))
+            budgets["max_fetch_bytes"] = wanted
             totals = self._sync_candidates(
                 candidates,
                 lambda record: record.work_id == work_id,
                 budgets)
-            if not self.node.has_work(work_id):
+            if not self.node.has_work(work_id) \
+                    and self.running \
+                    and not self._stop_event.is_set():
                 discovered = self._discover_via_table()
                 fresh = [url for url in discovered
                          if url not in candidates]
-                if fresh:
+                room = MAX_PEERS_PER_ROUND - totals["peers_tried"]
+                if fresh and room > 0:
                     extra = self._sync_candidates(
-                        fresh[:MAX_PEERS_PER_ROUND],
+                        fresh[:room],
                         lambda record: record.work_id == work_id,
                         budgets)
                     for key, value in extra.items():
@@ -1416,6 +1600,8 @@ class NetworkService:
                 "nobody online is serving this work right now; it "
                 "stays in the catalog and can download when a shelf "
                 "holding it connects again")
+        finally:
+            self._sync_lock.release()
 
     # -- reader-facing settings actions ----------------------------------
     def _checked_new_address(self, address: str) -> str:
@@ -1505,24 +1691,28 @@ class NetworkService:
             raise NetworkError(
                 "the shelf port must be a number between 1024 and "
                 "65535")
-        if download_cap_gb < 0 or download_cap_gb > 100000:
+        if isinstance(download_cap_gb, bool) \
+                or not isinstance(download_cap_gb, (int, float)) \
+                or not math.isfinite(download_cap_gb) \
+                or download_cap_gb < 0 or download_cap_gb > 100000:
             raise NetworkError("that download limit does not work")
-        port_changed = serve_port != self.settings.serve_port
-        self.settings.allow_lan = bool(allow_lan)
-        self.settings.try_port_mapping = bool(try_port_mapping)
-        self.settings.serve_port = serve_port
-        self.settings.download_cap_bytes = int(
-            download_cap_gb * 1024**3)
-        save_settings(self.data_dir, self.settings)
-        if port_changed and self.running:
-            self._stop()
-            self._start()
-        elif self.running:
-            self._refresh_announcement()
-            self.wake()
+        with self._lifecycle_lock:
+            port_changed = serve_port != self.settings.serve_port
+            self.settings.allow_lan = bool(allow_lan)
+            self.settings.try_port_mapping = bool(try_port_mapping)
+            self.settings.serve_port = serve_port
+            self.settings.download_cap_bytes = int(
+                download_cap_gb * 1024**3)
+            save_settings(self.data_dir, self.settings)
+            if port_changed and self.running:
+                self._stop()
+                self._start()
+            elif self.running:
+                self._refresh_announcement()
+                self.wake()
 
     def status(self) -> dict:
-        known = len(self.node.known_peers())
+        known = self._known_peer_count()
         return {
             "enabled": self.settings.enabled,
             "running": self.running,

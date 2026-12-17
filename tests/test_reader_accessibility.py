@@ -59,9 +59,9 @@ def test_keyboard_focus_is_clearly_visible_in_both_themes():
     # bronze gold by default, the antique gold in the dark
     # palette the system theme selects.
     assert "outline:3px solid var(--link)" in page
-    assert "--link:#7a5410" in page
+    assert "--link:#0d5c46" in page
     dark = page.split("@media (prefers-color-scheme:dark)", 1)[1]
-    assert "--link:#d9b45c" in dark
+    assert "--link:#e6cd8f" in dark
     # The skip link is off-screen until focused, then shown.
     assert ".skip{position:absolute;left:-9999px" in page
     assert ".skip:focus{left:0}" in page
@@ -81,5 +81,5 @@ def test_forced_colours_theme_is_respected():
 
 def test_touch_targets_are_not_fiddly():
     page = _pages()["home"]
-    assert "nav a{display:inline-block;padding:.55rem .35rem}" in page
+    assert "padding:.55rem .95rem}" in page  # nav pill touch target
     assert "button,input[type=search]{min-height:2.75rem}" in page

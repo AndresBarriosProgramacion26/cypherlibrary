@@ -265,42 +265,47 @@ _FAVICON_SVG = (
 # the chosen theme so form controls and scrollbars match; the
 # forced-colours and print blocks come last and win over any theme.
 _STYLE = """
-body{--ink:#1a1a1a;--paper:#fdfcf8;--link:#7a5410;--rule:#e0d3ae;
---badge:#8a6d2f;--muted:#5c5340;--border:#cbbd8f;--quote-ink:#333;
---wash:#f3ead2;--mark-bg:#f7e08b;--mark-ink:currentColor;
---caption:#444;--gold:#9a7414;--shelf:#fffdf4;--field:#fffdf4;
---btn-bg:#8a6410;--btn-ink:#fff;color-scheme:light;
+body{--ink:#14231c;--paper:#f6f4ea;--link:#0d5c46;--rule:#d9e2d2;
+--badge:#0d5c46;--muted:#52645a;--border:#c3d2c2;--quote-ink:#24382e;
+--wash:#e9f0e2;--mark-bg:#f2df9e;--mark-ink:currentColor;
+--caption:#42564a;--gold:#b08a2e;--shelf:#fffefa;--field:#ffffff;
+--btn-bg:#0d5c46;--btn-ink:#ffffff;--mast:#0b3d2e;--mast-ink:#f2ecd8;
+--mast-muted:#b8c9b4;color-scheme:light;
 font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
-max-width:46rem;margin:2rem auto;padding:0 1rem;
-line-height:1.55;color:var(--ink);background:var(--paper)}
+max-width:46rem;margin:0 auto;padding:0 1.1rem 2.5rem;
+line-height:1.6;color:var(--ink);background:var(--paper)}
 body.theme-light{color-scheme:light}
-body.theme-dark{--ink:#ece2cc;--paper:#14100b;--link:#d9b45c;
---rule:#4a3a1e;--badge:#a98c4f;--muted:#c2b498;--border:#5c4a26;
---quote-ink:#e2d5b8;--wash:#241c11;--mark-bg:#6b5518;
---mark-ink:#f5efdc;--caption:#cdbd97;--gold:#c9a227;--shelf:#1d1710;
---field:#1e180e;--btn-bg:#c9a227;--btn-ink:#1d1607;color-scheme:dark}
+body.theme-dark{--ink:#e9f0e6;--paper:#081a12;--link:#e6cd8f;
+--rule:#27513c;--badge:#b8c9b4;--muted:#b8c9b4;--border:#27513c;
+--quote-ink:#d7e4d2;--wash:#123528;--mark-bg:#6b5518;
+--mark-ink:#f5efdc;--caption:#b8c9b4;--gold:#c9a959;--shelf:#0e2418;
+--field:#0c2117;--btn-bg:#c9a959;--btn-ink:#081a12;--mast:#06130c;
+--mast-ink:#f2ecd8;--mast-muted:#b8c9b4;color-scheme:dark}
 body.theme-dark input,body.theme-dark button,body.theme-dark select,
-body.theme-dark textarea{background:#1e180e;border:1px solid #5c4a26}
+body.theme-dark textarea{background:#0c2117;border:1px solid #27513c}
 a{color:var(--link)}
-.masthead{text-align:center;margin-bottom:1.8rem}
-.brand{font-size:1.95rem;letter-spacing:.03em;margin:0;line-height:1.15}
-.brand a{color:var(--ink);text-decoration:none}
-.brand .liv{color:var(--link);letter-spacing:.22em}
-.tagline{color:var(--muted);font-style:italic;margin:.25rem 0 .9rem}
-nav{border-top:1px solid var(--gold);
-border-bottom:3px double var(--gold);padding:.15rem 0}
-nav a{margin-right:1rem;text-decoration:none;text-transform:uppercase;
-font-size:.82rem;letter-spacing:.14em}
-nav a:hover{text-decoration:underline}
-h1{font-size:2.05rem;line-height:1.2;text-align:center;
-margin:.4rem 0 1rem;padding-bottom:.55rem;
-border-bottom:3px double var(--gold)}
-h2{font-variant:small-caps;letter-spacing:.06em;color:var(--link);
-border-bottom:1px solid var(--rule);padding-bottom:.25rem;
-margin-top:1.8rem}
-footer{margin-top:3rem;padding-top:.8rem;text-align:center;
+.masthead{background:var(--mast);color:var(--mast-ink);
+margin:0 -1.1rem 2rem;padding:1.6rem 1.1rem 1.1rem;
+border-bottom:3px solid var(--gold);text-align:center}
+.brand{font-size:2.1rem;letter-spacing:.02em;margin:0;line-height:1.1}
+.brand a{color:var(--mast-ink);text-decoration:none}
+.brand .liv{color:var(--gold);letter-spacing:.24em}
+.tagline{color:var(--mast-muted);font-style:italic;
+margin:.35rem 0 1.1rem;font-size:1.02rem}
+nav{display:flex;flex-wrap:wrap;gap:.35rem;justify-content:center}
+nav a{text-decoration:none;font-size:.92rem;letter-spacing:.02em;
+color:var(--mast-ink);border:1px solid var(--gold);
+border-radius:999px;padding:.55rem .95rem}
+nav a:hover{background:var(--gold);color:var(--mast)}
+h1{font-size:2.15rem;line-height:1.15;margin:.2rem 0 .8rem;
+letter-spacing:.01em}
+h2{font-size:1.35rem;letter-spacing:.01em;color:var(--link);
+border-bottom:2px solid var(--gold);padding-bottom:.3rem;
+margin-top:2.1rem}
+h3{font-size:1.12rem;color:var(--link);margin-top:1.6rem}
+footer{margin-top:3.2rem;padding-top:.9rem;text-align:center;
 color:var(--muted);font-style:italic;font-size:.92rem;
-border-top:3px double var(--gold)}
+border-top:1px solid var(--rule)}
 body.font-sans .brand,body.font-sans h1,body.font-sans h2{
 font-family:ui-sans-serif,system-ui,sans-serif}
 body.text-small{font-size:.9rem}
@@ -322,28 +327,62 @@ margin-top:1em;margin-bottom:1em}
 body.para-relaxed article p,body.para-relaxed .sample{
 margin-top:1.7em;margin-bottom:1.7em}
 .work{background:var(--shelf);border:1px solid var(--rule);
-border-left:4px solid var(--gold);border-radius:.35rem;
-padding:.8rem 1rem;margin:.7rem 0}
-.work>a:first-child{font-size:1.18rem;font-weight:600;
-text-decoration:none;line-height:1.3}
-.work>a:first-child:hover{text-decoration:underline}
-.badge{font-size:.72rem;text-transform:uppercase;letter-spacing:.08em;
+border-radius:.9rem;padding:1rem 1.1rem;margin:.85rem 0;
+box-shadow:0 .18rem .7rem rgba(8,26,18,.10)}
+.work-card{display:flex;gap:1.05rem;align-items:flex-start}
+.cover{flex:0 0 3.4rem;width:3.4rem;height:4.9rem;border-radius:.3rem;
+background:var(--mast);color:var(--mast-ink);
+border-left:.45rem solid var(--gold);
+display:flex;align-items:center;justify-content:center;
+font-size:1.35rem;letter-spacing:.05em;text-align:center}
+.cover-1{background:#0d5c46}.cover-2{background:#123528}
+.cover-3{background:#27513c}
+.work-body{flex:1 1 auto;min-width:0}
+.work-title{font-size:1.28rem;font-weight:600;line-height:1.3}
+.work-title a{text-decoration:none;color:var(--ink)}
+.work-title a:hover{color:var(--link);text-decoration:underline}
+.work-author{color:var(--muted);margin:.15rem 0 .45rem}
+.work-action{display:inline-block;margin-top:.55rem;
+background:var(--btn-bg);color:var(--btn-ink);text-decoration:none;
+border-radius:999px;padding:.42rem 1.15rem;font-size:.98rem}
+.work-action:hover{text-decoration:underline}
+.badge{font-size:.74rem;text-transform:uppercase;letter-spacing:.07em;
 color:var(--badge);border:1px solid var(--badge);
-border-radius:.6rem;padding:.08rem .55rem;white-space:nowrap}
+border-radius:999px;padding:.12rem .6rem;white-space:nowrap}
+.net-strip{background:var(--wash);border:1px solid var(--rule);
+border-radius:.9rem;padding:.75rem 1rem}
+.empty-shelf{background:var(--shelf);border:1px solid var(--rule);
+border-radius:1rem;padding:1.3rem 1.4rem;margin:1rem 0;
+box-shadow:0 .18rem .7rem rgba(8,26,18,.10)}
+button.primary{font-size:1.08rem;padding:.8rem 1.7rem}
 .meta{color:var(--muted);font-size:.92rem} pre{white-space:pre-wrap;word-wrap:break-word;
 font-family:Georgia,serif;font-size:1.02em}
-input[type=search]{width:70%;padding:.4rem;font-size:1rem}
-form[action="/search"]{background:var(--wash);
-border:1px solid var(--rule);border-radius:.4rem;
-padding:.9rem 1rem;margin:1rem 0}
+form[action="/search"]{background:var(--shelf);
+border:1px solid var(--rule);border-radius:1rem;
+padding:1.1rem 1.15rem;margin:1.1rem 0;
+box-shadow:0 .18rem .7rem rgba(8,26,18,.08)}
+.search-row{display:flex;gap:.6rem;align-items:stretch}
+.search-row input[type=search]{flex:1 1 auto;width:auto;
+padding:.65rem .8rem;font-size:1.05rem}
+.filters{display:flex;flex-wrap:wrap;gap:.8rem 1rem;margin-top:1rem}
+.filters label{display:flex;flex-direction:column;gap:.25rem;
+font-size:.9rem;color:var(--muted)}
+.filters input[type=text]{width:9.5rem}
+.filters input[type=checkbox]{width:1.15rem;height:1.15rem}
+.search-row button{flex:0 0 auto}
+.filters .check{flex-direction:row;align-items:center;
+color:var(--ink);font-size:.95rem;padding-top:1.35rem}
 button{background:var(--btn-bg);color:var(--btn-ink);
-border:1px solid var(--gold);border-radius:.3rem;
-padding:.45rem 1.05rem;letter-spacing:.04em;cursor:pointer}
-input,select,textarea{background:var(--field);
-border:1px solid var(--border);border-radius:.3rem;padding:.4rem}
+border:1px solid var(--btn-bg);border-radius:999px;
+padding:.55rem 1.35rem;letter-spacing:.02em;cursor:pointer;
+font-size:1rem}
+button:hover{text-decoration:underline}
+input,select,textarea{background:var(--field);color:var(--ink);
+border:1px solid var(--border);border-radius:.55rem;
+padding:.5rem .65rem}
 article{background:var(--shelf);border:1px solid var(--rule);
-border-radius:.4rem;padding:1.4rem 1.5rem;margin:1rem 0;
-box-shadow:0 .15rem .6rem rgba(0,0,0,.14)}
+border-radius:1rem;padding:1.8rem 1.9rem;margin:1.1rem 0;
+box-shadow:0 .2rem .8rem rgba(8,26,18,.12);font-size:1.06rem}
 article>p:first-of-type::first-letter{font-size:2.7em;float:left;
 line-height:.88;padding:.05em .14em 0 0;color:var(--link)}
 blockquote{margin:1rem 0 1rem 1rem;padding-left:1rem;
@@ -361,31 +400,35 @@ figcaption{color:var(--caption);font-size:.95rem;margin:.4rem 0}
 code{font-family:ui-monospace,monospace;font-size:.92em;background:var(--wash);
 padding:.05rem .3rem;border-radius:.25rem}
 img{max-width:100%;height:auto}
-input,button,select,textarea{font:inherit;color:inherit}
+input,select,textarea{font:inherit;color:inherit}
+button{font:inherit;width:auto}
 a:focus-visible,button:focus-visible,input:focus-visible,
 select:focus-visible,textarea:focus-visible,summary:focus-visible{
 outline:3px solid var(--link);outline-offset:2px}
 .skip{position:absolute;left:-9999px;top:0;background:var(--paper);
 color:var(--link);padding:.6rem 1rem;z-index:1}
 .skip:focus{left:0}
-nav a{display:inline-block;padding:.55rem .35rem}
 button,input[type=search]{min-height:2.75rem}
-@media (max-width:40rem){body{margin:1rem auto}
-input[type=search]{width:100%;box-sizing:border-box;margin-bottom:.4rem}}
+@media (max-width:40rem){.brand{font-size:1.7rem}
+.search-row{flex-direction:column}
+.filters input[type=text]{width:100%;box-sizing:border-box}
+article{padding:1.2rem 1.1rem}}
 @media (prefers-color-scheme:dark){
-body.theme-system{--ink:#ece2cc;--paper:#14100b;--link:#d9b45c;
---rule:#4a3a1e;--badge:#a98c4f;--muted:#c2b498;--border:#5c4a26;
---quote-ink:#e2d5b8;--wash:#241c11;--mark-bg:#6b5518;
---mark-ink:#f5efdc;--caption:#cdbd97;--gold:#c9a227;--shelf:#1d1710;
---field:#1e180e;--btn-bg:#c9a227;--btn-ink:#1d1607;color-scheme:dark}
+body.theme-system{--ink:#e9f0e6;--paper:#081a12;--link:#e6cd8f;
+--rule:#27513c;--badge:#b8c9b4;--muted:#b8c9b4;--border:#27513c;
+--quote-ink:#d7e4d2;--wash:#123528;--mark-bg:#6b5518;
+--mark-ink:#f5efdc;--caption:#b8c9b4;--gold:#c9a959;--shelf:#0e2418;
+--field:#0c2117;--btn-bg:#c9a959;--btn-ink:#081a12;--mast:#06130c;
+--mast-ink:#f2ecd8;--mast-muted:#b8c9b4;color-scheme:dark}
 body.theme-system input,body.theme-system button,
 body.theme-system select,body.theme-system textarea{
-background:#1e180e;border:1px solid #5c4a26}
+background:#0c2117;border:1px solid #27513c}
 }
 @media (forced-colors:active){
 body{background:Canvas;color:CanvasText}
 a{color:LinkText} mark{background:Highlight;color:HighlightText}
-.badge,th,td,blockquote,.work,article,nav,footer,h1,h2{
+.badge,th,td,blockquote,.work,article,nav,footer,h1,h2,
+.cover,.net-strip,.empty-shelf{
 border-color:CanvasText}
 .brand a,.brand .liv,.tagline,footer,h2{color:CanvasText}
 .skip{background:Canvas;color:LinkText}
@@ -5459,30 +5502,40 @@ def _search_form(
     f = filters or SearchFilters()
     held = " checked" if f.held_only else ""
 
-    def field(name: str, label: str, value: object, size: int = 10) -> str:
-        return (f"<label>{label} <input type=\"text\" name=\"{name}\" "
-                f"size=\"{size}\" maxlength=\"200\" "
-                f"value=\"{_esc(value)}\"></label> ")
+    def field(name: str, label: str, value: object,
+              example: str = "") -> str:
+        placeholder = (f' placeholder="{_esc(example)}"'
+                       if example else "")
+        return (f"<label>{label}<input type=\"text\" "
+                f"name=\"{name}\" maxlength=\"200\"{placeholder} "
+                f"value=\"{_esc(value)}\"></label>")
 
     return (
         "<form action=\"/search\" method=\"get\">"
+        "<div class=\"search-row\">"
         f"<input type=\"search\" name=\"q\" maxlength=\"{MAX_QUERY_LENGTH}\" "
         f"value=\"{_esc(query)}\" "
         f"aria-label=\"{t('Search title, author, tags')}\" "
         f"placeholder=\"{t('Search title, author, tags…')}\">"
-        f"<button type=\"submit\">{t('Search')}</button>"
-        f"<label><input type=\"checkbox\" name=\"full\" value=\"1\"{checked}> "
+        f"<button type=\"submit\">{t('Search')}</button></div>"
+        "<div class=\"filters\">"
+        + field("lang", t("Language"), ", ".join(f.languages),
+                t("e.g. pt"))
+        + field("format", t("Format"), ", ".join(f.formats),
+                t("e.g. epub, pdf"))
+        + field("tag", t("Tag"), ", ".join(f.tags))
+        + field("author", t("Author"), f.author)
+        + field("year_from", t("Year from"),
+                "" if f.year_from is None else f.year_from,
+                t("e.g. 1900"))
+        + field("year_to", t("Year to"),
+                "" if f.year_to is None else f.year_to,
+                t("e.g. 1950"))
+        + f"<label class=\"check\"><input type=\"checkbox\" "
+        f"name=\"full\" value=\"1\"{checked}> "
         f"{t('inside held works')}</label>"
-        f"<div class=\"meta\">{t('Narrow by ')}"
-        + field("lang", t("language"), ", ".join(f.languages), 8)
-        + field("format", t("format"), ", ".join(f.formats), 8)
-        + field("tag", t("tag"), ", ".join(f.tags), 12)
-        + field("author", t("author"), f.author, 14)
-        + field("year_from", t("year from"),
-                "" if f.year_from is None else f.year_from, 6)
-        + field("year_to", t("to"),
-                "" if f.year_to is None else f.year_to, 6)
-        + f"<label><input type=\"checkbox\" name=\"held\" value=\"1\"{held}> "
+        + f"<label class=\"check\"><input type=\"checkbox\" "
+        f"name=\"held\" value=\"1\"{held}> "
         f"{t('only works held here')}</label></div></form>"
     )
 
@@ -5563,15 +5616,41 @@ def _record_line(node: Node, record: CatalogRecord,
     else:
         badges.append(t("catalog only — sync from a peer to read"))
     year = f" ({record.year})" if record.year else ""
-    fmt = f" [{_esc(record.format)}]" if record.format else ""
+    fmt = f" · {_esc(record.format)}" if record.format else ""
+    initials = "".join(
+        word[0].upper() for word in record.title.split()[:2]
+        if word and word[0].isalnum()) or "L"
+    cover_class = sum(record.work_id.encode()) % 4
+    if held and record.format in _READABLE_FORMATS:
+        action = (f"<a class=\"work-action\" "
+                  f"href=\"/read/{quote(record.work_id)}\">"
+                  f"{t('Read here')}</a>")
+    elif held:
+        action = (f"<a class=\"work-action\" "
+                  f"href=\"/work/{quote(record.work_id)}\">"
+                  f"{t('Download verified copy')}</a>")
+    elif available_on_network:
+        action = (f"<a class=\"work-action\" "
+                  f"href=\"/work/{quote(record.work_id)}\">"
+                  f"{t('Download')}</a>")
+    else:
+        action = (f"<a class=\"work-action\" "
+                  f"href=\"/work/{quote(record.work_id)}\">"
+                  f"{t('See the record')}</a>")
     return (
-        "<div class=\"work\">"
-        f"<a href=\"/work/{quote(record.work_id)}\">{_esc(record.title)}</a>"
-        f" — {_esc(record.author or t('unknown author'))}{year}{fmt} "
+        "<div class=\"work work-card\">"
+        f"<div class=\"cover cover-{cover_class}\" "
+        f"aria-hidden=\"true\">{_esc(initials)}</div>"
+        "<div class=\"work-body\">"
+        f"<div class=\"work-title\">"
+        f"<a href=\"/work/{quote(record.work_id)}\">{_esc(record.title)}</a></div>"
+        f"<div class=\"work-author\">"
+        f"{_esc(record.author or t('unknown author'))}{year}{fmt}</div>"
         f"<span class=\"badge\">{_esc(badges[0])}</span>"
         f"<div class=\"meta\">{t('catalogued by ')}"
         f"<a href=\"/curator/{quote(record.curator)}\">{_esc(record.curator_pseudonym)}</a>"
-        f"{' · ' + _esc(record.license) if record.license else ''}</div></div>"
+        f"{' · ' + _esc(record.license) if record.license else ''}</div>"
+        f"{action}</div></div>"
     )
 
 
@@ -5889,13 +5968,27 @@ class Reader:
         shown = resolvable[start:start + MAX_RESULTS]
         parts = []
         for entry, record in shown:
+            initials = "".join(
+                word[0].upper() for word in record.title.split()[:2]
+                if word and word[0].isalnum()) or "L"
+            cover_class = sum(entry.work_id.encode()) % 4
             parts.append(
-                "<div class=\"work\">"
+                "<div class=\"work work-card\">"
+                f"<div class=\"cover cover-{cover_class}\" "
+                f"aria-hidden=\"true\">{_esc(initials)}</div>"
+                "<div class=\"work-body\">"
+                f"<div class=\"work-title\">"
                 f"<a href=\"/work/{quote(entry.work_id)}\">"
-                f"{_esc(record.title)}</a> — {_esc(record.author or self._t('unknown author'))} "
-                f"<span class=\"badge\">{self._tf('{0}% read', entry.percent)}</span>"
+                f"{_esc(record.title)}</a></div>"
+                f"<div class=\"work-author\">"
+                f"{_esc(record.author or self._t('unknown author'))}</div>"
+                f"<span class=\"badge\">"
+                f"{self._tf('{0}% read', entry.percent)}</span>"
                 f"{'<div class=\"meta\">' + _esc(entry.note) + '</div>' if entry.note else ''}"
-                "</div>"
+                f"<br><a class=\"work-action\" "
+                f"href=\"/read/{quote(entry.work_id)}\">"
+                f"{self._t('Read here')}</a>"
+                "</div></div>"
             )
         note = ""
         pager = ""
@@ -5961,7 +6054,7 @@ class Reader:
             f'<input type="hidden" name="token" '
             f'value="{self.form_token}">'
             + self._t(
-                "<p><button type=\"submit\">Put the starter works "
+                "<p><button class=\"primary\" type=\"submit\">Put the starter works "
                 "on my shelf</button></p></form>")
         )
 
@@ -6003,7 +6096,8 @@ class Reader:
                 "catalogue and no account to sign into, so nothing "
                 "is added until you use one of these ways.</p>")
         return (
-            self._t("<h2>Getting your first works</h2>")
+            "<div class=\"empty-shelf\">"
+            + self._t("<h2>Getting your first works</h2>")
             + intro
             + self._t(
                 "<p><strong>Start with the starter works that come "
@@ -6032,6 +6126,7 @@ class Reader:
                 "and then works other people put on their "
                 "shelves appear in your catalog to download, "
                 "while your shelf helps keep works alive.</p>")
+            + "</div>"
         )
 
     def _operator_guide(self) -> str:
@@ -6108,7 +6203,7 @@ class Reader:
             syncing = (self._t(" Syncing now…")
                        if status["syncing"] else "")
             return (
-                "<p class=\"meta\">"
+                "<p class=\"net-strip\">"
                 + self._tf(
                     "Connected to the network · {0} peer shelf(s) "
                     "known · last sync {1} · {2} new work(s) from "
@@ -6121,14 +6216,14 @@ class Reader:
                 + self._t("Network page") + "</a></p>")
         if status["enabled"]:
             return (
-                "<p class=\"meta\">"
+                "<p class=\"net-strip\">"
                 + self._t(
                     "The network is switched on but not connected "
                     "right now.")
                 + " <a href=\"/network\">"
                 + self._t("Network page") + "</a></p>")
         return (
-            "<p class=\"meta\">"
+            "<p class=\"net-strip\">"
             + self._t(
                 "Network off — this shelf is local only, and "
                 "nothing leaves this machine.")
@@ -6141,8 +6236,9 @@ class Reader:
             f"<form action=\"/network/{action}\" method=\"post\">"
             f"<input type=\"hidden\" name=\"token\" "
             f"value=\"{self.form_token}\">{extra}"
-            f"<button type=\"submit\">{self._t(label)}</button>"
-            "</form>")
+            f"<button type=\"submit\""
+            f"{' class=\"primary\"' if action in ('connect', 'disconnect', 'sync') else ''}"
+            f">{self._t(label)}</button></form>")
 
     def network_page(self, error: str = "",
                      notice: str = "") -> bytes:
@@ -6221,7 +6317,8 @@ class Reader:
                     self._t("on your local network: ")
                     + f"<code>{_esc(addresses['lan'])}</code>")
             shown.append(
-                self._t("on this machine: ")
+                self._t("on this machine only (not an address "
+                    "to hand to someone): ")
                 + f"<code>{_esc(addresses['local'])}</code>")
             parts.append(
                 "<p>" + self._t(
@@ -6298,9 +6395,11 @@ class Reader:
             "<p>An invite is a small signed file naming your "
             "shelf and the shelves it knows. Hand it to someone "
             "(message, e-mail, pendrive): they import it here "
-            "and their shelf can find yours. Importing an invite "
-            "learns addresses only; it downloads nothing by "
-            "itself.</p>"))
+            "and their shelf can find yours. It carries your "
+            "shelf's addresses, including its local-network "
+            "address when it has one, so hand it to people you "
+            "choose. Importing an invite learns addresses only; "
+            "it downloads nothing by itself.</p>"))
         if status["running"]:
             parts.append(
                 "<p><a href=\"/network/invite\">"
@@ -6336,9 +6435,9 @@ class Reader:
             "<label><input type=\"checkbox\" name=\"allow_lan\" "
             f"value=\"1\"{' checked' if status['allow_lan'] else ''}> "
             + self._t(
-                "Allow shelves on my local network (needed to "
-                "sync with another computer at home by its local "
-                "address)")
+                "Allow addresses on my local network learned "
+                "from invites and other shelves (an address you "
+                "type yourself above is always tried)")
             + "</label><br>"
             "<label><input type=\"checkbox\" "
             "name=\"try_port_mapping\" value=\"1\""
@@ -6351,7 +6450,8 @@ class Reader:
             + " <input type=\"number\" name=\"serve_port\" "
             f"min=\"1024\" max=\"65535\" "
             f"value=\"{status['serve_port']}\"></label> "
-            "<label>" + self._t("Network download limit (GiB)")
+            "<label>" + self._t("Network download limit (GiB; 0 means no "
+                    "cumulative limit)")
             + " <input type=\"number\" name=\"download_cap_gb\" "
             f"min=\"0\" step=\"1\" value=\"{cap_gb:.0f}\"></label> "
             f"<button type=\"submit\">"
@@ -6385,6 +6485,18 @@ class Reader:
             return ("Disconnected. Your shelf is local only "
                     "again.")
         if action == "sync":
+            # A round may already be running (connecting and
+            # adding a peer both start one). Wait briefly for it
+            # instead of queueing a second round behind it or
+            # hanging the page on a blackhole peer.
+            import time as _time
+            deadline = _time.monotonic() + 30
+            while self.network.syncing \
+                    and _time.monotonic() < deadline:
+                _time.sleep(0.2)
+            if self.network.syncing:
+                return ("A sync is already running; this page "
+                        "shows the result when it finishes.")
             report = self.network.sync_now()
             return self._tf(
                 "Sync done: reached {0} shelf(s), {1} new "

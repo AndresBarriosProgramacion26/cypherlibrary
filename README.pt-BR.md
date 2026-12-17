@@ -95,7 +95,10 @@ prateleiras do LIV:
 - Seu endereço IP fica visível para pares e pontos de encontro, e
   sua prateleira fica visível para outros nós — a página diz isso
   antes do botão. Desconectar para de anunciar, servir e
-  sincronizar. A escolha fica guardada entre aberturas.
+  sincronizar (uma rodada em curso para entre lotes). A escolha
+  fica guardada entre aberturas. Um arquivo de convite carrega os
+  endereços da sua prateleira, incluindo o da rede local quando
+  ela tem um, então passe para pessoas que você escolher.
 - Limite honesto: o conteúdo baixa de quem estiver online
   segurando os pedaços. Uma obra pode ficar no seu catálogo
   enquanto o download espera um detentor voltar. Atrás do NAT da

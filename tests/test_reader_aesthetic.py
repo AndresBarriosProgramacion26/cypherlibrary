@@ -74,18 +74,18 @@ def test_every_page_wears_the_masthead_and_footer():
         assert page.index("</main>") < page.index("<footer>"), name
 
 
-def test_palettes_are_parchment_by_day_and_deep_dark_by_night():
+def test_palettes_are_emerald_and_brass_by_day_and_night():
     style = _style(_pages()["home"])
     # Day: parchment paper, bronze-gold links and rules.
-    for variable in ("--paper:#fdfcf8", "--link:#7a5410",
-                     "--gold:#9a7414", "--shelf:#fffdf4"):
+    for variable in ("--paper:#f6f4ea", "--link:#0d5c46",
+                     "--gold:#b08a2e", "--shelf:#fffefa"):
         assert variable in style, variable
     # Night, both ways it can be chosen: deep dark ground,
     # antique gold, warm ink.
     for selector in ("body.theme-dark{", "body.theme-system{"):
         block = style.split(selector, 1)[1].split("}", 1)[0]
-        for variable in ("--paper:#14100b", "--link:#d9b45c",
-                         "--gold:#c9a227", "--ink:#ece2cc"):
+        for variable in ("--paper:#081a12", "--link:#e6cd8f",
+                         "--gold:#c9a959", "--ink:#e9f0e6"):
             assert variable in block, (selector, variable)
 
 
@@ -93,15 +93,15 @@ def test_gold_and_ink_stay_readable_in_both_palettes():
     # WCAG AA for normal text is 4.5:1; links, body ink, and
     # muted meta text clear it on their own ground in both
     # palettes, so the gold is never bought with legibility.
-    assert _contrast("#7a5410", "#fdfcf8") >= 4.5
-    assert _contrast("#1a1a1a", "#fdfcf8") >= 4.5
-    assert _contrast("#5c5340", "#fdfcf8") >= 4.5
-    assert _contrast("#d9b45c", "#14100b") >= 4.5
-    assert _contrast("#ece2cc", "#14100b") >= 4.5
-    assert _contrast("#c2b498", "#14100b") >= 4.5
+    assert _contrast("#0d5c46", "#f6f4ea") >= 4.5
+    assert _contrast("#14231c", "#f6f4ea") >= 4.5
+    assert _contrast("#52645a", "#f6f4ea") >= 4.5
+    assert _contrast("#e6cd8f", "#081a12") >= 4.5
+    assert _contrast("#e9f0e6", "#081a12") >= 4.5
+    assert _contrast("#b8c9b4", "#081a12") >= 4.5
     # Button labels too, on their gold ground.
-    assert _contrast("#ffffff", "#8a6410") >= 4.5
-    assert _contrast("#1d1607", "#c9a227") >= 4.5
+    assert _contrast("#ffffff", "#0d5c46") >= 4.5
+    assert _contrast("#081a12", "#c9a959") >= 4.5
 
 
 def test_titles_shelf_and_reading_page_look_like_a_library():
@@ -110,17 +110,17 @@ def test_titles_shelf_and_reading_page_look_like_a_library():
     assert ('font-family:"Iowan Old Style","Palatino Linotype",'
             "Palatino,Georgia,serif") in style
     # Centred title over a double gold rule; small-caps sections.
-    assert "h1{font-size:2.05rem" in style
-    assert "border-bottom:3px double var(--gold)" in style
-    assert "h2{font-variant:small-caps" in style
+    assert "h1{font-size:2.15rem" in style
+    assert "border-bottom:2px solid var(--gold)" in style
+    assert ".masthead{background:var(--mast)" in style
     # Shelf cards carry a gold spine, like a bound book's.
-    assert "border-left:4px solid var(--gold)" in style
-    assert ".work>a:first-child{font-size:1.18rem" in style
+    assert "border-left:.45rem solid var(--gold)" in style
+    assert ".work-title{font-size:1.28rem" in style
     # The reading page is set like a book page, drop cap and all.
     assert "article{background:var(--shelf)" in style
     assert "article>p:first-of-type::first-letter" in style
     # Search is framed; buttons wear the gold.
-    assert 'form[action="/search"]{background:var(--wash)' in style
+    assert 'form[action="/search"]{background:var(--shelf)' in style
     assert "button{background:var(--btn-bg)" in style
 
 

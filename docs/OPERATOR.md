@@ -271,14 +271,23 @@ Switched on, the service (`cypherlibrary/network.py`):
   curators, 2,000 new items, 2,000 items per curator, 256 MiB
   fetched per round) plus a cumulative network download cap
   (default 5 GiB, adjustable on the page);
-- refuses non-public gossip/discovery addresses by default.
-  Addresses the reader typed by hand (manual peers, meeting
-  points) are dialed as typed — that typing is the consent — and
-  local-network gossip addresses need the page's explicit
-  local-network option.
+- refuses non-public gossip/discovery addresses by default,
+  including discovery-table entry points and nodes named in
+  table replies, and meeting-point directory URLs (`.json`) on
+  the local network. A peer address the reader typed by hand is
+  dialed as typed — that typing is the consent, and it is how a
+  second computer at home is reached — while addresses learned
+  from invites, gossip, or the table need the page's explicit
+  local-network option. The round budgets above are one budget
+  for the whole round: batches and newly discovered peers spend
+  from the same pool, so splitting a round cannot multiply the
+  caps or the cumulative download limit. An invite file carries
+  the shelf's public and local-network addresses (loopback only
+  when no real address exists), so it is handed to chosen people.
 
 Disconnecting stops announcing (the own announcement is dropped),
-serving, discovery, and syncing, and asks the router to remove the
+serving, discovery, and syncing — a round in flight stops between
+batches and starts nothing new — and asks the router to remove the
 mapping (the bounded lease expires regardless). Copies of the
 announcement other shelves learned expire on their own. Content
 still downloads only from a holder that is online: catalog
