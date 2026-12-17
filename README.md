@@ -6,7 +6,7 @@ offline, with no accounts and no central server.
 
 **[⬇ Download LIV (Windows installer and other options)](https://scorpioncodebr.github.io/cypherlibrary/#baixar)**
 · **[Visit the site / read in your browser](https://scorpioncodebr.github.io/cypherlibrary/)**
-· [Português](README.pt-BR.md) · [How to help](#how-to-help)
+· [Português](README.pt-BR.md) · [Español](README.es.md) · [How to help](#how-to-help)
 
 ![The LIV reader shelf with works on it](docs/screenshot-shelf.png)
 

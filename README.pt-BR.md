@@ -7,7 +7,7 @@ servidor central.
 
 **[⬇ Baixar a LIV (instalador Windows e outras opções)](https://scorpioncodebr.github.io/cypherlibrary/#baixar)**
 · **[Visitar o site / ler no navegador](https://scorpioncodebr.github.io/cypherlibrary/)**
-· [English](README.md) · [Como ajudar](#como-ajudar)
+· [English](README.md) · [Español](README.es.md) · [Como ajudar](#como-ajudar)
 
 ![A prateleira do leitor da LIV com obras](docs/screenshot-shelf.png)
 
