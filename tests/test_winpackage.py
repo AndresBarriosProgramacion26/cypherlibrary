@@ -196,8 +196,11 @@ def test_launcher_is_crlf_and_finds_python_honestly(built):
     # Portuguese first in every failure message.
     assert text.index("O LIV nao conseguiu iniciar") \
         < text.index("CypherLibrary could not start")
-    # Reader on the shelf, arguments passed through, exit code kept.
-    assert '--data "%SHELF%" read --open %*' in text
+    # Diagnostic console path runs the same windowless launcher
+    # logic; arguments pass through, exit code kept.
+    assert 'set "APP=%~dp0liv_launcher.pyw"' in text
+    assert '"%APP%" %*' in text
+    assert "read --open" not in text
     assert "exit /b %ERRORLEVEL%" in text
     assert "nao precisa instalar nada" in text
 
@@ -218,7 +221,7 @@ def test_verify_accepts_the_built_package(built):
     report = verify_windows_package(package, checksum, ROOT)
     assert report.ok, report.problems
     assert report.version == __version__
-    assert report.files == 5 + len(winpackage._REQUIRED_EMBED_ENTRIES)
+    assert report.files == 6 + len(winpackage._REQUIRED_EMBED_ENTRIES)
 
 
 def test_verify_refuses_a_wrong_checksum(built, tmp_path):

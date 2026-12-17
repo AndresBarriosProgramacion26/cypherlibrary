@@ -156,8 +156,15 @@ for Windows amd64 under `python\` (pinned by version and SHA-256
 in `winpackage.py`; the builder fetches it from python.org, caches
 it outside the repo, and refuses any other bytes — so double-click
 works with no Python installed, which the first real Windows user
-proved was necessary), a `CypherLibrary.cmd` launcher (CRLF, as
-batch labels require) that prefers the bundled interpreter and
+proved was necessary), a `liv_launcher.pyw` windowless launcher (the installer
+shortcut and finish-page run target the bundled `pythonw.exe`
+on it — no black terminal; it waits for the reader to answer
+HTTP before opening the browser, reuses an already-running
+reader on a second click, falls back across ports, and turns
+every failure into a Portuguese message box plus `liv-erro.log`
+in the shelf folder), a `CypherLibrary.cmd` diagnostic launcher
+(CRLF, as batch labels require) running the same logic in a
+console, preferring the bundled interpreter and
 falls back to a system Python 3.10+ via the `py` launcher or
 `python` (running the version check, which rejects the Microsoft
 Store stub), with Portuguese-first error messages, and opens the

@@ -211,7 +211,12 @@ No Windows há uma pasta de pacote em vez disso:
 `scripts/build_windows_package.py` gera
 `CypherLibrary-<versao>-windows.zip` com uma pasta `CypherLibrary` —
 o mesmo aplicativo de arquivo único determinístico, um lançador
-`CypherLibrary.cmd` para clique duplo (ele prefere o Python
+sem janela `liv_launcher.pyw` (o atalho do instalador o roda com
+o `pythonw.exe` embutido: sem janela preta, o navegador só abre
+quando o leitor responde, o segundo clique reaproveita o leitor
+rodando e qualquer falha vira caixa de mensagem em português
+apontando `liv-erro.log` na prateleira) e um lançador de
+diagnóstico `CypherLibrary.cmd` para clique duplo (ele prefere o Python
 embutido na pasta `python\`, sem precisar instalar nada, e só
 depois procura um Python 3.10+ do sistema pelo lançador `py` ou
 pelo `python`, rejeitando o atalho da Microsoft Store ao executar

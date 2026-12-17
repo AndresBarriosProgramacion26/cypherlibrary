@@ -35,8 +35,8 @@ ShowUninstDetails show
 !define MUI_WELCOMEPAGE_TEXT "Este assistente instala o LIV no seu computador, passo a passo.$\r$\n$\r$\nO LIV é uma biblioteca que mora nos computadores das pessoas, sem servidor de uma grande empresa no meio: você guarda livros, lê, comenta, segue curadores e escreve — e outras prateleiras replicam o que você guarda.$\r$\n$\r$\nNão precisa ser administrador nem instalar nenhum outro programa: tudo o que o LIV precisa vem dentro deste instalador. Ao final, um ícone do LIV fica na sua área de trabalho.$\r$\n$\r$\nClique em Avançar para continuar."
 !define MUI_FINISHPAGE_TITLE "O LIV foi instalado"
 !define MUI_FINISHPAGE_TEXT "Pronto! O ícone do LIV está na sua área de trabalho e no menu Iniciar.$\r$\n$\r$\nAo abrir, o leitor aparece no seu navegador, em português, só na sua máquina — e funciona sem internet. Seus livros ficam guardados na sua prateleira, na sua pasta de usuário; desinstalar o programa um dia não apaga a sua prateleira.$\r$\n$\r$\nLivros livres, guardados por todos."
-!define MUI_FINISHPAGE_RUN "$INSTDIR\CypherLibrary.cmd"
 !define MUI_FINISHPAGE_RUN_TEXT "Abrir o LIV agora"
+!define MUI_FINISHPAGE_RUN_FUNCTION "AbrirLivAgora"
 !define MUI_UNWELCOMEPAGE_TITLE "Desinstalar o LIV"
 !define MUI_UNWELCOMEPAGE_TEXT "Este assistente remove o programa LIV e os atalhos dele.$\r$\n$\r$\nA sua prateleira — seus livros, notas e coleções, guardados em %LOCALAPPDATA%\CypherLibrary — NÃO será apagada. Se você instalar o LIV de novo um dia, ela estará lá esperando.$\r$\n$\r$\nClique em Avançar para continuar."
 
@@ -72,11 +72,16 @@ Section "LIV (obrigatório)" SecMain
 
   WriteUninstaller "$INSTDIR\Desinstalar.exe"
 
+  ; Atalho sem janela preta: pythonw (sem console) roda o
+  ; lançador, que só abre o navegador quando o leitor responde
+  ; e mostra qualquer erro numa caixa em português.
   CreateShortcut "$DESKTOP\LIV — Biblioteca.lnk" \
-    "$INSTDIR\CypherLibrary.cmd" "" "$INSTDIR\liv.ico" 0
+    "$INSTDIR\python\pythonw.exe" '"$INSTDIR\liv_launcher.pyw"' \
+    "$INSTDIR\liv.ico" 0
   CreateDirectory "$SMPROGRAMS\CypherLibrary (LIV)"
   CreateShortcut "$SMPROGRAMS\CypherLibrary (LIV)\LIV — Biblioteca.lnk" \
-    "$INSTDIR\CypherLibrary.cmd" "" "$INSTDIR\liv.ico" 0
+    "$INSTDIR\python\pythonw.exe" '"$INSTDIR\liv_launcher.pyw"' \
+    "$INSTDIR\liv.ico" 0
   CreateShortcut "$SMPROGRAMS\CypherLibrary (LIV)\Desinstalar o LIV.lnk" \
     "$INSTDIR\Desinstalar.exe" "" "$INSTDIR\liv.ico" 0
 
@@ -112,3 +117,7 @@ Section "Uninstall"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\CypherLibrary"
   DeleteRegKey HKCU "Software\CypherLibrary"
 SectionEnd
+
+Function AbrirLivAgora
+  Exec '"$INSTDIR\python\pythonw.exe" "$INSTDIR\liv_launcher.pyw"'
+FunctionEnd

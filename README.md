@@ -143,7 +143,8 @@ unzip dist/CypherLibrary-<version>-macos.zip
 .venv/bin/python scripts/build_windows_installer.py . dist
 # or build the package (a .zip holding a CypherLibrary
 # folder) and extract it — double-clicking CypherLibrary.cmd opens
-# the reader on a per-user shelf. Unsigned for now: SmartScreen may
+# the reader on a per-user shelf (the installer's shortcut does
+# the same with no console window at all). Unsigned for now: SmartScreen may
 # warn on first launch. No Python install needed: the official
 # Python embeddable distribution is bundled in the package.
 .venv/bin/python scripts/build_windows_package.py build . dist
@@ -215,7 +216,12 @@ On Windows there is a package folder instead:
 `scripts/build_windows_package.py` builds
 `CypherLibrary-<version>-windows.zip` holding a `CypherLibrary`
 folder — the same deterministic single-file app, a
-`CypherLibrary.cmd` launcher to double-click (it prefers the
+`liv_launcher.pyw` windowless launcher (the installer shortcut
+runs it under the bundled `pythonw.exe`: no black terminal, the
+browser opens only once the reader answers, a second click
+reuses the running reader, and any failure shows a Portuguese
+message box naming `liv-erro.log` in the shelf folder) plus a
+`CypherLibrary.cmd` diagnostic launcher to double-click (it prefers the
 bundled Python embeddable interpreter under `python\`, so no
 Python install is needed, falls back to a system Python 3.10+ via
 the `py` launcher or `python` — rejecting the Microsoft Store

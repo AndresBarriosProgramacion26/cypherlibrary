@@ -64,3 +64,16 @@ def test_builder_fails_clearly_without_makensis(monkeypatch, tmp_path):
         assert "makensis" in str(exc)
     else:
         raise AssertionError("builder must refuse without NSIS")
+
+
+def test_shortcuts_are_windowless_no_black_terminal():
+    # The first real Windows user got a black empty terminal from
+    # a .cmd shortcut. Shortcuts and the finish-page run must use
+    # pythonw + liv_launcher.pyw; the .cmd is diagnostic only and
+    # no shortcut may target it.
+    assert NSI.count(r'"$INSTDIR\python\pythonw.exe"') >= 3
+    assert NSI.count("liv_launcher.pyw") >= 3
+    assert 'MUI_FINISHPAGE_RUN_FUNCTION "AbrirLivAgora"' in NSI
+    for line in NSI.splitlines():
+        if "CreateShortcut" in line or "Exec" in line:
+            assert "CypherLibrary.cmd" not in line
