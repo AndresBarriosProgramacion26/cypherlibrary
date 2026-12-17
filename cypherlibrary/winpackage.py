@@ -304,28 +304,34 @@ O que é / What this is
 ----------------------
 Uma cópia clicável da CypherLibrary, a biblioteca descentralizada e
 colaborativa. Descompacte esta pasta onde quiser e dê clique duplo
-em CypherLibrary.cmd: o leitor abre no seu navegador, só na sua
-máquina, e funciona offline, sem janela preta de terminal.
+em CypherLibrary.cmd: o LIV abre na janela dele ("LIV —
+Biblioteca"), só na sua máquina, e funciona offline, sem janela
+preta de terminal e sem virar aba do navegador. Na prateleira
+vazia, o botão "Colocar as obras iniciais na prateleira" abastece
+a prateleira com um clique, sem terminal.
 Não precisa instalar Python nem
 nenhum outro programa: o interpretador vem embutido na pasta
 python, junto da licença dele (python/LICENSE.txt). A prateleira
 fica em %LOCALAPPDATA%\\CypherLibrary, a menos que você defina a
 variável CYPHERLIBRARY_DATA; trocar esta pasta por uma versão nova
-mantém a sua prateleira. Clicar de novo só reabre o navegador
-na prateleira que já está rodando. Se algo der errado, uma
+mantém a sua prateleira. Clicar de novo só reabre a janela do
+LIV na prateleira que já está rodando. Se algo der errado, uma
 caixa de mensagem em português explica e aponta o registro
 liv-erro.log na pasta da prateleira — nunca uma janela preta
 muda.
 
 A clickable copy of CypherLibrary, the uncensorable library.
 Extract this folder anywhere and double-click CypherLibrary.cmd:
-the reader opens in your browser, on your machine only, offline.
+the LIV opens in its own window ("LIV — Biblioteca"), on your
+machine only, offline — not as a browser tab. On an empty shelf,
+the "Put the starter works on my shelf" button stocks the shelf
+in one click, no terminal.
 No Python or other program needs installing: the interpreter is
 bundled in the python folder, with its license
 (python/LICENSE.txt). The shelf lives in
 %LOCALAPPDATA%\\CypherLibrary unless CYPHERLIBRARY_DATA is set, so
 replacing this folder with a newer version keeps your shelf.
-Clicking again just reopens the browser on the running reader.
+Clicking again just reopens the LIV window on the running reader.
 If anything fails, a Portuguese message box explains and names
 the liv-erro.log in the shelf folder — never a silent black
 window.
@@ -344,8 +350,13 @@ Limites honestos / Honest limits
 - The bundled Python is for 64-bit Windows (amd64).
 - Não há atualização automática: versão nova é um download novo.
 - There is no auto-update. A new version is a new download.
-- O leitor é uma página local no navegador, não uma janela nativa.
-- The reader is a local web page, not a native window.
+- A janela do LIV é desenhada pelo Edge em modo aplicativo
+  (perfil próprio na pasta liv-janela da prateleira); se o Edge
+  não existir na máquina, o LIV abre no navegador padrão e
+  registra isso no liv.log.
+- The LIV window is rendered by Edge in app mode (its own
+  profile in the shelf's liv-janela folder); if Edge is absent,
+  the LIV opens in the default browser and logs that fallback.
 
 O aplicativo de arquivo único aqui dentro (cypherlibrary.pyz) é a
 mesma construção determinística que qualquer pessoa reproduz do

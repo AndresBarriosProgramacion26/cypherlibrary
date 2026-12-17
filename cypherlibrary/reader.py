@@ -193,6 +193,7 @@ from .node import Node
 from .notes import MAX_NOTE_TEXT
 from .peers import literal_ip_for_host
 from .reading import MAX_NOTE_LENGTH, STATUSES, ReadingState
+from .starter import seed_starter
 from .search import SearchFilters
 from .work import IntegrityError, is_hex, is_valid_work_id, work_id_for
 
@@ -236,6 +237,18 @@ _PAGE_CSP = (
     "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; "
     "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 )
+
+_FAVICON_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+    '<rect width="64" height="64" rx="10" fill="#0d5c46"/>'
+    '<path d="M18 12h26a4 4 0 0 1 4 4v36H22a4 4 0 0 1-4-4z" '
+    'fill="#fdfcf8"/>'
+    '<rect x="18" y="12" width="7" height="40" fill="#c9a227"/>'
+    '<rect x="31" y="22" width="11" height="3" fill="#0d5c46"/>'
+    '<rect x="31" y="29" width="11" height="3" fill="#0d5c46"/>'
+    '<rect x="31" y="36" width="8" height="3" fill="#0d5c46"/>'
+    "</svg>"
+).encode("utf-8")
 
 # The reader's chrome colours are CSS variables on ``body``: the
 # light palette is the default, ``theme-dark`` swaps in the dark
@@ -5369,7 +5382,15 @@ def _page(title: str, body: str, body_class: str = "",
         "<meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
         "<meta name=\"color-scheme\" content=\"light dark\">"
-        f"<title>{_esc(title)} — CypherLibrary</title><style>{_STYLE}</style></head>"
+        # The home page titles itself "LIV — Biblioteca" (the app
+        # window's name); every other page names itself first.
+        f"<title>{_esc(title)}"
+        f"{'' if title.startswith('LIV — ') else ' — CypherLibrary'}"
+        "</title>"
+        # The window/taskbar icon, served by this shelf itself:
+        # an emerald book with a brass spine, no external request.
+        '<link rel="icon" href="/favicon.svg" type="image/svg+xml">'
+        f"<style>{_STYLE}</style></head>"
         f"<body{class_attr}><a class=\"skip\" href=\"#main\">"
         f"{t('Skip to content')}</a>"
         "<header class=\"masthead\">"
@@ -5908,14 +5929,95 @@ class Reader:
             prefix += f" --data {shlex.quote(self.data_dir)}"
         return f"<code>{_esc(prefix)} {rest}</code>"
 
+    def _starter_form(self) -> str:
+        """The one-click starter-works button (form-token guarded).
+
+        This replaces the old first-run instruction to run a
+        terminal command: a person who installed the LIV as
+        software must never need a terminal to stock the shelf.
+        The click is the consent — seeding signs with this shelf's
+        curator key, so it never happens silently on first open,
+        and a shelf emptied on purpose is never reseeded behind
+        the reader's back; the button simply waits to be asked.
+        """
+        return (
+            '<form action="/starter-works" method="post">'
+            f'<input type="hidden" name="token" '
+            f'value="{self.form_token}">'
+            + self._t(
+                "<p><button type=\"submit\">Put the starter works "
+                "on my shelf</button></p></form>")
+        )
+
+    def seed_starter_works(self) -> dict:
+        """Stock this shelf with the bundled starter works.
+
+        The same ``seed_starter`` the CLI's ``commons seed`` runs,
+        signed with this shelf's curator key; idempotent, dials
+        nobody. Raises ValueError with the refusal reason when it
+        cannot honestly finish (nothing is half-seeded).
+        """
+        with self._add_lock:
+            return seed_starter(self.node, self._curator_identity())
+
     def _first_run_guide(self) -> str:
         """What an empty shelf shows instead of a dead end.
 
-        The reader never syncs or dials anything itself, so a
-        first-time reader who only opens the browser
-        needs the honest ways works arrive here, easiest first, with
-        the exact commands, and the reason there is no built-in
-        catalogue to browse: no central server holds one.
+        No terminal, ever: the starter works are one button, a
+        book file is the Add-a-book page, writing is the Write
+        page. The equivalent terminal commands live on the help
+        page's operator section, off the common path, for whoever
+        runs a shelf that way. The reason there is no built-in
+        catalogue to browse stays stated plainly: no central
+        server holds one.
+        """
+        shelf_empty = not self.node.records and not self.node.manifests
+        if shelf_empty:
+            intro = self._t(
+                "<p>This shelf is empty, and that is expected on a "
+                "first run: CypherLibrary (LIV) has no central "
+                "catalogue and no account to sign into, so nothing "
+                "arrives until you bring works in one of these ways.</p>")
+        else:
+            intro = self._t(
+                "<p>Works arrive on this shelf only when you bring "
+                "them in: CypherLibrary (LIV) has no central "
+                "catalogue and no account to sign into, so nothing "
+                "is added until you use one of these ways.</p>")
+        return (
+            self._t("<h2>Getting your first works</h2>")
+            + intro
+            + self._t(
+                "<p><strong>Start with the starter works that come "
+                "with the LIV</strong> — a few short works written "
+                "for CypherLibrary and dedicated to the public "
+                "domain (CC0, stated in each work). Nothing is "
+                "accessed on the network; one click and they are "
+                "here, ready to read. Seed works, not a great "
+                "library yet.</p>")
+            + self._starter_form()
+            + self._t(
+                "<p>Or bring your own: "
+                "<a href=\"/add\">Add a book</a> you already have "
+                "(EPUB, PDF, TXT, or MD) — pick the file, say what "
+                "it is, done — or <a href=\"/write\">write your "
+                "own text</a> and publish it onto your shelf like "
+                "any book, signed and ready to replicate.</p>"
+                "<p>Works marked <em>catalog only</em> are known to "
+                "this shelf but their bytes are not here yet; works "
+                "marked <em>on your shelf</em> read offline, with "
+                "no network at all. More detail on the "
+                "<a href=\"/help\">help page</a>.</p>")
+        )
+
+    def _operator_guide(self) -> str:
+        """Terminal equivalents, help page only, off the common path.
+
+        Nobody needs these to use the LIV — the button and pages
+        above do the same work — but whoever operates a shelf
+        from a terminal (syncing, importing, bulk adds) finds the
+        exact commands here, carrying this shelf's ``--data``
+        folder so they stock the shelf being looked at.
         """
         data_note = (
             self._t("The examples already carry this shelf's "
@@ -5925,74 +6027,43 @@ class Reader:
             self._t("Run them with the same <code>--data</code> folder this "
             "reader was started with. ")
         )
-        # This guide also serves as the help page's "Bringing works
-        # in" section, where the shelf may already hold works:
-        # only call it empty when it really is.
-        shelf_empty = not self.node.records and not self.node.manifests
-        if shelf_empty:
-            intro = (
-                self._t("<p>This shelf is empty, and that is expected on a "
-                "first run: CypherLibrary (LIV) has no central "
-                "catalogue and no account to sign into, so nothing "
-                "arrives until you bring works in one of these ways. ")
-            )
-            seed_outcome = self._t("so the shelf is no longer empty. ")
-        else:
-            intro = (
-                self._t("<p>Works arrive on this shelf only when you bring "
-                "them in: CypherLibrary (LIV) has no central "
-                "catalogue and no account to sign into, so nothing "
-                "is added until you use one of these ways. ")
-            )
-            seed_outcome = self._t("so they join the works already here. ")
         return (
-            self._t("<h2>Getting your first works</h2>")
-            + intro
-            + self._t("Run the commands in a "
-            "terminal. ") + data_note +
-            self._t("If you run the single-file app, replace "
-            "<code>cypherlibrary</code> with "
-            "<code>python3 cypherlibrary.pyz</code>. Then reload this "
-            "page.</p>"
-            "<ol>"
-            "<li><strong>Start with the bundled starter works</strong> "
-            "— the easiest first step, one command and nothing is "
-            "dialed:<br>")
+            self._t(
+                "<h2>For whoever runs a shelf from a terminal</h2>"
+                "<p>Nothing in this section is needed to use the "
+                "LIV; it is here for operators. Run the commands "
+                "in a terminal. ")
+            + data_note
+            + self._t(
+                "If you run the single-file app, replace "
+                "<code>cypherlibrary</code> with "
+                "<code>python3 cypherlibrary.pyz</code>.</p><ul>"
+                "<li>Starter works (the button above does this):<br>")
             + self._command("commons seed")
-            + self._t("<br>That pins a few short works written for "
-            "CypherLibrary and dedicated to the public domain (CC0, "
-            "stated in each work), ") + seed_outcome
-            + self._t("Seed works, not a great library yet.</li>"
-            "<li><strong>Add a book file you already have</strong> "
-            "(EPUB, PDF, TXT, or MD) with the "
-            "<a href=\"/add\">Add a book</a> button at the top of "
-            "this page — pick the file, say what it is, done. The "
-            "same addition from a terminal:<br>")
+            + self._t(
+                "</li><li>Add a book file:<br>")
             + self._command("add --use-epub-metadata book.epub")
-            + self._t("<br>For a PDF use <code>--use-pdf-metadata</code>; for a "
-            "whole folder, ") + self._command("add-many folder")
-            + self._t(" shows a plan first and signs nothing until you add "
-            "<code>--apply</code>.</li>"
-            "<li><strong>Write your own text</strong> with the "
-            "<a href=\"/write\">Write</a> button at the top of this "
-            "page — it is published onto your shelf as a work like "
-            "any book, signed and ready to replicate.</li>"
-            "<li><strong>Sync from another shelf</strong> whose "
-            "address someone gave you:<br>")
+            + self._t(
+                "<br>For a PDF use <code>--use-pdf-metadata</code>; "
+                "for a whole folder, ")
+            + self._command("add-many folder")
+            + self._t(
+                " shows a plan first and signs nothing until you "
+                "add <code>--apply</code>.</li>"
+                "<li>Sync from another shelf whose address someone "
+                "gave you:<br>")
             + self._command("sync https://shelf.example")
-            + self._t("<br>Syncing is always your explicit action — opening "
-            "this reader never contacts anyone.</li>"
-            "<li><strong>Import a file someone handed you</strong> — "
-            "a catalog bundle or a starter-commons package:<br>")
+            + self._t(
+                "<br>Syncing is always your explicit action — "
+                "opening this reader never contacts anyone.</li>"
+                "<li>Import a file someone handed you — a catalog "
+                "bundle or a starter-commons package:<br>")
             + self._command("import-catalog bundle.json")
-            + self._t(" or ") + self._command("commons adopt commons.json")
-            + self._t("<br>Importing dials nobody; a later sync fetches the "
-            "works themselves.</li>"
-            "</ol>"
-            "<p>Works marked <em>catalog only</em> are known to this "
-            "shelf but their bytes are not here yet; works marked "
-            "<em>on your shelf</em> read offline, with no network at "
-            "all. More detail on the <a href=\"/help\">help page</a>.</p>")
+            + self._t(" or ")
+            + self._command("commons adopt commons.json")
+            + self._t(
+                "<br>Importing dials nobody; a later sync fetches "
+                "the works themselves.</li></ul>")
         )
 
     def help_page(self) -> bytes:
@@ -6018,6 +6089,7 @@ class Reader:
             "open a folded section first if you want it on paper.</p>"
             "<h2>Bringing works in</h2>")
             + self._first_run_guide().split("</h2>", 1)[1]
+            + self._operator_guide()
             + self._t("<h2>Your reading progress</h2>"
             "<p>Status, percent, and bookmark notes are kept only on "
             "this machine and are never synced or shared.</p>"
@@ -6623,7 +6695,9 @@ class Reader:
 
     def home(self, page: int = 1, error: str = "",
              reading_page: int = 1,
-             reading_error: str = "") -> bytes:
+             reading_error: str = "",
+             starter_notice: bool = False,
+             starter_error: str = "") -> bytes:
         if error:
             body = (self._t("<h1>Your shelf</h1>")
                     + _search_form(language=self.lang)
@@ -6633,7 +6707,7 @@ class Reader:
                     + "<a href=\"/\">"
                     + self._t("go to the first page of the catalog")
                     + "</a>.</p>")
-            return self._render(self._t("Your shelf"), body)
+            return self._render(self._t("LIV — Library"), body)
         # One line per distinct work, a page of MAX_RESULTS at a
         # time in the same title order the capped listing always
         # showed, so pages are consecutive slices with no gaps or
@@ -6695,13 +6769,21 @@ class Reader:
                 self._num(stats["collections"]))
             + "</p>"
             + _search_form(language=self.display.language)
+            + (self._t(
+                "<p><strong>The starter works are on your shelf "
+                "now.</strong> Open one below and read — they are "
+                "yours to keep, copy, and hand on.</p>")
+               if starter_notice else "")
+            + (("<p>" + self._t("That did not work:")
+                + " " + _esc(starter_error) + "</p>")
+               if starter_error else "")
             + continue_reading
             + self._t("<h2>Catalog</h2>") + note
             + ("".join(_record_line(self.node, r, self.display.language) for r in records)
                or self._first_run_guide())
             + pager
         )
-        return self._render(self._t("Your shelf"), body)
+        return self._render(self._t("LIV — Library"), body)
 
     def search(
         self, query: str, full_text: bool = False,
@@ -8583,6 +8665,44 @@ def make_reader_server(
                            extra={"Location":
                                   f"/work/{quote(work_id)}?{flag}"})
                 return
+            if path == "/starter-works":
+                # Stocking the shelf signs with the curator key, so
+                # it carries the same per-process form token as
+                # add/write: another website can post a form at
+                # 127.0.0.1 but cannot read the token off our
+                # pages, so it cannot stock someone else's shelf.
+                try:
+                    length = int(
+                        self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    length = -1
+                if length < 0 or length > MAX_FORM_BYTES:
+                    self._send(reader._t("form too large").encode("utf-8"),
+                               "text/plain; charset=utf-8",
+                               status=413)
+                    return
+                fields = {
+                    key: values[0] for key, values in parse_qs(
+                        self.rfile.read(length).decode(
+                            "utf-8", "replace")).items()
+                }
+                if not secrets.compare_digest(
+                        fields.get("token", ""), reader.form_token):
+                    self._send(reader._t("bad form token").encode("utf-8"),
+                               "text/plain; charset=utf-8",
+                               status=403)
+                    return
+                try:
+                    reader.seed_starter_works()
+                except ValueError as error:
+                    self._html(reader.home(
+                        starter_error=reader._friendly(error)),
+                        status=400)
+                    return
+                self._send(b"", "text/plain; charset=utf-8",
+                           status=303,
+                           extra={"Location": "/?starter=1"})
+                return
             if path == "/write":
                 # Publishing signs a work onto this shelf, so it
                 # carries the same per-process form token as
@@ -8840,7 +8960,11 @@ def make_reader_server(
                             page, reading_error=str(error)))
                     else:
                         self._html(reader.home(
-                            page, reading_page=reading_page))
+                            page, reading_page=reading_page,
+                            starter_notice=params.get(
+                                "starter", [""])[0] == "1"))
+            elif path == "/favicon.svg":
+                self._send(_FAVICON_SVG, "image/svg+xml")
             elif path == "/search":
                 params = parse_qs(parsed.query)
                 query = params.get("q", [""])[0]

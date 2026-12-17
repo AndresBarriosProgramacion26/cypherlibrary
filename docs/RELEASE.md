@@ -159,7 +159,11 @@ works with no Python installed, which the first real Windows user
 proved was necessary), a `liv_launcher.pyw` windowless launcher (the installer
 shortcut and finish-page run target the bundled `pythonw.exe`
 on it — no black terminal; it waits for the reader to answer
-HTTP before opening the browser, reuses an already-running
+HTTP before opening the LIV's own app window (Edge app mode,
+`--app` with a dedicated profile in the shelf's `liv-janela`
+folder; the default browser is a logged fallback only when Edge
+is absent or fails to start — see docs/WINDOWS_APP.md for the
+choice and tradeoffs), reuses an already-running
 reader on a second click, falls back across ports, and turns
 every failure into a Portuguese message box plus `liv-erro.log`
 in the shelf folder), a `CypherLibrary.cmd` diagnostic launcher

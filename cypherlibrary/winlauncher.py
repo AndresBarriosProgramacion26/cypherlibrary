@@ -3,9 +3,16 @@
 The desktop shortcut runs the bundled ``pythonw.exe`` on a tiny
 ``liv_launcher.pyw`` bootstrap that calls :func:`main` here. The
 happy path shows no console at all: the reader starts, the launcher
-waits until it actually answers HTTP, and only then opens the
-default browser. A second click finds the already-running reader
-and just opens the browser to it.
+waits until it actually answers HTTP, and only then opens the LIV
+in its own application window (Edge app mode: no address bar, no
+tabs, its own taskbar entry, titled by the reader page itself,
+"LIV — Biblioteca"). A second click finds the already-running
+reader and opens a fresh app window onto it (Edge may instead
+focus the window already open for the same profile; either way no
+second server starts). Only when Edge is absent or fails to start
+does the launcher fall back to the default browser, and it records
+that fallback in the log — the browser is the exception, never
+the product.
 
 Every failure is visible in Portuguese: exceptions are appended to
 ``liv-erro.log`` in the shelf directory (with traceback and
@@ -26,6 +33,7 @@ import json
 import os
 import sys
 import time
+import subprocess
 import traceback
 import urllib.error
 import urllib.request
@@ -41,6 +49,17 @@ PORT_CANDIDATES = tuple(range(DEFAULT_PORT, DEFAULT_PORT + 10))
 STATE_NAME = "liv-reader.json"
 LOG_NAME = "liv.log"
 ERROR_LOG_NAME = "liv-erro.log"
+# The app window's own Edge profile, inside the shelf folder: it
+# never mixes with the person's everyday Edge profile (history,
+# extensions, signed-in accounts stay out of the LIV), and a
+# dedicated profile is what makes Edge treat the window as its
+# own application instead of another tab. It is disposable cache,
+# not shelf data: deleting it loses only window state.
+APP_PROFILE_NAME = "liv-janela"
+# Where Edge lives on a stock Windows install, relative to the
+# Program Files roots. Both roots are probed: 64-bit Edge usually
+# sits under "Program Files (x86)" for historical reasons.
+_EDGE_RELATIVE = r"Microsoft\Edge\Application\msedge.exe"
 # The reader's home page always names the project; a random local
 # server squatting on a candidate port does not.
 _READER_MARKER = "CypherLibrary"
@@ -157,6 +176,85 @@ def _wait_ready(url: str, probe=probe_reader,
     return probe(url, timeout=1.0)
 
 
+def find_edge(env: dict | None = None, exists=None) -> str | None:
+    """Path of ``msedge.exe`` on this machine, or None.
+
+    Probes the two standard install roots (from the environment
+    Windows itself sets, with the stock ``C:`` locations as
+    defaults when a variable is missing). ``exists`` is injectable
+    so tests can stage a machine with or without Edge.
+    """
+    env = os.environ if env is None else env
+    exists = os.path.isfile if exists is None else exists
+    roots = [
+        env.get("ProgramFiles(x86)") or r"C:\Program Files (x86)",
+        env.get("ProgramFiles") or r"C:\Program Files",
+    ]
+    for root in roots:
+        candidate = root.rstrip("\\/") + "\\" + _EDGE_RELATIVE
+        if exists(candidate):
+            return candidate
+    return None
+
+
+def edge_app_command(edge: str, url: str, shelf: Path) -> list[str]:
+    """The argv that opens the reader as its own app window.
+
+    ``--app`` is the whole point: a standalone window with no
+    address bar, tabs, or favourites — the LIV as software, not
+    as a website. ``--user-data-dir`` gives that window a profile
+    of its own inside the shelf folder. No ``--app-id``: that flag
+    names an already-installed web app, and inventing an id here
+    would claim an installation that never happened; the window
+    takes its title and icon from the reader page (its ``<title>``
+    and favicon), which is the honest identity available.
+    """
+    return [
+        edge,
+        f"--app={url}",
+        f"--user-data-dir={shelf / APP_PROFILE_NAME}",
+        "--no-first-run",
+        "--no-default-browser-check",
+    ]
+
+
+def _open_app_window(url: str, opener, shelf: Path, show, *,
+                     env: dict | None = None, exists=None,
+                     spawn=None, startfile=None) -> None:
+    """Open the LIV window; fall back to the browser only on failure.
+
+    Edge app mode is the product surface. The default browser is
+    reached only when Edge is not installed or refuses to start,
+    and that fallback is written to the log so a report of "it
+    opened in my browser" is diagnosable after the fact. If even
+    the browser cannot be opened, ``_open_browser`` shows the
+    Portuguese box with the address — never silence.
+    """
+    spawn = subprocess.Popen if spawn is None else spawn
+    edge = find_edge(env, exists=exists)
+    if edge is not None:
+        try:
+            spawn(edge_app_command(edge, url, shelf))
+        except Exception as exc:  # noqa: BLE001 - fall back, logged
+            _append_log(
+                shelf / LOG_NAME,
+                f"[{_stamp()}] Não consegui abrir a janela do LIV "
+                f"({edge}: {exc!r}); abrindo no navegador padrão "
+                "como reserva.\n")
+        else:
+            _append_log(
+                shelf / LOG_NAME,
+                f"[{_stamp()}] Janela do LIV aberta ({edge} "
+                f"--app={url}).\n")
+            return
+    else:
+        _append_log(
+            shelf / LOG_NAME,
+            f"[{_stamp()}] Edge não encontrado nesta máquina; "
+            "abrindo no navegador padrão como reserva.\n")
+    _open_browser(url, opener, shelf, show, startfile=startfile)
+
+
 def _open_browser(url: str, opener, shelf: Path, show,
                   startfile=None) -> None:
     """Open the default browser, reliably, on Windows first.
@@ -188,8 +286,8 @@ def _open_browser(url: str, opener, shelf: Path, show,
     if not opened:
         show(
             "LIV — Biblioteca",
-            "O LIV está rodando, mas não consegui abrir o seu "
-            "navegador automaticamente.\n\n"
+            "O LIV está rodando, mas não consegui abrir a janela "
+            "dele nem o seu navegador automaticamente.\n\n"
             f"Abra o navegador e digite este endereço:\n{url}\n\n"
             f"(Detalhes em {shelf / LOG_NAME})",
         )
@@ -217,11 +315,13 @@ def main(argv: list[str] | None = None, *,
          env: dict | None = None,
          opener=None, show=None, probe=probe_reader,
          server_factory=None, node_factory=None,
+         exists=None, spawn=None, startfile=None,
          ports=PORT_CANDIDATES,
          serve_forever: bool = True) -> int:
     """Launch the reader windowlessly; never raise, never hang mute.
 
-    Returns 0 when the browser was pointed at a live reader (new
+    Returns 0 when the app window (or, only as a logged fallback,
+    the browser) was pointed at a live reader (new
     or already running) and, with ``serve_forever``, after the
     reader stops. Returns 1 after showing the Portuguese error
     box. Dependencies are injectable for tests.
@@ -240,10 +340,12 @@ def main(argv: list[str] | None = None, *,
         if running:
             _append_log(shelf / LOG_NAME,
                         f"[{_stamp()}] Leitor já estava rodando "
-                        f"em {running}; abrindo o navegador.\n")
+                        f"em {running}; abrindo a janela do LIV.\n")
             print(f"O LIV já está rodando em {running} — "
-                  "abrindo o navegador.", flush=True)
-            _open_browser(running, opener, shelf, show)
+                  "abrindo a janela do LIV.", flush=True)
+            _open_app_window(running, opener, shelf, show, env=env,
+                             exists=exists, spawn=spawn,
+                             startfile=startfile)
             return 0
 
         if node_factory is None:
@@ -290,10 +392,12 @@ def main(argv: list[str] | None = None, *,
                 encoding="utf-8")
         except OSError:
             pass  # single-instance aid, never a launch gate
-        print(f"LIV rodando em {url} — o leitor abriu no seu "
-              "navegador. Feche esta janela para parar o LIV.",
+        print(f"LIV rodando em {url} — a janela do LIV abriu. "
+              "Feche esta janela para parar o LIV.",
               flush=True)
-        _open_browser(url, opener, shelf, show)
+        _open_app_window(url, opener, shelf, show, env=env,
+                         exists=exists, spawn=spawn,
+                         startfile=startfile)
         if not serve_forever:
             return 0
         try:

@@ -76,20 +76,17 @@ def test_read_prints_url_and_how_to_stop_when_piped(tmp_path):
         assert f"Reader at http://127.0.0.1:{port}" in line
         assert "Ctrl+C to stop" in line
         # The printed address is the one that actually answers, and
-        # the empty shelf it serves stocks this very shelf.
+        # the empty shelf it serves stocks itself in one click —
+        # no terminal command on the common path.
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
         conn.request("GET", "/")
         response = conn.getresponse()
         page = response.read().decode()
         conn.close()
         assert response.status == 200
-        data = str(tmp_path / "shelf")
-        assert f"cypherlibrary --data {data} commons seed" in page
-        assert page.index("commons seed") < page.index(
-            "add --use-epub-metadata")
-        assert f"cypherlibrary --data {data} add " in page
-        assert f"cypherlibrary --data {data} sync " in page
-        assert f"cypherlibrary --data {data} import-catalog " in page
+        assert 'action="/starter-works"' in page
+        assert "commons seed" not in page
+        assert "terminal" not in page
     finally:
         _stop(proc)
 
@@ -144,8 +141,11 @@ def test_port_in_use_is_friendly_not_a_traceback(
     assert "Traceback" not in captured.out
 
 
-def test_empty_shelf_examples_carry_the_started_data_value():
-    page = Reader(Node(name="empty"), data_dir="./shelf").home().decode()
+def test_help_examples_carry_the_started_data_value():
+    # Operator commands moved to the help page; they still carry
+    # the exact --data value so they stock this shelf.
+    page = Reader(Node(name="empty"), data_dir="./shelf") \
+        .help_page().decode()
     for rest in ("commons seed", "add --use-epub-metadata book.epub",
                  "add-many folder", "sync https://shelf.example",
                  "import-catalog bundle.json",
@@ -155,9 +155,9 @@ def test_empty_shelf_examples_carry_the_started_data_value():
         "add --use-epub-metadata")
 
 
-def test_empty_shelf_data_value_is_quoted_and_escaped():
+def test_help_data_value_is_quoted_and_escaped():
     page = Reader(
-        Node(name="empty"), data_dir="my <shelf>").home().decode()
+        Node(name="empty"), data_dir="my <shelf>").help_page().decode()
     # Shell-quoted for the space, HTML-escaped for the page; the
     # browser shows (and copying yields) --data 'my <shelf>'.
     assert ("cypherlibrary --data &#x27;my &lt;shelf&gt;&#x27; "
@@ -165,7 +165,7 @@ def test_empty_shelf_data_value_is_quoted_and_escaped():
     assert "<shelf>" not in page
 
 
-def test_empty_shelf_falls_back_to_the_node_path(tmp_path):
+def test_help_falls_back_to_the_node_path(tmp_path):
     node = Node(name="empty", path=tmp_path / "shelf")
-    page = Reader(node).home().decode()
+    page = Reader(node).help_page().decode()
     assert f"cypherlibrary --data {tmp_path / 'shelf'} commons seed" in page
