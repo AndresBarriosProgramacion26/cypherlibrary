@@ -131,7 +131,11 @@ sudo dpkg -i dist/cypherlibrary_<versao>_all.deb
 .venv/bin/python scripts/build_macos_app.py build . dist
 unzip dist/CypherLibrary-<versao>-macos.zip
 
-# ou, no Windows, gere o pacote (um .zip com uma pasta CypherLibrary)
+# ou, no Windows, gere o instalador (assistente passo a passo em
+# português, ícone na área de trabalho, sem administrador e sem
+# precisar de Python antes; exige NSIS 3.x na máquina de build):
+.venv/bin/python scripts/build_windows_installer.py . dist
+# ou gere o pacote (um .zip com uma pasta CypherLibrary)
 # e descompacte — o clique duplo em CypherLibrary.cmd abre o leitor
 # numa prateleira por usuário. Sem assinatura por enquanto: o
 # SmartScreen pode avisar na primeira abertura. Não precisa
