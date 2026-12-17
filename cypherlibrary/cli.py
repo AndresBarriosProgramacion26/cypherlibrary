@@ -19,9 +19,11 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import difflib
 import errno
 import json
 import os
+import re
 import shlex
 import stat
 import tempfile
@@ -544,8 +546,32 @@ def _print_import_deferred_hint(report: dict) -> None:
             "a curator you do not want with 'trust block'.")
 
 
+class _Parser(argparse.ArgumentParser):
+    """ArgumentParser that suggests the closest command on a typo.
+
+    A non-technical operator who types ``serach`` should be told about
+    ``search`` instead of only seeing the full usage wall. The suggestion
+    is derived from the choices argparse itself lists in the error, so
+    it covers top-level and nested subcommands alike and can never
+    suggest a command that does not exist.
+    """
+
+    def error(self, message: str) -> None:  # noqa: D102 - argparse hook
+        match = re.search(
+            r"invalid choice: '([^']+)' \(choose from ([^)]+)\)", message)
+        if match:
+            typed = match.group(1)
+            choices = [c.strip().strip("'\"")
+                       for c in match.group(2).split(",")]
+            close = difflib.get_close_matches(typed, choices, n=1,
+                                              cutoff=0.6)
+            if close:
+                message += f"\nDid you mean '{close[0]}'?"
+        super().error(message)
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="cypherlibrary", description="CypherLibrary — a library no one can burn.")
+    parser = _Parser(prog="cypherlibrary", description="CypherLibrary — a library no one can burn.")
     parser.add_argument("--version", action="version", version=f"cypherlibrary {__version__}")
     parser.add_argument("--data", default="./cypherlibrary-data", help="node data directory")
     parser.add_argument("--name", default="my-shelf", help="node name")
@@ -593,7 +619,7 @@ def main(argv: list[str] | None = None) -> int:
         "large shelf continues over successive syncs instead of "
         "filling the disk and the link in one round",
     )
-    sub = parser.add_subparsers(dest="command", required=True)
+    sub = parser.add_subparsers(parser_class=_Parser, dest="command", required=True)
 
     add = sub.add_parser("add", help="add a work (PDF/EPUB/TXT/MD/...) with catalog metadata")
     add.add_argument("file")
@@ -756,7 +782,7 @@ def main(argv: list[str] | None = None) -> int:
         "(languages/tags/formats/curators/collections/size); "
         "persisted in the data directory"
     )
-    policy_sub = policy_cmd.add_subparsers(dest="policy_command", required=True)
+    policy_sub = policy_cmd.add_subparsers(parser_class=_Parser, dest="policy_command", required=True)
     policy_sub.add_parser("show", help="show the current pinning policy")
     policy_set = policy_sub.add_parser(
         "set", help="replace the pinning policy; each option may repeat, "
@@ -788,7 +814,7 @@ def main(argv: list[str] | None = None) -> int:
         "the ones already held (local to this shelf; blocks a key, "
         "not a person)"
     )
-    trust_sub = trust_cmd.add_subparsers(dest="trust_command", required=True)
+    trust_sub = trust_cmd.add_subparsers(parser_class=_Parser, dest="trust_command", required=True)
     trust_list = trust_sub.add_parser(
         "list", help="list blocked curator keys, one page at a time")
     _add_paging_arguments(
@@ -825,7 +851,7 @@ def main(argv: list[str] | None = None) -> int:
         "sync and in catalog bundles, so shelves that learn them "
         "refuse the dead key without anyone typing a blocklist entry"
     )
-    key_sub = key_cmd.add_subparsers(dest="key_command", required=True)
+    key_sub = key_cmd.add_subparsers(parser_class=_Parser, dest="key_command", required=True)
     key_status = key_sub.add_parser(
         "status", help="show the revocation/rotation this shelf has "
         "learned for a curator key (default: your own)")
@@ -859,7 +885,7 @@ def main(argv: list[str] | None = None) -> int:
         "stay as history and can never roll a list back)"
     )
     collection_sub = collection_cmd.add_subparsers(
-        dest="collection_command", required=True)
+        parser_class=_Parser, dest="collection_command", required=True)
     collection_list = collection_sub.add_parser(
         "list", help="list current collections (newest version of "
         "each series; forked series are flagged, not guessed), "
@@ -898,7 +924,7 @@ def main(argv: list[str] | None = None) -> int:
         "preferentially; following is local only and never "
         "published")
     follow_sub = follow_cmd.add_subparsers(
-        dest="follow_command", required=True)
+        parser_class=_Parser, dest="follow_command", required=True)
     follow_sub.add_parser(
         "list", help="list followed curator keys")
     follow_add = follow_sub.add_parser(
@@ -916,7 +942,7 @@ def main(argv: list[str] | None = None) -> int:
         "kept; notes replicate on sync like the catalog, and there "
         "is no central moderation — block a curator to hide theirs")
     note_sub = note_cmd.add_subparsers(
-        dest="note_command", required=True)
+        parser_class=_Parser, dest="note_command", required=True)
     note_add = note_sub.add_parser(
         "add", help="sign a comment or review about a known work")
     note_add.add_argument("work_id")
@@ -1080,7 +1106,7 @@ def main(argv: list[str] | None = None) -> int:
         "beyond your sync partners. Claims are shown, never counted "
         "as copies",
     )
-    holders_sub = holders.add_subparsers(dest="holders_command", required=True)
+    holders_sub = holders.add_subparsers(parser_class=_Parser, dest="holders_command", required=True)
     holders_sub.add_parser(
         "publish",
         help="sign and store this shelf's own holder statement "
@@ -1103,7 +1129,7 @@ def main(argv: list[str] | None = None) -> int:
         "removed or expires. Local and unsigned: it binds this "
         "shelf, and proves nothing to anyone else",
     )
-    pledge_sub = pledge.add_subparsers(dest="pledge_command", required=True)
+    pledge_sub = pledge.add_subparsers(parser_class=_Parser, dest="pledge_command", required=True)
     pledge_add = pledge_sub.add_parser(
         "add",
         help="pledge to keep a collection (follow ID "
@@ -1143,7 +1169,7 @@ def main(argv: list[str] | None = None) -> int:
         "keys, no peer addresses",
     )
     commons_sub = commons.add_subparsers(
-        dest="commons_command", required=True)
+        parser_class=_Parser, dest="commons_command", required=True)
     commons_sub.add_parser(
         "seed",
         help="pin the bundled starter commons on this shelf: a few "
@@ -1256,7 +1282,7 @@ def main(argv: list[str] | None = None) -> int:
     # of argparse resetting it to the subparser's default.
     _add_paging_arguments(
         reputation_cmd, "reputation entries", "the whole list")
-    reputation_sub = reputation_cmd.add_subparsers(dest="reputation_command")
+    reputation_sub = reputation_cmd.add_subparsers(parser_class=_Parser, dest="reputation_command")
     reputation_list = reputation_sub.add_parser(
         "list", help="list peer addresses by local reputation score, "
         "one page at a time")
