@@ -65,7 +65,10 @@ this package: `__init__.py`, `__main__.py`, `_ed25519.py`,
 `reachability.py`,
 `reader.py`, `reading.py`, `relay.py`, `release.py`, `rendezvous.py`, `repair.py`,
 `reputation.py`, `search.py`, `socks.py`, `starter.py`,
-`statefile.py`, `stun.py`, `tls.py`, `trust.py`, `winpackage.py`,
+`statefile.py`, `stun.py`, `tls.py`, `trust.py`,
+`winlauncher.py` (windowless Windows launch: loopback-only reader,
+state file trusted only after an HTTP probe proves it, failures
+logged to the shelf and shown, never silent), `winpackage.py`,
 `work.py`. A test
 (`tests/test_security_review_package.py`) fails when a module,
 a cited test file, or a fuzz target is missing from this

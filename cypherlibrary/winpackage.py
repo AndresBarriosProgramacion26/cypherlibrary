@@ -89,6 +89,7 @@ EMBED_ZIP_ENV = "CYPHERLIBRARY_PYTHON_EMBED_ZIP"
 MAX_EMBED_BYTES = 32 * 1024 * 1024
 _FOLDER = "CypherLibrary"
 LAUNCHER_PATH = f"{_FOLDER}/CypherLibrary.cmd"
+WINDOWLESS_LAUNCHER_PATH = f"{_FOLDER}/liv_launcher.pyw"
 MANIFEST_PATH = f"{_FOLDER}/manifest.json"
 PYZ_PATH = f"{_FOLDER}/cypherlibrary.pyz"
 README_PATH = f"{_FOLDER}/README-FIRST.txt"
@@ -139,7 +140,7 @@ _LAUNCHER_LINES = [
     "rem fica (padrao %LOCALAPPDATA%\\CypherLibrary) e",
     "rem CYPHERLIBRARY_PYTHON escolhe outro interpretador.",
     "",
-    'set "APP=%~dp0cypherlibrary.pyz"',
+    'set "APP=%~dp0liv_launcher.pyw"',
     'if not exist "%APP%" goto :missing_app',
     "",
     'set "SHELF="',
@@ -147,6 +148,7 @@ _LAUNCHER_LINES = [
     'if not defined SHELF if defined LOCALAPPDATA '
     'set "SHELF=%LOCALAPPDATA%\\CypherLibrary"',
     "if not defined SHELF goto :no_home",
+    'set "CYPHERLIBRARY_DATA=%SHELF%"',
     "",
     "rem Interpretador, nesta ordem: o escolhido explicitamente, o",
     "rem Python embutido do pacote, e por fim um Python 3.10+ do",
@@ -184,16 +186,15 @@ _LAUNCHER_LINES = [
     "goto :run_explicit",
     "",
     ":run_bundled",
-    '"%PY%" "%APP%" --data "%SHELF%" read --open %*',
+    '"%PY%" "%APP%" %*',
     "exit /b %ERRORLEVEL%",
     "",
     ":run",
-    '%PY% "%APP%" --data "%SHELF%" read --open %*',
+    '%PY% "%APP%" %*',
     "exit /b %ERRORLEVEL%",
     "",
     ":run_explicit",
-    '"%CYPHERLIBRARY_PYTHON%" "%APP%" --data "%SHELF%" '
-    "read --open %*",
+    '"%CYPHERLIBRARY_PYTHON%" "%APP%" %*', 
     "exit /b %ERRORLEVEL%",
     "",
     ":missing_app",
@@ -234,6 +235,67 @@ _LAUNCHER_LINES = [
 ]
 LAUNCHER = "\r\n".join(_LAUNCHER_LINES) + "\r\n"
 
+# The shortcut target: bundled pythonw.exe (no console) running
+# this bootstrap, which hands over to cypherlibrary.winlauncher
+# inside the .pyz. The .cmd above stays as the diagnostic path
+# that shows the same launcher's output in a console.
+WINDOWLESS_LAUNCHER = """\
+\"\"\"LIV windowless launcher: no black terminal, ever.
+
+Run by the bundled pythonw.exe from the desktop/Start Menu
+shortcut. All logic lives in cypherlibrary.winlauncher inside
+cypherlibrary.pyz beside this file: start the reader, wait until
+it answers, open the browser; any failure becomes a Portuguese
+message box plus liv-erro.log in the shelf folder. Even a broken
+install (missing .pyz) is caught here and shown, never silent.
+\"\"\"
+
+import os
+import sys
+import traceback
+from datetime import datetime
+from pathlib import Path
+
+
+def _show_failure(exc):
+    shelf = Path(os.environ.get("CYPHERLIBRARY_DATA")
+                 or Path(os.environ.get("LOCALAPPDATA", "."))
+                 / "CypherLibrary")
+    log = shelf / "liv-erro.log"
+    try:
+        shelf.mkdir(parents=True, exist_ok=True)
+        with log.open("a", encoding="utf-8") as handle:
+            handle.write(
+                "\\n[" + datetime.now().isoformat(timespec="seconds")
+                + "] O LIV nao conseguiu iniciar.\\n"
+                + "".join(traceback.format_exception(exc)))
+    except OSError:
+        pass
+    text = ("O LIV não conseguiu iniciar.\\n\\n"
+            "O erro foi registrado em:\\n" + str(log) + "\\n\\n"
+            "Tente abrir de novo. Se continuar, envie esse arquivo "
+            "para quem te passou o LIV.")
+    try:
+        import ctypes
+
+        ctypes.windll.user32.MessageBoxW(
+            None, text, "LIV — Biblioteca", 0x00010010)
+    except Exception:
+        print(text, file=sys.stderr)
+
+
+try:
+    sys.path.insert(0, str(Path(__file__).resolve().parent
+                           / "cypherlibrary.pyz"))
+    from cypherlibrary.winlauncher import main
+except BaseException as exc:  # broken install: still visible
+    _show_failure(exc)
+    raise SystemExit(1)
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+"""
+
 README_FIRST = """\
 CypherLibrary (LIV) — leia isto primeiro / read this first
 ==========================================================
@@ -242,25 +304,37 @@ O que é / What this is
 ----------------------
 Uma cópia clicável da CypherLibrary, a biblioteca descentralizada e
 colaborativa. Descompacte esta pasta onde quiser e dê clique duplo
-em CypherLibrary.cmd: o leitor abre no seu navegador, só na sua
-máquina, e funciona offline. Não precisa instalar Python nem
+em CypherLibrary.cmd: o LIV abre na janela dele ("LIV —
+Biblioteca"), só na sua máquina, e funciona offline, sem janela
+preta de terminal e sem virar aba do navegador. Na prateleira
+vazia, o botão "Colocar as obras iniciais na prateleira" abastece
+a prateleira com um clique, sem terminal.
+Não precisa instalar Python nem
 nenhum outro programa: o interpretador vem embutido na pasta
 python, junto da licença dele (python/LICENSE.txt). A prateleira
 fica em %LOCALAPPDATA%\\CypherLibrary, a menos que você defina a
 variável CYPHERLIBRARY_DATA; trocar esta pasta por uma versão nova
-mantém a sua prateleira. Fechar a aba do navegador não para o
-leitor local; feche a janela do lançador quando terminar de ler.
+mantém a sua prateleira. Clicar de novo só reabre a janela do
+LIV na prateleira que já está rodando. Se algo der errado, uma
+caixa de mensagem em português explica e aponta o registro
+liv-erro.log na pasta da prateleira — nunca uma janela preta
+muda.
 
 A clickable copy of CypherLibrary, the uncensorable library.
 Extract this folder anywhere and double-click CypherLibrary.cmd:
-the reader opens in your browser, on your machine only, offline.
+the LIV opens in its own window ("LIV — Biblioteca"), on your
+machine only, offline — not as a browser tab. On an empty shelf,
+the "Put the starter works on my shelf" button stocks the shelf
+in one click, no terminal.
 No Python or other program needs installing: the interpreter is
 bundled in the python folder, with its license
 (python/LICENSE.txt). The shelf lives in
 %LOCALAPPDATA%\\CypherLibrary unless CYPHERLIBRARY_DATA is set, so
 replacing this folder with a newer version keeps your shelf.
-Closing the browser tab does not stop the local reader; close the
-launcher window when you are done reading.
+Clicking again just reopens the LIV window on the running reader.
+If anything fails, a Portuguese message box explains and names
+the liv-erro.log in the shelf folder — never a silent black
+window.
 
 Limites honestos / Honest limits
 --------------------------------
@@ -276,8 +350,13 @@ Limites honestos / Honest limits
 - The bundled Python is for 64-bit Windows (amd64).
 - Não há atualização automática: versão nova é um download novo.
 - There is no auto-update. A new version is a new download.
-- O leitor é uma página local no navegador, não uma janela nativa.
-- The reader is a local web page, not a native window.
+- A janela do LIV é desenhada pelo Edge em modo aplicativo
+  (perfil próprio na pasta liv-janela da prateleira); se o Edge
+  não existir na máquina, o LIV abre no navegador padrão e
+  registra isso no liv.log.
+- The LIV window is rendered by Edge in app mode (its own
+  profile in the shelf's liv-janela folder); if Edge is absent,
+  the LIV opens in the default browser and logs that fallback.
 
 O aplicativo de arquivo único aqui dentro (cypherlibrary.pyz) é a
 mesma construção determinística que qualquer pessoa reproduz do
@@ -289,6 +368,7 @@ _BASE_ENTRY_MODES = {
     f"{_FOLDER}/": 0o755,
     f"{PYTHON_DIR}/": 0o755,
     LAUNCHER_PATH: 0o755,
+    WINDOWLESS_LAUNCHER_PATH: 0o644,
     LICENSE_PATH: 0o644,
     MANIFEST_PATH: 0o644,
     README_PATH: 0o644,
@@ -492,6 +572,8 @@ def _package_files(source: Path, version: str,
         embed_raw = fetch_embed_zip()
     files = {
         LAUNCHER_PATH: LAUNCHER.encode("utf-8"),
+        WINDOWLESS_LAUNCHER_PATH:
+            WINDOWLESS_LAUNCHER.encode("utf-8"),
         LICENSE_PATH: license_bytes,
         MANIFEST_PATH: _manifest_bytes(
             version, hashlib.sha256(pyz).hexdigest()
@@ -757,6 +839,9 @@ def verify_windows_package(package_path: str | Path,
             problem("manifest.json is not an object")
     if entries.get(LAUNCHER_PATH) not in (None, LAUNCHER.encode("utf-8")):
         problem("launcher differs from the template")
+    if entries.get(WINDOWLESS_LAUNCHER_PATH) not in (
+            None, WINDOWLESS_LAUNCHER.encode("utf-8")):
+        problem("windowless launcher differs from the template")
     if entries.get(README_PATH) not in (None, README_FIRST.encode("utf-8")):
         problem("README-FIRST.txt differs from the template")
     if pyz:

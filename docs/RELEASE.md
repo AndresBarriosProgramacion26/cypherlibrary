@@ -156,8 +156,19 @@ for Windows amd64 under `python\` (pinned by version and SHA-256
 in `winpackage.py`; the builder fetches it from python.org, caches
 it outside the repo, and refuses any other bytes — so double-click
 works with no Python installed, which the first real Windows user
-proved was necessary), a `CypherLibrary.cmd` launcher (CRLF, as
-batch labels require) that prefers the bundled interpreter and
+proved was necessary), a `liv_launcher.pyw` windowless launcher (the installer
+shortcut and finish-page run target the bundled `pythonw.exe`
+on it — no black terminal; it waits for the reader to answer
+HTTP before opening the LIV's own app window (Edge app mode,
+`--app` with a dedicated profile in the shelf's `liv-janela`
+folder; the default browser is a logged fallback only when Edge
+is absent or fails to start — see docs/WINDOWS_APP.md for the
+choice and tradeoffs), reuses an already-running
+reader on a second click, falls back across ports, and turns
+every failure into a Portuguese message box plus `liv-erro.log`
+in the shelf folder), a `CypherLibrary.cmd` diagnostic launcher
+(CRLF, as batch labels require) running the same logic in a
+console, preferring the bundled interpreter and
 falls back to a system Python 3.10+ via the `py` launcher or
 `python` (running the version check, which rejects the Microsoft
 Store stub), with Portuguese-first error messages, and opens the
@@ -181,6 +192,32 @@ is optional post-v1.0 polish. The bundled interpreter is
 amd64-only; there is no auto-update. Verification proves
 structure and integrity, not who built it.
 
+## Windows installer (NSIS wizard, unsigned)
+
+```bash
+.venv/bin/python scripts/build_windows_installer.py . dist
+# writes dist/CypherLibrary-Setup-<version>.exe (+ .sha256)
+```
+
+The installer is the primary Windows download: a Portuguese
+step-by-step wizard (welcome, license, location, progress, finish
+with "Abrir o LIV agora"), per-user install under
+`%LOCALAPPDATA%\Programs\CypherLibrary` with no administrator
+prompt, a desktop shortcut "LIV — Biblioteca" and a Start Menu
+entry with the LIV icon (`packaging/windows/liv.ico`, regenerated
+by `packaging/windows/make_icon.py`), and a registered uninstaller
+that removes the program and shortcuts while preserving the user's
+shelf in `%LOCALAPPDATA%\CypherLibrary`. The payload is exactly
+the Windows package contents above (single-file app + bundled
+Python embeddable + launcher), so no Python prerequisite exists.
+Building requires NSIS 3.x (`makensis`) on the build machine — the
+builder fails with a clear message when it is absent; NSIS is a
+build-time tool only, never a user prerequisite. The script is
+`packaging/windows/cypherlibrary.nsi`. The installer is
+**unsigned**: SmartScreen may warn on first launch. It cannot be
+executed on the Linux build VM; structure and payload are verified
+here, and a real Windows install is the end-to-end proof.
+
 ## Signing (operator step, not automated)
 
 An unsigned checksum proves the archive matches its manifest, not who
@@ -193,7 +230,6 @@ so a compromised checkout cannot mint a "signed" release.
 ## Still missing
 
 Signing the Linux package, signing and notarizing the macOS bundle,
-signing the Windows package, an installer a non-technical person
-can use without Python, and a package-index release — all optional
+signing the Windows installer/package, and a package-index release — all optional
 post-v1.0 polish, none a v1.0 gate. This document and tooling are
 the verifiable step before those, not a substitute for them.

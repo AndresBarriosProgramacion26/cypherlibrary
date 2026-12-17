@@ -187,7 +187,8 @@ def test_download_button_and_how_it_works():
     assert "o seu computador é a biblioteca" in html
     assert "Não existe um servidor" in html
     for name in ("cypherlibrary.pyz",
-                 "CypherLibrary-0.1.0-windows.zip"):
+                 "CypherLibrary-0.1.0-windows.zip",
+                 "CypherLibrary-Setup-0.1.0.exe"):
         artifact = SITE / "download" / name
         assert artifact.is_file(), name
         digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
@@ -196,8 +197,13 @@ def test_download_button_and_how_it_works():
     # The Windows package bundles its interpreter: the page must
     # not tell Windows users to install Python first (the first
     # real Windows user hit exactly that wall).
-    assert "Não precisa ter Python" in html
-    assert "12 MB" in html
+    # The Windows download is a step-by-step installer with a
+    # desktop icon (the owner's express request after the zip
+    # failed him twice); no Python prerequisite, honestly unsigned.
+    assert "instalador, passo a passo" in html
+    assert "ícone do LIV na sua área de trabalho" in html
+    assert "10 MB" in html
+    assert "assinatura digital" in html
 
 
 def test_site_mentions_writing_and_commenting():

@@ -133,7 +133,11 @@ def test_aesthetic_fetches_nothing_and_keeps_the_csp():
         assert "@font-face" not in style, name
         assert "url(" not in style, name
         assert "<script" not in page, name
-        assert "<link" not in page, name
+        # The only <link> allowed is the shelf's own favicon (the
+        # app window's icon), served locally at /favicon.svg.
+        links = re.findall(r"<link[^>]*>", page)
+        assert links == ['<link rel="icon" href="/favicon.svg" '
+                         'type="image/svg+xml">'], (name, links)
         assert not re.search(r'(?:src|href)="https?://', page), name
     # The no-script CSP header is exactly what it was.
     node = Node(name="aesthetic-csp-shelf")
