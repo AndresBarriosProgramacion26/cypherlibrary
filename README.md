@@ -71,6 +71,48 @@ curator (key only) ──add + sign──► volunteer node ──gossip──�
 reader ◄── verified work ───────────────────────────────────────┘
 ```
 
+## Connect to the network (opt-in)
+
+The installed reader is a local shelf until you switch the network
+on. On the reader's **Network** page ("Conectar à rede" in
+Portuguese), one button — off by default, never switched on by an
+update, and explained before you press it — joins your shelf to the
+other LIV shelves:
+
+- Your shelf announces itself (signed, expiring, under a pseudonym
+  generated on your machine — no account, no personal data), serves
+  its catalog and held works within rate limits, and discovers other
+  shelves with no central server: through public, replaceable
+  meeting points into a distributed discovery table, through
+  introductions from shelves it already knows, and through manual
+  paths (a peer address someone handed you, a meeting-point address,
+  or a signed invite file you import on the same page).
+- The catalog then synchronizes by itself every few minutes, each
+  round talking to several shelves in rotation. What one shelf
+  learned from another travels onward — including works a shelf only
+  knows from its catalog — so the catalog converges among online
+  shelves and keeps updating with no centre. A work put on shelf A
+  reaches C through B even after A switches off.
+- Heavy content does not flood in. Works from other shelves appear
+  in your catalog marked available on the network and download when
+  you click to read or download them, verified chunk by chunk and
+  resumable; works by curators you follow, and works your pinning
+  policy selects, download by themselves. Per-round and cumulative
+  limits bound what spam or a huge peer can make your shelf store.
+- Your IP address is visible to peers and meeting points, and your
+  shelf is visible to other nodes — the page says so before the
+  switch. Disconnecting stops announcing, serving, and syncing.
+  The choice persists between opens.
+- Honest limit: content downloads from whoever is online holding
+  it. A work can sit in your catalog while its download waits for a
+  holder to return. Behind carrier-grade NAT (your provider's NAT
+  in front of your router) other shelves may not reach yours
+  directly even after the reader asks your router to open the port;
+  yours still downloads from reachable shelves and syncs on your
+  local network. There is no live volunteer network yet to promise
+  you — the mesh exists between the shelves people connect, and
+  every connected shelf makes it more real.
+
 ## The honest limit
 
 "Uncensorable" is a direction, not a spell. **If no node keeps a work,

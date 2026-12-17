@@ -225,6 +225,66 @@ pledge the follow ID directly if that is the commitment you
 mean. The bundled `commons seed` collection
 can be packaged and handed on the same way.
 
+## Connect automatically: the reader's network page
+
+Operators can run `serve` + `sync-known` by hand (below), but a
+common reader should not need a terminal. The reader's **Network**
+page is the automatic connection, and it is **off until switched
+on** — the choice persists in `network.json` in the data directory,
+a missing or corrupt file means off, and no update switches it on.
+Off means zero network: no socket, no announcement, no node key
+minted.
+
+Switched on, the service (`cypherlibrary/network.py`):
+
+- serves the shelf read-only on the configured port (default 8788,
+  next free port if taken) with tighter rate limits and a
+  16-connection cap than a bare `serve`;
+- announces a signed, expiring peer announcement under `node.key`
+  (never the curator key) and refreshes the holder statement;
+- asks the home router to forward the port (UPnP, then NAT-PMP,
+  then PCP, bounded one-hour leases) unless that option is off, and
+  announces the public address that results. Behind carrier-grade
+  NAT the mapping cannot help and the page says so: the shelf still
+  pulls, it just cannot be pulled from directly (relay and hole
+  punching below remain the operator paths for that);
+- discovers shelves three replaceable ways, none indispensable:
+  a public distributed discovery table (KRPC `get_peers` /
+  `announce_peer` under this network's info-hash; the entry-point
+  addresses in `network.json` are routing hints anyone may replace,
+  and the table is kept by its participants), gossip introductions
+  (`/peers` from every shelf synced with, each announcement
+  verified), and manual paths (peer addresses, meeting points —
+  a shelf address or a signed directory file URL ending in
+  `.json` — and invite files imported on the page);
+- syncs the catalog every 10 minutes (and on connect, on wake, and
+  on "Sync now"), each round with up to 12 peers in rotation over
+  the candidate list, in batches. The catalog learned from one
+  peer — third-party records included — is re-served to the next,
+  under the same blocklist, trust, and anti-spam budgets, so the
+  catalog converges transitively (A -> B -> C) with no centre;
+- fetches chunks automatically only for followed curators,
+  pinning-policy matches, and pledges. Everything else is
+  catalog-only until the reader clicks download on the work page,
+  which fetches that one work verified and resumable. Automatic
+  rounds run tighter budgets than an operator round (64 new
+  curators, 2,000 new items, 2,000 items per curator, 256 MiB
+  fetched per round) plus a cumulative network download cap
+  (default 5 GiB, adjustable on the page);
+- refuses non-public gossip/discovery addresses by default.
+  Addresses the reader typed by hand (manual peers, meeting
+  points) are dialed as typed — that typing is the consent — and
+  local-network gossip addresses need the page's explicit
+  local-network option.
+
+Disconnecting stops announcing (the own announcement is dropped),
+serving, discovery, and syncing, and asks the router to remove the
+mapping (the bounded lease expires regardless). Copies of the
+announcement other shelves learned expire on their own. Content
+still downloads only from a holder that is online: catalog
+convergence does not conjure bytes, and the page states that limit
+in plain words.
+
 ## Be findable, sync, back up
 
 ```bash

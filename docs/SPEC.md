@@ -197,7 +197,7 @@ needs no new command: `add` on a `.md` file is the same act.
   planted at a state file's name is replaced itself, never followed
   onto its target. A state file whose payload the process
   already wrote -- or loading proved already on disk -- and
-  whose on-disk stamp (inode, size, mtime, ctime) is exactly
+  whose on-disk stamp (inode, size, mtime) is exactly
   the stamp that write or load left, is not rewritten
   -- the catalog/collections/manifest dicts carry a mutation
   version so an unchanged one is not even re-serialized, the

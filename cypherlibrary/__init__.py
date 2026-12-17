@@ -85,6 +85,7 @@ from .metadata import (
     extract_epub_metadata,
     extract_pdf_metadata,
 )
+from .network import NetworkError, NetworkService, NetworkSettings
 from .node import Node, serve_in_thread
 from .pdf_text import (
     PdfImage,
@@ -206,6 +207,9 @@ __all__ = [
     "KeyStatement",
     "Manifest",
     "MetadataError",
+    "NetworkError",
+    "NetworkService",
+    "NetworkSettings",
     "Node",
     "PeerAnnouncement",
     "PeerDirectory",

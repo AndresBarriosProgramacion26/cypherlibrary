@@ -61,6 +61,52 @@ pegam, e este foi feito para passar fácil de pessoa para pessoa — que
    e os metadados do catálogo aparecem sempre como escritos, nunca
    traduzidos.
 
+## Conectar à rede (você escolhe)
+
+O leitor instalado é uma prateleira local até você ligar a rede. Na
+página **Rede** do leitor, um botão — **Conectar à rede**,
+desligado por padrão, nunca ligado por uma atualização, e explicado
+antes de você apertar — junta a sua prateleira às outras
+prateleiras do LIV:
+
+- Sua prateleira se anuncia (assinado, com validade, sob um
+  pseudônimo gerado na sua máquina — sem conta, sem dado pessoal),
+  serve o catálogo e as obras guardadas dentro de limites, e
+  descobre outras prateleiras sem servidor central: por pontos de
+  encontro públicos e substituíveis de uma tabela distribuída de
+  descoberta, por apresentações de prateleiras já conhecidas, e por
+  caminhos manuais (um endereço de parceira que alguém te passou,
+  um endereço de ponto de encontro, ou um arquivo de convite
+  assinado que você importa na mesma página).
+- O catálogo então sincroniza sozinho a cada poucos minutos, cada
+  rodada conversando com várias prateleiras em rodízio. O que uma
+  prateleira aprendeu de outra segue adiante — inclusive obras que
+  uma prateleira só conhece pelo catálogo — então o catálogo
+  converge entre as prateleiras online e continua atualizando sem
+  centro. Uma obra colocada na prateleira A chega à C passando pela
+  B, mesmo depois que a A desliga.
+- Conteúdo pesado não inunda. Obras de outras prateleiras aparecem
+  no seu catálogo marcadas disponíveis na rede e baixam quando você
+  clica para ler ou baixar, conferidas pedaço a pedaço e com
+  retomada; obras de curadores que você segue, e obras que a sua
+  política de preservação escolhe, baixam sozinhas. Limites por
+  rodada e acumulados seguram o que spam ou uma prateleira gigante
+  pode fazer a sua guardar.
+- Seu endereço IP fica visível para pares e pontos de encontro, e
+  sua prateleira fica visível para outros nós — a página diz isso
+  antes do botão. Desconectar para de anunciar, servir e
+  sincronizar. A escolha fica guardada entre aberturas.
+- Limite honesto: o conteúdo baixa de quem estiver online
+  segurando os pedaços. Uma obra pode ficar no seu catálogo
+  enquanto o download espera um detentor voltar. Atrás do NAT da
+  operadora, outras prateleiras podem não alcançar a sua
+  diretamente mesmo depois que o leitor pede ao seu roteador para
+  abrir a porta; a sua continua baixando de prateleiras alcançáveis
+  e sincronizando na sua rede local. Ainda não há uma rede viva de
+  voluntários para prometer — a malha existe entre as prateleiras
+  que as pessoas conectam, e cada prateleira conectada torna ela
+  mais real.
+
 ## O limite honesto
 
 "Incensurável" é uma direção, não um feitiço. **Se nenhum nó guardar

@@ -4885,6 +4885,17 @@ not code.
 
 - [ ] Many independent volunteer nodes across jurisdictions, syncing
   without any of them being load-bearing.
+
+- [x] Automatic opt-in network connection in the reader: off by
+  default, one switch ("Conectar à rede") to announce, discover
+  (distributed discovery table with replaceable entry points,
+  gossip introductions, manual peer/meeting-point/invite paths),
+  serve within limits, and sync the catalog periodically from
+  several peers in rotation, transitively (A -> B -> C proven in
+  tests), with on-demand verified download. What remains post-1.0
+  is people: a living volunteer network, reachable shelves behind
+  carrier-grade NAT without an operator relay, and independent
+  review.
 - [ ] Independent security review of the protocol and reference code.
 - [ ] A starter commons preserved by enough shelves that losing any
   ten changes nothing.

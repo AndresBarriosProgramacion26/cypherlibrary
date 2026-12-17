@@ -253,10 +253,16 @@ def main(argv: list[str] | None = None) -> int:
         if up:
             _, body = http_get(empty_url)
             home = body.decode("utf-8", "replace")
+        # The reader speaks Portuguese first; accept its guidance
+        # in either language.
+        guidance = (
+            ("This shelf is empty" in home
+             and "Getting your first works" in home)
+            or ("Esta prateleira está vazia" in home
+                and "Suas primeiras obras" in home))
         report.add("empty shelf reader opens with first-run guidance",
-                   up and "This shelf is empty" in home
-                   and "Getting your first works" in home,
-                   "guidance heading present" if "Getting your first works" in home
+                   up and guidance,
+                   "guidance heading present" if guidance
                    else _clip(home) or "reader did not answer")
         time.sleep(0.3)
         startup = empty_reader.output()

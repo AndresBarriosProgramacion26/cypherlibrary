@@ -20,10 +20,14 @@ jump inside the book listed by target page — no layout, and a
 link pointing outside the book is never clickable, its target
 never kept — so a scanned PDF reads as its page
 images);
-anything else downloads as verified bytes for a local reader app. Nothing here fetches from peers: if a work is
-catalog-only on this shelf, the page says so, and syncing is the
-operator's explicit action (``sync`` / ``sync-known``), never a side
-effect of clicking a title.
+anything else downloads as verified bytes for a local reader app.
+Fetching from peers happens only through the network connection
+the reader explicitly switches on (the Network page, off by
+default — see ``network.py``): then the catalog syncs periodically
+from several peers, works other shelves hold appear marked
+available on the network, and clicking download fetches that one
+work verified. With the network off, nothing here fetches from
+peers and opening a page dials nobody.
 
 Two trust rules shape this module:
 
@@ -189,6 +193,7 @@ from .metadata import (
     extract_epub_metadata,
     extract_pdf_metadata,
 )
+from .network import NetworkError, NetworkService
 from .node import Node
 from .notes import MAX_NOTE_TEXT
 from .peers import literal_ip_for_host
@@ -5402,6 +5407,7 @@ def _page(title: str, body: str, body_class: str = "",
         f"<a href=\"/write\">{t('Write')}</a>"
         f"<a href=\"/collections\">{t('Collections')}</a>"
         f"<a href=\"/following\">{t('Following')}</a>"
+        f"<a href=\"/network\">{t('Network')}</a>"
         f"<a href=\"/display\">{t('Display')}</a>"
         f"<a href=\"/help\">{t('Help')}</a></nav></header>"
         f"<main id=\"main\" tabindex=\"-1\">{body}</main>"
@@ -5543,7 +5549,8 @@ def _filters_from_params(params: dict,
 
 
 def _record_line(node: Node, record: CatalogRecord,
-                 language: str = "pt-BR") -> str:
+                 language: str = "pt-BR",
+                 available_on_network: bool = False) -> str:
     t = lambda source: translate(language, source)  # noqa: E731
     held = node.has_work(record.work_id)
     badges = []
@@ -5551,6 +5558,8 @@ def _record_line(node: Node, record: CatalogRecord,
         badges.append(t("on your shelf"))
     elif held:
         badges.append(t("held here"))
+    elif available_on_network:
+        badges.append(t("available on the network — download to read"))
     else:
         badges.append(t("catalog only — sync from a peer to read"))
     year = f" ({record.year})" if record.year else ""
@@ -5697,7 +5706,8 @@ class Reader:
 
     def __init__(self, node: Node, reading: ReadingState | None = None,
                  display: DisplaySettings | None = None,
-                 data_dir: str | None = None) -> None:
+                 data_dir: str | None = None,
+                 network: NetworkService | None = None) -> None:
         self.node = node
         # The --data value this reader was started with, exactly as
         # typed, so example commands on the empty-shelf/help pages
@@ -5712,6 +5722,12 @@ class Reader:
         self.form_token = secrets.token_hex(16)
         self._identity: Identity | None = None
         self._add_lock = threading.Lock()
+        # The automatic network connection: constructed (reading
+        # the persisted choice) but never started here — starting
+        # is make_reader_server's job, and only when the reader
+        # previously switched it on. Off means zero network.
+        self.network = network if network is not None else \
+            NetworkService(node, data_dir=self.data_dir)
 
     @property
     def lang(self) -> str:
@@ -5958,7 +5974,9 @@ class Reader:
         cannot honestly finish (nothing is half-seeded).
         """
         with self._add_lock:
-            return seed_starter(self.node, self._curator_identity())
+            report = seed_starter(self.node, self._curator_identity())
+        self.network.note_local_change()
+        return report
 
     def _first_run_guide(self) -> str:
         """What an empty shelf shows instead of a dead end.
@@ -6008,6 +6026,12 @@ class Reader:
                 "marked <em>on your shelf</em> read offline, with "
                 "no network at all. More detail on the "
                 "<a href=\"/help\">help page</a>.</p>")
+            + self._t(
+                "<p>Or <a href=\"/network\">connect to the "
+                "network</a>: it is off until you switch it on, "
+                "and then works other people put on their "
+                "shelves appear in your catalog to download, "
+                "while your shelf helps keep works alive.</p>")
         )
 
     def _operator_guide(self) -> str:
@@ -6054,8 +6078,10 @@ class Reader:
                 "gave you:<br>")
             + self._command("sync https://shelf.example")
             + self._t(
-                "<br>Syncing is always your explicit action — "
-                "opening this reader never contacts anyone.</li>"
+                "<br>The reader's network page does this by "
+                "itself once switched on; the command remains "
+                "for operators. With the network off, opening "
+                "this reader contacts no one.</li>"
                 "<li>Import a file someone handed you — a catalog "
                 "bundle or a starter-commons package:<br>")
             + self._command("import-catalog bundle.json")
@@ -6065,6 +6091,344 @@ class Reader:
                 "<br>Importing dials nobody; a later sync fetches "
                 "the works themselves.</li></ul>")
         )
+
+    # -- network ------------------------------------------------------
+    def _datetime(self, timestamp: int) -> str:
+        if not timestamp:
+            return self._t("never")
+        import datetime as _dt
+        moment = _dt.datetime.fromtimestamp(timestamp)
+        if self.lang == "pt-BR":
+            return moment.strftime("%d/%m/%Y às %H:%M")
+        return moment.strftime("%Y-%m-%d %H:%M")
+
+    def _network_strip(self) -> str:
+        status = self.network.status()
+        if status["running"]:
+            syncing = (self._t(" Syncing now…")
+                       if status["syncing"] else "")
+            return (
+                "<p class=\"meta\">"
+                + self._tf(
+                    "Connected to the network · {0} peer shelf(s) "
+                    "known · last sync {1} · {2} new work(s) from "
+                    "the network on the last sync.",
+                    self._num(status["peers_known"]),
+                    self._datetime(status["last_sync_at"]),
+                    self._num(status["last_new_works"]))
+                + syncing
+                + " <a href=\"/network\">"
+                + self._t("Network page") + "</a></p>")
+        if status["enabled"]:
+            return (
+                "<p class=\"meta\">"
+                + self._t(
+                    "The network is switched on but not connected "
+                    "right now.")
+                + " <a href=\"/network\">"
+                + self._t("Network page") + "</a></p>")
+        return (
+            "<p class=\"meta\">"
+            + self._t(
+                "Network off — this shelf is local only, and "
+                "nothing leaves this machine.")
+            + " <a href=\"/network\">"
+            + self._t("Connect to the network") + "</a></p>")
+
+    def _network_form(self, action: str, label: str,
+                      extra: str = "") -> str:
+        return (
+            f"<form action=\"/network/{action}\" method=\"post\">"
+            f"<input type=\"hidden\" name=\"token\" "
+            f"value=\"{self.form_token}\">{extra}"
+            f"<button type=\"submit\">{self._t(label)}</button>"
+            "</form>")
+
+    def network_page(self, error: str = "",
+                     notice: str = "") -> bytes:
+        status = self.network.status()
+        parts = [self._t("<h1>Network</h1>")]
+        if notice:
+            parts.append(
+                f"<p><strong>{_esc(self._t(notice))}</strong></p>")
+        if error:
+            parts.append(
+                "<p>" + self._t("That did not work:") + " "
+                + _esc(self._t(error)) + "</p>")
+        # The explanation comes before the switch, always.
+        parts.append(self._t(
+            "<p>Connecting joins this shelf to the other LIV "
+            "shelves: works other people put on their shelves "
+            "appear in your catalog for you to download, and your "
+            "shelf helps keep works alive. It is <strong>off "
+            "until you switch it on</strong>, and switching it "
+            "off stops everything.</p>"
+            "<ul>"
+            "<li>Your shelf becomes visible to other nodes, and "
+            "your IP address is visible to the peers you talk to "
+            "and to the meeting points that introduce you.</li>"
+            "<li>The catalog synchronizes by itself, again and "
+            "again while the LIV is open: each round talks to "
+            "several shelves, and what one shelf learned from "
+            "another travels onward, so the catalog keeps "
+            "updating with no central server.</li>"
+            "<li>Your shelf serves its catalog and the works it "
+            "holds to whoever asks, within limits that protect "
+            "your connection and your disk.</li>"
+            "<li>Heavy content does not flood in: works download "
+            "when you click to read or download them, or when "
+            "they come from curators you follow. Everything "
+            "downloaded is checked against its fingerprint.</li>"
+            "<li>No account and no personal data: your shelf "
+            "uses a pseudonym generated on this machine. Your "
+            "reading progress and display choices never leave "
+            "it.</li>"
+            "<li>Shelf traffic travels as plain HTTP: peers and "
+            "the path between you can see the catalog and the "
+            "works being served. Signatures and fingerprints "
+            "stop anyone from forging them, not from seeing "
+            "them. Your system may also ask whether to allow "
+            "the LIV through its firewall — allowing it is "
+            "what lets other shelves reach yours.</li>"
+            "</ul>"))
+        if status["running"]:
+            parts.append(
+                "<p><strong>"
+                + self._t("Connected to the network.")
+                + "</strong> "
+                + self._tf(
+                    "{0} peer shelf(s) known; the last round "
+                    "reached {1} of {2} tried; last sync {3}; "
+                    "{4} new work(s) arrived on the last sync "
+                    "({5} since you connected).",
+                    self._num(status["peers_known"]),
+                    self._num(status["peers_reached_last"]),
+                    self._num(status["peers_tried_last"]),
+                    self._datetime(status["last_sync_at"]),
+                    self._num(status["last_new_works"]),
+                    self._num(status["total_new_works"]))
+                + (self._t(" Syncing now…")
+                   if status["syncing"] else "")
+                + "</p>")
+            addresses = status["addresses"]
+            shown = []
+            if addresses.get("public"):
+                shown.append(
+                    self._t("on the internet: ")
+                    + f"<code>{_esc(addresses['public'])}</code>")
+            if addresses.get("lan"):
+                shown.append(
+                    self._t("on your local network: ")
+                    + f"<code>{_esc(addresses['lan'])}</code>")
+            shown.append(
+                self._t("on this machine: ")
+                + f"<code>{_esc(addresses['local'])}</code>")
+            parts.append(
+                "<p>" + self._t(
+                    "Your shelf's address, to hand to someone: ")
+                + " · ".join(shown) + "</p>")
+            if status["mapping_note"]:
+                parts.append(
+                    "<p class=\"meta\">"
+                    + _esc(self._t(status["mapping_note"]))
+                    + "</p>")
+            parts.append(self._network_form(
+                "sync", "Sync now"))
+            parts.append(self._network_form(
+                "disconnect", "Disconnect from the network"))
+        elif status["enabled"]:
+            parts.append(
+                "<p><strong>" + self._t(
+                    "Switched on, but not connected right now.")
+                + "</strong>"
+                + ((" " + _esc(self._t(status["last_error"])))
+                   if status["last_error"] else "")
+                + "</p>")
+            parts.append(self._network_form(
+                "connect", "Try connecting again"))
+            parts.append(self._network_form(
+                "disconnect", "Switch the network off"))
+        else:
+            parts.append(
+                "<p><strong>" + self._t("Network off.")
+                + "</strong> " + self._t(
+                    "This shelf is local only; nothing is "
+                    "announced, served, or synchronized.")
+                + "</p>")
+            parts.append(self._network_form(
+                "connect", "Connect to the network"))
+        # Manual paths: a peer address, a meeting point, an invite.
+        parts.append(self._t(
+            "<h2>Find shelves by hand</h2>"
+            "<p>Shelves also find each other by themselves, "
+            "through public meeting points that anyone can "
+            "replace and through introductions from shelves "
+            "already known. If you know a shelf's address — "
+            "someone handed it to you — add it here and it is "
+            "used on every round. A meeting point is a shelf "
+            "address, or the address of a signed directory file "
+            "(ending in <code>.json</code>) listing shelves.</p>"))
+        for kind, label, values in (
+                ("peer", "Peer shelf address",
+                 status["manual_peers"]),
+                ("meeting", "Meeting point address",
+                 status["meeting_points"])):
+            items = "".join(
+                "<li><code>" + _esc(value) + "</code> "
+                + self._network_form(
+                    f"remove-{kind}", "Remove",
+                    f"<input type=\"hidden\" name=\"address\" "
+                    f"value=\"{_esc(value)}\">")
+                + "</li>"
+                for value in values)
+            if items:
+                parts.append(f"<ul>{items}</ul>")
+            parts.append(
+                f"<form action=\"/network/add-{kind}\" "
+                "method=\"post\">"
+                f"<input type=\"hidden\" name=\"token\" "
+                f"value=\"{self.form_token}\">"
+                f"<label>{self._t(label)} "
+                "<input type=\"text\" name=\"address\" size=\"40\" "
+                "placeholder=\"http://192.168.0.10:8788\"></label> "
+                f"<button type=\"submit\">{self._t('Add')}</button>"
+                "</form>")
+        parts.append(self._t(
+            "<h2>Invite file</h2>"
+            "<p>An invite is a small signed file naming your "
+            "shelf and the shelves it knows. Hand it to someone "
+            "(message, e-mail, pendrive): they import it here "
+            "and their shelf can find yours. Importing an invite "
+            "learns addresses only; it downloads nothing by "
+            "itself.</p>"))
+        if status["running"]:
+            parts.append(
+                "<p><a href=\"/network/invite\">"
+                + self._t("Download an invite for my shelf")
+                + "</a></p>")
+        parts.append(
+            "<form action=\"/network/import\" method=\"post\" "
+            "enctype=\"multipart/form-data\">"
+            f"<input type=\"hidden\" name=\"token\" "
+            f"value=\"{self.form_token}\">"
+            "<label>" + self._t("Invite file")
+            + " <input type=\"file\" name=\"invite\"></label> "
+            f"<button type=\"submit\">"
+            f"{self._t('Import invite')}</button></form>")
+        # Options and limits.
+        cap_gb = status["download_cap_bytes"] / 1024**3
+        downloaded_gb = status["downloaded_bytes"] / 1024**3
+        parts.append(self._t("<h2>Options and limits</h2>"))
+        parts.append(
+            "<p class=\"meta\">"
+            + self._tf(
+                "Downloaded from the network so far: {0} GiB of "
+                "the {1} GiB limit. Each round also has its own "
+                "limits — how many new curators, catalog items, "
+                "and bytes one round may bring — so spam cannot "
+                "flood your catalog or your disk.",
+                f"{downloaded_gb:.2f}", f"{cap_gb:.0f}")
+            + "</p>")
+        parts.append(
+            "<form action=\"/network/options\" method=\"post\">"
+            f"<input type=\"hidden\" name=\"token\" "
+            f"value=\"{self.form_token}\">"
+            "<label><input type=\"checkbox\" name=\"allow_lan\" "
+            f"value=\"1\"{' checked' if status['allow_lan'] else ''}> "
+            + self._t(
+                "Allow shelves on my local network (needed to "
+                "sync with another computer at home by its local "
+                "address)")
+            + "</label><br>"
+            "<label><input type=\"checkbox\" "
+            "name=\"try_port_mapping\" value=\"1\""
+            f"{' checked' if status['try_port_mapping'] else ''}> "
+            + self._t(
+                "Ask my router to open the shelf port, so "
+                "shelves on the internet can reach mine")
+            + "</label><br>"
+            "<label>" + self._t("Shelf port")
+            + " <input type=\"number\" name=\"serve_port\" "
+            f"min=\"1024\" max=\"65535\" "
+            f"value=\"{status['serve_port']}\"></label> "
+            "<label>" + self._t("Network download limit (GiB)")
+            + " <input type=\"number\" name=\"download_cap_gb\" "
+            f"min=\"0\" step=\"1\" value=\"{cap_gb:.0f}\"></label> "
+            f"<button type=\"submit\">"
+            f"{self._t('Save options')}</button></form>")
+        parts.append(self._t(
+            "<h2>How the mesh stays up to date</h2>"
+            "<p>While shelves stay connected, the catalog "
+            "converges: a work put on one shelf reaches the "
+            "others round by round, even through shelves that "
+            "only know it from their catalog, and even after "
+            "the first shelf switches off. The content itself "
+            "downloads from whoever is online holding it — so "
+            "a work can be in your catalog, marked available "
+            "on the network, while its download waits for a "
+            "holder to come back. If your internet provider "
+            "puts your home behind its own NAT, other shelves "
+            "may not reach yours directly; yours still "
+            "downloads from reachable shelves, and shelves on "
+            "your local network still sync with it.</p>"))
+        return self._render(self._t("Network"), "".join(parts))
+
+    def network_action(self, action: str, fields: dict,
+                       file_data: bytes | None = None) -> str:
+        """Run one network-page action; returns a notice source
+        string. Raises NetworkError/ValueError with the reason."""
+        if action == "connect":
+            self.network.set_enabled(True)
+            return "Connected. The first sync is running."
+        if action == "disconnect":
+            self.network.set_enabled(False)
+            return ("Disconnected. Your shelf is local only "
+                    "again.")
+        if action == "sync":
+            report = self.network.sync_now()
+            return self._tf(
+                "Sync done: reached {0} shelf(s), {1} new "
+                "work(s) in the catalog.",
+                self._num(report["peers_reached"]),
+                self._num(report["new_works"]))
+        if action == "add-peer":
+            self.network.add_manual_peer(fields.get("address", ""))
+            return "Peer address saved."
+        if action == "remove-peer":
+            self.network.remove_manual_peer(
+                fields.get("address", ""))
+            return "Peer address removed."
+        if action == "add-meeting":
+            self.network.add_meeting_point(
+                fields.get("address", ""))
+            return "Meeting point saved."
+        if action == "remove-meeting":
+            self.network.remove_meeting_point(
+                fields.get("address", ""))
+            return "Meeting point removed."
+        if action == "import":
+            if not file_data:
+                raise NetworkError("choose an invite file first")
+            report = self.network.import_invite(file_data)
+            return self._tf(
+                "Invite imported: {0} shelf address(es) learned.",
+                self._num(report["learned"]))
+        if action == "options":
+            try:
+                serve_port = int(fields.get("serve_port", ""))
+                cap_gb = float(fields.get("download_cap_gb", ""))
+            except ValueError:
+                raise NetworkError(
+                    "the port and the download limit must be "
+                    "numbers") from None
+            self.network.update_options(
+                allow_lan=fields.get("allow_lan") == "1",
+                try_port_mapping=(
+                    fields.get("try_port_mapping") == "1"),
+                serve_port=serve_port,
+                download_cap_gb=cap_gb)
+            return "Options saved."
+        raise NetworkError("unknown network action")
 
     def help_page(self) -> bytes:
         body = (
@@ -6089,6 +6453,28 @@ class Reader:
             "open a folded section first if you want it on paper.</p>"
             "<h2>Bringing works in</h2>")
             + self._first_run_guide().split("</h2>", 1)[1]
+            + self._t(
+                "<h2>The network</h2>"
+                "<p>The <a href=\"/network\">network page</a> "
+                "connects this shelf to the other LIV shelves. "
+                "It is off until you switch it on — off means "
+                "nothing is announced, served, or synchronized, "
+                "and an update never switches it on. Connected, "
+                "the catalog synchronizes by itself every few "
+                "minutes from several shelves, and what one "
+                "shelf learned from another travels onward, so "
+                "works keep arriving with no central server "
+                "while shelves stay online. Works marked "
+                "<em>available on the network</em> download "
+                "when you click, verified chunk by chunk, from "
+                "whoever is online holding them; if every "
+                "holder is offline, the work waits in the "
+                "catalog until one returns. Your shelf serves "
+                "its catalog and held works within limits, your "
+                "IP address is visible to peers and meeting "
+                "points, and there is no account and no "
+                "personal data. Disconnecting on the same page "
+                "stops announcing, serving, and syncing.</p>")
             + self._operator_guide()
             + self._t("<h2>Your reading progress</h2>"
             "<p>Status, percent, and bookmark notes are kept only on "
@@ -6358,7 +6744,8 @@ class Reader:
                     license=license_text, tags=tags, format=suffix)
             except (OSError, ValueError) as error:
                 raise ValueError(self._friendly(error)) from error
-            return record.work_id, False
+        self.network.note_local_change()
+        return record.work_id, False
 
     def write_page(self, error: str = "",
                    values: dict | None = None) -> bytes:
@@ -6505,7 +6892,8 @@ class Reader:
                     provenance="Written in the LIV reader")
             except (OSError, ValueError) as error:
                 raise ValueError(self._friendly(error)) from error
-            return record.work_id, False
+        self.network.note_local_change()
+        return record.work_id, False
 
     def add_note(self, work_id: str, fields: dict) -> None:
         """Sign a comment/review about a work with this shelf's
@@ -6763,11 +7151,15 @@ class Reader:
             + self._tf(
                 "{0} catalog record(s), {1} work(s) held here, "
                 "{2} collection(s). Search runs locally; nothing "
-                "leaves this machine.",
+                "leaves this machine."
+                if not self.network.running else
+                "{0} catalog record(s), {1} work(s) held here, "
+                "{2} collection(s). Search runs locally.",
                 self._num(stats["records"]),
                 self._num(stats["works_held"]),
                 self._num(stats["collections"]))
             + "</p>"
+            + self._network_strip()
             + _search_form(language=self.display.language)
             + (self._t(
                 "<p><strong>The starter works are on your shelf "
@@ -6779,7 +7171,8 @@ class Reader:
                if starter_error else "")
             + continue_reading
             + self._t("<h2>Catalog</h2>") + note
-            + ("".join(_record_line(self.node, r, self.display.language) for r in records)
+            + ("".join(_record_line(self.node, r, self.display.language,
+                       available_on_network=self.network.running) for r in records)
                or self._first_run_guide())
             + pager
         )
@@ -6848,7 +7241,8 @@ class Reader:
             for hit in hits:
                 where = f" · {_esc(hit.location)}" if hit.location else ""
                 parts.append(
-                    _record_line(self.node, hit.record, self.display.language)
+                    _record_line(self.node, hit.record, self.display.language,
+                             available_on_network=self.network.running)
                     + "<div class=\"meta\">"
                     + self._tf("{0} matching word(s)",
                                self._num(hit.occurrences))
@@ -6938,7 +7332,8 @@ class Reader:
             + _search_form(query, filters=filters,
                            language=self.lang)
             + f"<p class=\"meta\">{header}</p>"
-            + ("".join(_record_line(self.node, r, self.lang)
+            + ("".join(_record_line(self.node, r, self.lang,
+                             available_on_network=self.network.running)
                        for r in results)
                or self._t(
                    "<p>No matches. You only find what this shelf "
@@ -6952,7 +7347,8 @@ class Reader:
                   error: str = "", editions_page: int = 1,
                   editions_error: str = "",
                   notice: str = "", note_error: str = "",
-                  note_values: dict | None = None) -> bytes | None:
+                  note_values: dict | None = None,
+                  network_error: str = "") -> bytes | None:
         records = self.node.records_for(work_id)
         if not records and work_id not in self.node.manifests:
             return None
@@ -6985,6 +7381,10 @@ class Reader:
         parts = [f"<h1{_lang_attr(records)}>{_esc(title)}</h1>"]
         if notice:
             parts.append(f"<p><strong>{_esc(self._t(notice))}</strong></p>")
+        if network_error:
+            parts.append(
+                "<p>" + self._t("That did not work:") + " "
+                + _esc(self._t(network_error)) + "</p>")
         if held:
             readable = any(r.format in _READABLE_FORMATS for r in records)
             if readable:
@@ -6998,6 +7398,22 @@ class Reader:
                     "<p class=\"meta\">Bytes are hash-verified "
                     "against the work ID before they are handed "
                     "over.</p>"))
+        elif self.network.running:
+            parts.append(self._t(
+                "<p><span class=\"badge\">available on the "
+                "network</span> This shelf knows the work but "
+                "does not hold its chunks yet. Download it from "
+                "the shelves serving it; every chunk is checked "
+                "against its fingerprint, and an interrupted "
+                "download resumes where it stopped.</p>"))
+            parts.append(
+                f"<form action=\"/network/fetch/{quote(work_id)}\" "
+                "method=\"post\">"
+                f"<input type=\"hidden\" name=\"token\" "
+                f"value=\"{self.form_token}\">"
+                "<button type=\"submit\">"
+                + self._t("Download from the network and read")
+                + "</button></form>")
         else:
             parts.append(self._t(
                 "<p><span class=\"badge\">catalog only</span> This "
@@ -7005,6 +7421,10 @@ class Reader:
                 "Sync from a peer that pins it (<code>sync</code> / "
                 "<code>sync-known</code>); opening this page never "
                 "dials anyone.</p>"))
+            parts.append(
+                "<p><a href=\"/network\">"
+                + self._t("Connect to the network to download it")
+                + "</a></p>")
         # Paged like every other listing: anyone can sign a record
         # for the same work, and rendering each full metadata block
         # made this page megabytes on every reload, so pages are
@@ -7139,7 +7559,8 @@ class Reader:
                          + " · ".join(links) + "</p>")
             parts.append(self._t("<h2>Other editions</h2>") + note
                          + "".join(
-                             _record_line(self.node, r, self.lang)
+                             _record_line(self.node, r, self.lang,
+                             available_on_network=self.network.running)
                              for r in shown)
                          + pager)
         parts.append(
@@ -8276,7 +8697,8 @@ class Reader:
         for work_id in work_ids:
             records = self.node.records_for(work_id)
             if records:
-                parts.append(_record_line(self.node, records[0], self.lang))
+                parts.append(_record_line(self.node, records[0], self.lang,
+                                       available_on_network=self.network.running))
             else:
                 parts.append(
                     f"<div class=\"work\"><code>{_esc(work_id)}</code> "
@@ -8511,7 +8933,8 @@ class Reader:
                 pager = ("<p class=\"meta\">" + " · ".join(links)
                          + "</p>")
             parts.append(self._t("<h2>Catalogued works</h2>") + note + "".join(
-                _record_line(self.node, r, self.lang) for r in shown
+                _record_line(self.node, r, self.lang,
+                             available_on_network=self.network.running) for r in shown
             ) + pager)
         return self._render(pseudonym, "".join(parts))
 
@@ -8664,6 +9087,77 @@ def make_reader_server(
                 self._send(b"", "text/plain; charset=utf-8", status=303,
                            extra={"Location":
                                   f"/work/{quote(work_id)}?{flag}"})
+                return
+            if path.startswith("/network/"):
+                # Every network action changes this shelf's
+                # exposure or state, so it carries the same
+                # per-process form token as add/write: another
+                # website can post a form at 127.0.0.1 but cannot
+                # read the token off our pages, so it cannot switch
+                # someone's shelf onto the network.
+                action = path.removeprefix("/network/")
+                try:
+                    length = int(
+                        self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    length = -1
+                if length < 0 or length > MAX_UPLOAD_FORM_BYTES:
+                    self._send(reader._t("form too large").encode("utf-8"),
+                               "text/plain; charset=utf-8",
+                               status=413)
+                    return
+                body = self.rfile.read(length)
+                file_data = None
+                if action == "import":
+                    try:
+                        fields, _filename, file_data = \
+                            _parse_multipart(
+                                self.headers.get("Content-Type", ""),
+                                body)
+                    except ValueError as error:
+                        self._html(reader.network_page(
+                            error=reader._friendly(error)),
+                            status=400)
+                        return
+                else:
+                    fields = {
+                        key: values[0] for key, values in parse_qs(
+                            body.decode("utf-8", "replace"),
+                            keep_blank_values=True,
+                            max_num_fields=32).items()
+                    }
+                if not secrets.compare_digest(
+                        fields.get("token", ""), reader.form_token):
+                    self._send(reader._t("bad form token").encode("utf-8"),
+                               "text/plain; charset=utf-8",
+                               status=403)
+                    return
+                if action.startswith("fetch/"):
+                    work_id = action.removeprefix("fetch/")
+                    if not is_valid_work_id(work_id):
+                        self._html(None)
+                        return
+                    try:
+                        reader.network.fetch_work(work_id)
+                    except (NetworkError, ValueError) as error:
+                        self._html(reader.work_page(
+                            work_id,
+                            network_error=str(error)), status=400)
+                        return
+                    self._send(b"", "text/plain; charset=utf-8",
+                               status=303,
+                               extra={"Location":
+                                      f"/work/{quote(work_id)}"
+                                      "?fetched=1"})
+                    return
+                try:
+                    notice = reader.network_action(
+                        action, fields, file_data)
+                except (NetworkError, ValueError) as error:
+                    self._html(reader.network_page(
+                        error=str(error)), status=400)
+                    return
+                self._html(reader.network_page(notice=notice))
                 return
             if path == "/starter-works":
                 # Stocking the shelf signs with the curator key, so
@@ -9001,6 +9495,22 @@ def make_reader_server(
                             "edition_of": edition_of,
                         }
                 self._html(reader.write_page(values=values))
+            elif path == "/network":
+                self._html(reader.network_page())
+            elif path == "/network/invite":
+                try:
+                    data = reader.network.invite_bytes()
+                except (NetworkError, ValueError) as error:
+                    self._html(reader.network_page(
+                        error=str(error)), status=400)
+                else:
+                    self._send(
+                        data, "application/json", extra={
+                            "Content-Disposition":
+                                'attachment; '
+                                'filename="liv-invite.json"',
+                            "Content-Security-Policy": "sandbox",
+                        })
             elif path == "/help":
                 self._html(reader.help_page())
             elif path == "/display":
@@ -9050,6 +9560,10 @@ def make_reader_server(
                         "hash, signed into the catalog, and ready "
                         "for other shelves to replicate."
                         if params.get("published") == ["1"] else
+                        "Downloaded from the network and verified "
+                        "against its fingerprint. It is on your "
+                        "shelf now and reads offline."
+                        if params.get("fetched") == ["1"] else
                         "Your note was signed with this shelf's "
                         "curator key and is ready to replicate to "
                         "other shelves."
@@ -9133,11 +9647,26 @@ def make_reader_server(
             else:
                 self._html(None)
 
-    return BoundedThreadingHTTPServer(
+    server = BoundedThreadingHTTPServer(
         (host, port), Handler,
         max_connections=max_concurrent_requests,
         busy_error=reader._t("reader busy"),
     )
+    # The network connection lives and dies with the reader: it
+    # starts here only when the reader previously switched it on
+    # (off by default means zero network), and closing the reader
+    # stops announcing, serving, and syncing while keeping the
+    # choice for the next open.
+    reader.network.start_if_enabled()
+    server.reader = reader  # type: ignore[attr-defined]
+    _close = server.server_close
+
+    def server_close() -> None:
+        reader.network.shutdown()
+        _close()
+
+    server.server_close = server_close  # type: ignore[method-assign]
+    return server
 
 
 def serve_reader(node: Node, host: str = "127.0.0.1", port: int = 8789,

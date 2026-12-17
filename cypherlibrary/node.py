@@ -1026,21 +1026,24 @@ class _ChunkReferences:
 
 
 def _state_file_stamp(path: Path):
-    """The on-disk identity of a state file: (inode, size, mtime,
-    ctime) for a regular file, a distinct marker for anything else
+    """The on-disk identity of a state file: (inode, size, mtime)
+    for a regular file, a distinct marker for anything else
     present (a symlink, a device), None when absent. ``_save``
     skips rewriting a file only while its stamp is exactly the one
     the remembered write -- or the load that seeded the memory --
     left, so anything deleted, edited, or swapped since is
-    rewritten over its own name."""
+    rewritten over its own name. Ctime is deliberately not part
+    of the stamp: on some filesystems (overlay/FUSE mounts) it
+    keeps moving after a write with no edit at all, which made
+    every save rewrite every file there; an edit still changes
+    size or mtime, and a swap changes the inode or the marker."""
     try:
         info = path.lstat()
     except OSError:
         return None
     if not stat.S_ISREG(info.st_mode):
         return ("not-regular", info.st_ino)
-    return (info.st_ino, info.st_size, info.st_mtime_ns,
-            info.st_ctime_ns)
+    return (info.st_ino, info.st_size, info.st_mtime_ns)
 
 
 class Node:
@@ -1216,6 +1219,12 @@ class Node:
         # nothing unchanged, while a section loading cleaned
         # (dropped, pruned, or repaired entries) is still written.
         self._saved_state: dict = {}
+        # The reader's network service syncs and serves from
+        # background threads while the reader itself adds works:
+        # saves are serialized so two writers never interleave
+        # state files. (Mutation itself stays the callers' care;
+        # a save racing a mutation may snapshot either side.)
+        self._save_lock = threading.RLock()
         if self.path:
             self.path.mkdir(parents=True, exist_ok=True)
             self._load()
@@ -1751,6 +1760,10 @@ class Node:
         self.fulltext_index.save_if_dirty()
 
     def _save(self) -> None:
+        with self._save_lock:
+            self._save_locked()
+
+    def _save_locked(self) -> None:
         if not self.path:
             return
         # Checked before anything is written: if chunks/ was
@@ -1775,7 +1788,7 @@ class Node:
         #
         # A file whose payload this process already wrote -- or
         # _load proved already on disk -- and whose on-disk
-        # stamp (inode, size, mtime, ctime) is exactly the stamp
+        # stamp (inode, size, mtime) is exactly the stamp
         # that write or load left, is not rewritten: every save
         # used to re-serialize and rewrite every state file and
         # lstat every chunk, so a save that changed only
@@ -3192,6 +3205,7 @@ class Node:
         proxy: str | ProxyConfig | None = None,
         tls_ca: str | Path | None = None,
         force: bool = False,
+        fetch_accept=None, budgets=None,
     ) -> dict:
         """Sync from every known peer, one address each. This is the
         explicit operator action discovery feeds: learning an
@@ -3253,7 +3267,8 @@ class Node:
             report["peers_tried"] += 1
             try:
                 result = self.sync_from_url(
-                    address, timeout=timeout, proxy=proxy, tls_ca=tls_ca)
+                    address, timeout=timeout, proxy=proxy, tls_ca=tls_ca,
+                    fetch_accept=fetch_accept, budgets=budgets)
             except Exception:
                 report["peers_failed"] += 1
                 continue
@@ -3680,7 +3695,8 @@ class Node:
     def _ingest(self, records, collections, manifests, chunk_source,
                 source_labels=None, claimed_holders=None,
                 served_holders=None, key_statements=(),
-                chunk_availability=None, notes=()) -> dict:
+                chunk_availability=None, notes=(),
+                fetch_accept=None, budgets=None) -> dict:
         """Shared ingest path for in-process and HTTP sync.
 
         ``chunk_source`` is one callable ``(chunk_id) -> bytes | None``
@@ -3700,6 +3716,21 @@ class Node:
         manifest are stored (bounded by the pending caps and the disk
         budget) so a later sync fetches only the missing chunks —
         resumable across peers and restarts, never served as held.
+
+        ``fetch_accept`` replaces the standing pinning decision for
+        this round only: a callable record -> bool saying which
+        works' chunks may be fetched (the catalog still replicates
+        under the usual budgets, and blocked/revoked material is
+        still refused before it is asked). The automatic network
+        sync uses it to fetch only followed curators / policy
+        matches, and an on-demand download to fetch exactly one
+        work, instead of pinning everything offered. A preservation
+        pledge still binds either way. ``budgets`` optionally
+        overrides the per-sync budgets for this round (keys:
+        ``max_new_curators``, ``max_new_curator_items``,
+        ``max_items_per_curator``, ``max_fetch_bytes``); the
+        automatic sync runs tighter budgets than an operator's
+        explicit round.
         """
         sources = [chunk_source] if callable(chunk_source) else list(chunk_source)
         labels = list(source_labels) if source_labels else [None] * len(sources)
@@ -3751,6 +3782,17 @@ class Node:
         # else under the per-curator fields — the two item counts
         # sum to the total deferred, never double-counting.
         known_curators = self._known_curators()
+        budgets = budgets or {}
+        max_new_curators = budgets.get(
+            "max_new_curators", self.max_new_curators_per_sync)
+        max_new_curator_items = budgets.get(
+            "max_new_curator_items",
+            self.max_new_curator_items_per_sync)
+        max_items_per_curator = budgets.get(
+            "max_items_per_curator",
+            self.max_items_per_curator_per_sync)
+        max_fetch_bytes = budgets.get(
+            "max_fetch_bytes", self.max_fetch_bytes_per_sync)
         admitted_new: set[str] = set()
         deferred_keys: set[str] = set()
         deferred_curator_keys: set[str] = set()
@@ -3763,22 +3805,22 @@ class Node:
             fresh = key not in known_curators
             if fresh and (
                 (
-                    self.max_new_curator_items_per_sync is not None
-                    and new_items >= self.max_new_curator_items_per_sync
+                    max_new_curator_items is not None
+                    and new_items >= max_new_curator_items
                 ) or (
                     key not in admitted_new
-                    and self.max_new_curators_per_sync is not None
+                    and max_new_curators is not None
                     and len(admitted_new)
-                    >= self.max_new_curators_per_sync
+                    >= max_new_curators
                 )
             ):
                 report["deferred_new_curator_items"] += 1
                 deferred_keys.add(key)
                 return False
             if (
-                self.max_items_per_curator_per_sync is not None
+                max_items_per_curator is not None
                 and curator_items.get(key, 0)
-                >= self.max_items_per_curator_per_sync
+                >= max_items_per_curator
             ):
                 report["deferred_curator_items"] += 1
                 deferred_curator_keys.add(key)
@@ -3847,7 +3889,11 @@ class Node:
                 continue
             if self.add_record(record, save=False, _preverified=True):
                 report["records"] += 1
-            if self._accepts(record, selected_works, pledged_works):
+            if record.work_id in pledged_works or (
+                fetch_accept(record) if fetch_accept is not None
+                else self._accepts(
+                    record, selected_works, pledged_works)
+            ):
                 wanted.setdefault(record.work_id, []).append(record)
         # Signed notes replicate under the same budgets as records
         # and collections: a fresh key's comment flood is deferred
@@ -3933,7 +3979,7 @@ class Node:
             # made progress was not deferred.
             deferred_fetch_bytes = None
             for manifest in usable:
-                if self.max_fetch_bytes_per_sync is not None:
+                if max_fetch_bytes is not None:
                     # What this candidate would still make the sync
                     # download: distinct chunks neither held nor
                     # already fetched for an earlier candidate, at
@@ -3950,7 +3996,7 @@ class Node:
                             missing_bytes += \
                                 manifest.expected_chunk_length(index)
                     if report["fetched_bytes"] + missing_bytes > \
-                            self.max_fetch_bytes_per_sync:
+                            max_fetch_bytes:
                         if deferred_fetch_bytes is None or \
                                 missing_bytes < deferred_fetch_bytes:
                             deferred_fetch_bytes = missing_bytes
@@ -4187,16 +4233,19 @@ class Node:
         self._save()
         return report
 
-    def sync_from(self, other: "Node") -> dict:
+    def sync_from(self, other: "Node", fetch_accept=None,
+                  budgets=None) -> dict:
         """Pull catalog, collections, and pinned works from a peer node,
         and learn the peer announcements it knows (discovery gossip:
         each shelf you sync with can introduce you to others, and every
         introduction still has to verify under its own key). Works the
         peer cannot complete stay pending; a later sync from any peer
         fetches only their missing chunks."""
-        return self.sync_from_many([other])
+        return self.sync_from_many(
+            [other], fetch_accept=fetch_accept, budgets=budgets)
 
-    def sync_from_many(self, others: list["Node"]) -> dict:
+    def sync_from_many(self, others: list["Node"],
+                       fetch_accept=None, budgets=None) -> dict:
         """Pull from several peers in one round, fetching each chunk
         from whichever peer has it. No single peer needs the whole
         work, and a peer withholding or corrupting a chunk is routed
@@ -4235,6 +4284,7 @@ class Node:
                 (set(other.chunks), None) for other in others
             ],
             notes=notes,
+            fetch_accept=fetch_accept, budgets=budgets,
         )
         announcements = [
             announcement
@@ -4464,6 +4514,7 @@ class Node:
         proxy: str | ProxyConfig | None = None,
         tls_ca: str | Path | None = None,
         source_label: str | None = None,
+        fetch_accept=None, budgets=None,
     ) -> dict:
         """Pull from one peer node over HTTP, verifying everything.
         Raises if the peer's catalog cannot be fetched at all; works
@@ -4477,13 +4528,15 @@ class Node:
         and inflate copy counts."""
         return self.sync_from_urls(
             [base_url], timeout=timeout, proxy=proxy, tls_ca=tls_ca,
-            source_labels=[source_label] if source_label else None)
+            source_labels=[source_label] if source_label else None,
+            fetch_accept=fetch_accept, budgets=budgets)
 
     def sync_from_urls(
         self, base_urls: list[str], timeout: float = 10.0,
         proxy: str | ProxyConfig | None = None,
         tls_ca: str | Path | None = None,
         source_labels: list[str] | None = None,
+        fetch_accept=None, budgets=None,
     ) -> dict:
         """Pull from several peers over HTTP in one round, fetching
         each chunk from whichever peer has it.
@@ -4672,6 +4725,7 @@ class Node:
                 availability_by_base.get(base) for base in ordered_bases
             ],
             notes=notes,
+            fetch_accept=fetch_accept, budgets=budgets,
         )
         report["peers_failed"] = peers_failed
         # Discovery gossip, best-effort: an older peer without /peers,
