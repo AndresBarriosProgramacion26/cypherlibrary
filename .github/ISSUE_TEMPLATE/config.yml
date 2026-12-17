@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Discussions
+    url: https://github.com/ScorpionCodeBr/cypherlibrary/discussions
+    about: Questions and bigger design ideas
+  - name: LIV site
+    url: https://scorpioncodebr.github.io/cypherlibrary/
+    about: Download LIV and read in the browser

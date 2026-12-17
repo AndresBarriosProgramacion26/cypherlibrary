@@ -1,0 +1,36 @@
+name: Public-domain work
+description: Propose adding a public-domain or openly licensed work
+title: "[work] "
+labels: ["curation"]
+body:
+  - type: input
+    id: title
+    attributes:
+      label: Title
+    validations:
+      required: true
+  - type: input
+    id: author
+    attributes:
+      label: Author and year of first publication
+      placeholder: "Machado de Assis, 1899"
+    validations:
+      required: true
+  - type: input
+    id: language
+    attributes:
+      label: Language and edition
+  - type: textarea
+    id: rights
+    attributes:
+      label: Why is it public domain (or openly licensed)?
+      description: Author death year, license name, or other basis. When in doubt, say so.
+    validations:
+      required: true
+  - type: textarea
+    id: provenance
+    attributes:
+      label: Where does the file come from?
+      description: Source of the scan/EPUB/text and anything known about its quality. Do not attach works you have no right to share.
+    validations:
+      required: true

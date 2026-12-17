@@ -1,0 +1,23 @@
+name: Idea / feature request
+description: Suggest an improvement to LIV
+title: "[idea] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the problem before the solution. Who hits it, and when?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What do you propose?
+    validations:
+      required: true
+  - type: textarea
+    id: centre
+    attributes:
+      label: Does it need a central server, registry, or account?
+      description: LIV avoids centres. If your idea needs one, explain how it stays optional and replaceable.

@@ -55,3 +55,45 @@ Open a discussion describing the problem before the solution, the
 threat or need it answers, and what it costs in complexity or
 centralisation. Roadmap items in `ROADMAP.md` are the current shared
 picture; argue with them there first.
+
+## Ways to help without writing code
+
+- **Run a shelf.** Install LIV from the site
+  (<https://scorpioncodebr.github.io/cypherlibrary/>), optionally
+  switch the network on (off by default), and keep copies of works
+  you care about. Report what confused you — that report is a
+  contribution.
+- **Test the Windows installer** on a real Windows machine, following
+  only the site's instructions, and open an issue with your Windows
+  version and the exact step where you got stuck (screenshots help).
+  Note: the installer is not code-signed yet, so a SmartScreen
+  warning is expected; the site publishes the SHA-256.
+- **Add a public-domain work.** Use the "public-domain work" issue
+  template: title, author, year, language, where the file came from,
+  and why you believe it is public domain (or openly licensed) where
+  you are. Honest provenance matters more than quantity. Never add a
+  work you do not have the right to share.
+- **Translate.** README, site text, or reader interface strings.
+  Keep the honest-limit wording intact in every language.
+- **Improve help text and docs** from real use: if a sentence made
+  you stop and think, it will stop the next person too.
+- **Review security.** Read `docs/THREAT_MODEL.md` and
+  `docs/SECURITY_REVIEW.md`, run the checks they describe, and report
+  anything that breaks an invariant. No independent review has
+  happened yet; careful outside eyes are genuinely wanted.
+
+## Running the tests
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python -m pytest tests/ -v          # full suite
+.venv/bin/python -m pytest tests/test_reader.py -v   # one file, while iterating
+.venv/bin/python scripts/demo.py              # end-to-end demo of the core promise
+```
+
+A change is ready when the full suite passes and, for behaviour
+changes, a new or updated test covers the change. Small, focused
+pull requests are easier to review than large ones; if you are unsure
+whether an idea fits, open an issue or discussion first. There is no
+formal mentorship programme — issues labelled `good first issue` are
+written to be self-contained, with a clear definition of done.

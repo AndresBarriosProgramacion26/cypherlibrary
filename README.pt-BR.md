@@ -1,5 +1,68 @@
 # CypherLibrary (LIV) — A Biblioteca Incensurável
 
+**Em uma frase:** a LIV é uma biblioteca descentralizada e
+incensurável — livros replicados de pessoa para pessoa por
+voluntários, verificados por hash, legíveis offline, sem contas e sem
+servidor central.
+
+**[⬇ Baixar a LIV (instalador Windows e outras opções)](https://scorpioncodebr.github.io/cypherlibrary/#baixar)**
+· **[Visitar o site / ler no navegador](https://scorpioncodebr.github.io/cypherlibrary/)**
+· [English](README.md) · [Como ajudar](#como-ajudar)
+
+![A prateleira do leitor da LIV com obras](docs/screenshot-shelf.png)
+
+*Captura de tela: a prateleira do leitor com obras (captura mais
+recente; o desenho visual está sendo refinado, então detalhes podem
+mudar).*
+
+**A rede, em linguagem simples (você escolhe, desligada por padrão):**
+a sua cópia da LIV começa como uma prateleira privada na sua máquina.
+Se você ligar a rede — um botão, explicado antes de você apertar — a
+sua prateleira encontra outras prateleiras da LIV sozinha, elas trocam
+catálogos a cada poucos minutos, e obras que outras pessoas
+adicionaram aparecem no seu catálogo para você baixar e ler, cada
+cópia verificada por hash. Obras que você adiciona viajam do mesmo
+jeito para outras prateleiras. Ninguém precisa de permissão, de conta
+nem de servidor central. Detalhes: [Conectar à rede (você escolhe)](#conectar-à-rede-você-escolhe).
+
+**Limites honestos, logo de cara:** ainda **não existe uma rede viva
+de voluntários** — a malha existe entre as prateleiras que as pessoas
+realmente conectam, e cada prateleira conectada a torna mais real.
+Descoberta e NAT têm limites reais: atrás de NAT de operadora
+(carrier-grade NAT), outras prateleiras podem não alcançar a sua
+diretamente (a sua continua baixando das prateleiras alcançáveis), e
+uma obra só baixa enquanto alguém que a guarda estiver online. Se
+nenhum nó guardar uma obra, ela desaparece — veja
+[O limite honesto](#o-limite-honesto). O instalador Windows ainda não
+é assinado, então o Windows pode mostrar um aviso do SmartScreen; o
+site publica o SHA-256 para conferência.
+
+## Como ajudar
+
+Caminhos concretos, com ou sem código — veja também
+[CONTRIBUTING.md](CONTRIBUTING.md) (em inglês) e as
+[issues para começar](https://github.com/ScorpionCodeBr/cypherlibrary/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22):
+
+- **Rode uma prateleira / um nó.** Instale a LIV, ligue a rede se
+  quiser e guarde cópias das obras de que você gosta. Muitas
+  prateleiras pequenas vencem poucas grandes.
+- **Teste o instalador Windows** numa máquina Windows de verdade e
+  relate exatamente onde você travou — relato de atrito vale ouro.
+- **Adicione uma obra em domínio público** com direitos e procedência
+  registrados com honestidade (use o modelo de issue se não souber como).
+- **Traduza** o README, o site ou a interface do leitor. O português
+  é cidadão de primeira classe; outras línguas são bem-vindas.
+- **Escreva código** — leitor, EPUB, acessibilidade, sincronização.
+  Testes: `.venv/bin/python -m pytest tests/ -v`.
+- **Revise a segurança** — leia [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)
+  e [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) (em inglês) e
+  tente quebrar os invariantes. Uma revisão independente ainda não aconteceu.
+
+Site ↔ repositório: o site fica em <https://scorpioncodebr.github.io/cypherlibrary/> e este repositório é
+<https://github.com/ScorpionCodeBr/cypherlibrary>.
+
+---
+
 **Uma biblioteca que ninguém consegue queimar.**
 
 Livros desaparecem de jeitos comuns: uma editora fecha, uma plataforma
@@ -339,19 +402,21 @@ Não é uma revisão independente; essa ainda está por vir.
 
 ## Ajuda bem-vinda — isto é uma mensagem numa garrafa
 
-Estado honesto, dezembro de 2026: a LIV está em cerca de **80% do
-caminho para a v1.0**. O ciclo central funciona e é testado —
+Estado honesto, dezembro de 2026: o **escopo de software da v1.0 da
+LIV está fechado** e a versão 0.1.1 está publicada, com a rede
+opt-in descrita acima. O ciclo central funciona e é testado —
 adicionar uma obra, catalogá-la com registro assinado, replicá-la para
 outro nó, desligar a origem, e a obra continua lá, verificável por
 hash. O primeiro teste de aceitação de uso humano passou em
 2026-12-16 (instalar do zero seguindo só estas instruções, adicionar,
 buscar, replicar para uma segunda prateleira, origem desligada,
 recuperação verificada byte a byte, legível no leitor local — ver
-docs/ACCEPTANCE.md). Os bloqueios restantes estão nomeados lá: a
-instalação ainda é venv/pip no terminal (sem instalador assinado),
-o uso em Android barato/offline entre aparelhos não foi provado, e a
-coleção curada de clássicos de domínio público segue aberta. Trate
-isto como um protótipo que funciona, não como uma biblioteca pronta. Ainda não existe uma rede
+docs/ACCEPTANCE.md). Os limites restantes estão nomeados lá e acima: o instalador
+Windows existe, mas ainda não é assinado; o uso em Android
+barato/offline entre aparelhos não foi provado em hardware real; e
+uma revisão de segurança independente ainda não aconteceu. Trate
+isto como um software que funciona, cuja rede de voluntários ainda
+vai ser construída — não como uma biblioteca pronta já com leitores. Ainda não existe uma rede
 viva de voluntários — construí-la é a meta pós-1.0, e ela precisa
 mais de gente do que de código.
 

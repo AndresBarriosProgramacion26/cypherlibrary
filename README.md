@@ -1,5 +1,62 @@
 # CypherLibrary (LIV) — The Uncensorable Library
 
+**In one line:** LIV is an uncensorable, decentralized library — books
+replicated peer-to-peer by volunteers, verified by hash, readable
+offline, with no accounts and no central server.
+
+**[⬇ Download LIV (Windows installer and other options)](https://scorpioncodebr.github.io/cypherlibrary/#baixar)**
+· **[Visit the site / read in your browser](https://scorpioncodebr.github.io/cypherlibrary/)**
+· [Português](README.pt-BR.md) · [How to help](#how-to-help)
+
+![The LIV reader shelf with works on it](docs/screenshot-shelf.png)
+
+*Screenshot: the reader's shelf with works (most recent capture; the
+visual design is being refined, so details may change).*
+
+**The network, in plain words (opt-in, off by default):** your copy of
+LIV starts as a private shelf on your own machine. If you switch the
+network on — one button, explained before you press it — your shelf
+finds other LIV shelves by itself, they exchange catalogs every few
+minutes, and works other people added appear in your catalog for you
+to download and read, each copy verified by hash. Works you add travel
+the same way to other shelves. Nobody needs permission, an account, or
+a central server. Details: [Connect to the network (opt-in)](#connect-to-the-network-opt-in).
+
+**Honest limits, up front:** there is **no living volunteer network
+yet** — the mesh exists between the shelves people actually connect,
+and every connected shelf makes it more real. Discovery and NAT have
+real limits: behind carrier-grade NAT other shelves may not reach
+yours directly (yours can still download from reachable shelves), and
+a work downloads only while someone holding it is online. If no node
+keeps a work, it disappears — see [The honest limit](#the-honest-limit).
+The Windows installer is not code-signed yet, so Windows may show a
+SmartScreen warning; the site publishes the SHA-256 to check.
+
+## How to help
+
+Concrete paths, code or no code — see also [CONTRIBUTING.md](CONTRIBUTING.md)
+and the [good first issues](https://github.com/ScorpionCodeBr/cypherlibrary/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22):
+
+- **Run a shelf / node.** Install LIV, switch the network on if you
+  wish, and keep copies of works you care about. Many small shelves
+  beat a few big ones. See [Run a volunteer node](#run-a-volunteer-node).
+- **Test the Windows installer** on a real Windows machine and report
+  exactly where you got stuck — friction reports are gold.
+- **Add a public-domain work** with honest rights and provenance
+  records (use the issue template if you are not sure how).
+- **Translate** the README, the site, or the reader interface.
+  Portuguese is first-class; other languages are welcome.
+- **Write code** — reader, EPUB, accessibility, sync. Tests:
+  `.venv/bin/python -m pytest tests/ -v`.
+- **Review the security** — read [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)
+  and [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) and try to
+  break the invariants. An independent review has not happened yet.
+
+Site ↔ repository: the site lives at <https://scorpioncodebr.github.io/cypherlibrary/> and this repository is
+<https://github.com/ScorpionCodeBr/cypherlibrary>.
+
+---
+
 **A library no one can burn.**
 
 Books disappear in ordinary ways: a publisher folds, a platform delists
@@ -360,7 +417,7 @@ budgets, unpinning, and backups.
 
 ## Help wanted — this is a message in a bottle
 
-Honest state, December 2026: LIV is about **80% of the way to v1.0**.
+Honest state, December 2026: LIV's **v1.0 software scope is closed** and version 0.1.1 is published, with the opt-in network described above.
 The core loop works and is tested — add a work, catalogue it with a
 signed record, replicate it to another node, switch the origin off,
 and the work is still there, hash-verifiable. The first human-use
@@ -368,11 +425,12 @@ acceptance run passed on 2026-12-16 (install from zero following
 only these instructions, add, search, replicate to a second shelf,
 origin off, byte-identical verified retrieval, readable in the
 local reader — see [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md)).
-Remaining blockers are named there: install is still venv/pip in a
-terminal (no signed installer yet), cheap-Android/offline
-device-to-device use is unproven, and the curated public-domain
-classics collection is still open. Treat this as a working
-prototype, not a finished library. There is no living network of volunteers yet — building one
+Remaining limits are named there and above: the Windows installer
+exists but is not code-signed yet, cheap-Android/offline
+device-to-device use is unproven on real hardware, and an independent
+security review has not happened. Treat this as working software
+whose volunteer network is still to be built, not as a finished
+library with readers already on it. There is no living network of volunteers yet — building one
 is the post-1.0 goal, and it needs people more than it needs code.
 
 Concrete help that would move this forward:

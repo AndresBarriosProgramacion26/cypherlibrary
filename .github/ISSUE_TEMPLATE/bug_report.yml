@@ -1,0 +1,38 @@
+name: Bug report
+description: Something in LIV does not work as described
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps someone else can follow from a fresh start.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: LIV version and how you installed it
+      placeholder: "0.1.1, Windows installer from the site"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: "Windows 11 / Ubuntu 24.04 / Android 14"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error messages or screenshots
+      description: Paste exact error text. Remove anything personal before posting.
